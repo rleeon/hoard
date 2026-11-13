@@ -52,7 +52,7 @@
     ],
     "category": "Utility",
     "shortDescription": "Self-hosted cloud sync for game saves",
-    "longDescription": "Hoard syncs your game saves to your own server. Auto-detect games, auto-backup when you stop playing, restore previous versions any time.",
+    "longDescription": "Hoard syncs your game saves to your own server. Auto-detect games, auto-backup every time the game writes a save, restore previous versions any time.",
     "linux": {
       "deb": {
         "section": "utils",

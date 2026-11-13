@@ -21,7 +21,7 @@ Per trovare dove ogni gioco conserva i salvataggi, Hoard legge il manifesto comu
 2. Accedi, oppure punta l'app al tuo server self-hosted.
 3. Apri la **Libreria**. Hoard cerca i giochi installati ed elenca i salvataggi trovati.
 4. Aggiungi i giochi che vuoi proteggere. Hoard individua ogni cartella di salvataggio automaticamente; puoi aggiungere un percorso a mano se un gioco non viene rilevato.
-5. Lascia attiva la **modalità automatica**. Hoard sorveglia le cartelle di salvataggio e fa il backup ogni volta che un gioco salva, e di nuovo quando smetti di giocare.
+5. Lascia attiva la **modalità automatica**. Hoard sorveglia le cartelle di salvataggio e fa il backup ogni volta che un gioco salva.
 
 Da ora ogni sessione viene catturata senza che tu faccia nulla.
 

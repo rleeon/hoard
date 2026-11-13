@@ -29,7 +29,7 @@
   <description>
     <p>
       Hoard syncs your game saves to your own server. Auto-detect games,
-      auto-backup when you stop playing, restore previous versions any time.
+      auto-backup every time the game writes a save, restore previous versions any time.
     </p>
   </description>
 

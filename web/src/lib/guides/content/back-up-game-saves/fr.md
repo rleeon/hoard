@@ -21,7 +21,7 @@ Pour trouver où chaque jeu range ses sauvegardes, Hoard lit le manifeste commun
 2. Connectez-vous, ou pointez l'application vers votre serveur auto-hébergé.
 3. Ouvrez la **Bibliothèque**. Hoard recherche les jeux installés et liste les sauvegardes trouvées.
 4. Ajoutez les jeux à protéger. Hoard localise chaque dossier de sauvegarde automatiquement ; vous pouvez ajouter un chemin à la main si un jeu n'est pas détecté.
-5. Laissez le **mode automatique** activé. Hoard surveille les dossiers de sauvegarde et les sauvegarde chaque fois qu'un jeu enregistre, puis encore quand vous arrêtez de jouer.
+5. Laissez le **mode automatique** activé. Hoard surveille les dossiers de sauvegarde et les sauvegarde chaque fois qu'un jeu enregistre.
 
 Désormais, chaque session est capturée sans que vous ayez à faire quoi que ce soit.
 

@@ -21,7 +21,7 @@ Para saber dónde guarda cada juego sus partidas, Hoard lee el manifiesto comuni
 2. Inicia sesión o apunta la app a tu servidor autoalojado.
 3. Abre la **Biblioteca**. Hoard busca los juegos instalados y lista las partidas que encuentra.
 4. Añade los juegos que quieras proteger. Hoard localiza cada carpeta de guardado automáticamente; puedes añadir una ruta a mano si un juego no se detecta.
-5. Deja activado el **modo automático**. Hoard vigila las carpetas de guardado y hace una copia cada vez que el juego guarda, y otra al dejar de jugar.
+5. Deja activado el **modo automático**. Hoard vigila las carpetas de guardado y hace una copia cada vez que el juego guarda.
 
 A partir de ahí cada sesión queda guardada sin que hagas nada.
 

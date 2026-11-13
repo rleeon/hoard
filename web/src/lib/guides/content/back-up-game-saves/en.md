@@ -23,7 +23,7 @@ To find where each game stores its saves, Hoard reads the PCGamingWiki community
 2. Sign in, or point the app at your self-hosted server.
 3. Open the **Library**. Hoard scans for installed games and lists the saves it finds.
 4. Add the games you want to protect. Hoard locates each save folder automatically; you can add a path by hand if a game isn't detected.
-5. Leave **automatic mode** on. Hoard watches the save folders and backs them up every time a game saves, and again when you stop playing.
+5. Leave **automatic mode** on. Hoard watches the save folders and backs them up every time a game saves.
 
 From now on every session is captured without you doing anything.
 

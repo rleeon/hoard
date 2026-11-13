@@ -21,7 +21,7 @@ Um die Speicherorte zu finden, liest Hoard das PCGamingWiki-Community-Manifest (
 2. Melde dich an oder richte die App auf deinen selbst gehosteten Server aus.
 3. Öffne die **Bibliothek**. Hoard sucht nach installierten Spielen und listet die gefundenen Stände auf.
 4. Füge die Spiele hinzu, die du schützen willst. Hoard findet jeden Speicherordner automatisch; du kannst einen Pfad von Hand ergänzen, falls ein Spiel nicht erkannt wird.
-5. Lass den **Automatikmodus** an. Hoard überwacht die Speicherordner und sichert sie jedes Mal, wenn ein Spiel speichert, und noch einmal, wenn du aufhörst zu spielen.
+5. Lass den **Automatikmodus** an. Hoard überwacht die Speicherordner und sichert sie jedes Mal, wenn ein Spiel speichert.
 
 Ab jetzt wird jede Sitzung erfasst, ohne dass du etwas tun musst.
 
