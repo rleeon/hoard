@@ -56,6 +56,7 @@ pub mod routes;
 pub mod run;
 pub mod state;
 pub mod supabase_admin;
+pub mod sync_log_rollup;
 pub mod verify;
 
 pub use run::run;

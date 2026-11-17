@@ -14,6 +14,7 @@ use crate::cloud::{
         saves, sync as sync_routes,
     },
     state::CloudState,
+    sync_log_rollup,
 };
 use crate::config::Config;
 use anyhow::Result;
@@ -548,6 +549,9 @@ fn spawn_background_tasks(state: &CloudState) {
 
     // Product events past their two years.
     product_events::spawn(state.clone());
+
+    // sync_log rows past 60 days, folded into one per account, day and kind.
+    sync_log_rollup::spawn(state.clone());
 
     // Device-pairing sweep. Approved/expired rows are deleted inline on
     //     poll, but a pairing that's started and never polled (or approved and
