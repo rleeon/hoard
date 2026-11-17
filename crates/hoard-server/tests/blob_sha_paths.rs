@@ -272,7 +272,7 @@ async fn version_cap_prune_walks_the_manifest_and_frees_blobs() {
         .expect("cap");
 
     let state = state_for(pool.clone()).await;
-    let pruned = hoard_server::cloud::purge::prune_version_caps(&state, user)
+    let pruned = hoard_server::cloud::purge::prune_version_caps(&state, user, None)
         .await
         .expect("prune runs");
 
@@ -493,6 +493,7 @@ async fn a_commit_interns_each_distinct_content_once() {
             ],
             patch_from: Vec::new(),
             conditional_put: false,
+            initial_version_cap: None,
         };
         let user_ctx = hoard_server::cloud::auth::CloudUser {
             user_id: user,
@@ -637,6 +638,7 @@ async fn a_large_init_streams_the_same_answer() {
         files,
         patch_from: vec![from(big(3), &base), from(big(4), &sha(99))],
         conditional_put: false,
+        initial_version_cap: None,
     };
     let ctx = hoard_server::cloud::auth::CloudUser {
         user_id: user,
@@ -747,6 +749,7 @@ async fn the_init_offers_patch_links_only_for_a_base_held_whole() {
         files: vec![file("a.sav", sha(40)), file("b.sav", sha(41))],
         patch_from: vec![from(sha(40), &base), from(sha(41), &sha(99))],
         conditional_put: false,
+        initial_version_cap: None,
     };
     let ctx = hoard_server::cloud::auth::CloudUser {
         user_id: user,
@@ -958,6 +961,7 @@ async fn a_blocked_install_is_refused_before_anything_is_minted() {
             .collect(),
         patch_from: Vec::new(),
         conditional_put: false,
+        initial_version_cap: None,
     };
     let ctx = || hoard_server::cloud::auth::CloudUser {
         user_id: user,

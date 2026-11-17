@@ -208,6 +208,10 @@ pub async fn run(cfg: Config) -> Result<()> {
             get(saves::list_versions),
         )
         .route(
+            "/v1/cloud/saves/:save_id/max-versions",
+            get(saves::get_save_max_versions).put(saves::set_save_max_versions),
+        )
+        .route(
             "/v1/cloud/saves/:save_id/versions/:version",
             axum::routing::delete(saves::delete_version),
         )
@@ -610,6 +614,7 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         mode: "cloud",
         blob_zstd: true,
         blob_patch: crate::cloud::patches::enabled(&state),
+        save_version_cap: true,
         log_min_level: "warn",
     })
 }
@@ -636,4 +641,9 @@ struct HealthBody {
     /// This server stores patch blobs (see `cloud::patches`); whether an
     /// account may send them is up to `cas_init`.
     blob_patch: bool,
+    /// Saves carry a cap of their own (`/v1/cloud/saves/:id/max-versions`),
+    /// and one created by an app that sends `initial_version_cap` starts there
+    /// once `cloud.save_version_cap_default` is on.
+    /// The app shows the control only when this is here.
+    save_version_cap: bool,
 }

@@ -187,6 +187,11 @@ pub struct CasInit {
     /// until `cloud.require_conditional_put` turns them away.
     #[serde(default)]
     pub conditional_put: bool,
+    /// The cap on automatic versions a save this upload creates starts with,
+    /// as the app chose it (0076). Older apps send none: they could neither
+    /// show the cap nor lift it.
+    #[serde(default)]
+    pub initial_version_cap: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -419,6 +424,18 @@ pub async fn cas_init(
     // (save_id, version_num) unique constraint: the "db_error" bursts when
     // several devices or sweeps fire at once.
     let mut tx = state.pool.begin().await?;
+    // A save this upload creates starts with the cap its app asked for, once
+    // `cloud.save_version_cap_default` is on. Only a new row takes it; every
+    // device reads the stored one afterwards, whatever its own app would pick.
+    let default_cap = state
+        .config
+        .cloud
+        .as_ref()
+        .is_some_and(|c| c.save_version_cap_default)
+        .then_some(body.initial_version_cap)
+        .flatten()
+        .filter(|n| (1..=10_000).contains(n))
+        .map(|n| n as i32);
     let save_row = resolve_save_row(
         &mut tx,
         &body.save_id,
@@ -426,6 +443,7 @@ pub async fn cas_init(
         &body.game_slug,
         &body.label,
         body.backup_only,
+        default_cap,
     )
     .await?;
     let head = save_row.1;
@@ -1591,7 +1609,7 @@ pub async fn cas_commit(
         if let Err(e) = crate::cloud::purge::maybe_purge(&st, uid).await {
             tracing::warn!(error = ?e, user_id = %uid, "quota purge after commit failed");
         }
-        if let Err(e) = crate::cloud::purge::prune_version_caps(&st, uid).await {
+        if let Err(e) = crate::cloud::purge::prune_version_caps(&st, uid, Some(&sid)).await {
             tracing::warn!(error = ?e, user_id = %uid, "version-cap prune after commit failed");
         }
     });
@@ -2479,6 +2497,7 @@ pub async fn resolve_save_row(
     game_slug: &str,
     label: &Option<String>,
     backup_only: bool,
+    default_cap: Option<i32>,
 ) -> Result<(String, i64), CloudError> {
     let by_id: Option<(String, i64)> = sqlx::query_as(
         "UPDATE saves SET updated_at = now(), backup_only = $3
@@ -2512,11 +2531,12 @@ pub async fn resolve_save_row(
 
     // Genuinely new. The conflict target still matters: two devices can race the
     // first upload of the same save, and the loser has to find the winner's row
-    // rather than fail.
+    // rather than fail. The cap is only ever written here, never by the
+    // conflict branch, so a row that already exists keeps what it has.
     Ok(sqlx::query_as(
         r#"
-        INSERT INTO saves (id, user_id, game_slug, label, latest_version_num, backup_only)
-        VALUES ($1, $2, $3, $4, 0, $5)
+        INSERT INTO saves (id, user_id, game_slug, label, latest_version_num, backup_only, max_versions)
+        VALUES ($1, $2, $3, $4, 0, $5, $6)
         ON CONFLICT (user_id, game_slug, label)
         DO UPDATE SET updated_at = now(), backup_only = EXCLUDED.backup_only
         RETURNING id, latest_version_num
@@ -2527,6 +2547,7 @@ pub async fn resolve_save_row(
     .bind(game_slug)
     .bind(&label)
     .bind(backup_only)
+    .bind(default_cap)
     .fetch_one(&mut *conn)
     .await?)
 }
@@ -2633,6 +2654,117 @@ pub async fn manifest_covers_head(
         .iter()
         .all(|(path, sha)| incoming.contains(&(path.as_str(), sha.as_str())));
     Ok(covers_all && incoming.len() > head_files.len())
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SaveMaxVersionsBody {
+    /// `null` lifts the save's own cap.
+    pub max_versions: Option<i64>,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SaveMaxVersionsOut {
+    /// The save's own cap on automatic versions. `None` is none.
+    pub max_versions: Option<i64>,
+    /// The user set it. A save that started with the default and was never
+    /// touched says false, and so does one from before caps per save existed.
+    pub chosen: bool,
+    /// The account's cap on automatic versions. The stricter of the two applies.
+    pub account_max_versions: Option<i64>,
+    /// Versions deleted by this change, or on `dry_run` how many would be.
+    pub pruned: usize,
+}
+
+async fn save_cap_row(
+    state: &CloudState,
+    user_id: Uuid,
+    save_id: &str,
+) -> Result<(Option<i32>, bool, Option<i32>), CloudError> {
+    sqlx::query_as(
+        "SELECT s.max_versions, s.max_versions_set_at IS NOT NULL, p.max_versions
+           FROM saves s JOIN profiles p ON p.user_id = s.user_id
+          WHERE s.id = $1 AND s.user_id = $2",
+    )
+    .bind(save_id)
+    .bind(user_id)
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(CloudError::NotFound("save not found"))
+}
+
+/// `GET /v1/cloud/saves/:save_id/max-versions`.
+pub async fn get_save_max_versions(
+    State(state): State<CloudState>,
+    Extension(user): Extension<CloudUser>,
+    Path(save_id): Path<String>,
+) -> Result<Json<SaveMaxVersionsOut>, CloudError> {
+    let (cap, chosen, account) = save_cap_row(&state, user.user_id, &save_id).await?;
+    Ok(Json(SaveMaxVersionsOut {
+        max_versions: cap.map(i64::from),
+        chosen,
+        account_max_versions: account.map(i64::from),
+        pruned: 0,
+    }))
+}
+
+/// `PUT /v1/cloud/saves/:save_id/max-versions`: set, or lift with `null`, one
+/// save's cap on automatic versions, and prune it at once. With `dry_run`
+/// nothing is written and `pruned` is the count the confirmation shows.
+/// Lifting or raising it never deletes anything: the account's cap, if any,
+/// already applied.
+pub async fn set_save_max_versions(
+    State(state): State<CloudState>,
+    Extension(user): Extension<CloudUser>,
+    Path(save_id): Path<String>,
+    Json(body): Json<SaveMaxVersionsBody>,
+) -> Result<Json<SaveMaxVersionsOut>, CloudError> {
+    if let Some(n) = body.max_versions {
+        if !(1..=10_000).contains(&n) {
+            return Err(CloudError::BadRequest(
+                "max_versions must be between 1 and 10000".into(),
+            ));
+        }
+    }
+    let (cap, chosen, account) = save_cap_row(&state, user.user_id, &save_id).await?;
+
+    if body.dry_run {
+        let pruned = crate::cloud::purge::count_version_cap_change(
+            &state,
+            user.user_id,
+            Some(&save_id),
+            crate::cloud::purge::CapChange::Save {
+                cap: body.max_versions,
+            },
+        )
+        .await?;
+        return Ok(Json(SaveMaxVersionsOut {
+            max_versions: cap.map(i64::from),
+            chosen,
+            account_max_versions: account.map(i64::from),
+            pruned: pruned.max(0) as usize,
+        }));
+    }
+
+    sqlx::query(
+        "UPDATE saves SET max_versions = $1, max_versions_set_at = now()
+          WHERE id = $2 AND user_id = $3",
+    )
+    .bind(body.max_versions.map(|n| n as i32))
+    .bind(&save_id)
+    .bind(user.user_id)
+    .execute(&state.pool)
+    .await?;
+
+    let pruned =
+        crate::cloud::purge::prune_version_caps(&state, user.user_id, Some(&save_id)).await?;
+    Ok(Json(SaveMaxVersionsOut {
+        max_versions: body.max_versions,
+        chosen: true,
+        account_max_versions: account.map(i64::from),
+        pruned,
+    }))
 }
 
 /// `UNIQUE(user_id, game_slug, label)` -> 409 on collision. R2 keys are keyed

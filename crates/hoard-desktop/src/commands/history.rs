@@ -322,6 +322,38 @@ pub async fn set_max_versions(
         .map_err(pretty_error)
 }
 
+/// One save's own cap on automatic versions. `None` when the server has no
+/// caps per save (self-hosted, or an older Hoard One): the control stays hidden.
+#[tauri::command]
+pub async fn get_save_version_cap(
+    app: AppHandle,
+    save_id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<hoard_agent::api::SaveVersionCap>, String> {
+    let client = current_client(&app, &state).await?;
+    client
+        .save_version_cap(&save_id)
+        .await
+        .map_err(pretty_error)
+}
+
+/// Set (`Some(n)`) or lift (`None`) one save's cap. With `dry_run` nothing is
+/// written and `pruned` is what the confirmation shows.
+#[tauri::command]
+pub async fn set_save_version_cap(
+    app: AppHandle,
+    save_id: String,
+    max_versions: Option<i64>,
+    dry_run: bool,
+    state: State<'_, AppState>,
+) -> Result<hoard_agent::api::SaveVersionCap, String> {
+    let client = current_client(&app, &state).await?;
+    client
+        .set_save_version_cap(&save_id, max_versions, dry_run)
+        .await
+        .map_err(pretty_error)
+}
+
 /// Pull a snapshot back out of the trash. Inverse of `delete_snapshot`.
 #[tauri::command]
 pub async fn undelete_snapshot(

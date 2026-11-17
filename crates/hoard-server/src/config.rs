@@ -622,6 +622,13 @@ pub struct CloudConfig {
     /// `HOARD__CLOUD__CATALOG_GC_DELETE`.
     #[serde(default)]
     pub catalog_gc_delete: bool,
+    /// Let a save start with the cap on automatic versions that the app which
+    /// creates it asks for (0076). Off, saves are born with none, as before;
+    /// the control in History and the caps people set by hand work either way.
+    /// Off by default so that a deploy does not switch it on.
+    /// `HOARD__CLOUD__SAVE_VERSION_CAP_DEFAULT`.
+    #[serde(default)]
+    pub save_version_cap_default: bool,
     /// Saves whose tracked folder is a game's install rather than its saves,
     /// as comma-separated save ids. A big push for one of them is turned away
     /// at `cas_init` before a single URL is minted; see `blocked_install` in

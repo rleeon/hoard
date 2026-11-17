@@ -48,6 +48,7 @@
   import LearnedFiles from "../lib/components/LearnedFiles.svelte";
   import FileTypesButton from "../lib/components/FileTypesButton.svelte";
   import Modal from "../lib/components/Modal.svelte";
+  import SaveVersionCap from "../lib/components/SaveVersionCap.svelte";
   import Input from "../lib/components/Input.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import Select from "../lib/components/Select.svelte";
@@ -991,6 +992,8 @@
         </label>
       </div>
     </section>
+
+    <SaveVersionCap {saveId} onPruned={hydrate} class="-mt-1 mb-3" />
 
     {#if selected.size > 0}
       <!-- Bulk action bar: appears as soon as one version is ticked. -->

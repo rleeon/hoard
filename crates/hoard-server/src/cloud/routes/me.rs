@@ -395,7 +395,7 @@ pub async fn set_max_versions(
         .execute(&state.pool)
         .await?;
 
-    let pruned = crate::cloud::purge::prune_version_caps(&state, user.user_id).await?;
+    let pruned = crate::cloud::purge::prune_version_caps(&state, user.user_id, None).await?;
     Ok(Json(MaxVersionsOut {
         max_versions: body.max_versions,
         manual: body.manual,

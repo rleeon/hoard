@@ -642,6 +642,7 @@ pub struct ApiClient {
     blob_zstd: Arc<OnceCell<bool>>,
     /// Does this server take patch blobs? Same probe, same doubt rule.
     blob_patch: Arc<OnceCell<bool>>,
+    save_version_cap: Arc<OnceCell<bool>>,
     /// The plan's per-save cap, learned from the last 413.
     ///
     /// It is not a probe like the ones above, which is why it is not a
@@ -741,6 +742,7 @@ impl ApiClient {
             devices: Arc::new(OnceCell::new()),
             blob_zstd: Arc::new(OnceCell::new()),
             blob_patch: Arc::new(OnceCell::new()),
+            save_version_cap: Arc::new(OnceCell::new()),
             plan_cap: Arc::new(RwLock::new(None)),
             sync_cache: Arc::new(std::sync::Mutex::new(None)),
         })
@@ -831,6 +833,7 @@ impl ApiClient {
                 let _ = self.devices.set(h.devices);
                 let _ = self.blob_zstd.set(h.blob_zstd);
                 let _ = self.blob_patch.set(h.blob_patch);
+                let _ = self.save_version_cap.set(h.save_version_cap);
                 Ok::<_, anyhow::Error>(h.mode)
             })
             .await
@@ -874,6 +877,46 @@ impl ApiClient {
     pub async fn accepts_patches(&self) -> bool {
         let _ = self.server_mode().await;
         self.blob_patch.get().copied().unwrap_or(false)
+    }
+
+    /// Do this server's saves carry a cap of their own? Off on any doubt: the
+    /// frontends only hide a control.
+    pub async fn has_save_version_cap(&self) -> bool {
+        let _ = self.server_mode().await;
+        self.save_version_cap.get().copied().unwrap_or(false)
+    }
+
+    /// `GET /v1/cloud/saves/:save_id/max-versions`. `None` from a server
+    /// without caps per save.
+    pub async fn save_version_cap(&self, save_id: &str) -> Result<Option<SaveVersionCap>> {
+        if !self.has_save_version_cap().await {
+            return Ok(None);
+        }
+        let resp = self
+            .http_get(&format!("/v1/cloud/saves/{save_id}/max-versions"))
+            .await?;
+        Ok(Some(resp.json().await?))
+    }
+
+    /// `PUT /v1/cloud/saves/:save_id/max-versions`: set (`Some(n)`) or lift
+    /// (`None`) one save's cap on automatic versions. The server prunes at
+    /// once; with `dry_run` nothing is written and `pruned` is how many would
+    /// go, which frontends confirm first when it is above 0.
+    pub async fn set_save_version_cap(
+        &self,
+        save_id: &str,
+        max_versions: Option<i64>,
+        dry_run: bool,
+    ) -> Result<SaveVersionCap> {
+        let resp = self
+            .http
+            .put(self.url(&format!("/v1/cloud/saves/{save_id}/max-versions")))
+            .header("authorization", self.auth_header())
+            .json(&serde_json::json!({ "max_versions": max_versions, "dry_run": dry_run }))
+            .send()
+            .await?;
+        let resp = Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
+        Ok(resp.json().await?)
     }
 
     /// Is it worth sending this server presence heartbeats? Cloud always;
@@ -1264,11 +1307,24 @@ impl ApiClient {
     /// the new version number plus the subset of blobs the server is missing,
     /// each with a presigned PUT URL.
     pub async fn cloud_cas_init(&self, init: &CloudCasInit) -> Result<CloudCasInitOut> {
+        // Both frontends show a save's cap and can lift it, so a save this
+        // upload creates may start with one. The server stores it on the new
+        // row only, and every device reads that one back. An older server
+        // ignores the field.
+        #[derive(Serialize)]
+        struct Body<'a> {
+            #[serde(flatten)]
+            init: &'a CloudCasInit,
+            initial_version_cap: i64,
+        }
         let resp = self
             .http
             .post(self.url("/v1/cloud/cas/init"))
             .header("authorization", self.auth_header())
-            .json(init)
+            .json(&Body {
+                init,
+                initial_version_cap: DEFAULT_SAVE_VERSION_CAP,
+            })
             .send()
             .await?;
         let resp = Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
@@ -1966,6 +2022,22 @@ pub struct CloudCasFileEntry {
     /// FS didn't report one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modified_at: Option<i64>,
+}
+
+/// The cap on automatic versions a save starts with on Hoard One. Past it the
+/// oldest goes.
+pub const DEFAULT_SAVE_VERSION_CAP: i64 = 10;
+
+/// A save's own cap, as `/v1/cloud/saves/{id}/max-versions` reports it. The
+/// account's applies too, and the stricter of the two wins.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveVersionCap {
+    pub max_versions: Option<i64>,
+    /// The user chose it; false for the default a new save starts with.
+    pub chosen: bool,
+    pub account_max_versions: Option<i64>,
+    #[serde(default)]
+    pub pruned: usize,
 }
 
 /// Body for `POST /v1/cloud/cas/init`. The client declares the whole-file

@@ -436,114 +436,127 @@ pub async fn load_candidates(
         .collect())
 }
 
-/// Count how many versions a hypothetical cap of `cap` would delete for this
-/// user, without touching anything. Same predicate as
-/// [`prune_version_caps`]; powers the confirmation dialog the panel shows
-/// before lowering the cap.
-///
-/// `manual = true` asks about the deliberate copies' cap, `false` about the
-/// automatic ones'. Each class is counted against its own, as in the prune, so the
-/// dialog promises exactly what is going to happen.
+/// A cap the caller is asking about rather than one already stored: what the
+/// confirmation dialogs count before anything is written.
+#[derive(Debug, Clone, Copy)]
+pub enum CapChange {
+    Account { cap: i64, manual: bool },
+    Save { cap: Option<i64> },
+}
+
+/// Versions over the caps, oldest first. Each save answers to the stricter of
+/// its own cap and the account's for its automatic versions, and to the
+/// account's manual cap for the rest; NULL is no limit. A version is over when
+/// `cap`-or-more newer live committed versions **of its own class** exist,
+/// so an automatic burst only ever displaces other automatic versions.
+/// Never the head, never a pinned one.
+const VICTIMS: &str = r#"
+    WITH caps AS (
+        SELECT s.id, s.latest_version_num,
+               LEAST(CASE WHEN $3 = 'account_auto' THEN $4::bigint ELSE p.max_versions END,
+                     CASE WHEN $3 = 'save' THEN $4::bigint ELSE s.max_versions END) AS auto_cap,
+               CASE WHEN $3 = 'account_manual' THEN $4::bigint
+                    ELSE p.max_manual_versions END AS manual_cap
+          FROM saves s
+          JOIN profiles p ON p.user_id = s.user_id
+         WHERE s.user_id = $1 AND ($2::text IS NULL OR s.id = $2)
+    )
+    SELECT v.save_id, v.version_num, v.content_addressed, v.r2_key,
+           COALESCE(v.notes, '') IN ('manual', 'pre-restore') AS manual
+      FROM caps c
+      JOIN save_versions v ON v.save_id = c.id
+     WHERE (c.auto_cap IS NOT NULL OR c.manual_cap IS NOT NULL)
+       AND v.sha256 <> ''
+       AND v.deleted_at IS NULL
+       AND v.is_pinned = FALSE
+       AND v.version_num <> c.latest_version_num
+       AND (SELECT COUNT(*) FROM save_versions w
+             WHERE w.save_id = v.save_id
+               AND w.sha256 <> ''
+               AND w.deleted_at IS NULL
+               AND (COALESCE(w.notes, '') IN ('manual', 'pre-restore'))
+                 = (COALESCE(v.notes, '') IN ('manual', 'pre-restore'))
+               AND w.version_num > v.version_num)
+           >= COALESCE(CASE WHEN COALESCE(v.notes, '') IN ('manual', 'pre-restore')
+                            THEN c.manual_cap ELSE c.auto_cap END,
+                       9223372036854775807)
+  ORDER BY v.save_id, v.version_num ASC
+"#;
+
+type Victim = (String, i64, bool, String, bool);
+
+async fn victims(
+    state: &CloudState,
+    user_id: Uuid,
+    save_id: Option<&str>,
+    change: Option<CapChange>,
+) -> Result<Vec<Victim>, CloudError> {
+    let (kind, cap) = match change {
+        None => ("none", None),
+        Some(CapChange::Account { cap, manual: false }) => ("account_auto", Some(cap.max(1))),
+        Some(CapChange::Account { cap, manual: true }) => ("account_manual", Some(cap.max(1))),
+        Some(CapChange::Save { cap }) => ("save", cap.map(|c| c.max(1))),
+    };
+    Ok(sqlx::query_as(VICTIMS)
+        .bind(user_id)
+        .bind(save_id)
+        .bind(kind)
+        .bind(cap)
+        .fetch_all(&state.pool)
+        .await?)
+}
+
+/// Count how many versions a change of cap would delete, without touching
+/// anything. Same predicate as [`prune_version_caps`]; powers the confirmation
+/// dialogs. Only the class the change is about is counted, so the dialog
+/// promises exactly what is going to happen.
+pub async fn count_version_cap_change(
+    state: &CloudState,
+    user_id: Uuid,
+    save_id: Option<&str>,
+    change: CapChange,
+) -> Result<i64, CloudError> {
+    let manual_class = matches!(change, CapChange::Account { manual: true, .. });
+    let n = victims(state, user_id, save_id, Some(change))
+        .await?
+        .into_iter()
+        .filter(|v| v.4 == manual_class)
+        .count();
+    Ok(n as i64)
+}
+
+/// The account-wide form of [`count_version_cap_change`], kept for the
+/// account route.
 pub async fn count_version_cap_excess(
     state: &CloudState,
     user_id: Uuid,
     cap: i64,
     manual: bool,
 ) -> Result<i64, CloudError> {
-    let cap = cap.max(1);
-    let n: i64 = sqlx::query_scalar(
-        r#"
-        SELECT COUNT(*) FROM save_versions v
-          JOIN saves s ON s.id = v.save_id
-         WHERE s.user_id = $1
-           AND v.sha256 <> ''
-           AND v.deleted_at IS NULL
-           AND v.is_pinned = FALSE
-           AND v.version_num <> s.latest_version_num
-           AND (COALESCE(v.notes, '') IN ('manual', 'pre-restore')) = $3
-           AND (SELECT COUNT(*) FROM save_versions w
-                 WHERE w.save_id = v.save_id
-                   AND w.sha256 <> ''
-                   AND w.deleted_at IS NULL
-                   AND (COALESCE(w.notes, '') IN ('manual', 'pre-restore')) = $3
-                   AND w.version_num > v.version_num) >= $2
-        "#,
-    )
-    .bind(user_id)
-    .bind(cap)
-    .bind(manual)
-    .fetch_one(&state.pool)
-    .await?;
-    Ok(n.max(0))
+    count_version_cap_change(state, user_id, None, CapChange::Account { cap, manual }).await
 }
 
-/// Enforce the user's own "max versions per save" caps (`profiles.max_versions`
-/// for the automatic ones, `profiles.max_manual_versions` for the ones asked for by
-/// hand; NULL means no limit). Unlike the quota purge this is user-opt-in and
-/// unconditional: for every save, the oldest committed live versions beyond
-/// the newest `cap` are deleted, never the head and never pinned ones. Handles
-/// both content-addressed versions (blob release, like [`purge_one`]) and
-/// legacy whole-archive ones (R2 object drop, like the manual delete route).
-/// Returns how many versions were deleted.
+/// Enforce the caps (see [`VICTIMS`]) on every save of the account, or only on
+/// `save_id`. Unlike the quota purge this is unconditional: the oldest
+/// committed versions beyond each cap go. Handles both content-addressed
+/// versions (blob release, like [`purge_one`]) and legacy whole-archive ones
+/// (R2 object drop, like the manual delete route). Returns how many were
+/// deleted.
 ///
 /// The two classes are counted separately, and that is the whole point. With a
 /// single cap, a game autosaving every minute fills the entire history in one
 /// session and takes out the copy somebody deliberately made before a boss.
-/// Counted apart, an automatic burst can only displace other automatic ones. Which
-/// class a version belongs to is what `notes` says; null means automatic, which is
-/// what every row from before this carries (see [`VersionOrigin`]).
-pub async fn prune_version_caps(state: &CloudState, user_id: Uuid) -> Result<usize, CloudError> {
-    let caps: Option<(Option<i32>, Option<i32>)> =
-        sqlx::query_as("SELECT max_versions, max_manual_versions FROM profiles WHERE user_id = $1")
-            .bind(user_id)
-            .fetch_optional(&state.pool)
-            .await?;
-    let Some((auto_cap, manual_cap)) = caps else {
-        return Ok(0);
-    };
-    if auto_cap.is_none() && manual_cap.is_none() {
-        return Ok(0);
-    }
-    // An unset cap means no limit. It translates to an unreachable number rather
-    // than a separate branch, so the query stays a single one.
-    let auto_cap = auto_cap.map_or(i64::MAX, |c| i64::from(c).max(1));
-    let manual_cap = manual_cap.map_or(i64::MAX, |c| i64::from(c).max(1));
-
-    // Victims: live committed versions with `cap`-or-more newer live committed
-    // siblings **de su misma clase** (i.e. outside the newest-`cap` window),
-    // excluding pinned rows and the head. The head is always inside the window
-    // since cap >= 1, but the explicit guard keeps that invariant even if a
-    // stale `latest_version_num` points elsewhere.
-    let victims: Vec<(String, i64, bool, String)> = sqlx::query_as(
-        r#"
-        SELECT v.save_id, v.version_num, v.content_addressed, v.r2_key
-          FROM save_versions v
-          JOIN saves s ON s.id = v.save_id
-         WHERE s.user_id = $1
-           AND v.sha256 <> ''
-           AND v.deleted_at IS NULL
-           AND v.is_pinned = FALSE
-           AND v.version_num <> s.latest_version_num
-           AND (SELECT COUNT(*) FROM save_versions w
-                 WHERE w.save_id = v.save_id
-                   AND w.sha256 <> ''
-                   AND w.deleted_at IS NULL
-                   AND (COALESCE(w.notes, '') IN ('manual', 'pre-restore'))
-                     = (COALESCE(v.notes, '') IN ('manual', 'pre-restore'))
-                   AND w.version_num > v.version_num)
-               >= (CASE WHEN COALESCE(v.notes, '') IN ('manual', 'pre-restore')
-                        THEN $3 ELSE $2 END)
-      ORDER BY v.save_id, v.version_num ASC
-        "#,
-    )
-    .bind(user_id)
-    .bind(auto_cap)
-    .bind(manual_cap)
-    .fetch_all(&state.pool)
-    .await?;
+/// Which class a version belongs to is what `notes` says; null means automatic,
+/// which is what every row from before this carries (see [`VersionOrigin`]).
+pub async fn prune_version_caps(
+    state: &CloudState,
+    user_id: Uuid,
+    save_id: Option<&str>,
+) -> Result<usize, CloudError> {
+    let victims = victims(state, user_id, save_id, None).await?;
 
     let mut deleted = 0usize;
-    for (save_id, version, content_addressed, r2_key) in victims {
+    for (save_id, version, content_addressed, r2_key, _) in victims {
         if content_addressed {
             purge_one(state, user_id, &save_id, version).await?;
         } else {
@@ -564,9 +577,7 @@ pub async fn prune_version_caps(state: &CloudState, user_id: Uuid) -> Result<usi
         tracing::info!(
             user_id = %user_id,
             deleted,
-            auto_cap,
-            manual_cap,
-            "version cap: pruned versions over the per-class caps"
+            "version cap: pruned versions over the caps"
         );
     }
     Ok(deleted)

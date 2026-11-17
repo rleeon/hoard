@@ -277,12 +277,19 @@ enum SnapshotCommand {
     /// before a restore) have their own budget, unlimited by default: `--manual`.
     /// That way a game autosaving every minute cannot fill the history and take
     /// out the copy you made before the boss.
+    ///
+    /// With `--save`, one save's own cap instead (Hoard One). Saves added from
+    /// now on start at 10 automatic versions; the account's cap applies too and
+    /// the stricter one wins.
     MaxVersions {
         /// New cap (1 to 10000), or `off` to remove the cap
         value: Option<String>,
         /// Act on the budget for the copies you asked for, not the automatic ones
         #[arg(long)]
         manual: bool,
+        /// Act on this save's own cap (its id, as `hoard list` shows it)
+        #[arg(long, conflicts_with = "manual")]
+        save: Option<String>,
         /// Skip the confirmation when the new cap would delete versions
         #[arg(long)]
         yes: bool,
@@ -573,7 +580,15 @@ async fn snapshots_dispatch(cmd: SnapshotCommand) -> Result<()> {
             println!("undeleted v{} of save {}", version, save_id);
             Ok(())
         }
-        SnapshotCommand::MaxVersions { value, manual, yes } => {
+        SnapshotCommand::MaxVersions {
+            value,
+            save: Some(save_id),
+            yes,
+            ..
+        } => save_max_versions(&client, &save_id, value.as_deref(), yes).await,
+        SnapshotCommand::MaxVersions {
+            value, manual, yes, ..
+        } => {
             let kind = if manual { "manual" } else { "automatic" };
             match value.as_deref() {
                 None => match client.get_max_versions(manual).await? {
@@ -641,6 +656,70 @@ struct SnapshotRow {
     /// no insight to say, and never `0`, which would claim nothing changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     changed_files: Option<u32>,
+}
+
+/// `hoard snapshots max-versions --save <id> [N|off]`: one save's own cap on
+/// automatic versions.
+async fn save_max_versions(
+    client: &api::ApiClient,
+    save_id: &str,
+    value: Option<&str>,
+    yes: bool,
+) -> Result<()> {
+    let Some(current) = client.save_version_cap(save_id).await? else {
+        anyhow::bail!("this server has no caps per save");
+    };
+    let account = current
+        .account_max_versions
+        .map(|n| format!(" (account cap: {n}, the stricter applies)"))
+        .unwrap_or_default();
+    match value {
+        None => match (current.max_versions, current.chosen) {
+            (Some(n), false) => {
+                println!("max automatic versions for this save: {n}, the default{account}")
+            }
+            (Some(n), true) => println!("max automatic versions for this save: {n}{account}"),
+            (None, _) => println!("max automatic versions for this save: unlimited{account}"),
+        },
+        Some("off") => {
+            client.set_save_version_cap(save_id, None, false).await?;
+            println!("max automatic versions for this save: unlimited{account}");
+        }
+        Some(raw) => {
+            let n: i64 = raw
+                .parse()
+                .map_err(|_| anyhow::anyhow!("expected a number or `off`, got {raw:?}"))?;
+            let would_prune = client
+                .set_save_version_cap(save_id, Some(n), true)
+                .await?
+                .pruned;
+            if would_prune > 0 && !yes {
+                use std::io::Write;
+                print!(
+                    "a cap of {n} will delete this save's {would_prune} oldest automatic version(s); continue? [y/N] "
+                );
+                std::io::stdout().flush()?;
+                let mut buf = String::new();
+                std::io::stdin().read_line(&mut buf)?;
+                if !matches!(buf.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                    println!("aborted");
+                    return Ok(());
+                }
+            }
+            let pruned = client
+                .set_save_version_cap(save_id, Some(n), false)
+                .await?
+                .pruned;
+            if pruned > 0 {
+                println!(
+                    "max automatic versions for this save: {n} ({pruned} old versions pruned)"
+                );
+            } else {
+                println!("max automatic versions for this save: {n}");
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn list_snapshots(

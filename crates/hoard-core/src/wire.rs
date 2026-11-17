@@ -108,6 +108,11 @@ pub struct Health {
     /// which should not be sent heartbeats.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub devices: bool,
+    /// Each save carries a cap of its own on automatic versions
+    /// (`/v1/cloud/saves/{id}/max-versions`), and one made by an app that
+    /// shows it starts at 10. Cloud only; absent, the app hides the control.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub save_version_cap: bool,
 }
 
 // ---- GET /v1/auth/whoami and PUT /v1/me/max-versions

@@ -120,9 +120,17 @@ async fn a_deleted_save_does_not_diverge_from_its_own_replacement() {
     // Nothing in the cloud carries this id, nor this (game, label): the row
     // below is the empty one minted to answer the push.
     let client_save_id = Uuid::new_v4().to_string();
-    let row = resolve_save_row(&mut conn, &client_save_id, user, "fallout-4", &None, false)
-        .await
-        .unwrap();
+    let row = resolve_save_row(
+        &mut conn,
+        &client_save_id,
+        user,
+        "fallout-4",
+        &None,
+        false,
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(row.1, 0, "a freshly minted row starts at head 0");
 
     assert!(
@@ -150,6 +158,7 @@ async fn a_pending_attempt_is_not_history() {
         "alabaster-dawn",
         &None,
         false,
+        None,
     )
     .await
     .unwrap();
@@ -187,6 +196,7 @@ async fn history_under_a_stale_head_still_diverges() {
         "factorio",
         &None,
         false,
+        None,
     )
     .await
     .unwrap();
@@ -223,6 +233,7 @@ async fn a_real_head_never_takes_the_escape_hatch() {
         "stellaris",
         &None,
         false,
+        None,
     )
     .await
     .unwrap();
@@ -322,6 +333,7 @@ async fn a_manifest_holding_the_whole_head_may_fast_forward() {
         "sandfall",
         &None,
         false,
+        None,
     )
     .await
     .unwrap();
@@ -366,6 +378,7 @@ async fn a_manifest_missing_part_of_the_head_is_still_refused() {
         "victoria-3",
         &None,
         false,
+        None,
     )
     .await
     .unwrap();
@@ -411,6 +424,7 @@ async fn a_head_without_a_manifest_grants_nothing() {
         "peak",
         &None,
         false,
+        None,
     )
     .await
     .unwrap();
@@ -449,6 +463,7 @@ async fn a_manifest_equal_to_the_head_is_not_a_fast_forward() {
         "openttd",
         &None,
         false,
+        None,
     )
     .await
     .unwrap();

@@ -339,6 +339,8 @@ pub fn run() {
             commands::history::get_max_versions,
             commands::history::preview_max_versions,
             commands::history::set_max_versions,
+            commands::history::get_save_version_cap,
+            commands::history::set_save_version_cap,
             commands::history::restore_snapshot,
             commands::history::export_snapshot,
             commands::history::default_export_folder,

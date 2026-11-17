@@ -924,7 +924,7 @@ async fn pruning_to_the_version_cap_keeps_the_books_straight() {
         .await
         .unwrap();
 
-    let pruned = hoard_server::cloud::purge::prune_version_caps(&state, user)
+    let pruned = hoard_server::cloud::purge::prune_version_caps(&state, user, None)
         .await
         .expect("prune");
     assert_eq!(pruned, 2);
@@ -1830,6 +1830,7 @@ async fn init(
             .collect(),
         patch_from: Vec::new(),
         conditional_put: conditional,
+        initial_version_cap: None,
     };
     let resp = match hoard_server::cloud::routes::saves::cas_init(
         axum::extract::State(state.clone()),
@@ -2330,5 +2331,282 @@ async fn an_upload_behind_the_catalog_gc_catalogues_the_file_again() {
 
     assert_eq!(upload.await.expect("join"), 200);
     assert_eq!(manifest_of(&pool, &a, 2).await, ["f1.sav", "f2.sav"]);
+    cleanup(&pool, &[user]).await;
+}
+
+// ---- level 11: a cap per save (0076)
+
+/// A content-addressed version per number, each with its own file.
+async fn versions(pool: &PgPool, user: Uuid, save_id: &str, nums: std::ops::RangeInclusive<i64>) {
+    for n in nums {
+        add_version(pool, user, save_id, n, &[(1000 + n as u16, 10)], true).await;
+    }
+}
+
+async fn live_versions(pool: &PgPool, save_id: &str) -> Vec<i64> {
+    sqlx::query_scalar(
+        "SELECT version_num FROM save_versions
+          WHERE save_id = $1 AND sha256 <> '' AND deleted_at IS NULL ORDER BY 1",
+    )
+    .bind(save_id)
+    .fetch_all(pool)
+    .await
+    .expect("versions")
+}
+
+async fn save_cap(pool: &PgPool, save_id: &str) -> (Option<i32>, bool) {
+    sqlx::query_as("SELECT max_versions, max_versions_set_at IS NOT NULL FROM saves WHERE id = $1")
+        .bind(save_id)
+        .fetch_one(pool)
+        .await
+        .expect("cap")
+}
+
+/// What `cas_commit` leaves behind, without the bucket: the pending version
+/// committed and the head on it.
+async fn settle(pool: &PgPool, save_id: &str, head: i64) {
+    sqlx::query("UPDATE save_versions SET sha256 = 'digest' WHERE save_id = $1 AND sha256 = ''")
+        .bind(save_id)
+        .execute(pool)
+        .await
+        .expect("settle");
+    sqlx::query("UPDATE saves SET latest_version_num = $2 WHERE id = $1")
+        .bind(save_id)
+        .bind(head)
+        .execute(pool)
+        .await
+        .expect("head");
+}
+
+/// The body of an app that picks the cap a new save starts with.
+fn new_app(mut body: serde_json::Value) -> serde_json::Value {
+    body["initial_version_cap"] = 10.into();
+    body
+}
+
+/// A server with `cloud.save_version_cap_default` on.
+async fn capping_state(pool: PgPool) -> CloudState {
+    let mut state = state_for(pool).await;
+    state
+        .config
+        .cloud
+        .as_mut()
+        .expect("cloud section")
+        .save_version_cap_default = true;
+    state
+}
+
+async fn set_save_cap(
+    state: &CloudState,
+    user: Uuid,
+    save_id: &str,
+    cap: Option<i64>,
+    dry_run: bool,
+) -> usize {
+    let body =
+        serde_json::from_value(serde_json::json!({ "max_versions": cap, "dry_run": dry_run }))
+            .expect("body");
+    hoard_server::cloud::routes::saves::set_save_max_versions(
+        axum::extract::State(state.clone()),
+        axum::Extension(ctx(user)),
+        axum::extract::Path(save_id.to_string()),
+        axum::Json(body),
+    )
+    .await
+    .expect("set cap")
+    .0
+    .pruned
+}
+
+async fn prune_save(state: &CloudState, user: Uuid, save_id: &str) -> usize {
+    hoard_server::cloud::purge::prune_version_caps(state, user, Some(save_id))
+        .await
+        .expect("prune")
+}
+
+/// The one this has to get right: a save from before 0076 with more than ten
+/// versions, pushed to by an app that shows caps, keeps every version.
+#[tokio::test]
+async fn a_save_from_before_keeps_every_version_after_a_new_upload() {
+    let Some(pool) = pool().await else { return };
+    let state = capping_state(pool.clone()).await;
+    let user = new_user(&pool).await;
+    let a = new_save(&pool, user, "game-a").await;
+    versions(&pool, user, &a, 1..=15).await;
+
+    let body = new_app(cas_init_body(&a, "game-a", 15, &[1, 2]));
+    assert_eq!(cas_init(&state, user, body).await, 200);
+    settle(&pool, &a, 16).await;
+    assert_eq!(prune_save(&state, user, &a).await, 0);
+
+    assert_eq!(live_versions(&pool, &a).await, (1..=16).collect::<Vec<_>>());
+    assert_eq!(
+        save_cap(&pool, &a).await,
+        (None, false),
+        "an old row gets no cap"
+    );
+    cleanup(&pool, &[user]).await;
+}
+
+/// New saves start at the app's ten, and a save from an app that sends none
+/// starts with no cap. The cap counts automatic versions: manual and pinned
+/// ones stay, the head too.
+#[tokio::test]
+async fn a_save_an_app_that_shows_the_cap_creates_starts_at_ten() {
+    let Some(pool) = pool().await else { return };
+    let state = capping_state(pool.clone()).await;
+    let user = new_user(&pool).await;
+    let new_id = Uuid::new_v4().to_string();
+    let old_id = Uuid::new_v4().to_string();
+    assert_eq!(
+        cas_init(
+            &state,
+            user,
+            new_app(cas_init_body(&new_id, "game-new", 0, &[1]))
+        )
+        .await,
+        200
+    );
+    assert_eq!(
+        cas_init(&state, user, cas_init_body(&old_id, "game-old", 0, &[1])).await,
+        200
+    );
+    assert_eq!(save_cap(&pool, &new_id).await, (Some(10), false));
+    assert_eq!(save_cap(&pool, &old_id).await, (None, false), "older app");
+
+    for id in [&new_id, &old_id] {
+        sqlx::query("DELETE FROM save_versions WHERE save_id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        versions(&pool, user, id, 1..=14).await;
+    }
+    sqlx::query("UPDATE save_versions SET notes = 'manual' WHERE save_id = $1 AND version_num = 2")
+        .bind(&new_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE save_versions SET is_pinned = TRUE WHERE save_id = $1 AND version_num = 1")
+        .bind(&new_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // 14 versions: 1 pinned, 2 manual, 12 automatic of which 10 stay.
+    assert_eq!(prune_save(&state, user, &new_id).await, 2);
+    assert_eq!(
+        live_versions(&pool, &new_id).await,
+        [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    );
+    assert_eq!(prune_save(&state, user, &old_id).await, 0);
+    assert_eq!(live_versions(&pool, &old_id).await.len(), 14);
+    assert!(audit(&pool, &[user]).await.is_clean());
+    cleanup(&pool, &[user]).await;
+}
+
+/// Lifting the cap is a choice the save remembers, and it deletes nothing,
+/// then or later.
+#[tokio::test]
+async fn a_lifted_save_cap_stays_lifted() {
+    let Some(pool) = pool().await else { return };
+    let state = capping_state(pool.clone()).await;
+    let user = new_user(&pool).await;
+    let id = Uuid::new_v4().to_string();
+    cas_init(&state, user, new_app(cas_init_body(&id, "game-a", 0, &[1]))).await;
+    sqlx::query("DELETE FROM save_versions WHERE save_id = $1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    versions(&pool, user, &id, 1..=10).await;
+
+    assert_eq!(set_save_cap(&state, user, &id, None, true).await, 0);
+    assert_eq!(set_save_cap(&state, user, &id, None, false).await, 0);
+    assert_eq!(
+        save_cap(&pool, &id).await,
+        (None, true),
+        "lifted, not never set"
+    );
+    versions(&pool, user, &id, 11..=13).await;
+    assert_eq!(prune_save(&state, user, &id).await, 0);
+    assert_eq!(live_versions(&pool, &id).await.len(), 13);
+
+    // Choosing one prunes at once, after the same count the dialog shows.
+    assert_eq!(set_save_cap(&state, user, &id, Some(4), true).await, 9);
+    assert_eq!(live_versions(&pool, &id).await.len(), 13, "a dry run");
+    assert_eq!(set_save_cap(&state, user, &id, Some(4), false).await, 9);
+    assert_eq!(live_versions(&pool, &id).await, [10, 11, 12, 13]);
+    assert_eq!(save_cap(&pool, &id).await, (Some(4), true));
+    assert!(audit(&pool, &[user]).await.is_clean());
+    cleanup(&pool, &[user]).await;
+}
+
+/// Both caps are limits and the stricter applies, so lifting the account's
+/// never deletes anything, and the save's own keeps holding.
+#[tokio::test]
+async fn the_stricter_of_the_two_caps_applies() {
+    let Some(pool) = pool().await else { return };
+    let state = state_for(pool.clone()).await;
+    let user = new_user(&pool).await;
+    let capped = new_save(&pool, user, "game-a").await;
+    let legacy = new_save(&pool, user, "game-b").await;
+    sqlx::query("UPDATE saves SET max_versions = 10 WHERE id = $1")
+        .bind(&capped)
+        .execute(&pool)
+        .await
+        .unwrap();
+    versions(&pool, user, &capped, 1..=8).await;
+    versions(&pool, user, &legacy, 1..=8).await;
+
+    let account =
+        |cap| hoard_server::cloud::purge::count_version_cap_excess(&state, user, cap, false);
+    assert_eq!(account(5).await.unwrap(), 6, "three in each save");
+    sqlx::query("UPDATE profiles SET max_versions = 5 WHERE user_id = $1")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        hoard_server::cloud::purge::prune_version_caps(&state, user, None)
+            .await
+            .unwrap(),
+        6
+    );
+
+    sqlx::query("UPDATE profiles SET max_versions = NULL WHERE user_id = $1")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    versions(&pool, user, &capped, 9..=14).await;
+    versions(&pool, user, &legacy, 9..=14).await;
+    assert_eq!(prune_save(&state, user, &legacy).await, 0, "no cap left");
+    assert_eq!(prune_save(&state, user, &capped).await, 1, "its own ten");
+    assert_eq!(live_versions(&pool, &capped).await.len(), 10);
+    assert_eq!(live_versions(&pool, &legacy).await.len(), 11);
+    cleanup(&pool, &[user]).await;
+}
+
+/// A deploy changes nothing until `cloud.save_version_cap_default` is on: the
+/// cap the app asks for is not stored, and neither is one out of range.
+#[tokio::test]
+async fn the_app_s_cap_waits_for_the_switch() {
+    let Some(pool) = pool().await else { return };
+    let user = new_user(&pool).await;
+    let off = Uuid::new_v4().to_string();
+    let state = state_for(pool.clone()).await;
+    let body = new_app(cas_init_body(&off, "game-a", 0, &[1]));
+    assert_eq!(cas_init(&state, user, body).await, 200);
+    assert_eq!(save_cap(&pool, &off).await, (None, false));
+
+    let state = capping_state(pool.clone()).await;
+    for (n, cap) in [(0, 0), (1, 10_001), (2, -3)] {
+        let id = Uuid::new_v4().to_string();
+        let mut body = cas_init_body(&id, &format!("game-b{n}"), 0, &[1]);
+        body["initial_version_cap"] = cap.into();
+        assert_eq!(cas_init(&state, user, body).await, 200);
+        assert_eq!(save_cap(&pool, &id).await, (None, false), "{cap}");
+    }
     cleanup(&pool, &[user]).await;
 }

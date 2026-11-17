@@ -1463,6 +1463,31 @@ export function setMaxVersions(
   return invoke<void>("set_max_versions", { maxVersions, manual });
 }
 
+/** One save's own cap on automatic versions (Hoard One). The account's applies
+ *  too and the stricter one wins. */
+export interface SaveVersionCap {
+  max_versions: number | null;
+  /** The user chose it; false for the 10 a new save starts with. */
+  chosen: boolean;
+  account_max_versions: number | null;
+  pruned: number;
+}
+
+/** `null` when the server has no caps per save: hide the control. */
+export function getSaveVersionCap(saveId: string): Promise<SaveVersionCap | null> {
+  return invoke<SaveVersionCap | null>("get_save_version_cap", { saveId });
+}
+
+/** Set (or lift, with `null`) one save's cap. With `dryRun` nothing is written
+ *  and `pruned` is how many versions it would delete. */
+export function setSaveVersionCap(
+  saveId: string,
+  maxVersions: number | null,
+  dryRun: boolean,
+): Promise<SaveVersionCap> {
+  return invoke<SaveVersionCap>("set_save_version_cap", { saveId, maxVersions, dryRun });
+}
+
 /** What restoring this version will do to the folder, before confirming it.
  *  Downloads nothing: crosses the version's manifest with what's on disk.
  *
