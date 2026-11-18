@@ -583,6 +583,19 @@ mod tests {
         assert_eq!(p.display_name, "Farm");
     }
 
+    /// A file-type mark is new in the version that ticks it, and has no
+    /// extension: both would make it lead.
+    #[test]
+    fn a_shared_mark_never_names_the_version() {
+        let files = vec![
+            f("slot1.sav", 100, 10, false),
+            f(".hoard-shared/ini", 0, 20, true),
+        ];
+        let p = pick_protagonist(&files, &[]).expect("slot1 leads");
+        assert_eq!(p.relative_path, "slot1.sav");
+        assert_eq!(count_entries(&files, &[]), 1);
+    }
+
     #[test]
     fn config_and_junk_never_lead() {
         // The .ini is newer than the save, and it is exactly the file we must

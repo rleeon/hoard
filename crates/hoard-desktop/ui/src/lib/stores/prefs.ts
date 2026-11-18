@@ -48,6 +48,7 @@ export async function hydratePrefs(): Promise<void> {
       automatic_mode: false,
       automatic_scan_interval_secs: 300,
       automatic_backup_interval_secs: 3600,
+      auto_track_max_folder_mb: 3072,
       conflict_retention_days: 14,
       cloud_savings_mode: false,
       live_activity_visible: true,

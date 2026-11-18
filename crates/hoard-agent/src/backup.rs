@@ -732,6 +732,10 @@ pub struct SourceFilter {
     /// on disk rather than decide what to upload (the restore's reuse index, the
     /// history preview), where the game's own files do no harm.
     pub narrow_non_saves: bool,
+    /// A folder holding the whole game keeps only the files the game was seen to
+    /// write, plus what the catalogue names ([`crate::learned`]). Off where
+    /// `narrow_non_saves` is, and for the walk that seeds learn mode itself.
+    pub learn: bool,
 }
 
 impl SourceFilter {
@@ -741,6 +745,7 @@ impl SourceFilter {
             shields: crate::savefilter::shields_for_slug(slug),
             install_saves: crate::savefilter::install_save_patterns(slug),
             narrow_non_saves: true,
+            learn: true,
         }
     }
 
@@ -760,12 +765,26 @@ pub(crate) struct Narrowing<'a> {
     kind: Option<junkdirs::FolderKind>,
     by_pattern: bool,
     patterns: &'a [String],
+    shields: &'a [String],
+    /// The folder is in learn mode: what was learned or chosen, and what the
+    /// catalogue names, stays; nothing else does.
+    learned: Option<crate::learned::Folder>,
+    /// The user's ticks in the "File types" panel ([`crate::filerules`]).
+    rules: fileclass::FileRules,
 }
 
 impl<'a> Narrowing<'a> {
     pub(crate) fn of(root: &Path, filter: &'a SourceFilter) -> Self {
         let kind = if filter.narrow_non_saves {
             junkdirs::folder_kind(root)
+        } else {
+            None
+        };
+        let learned = if filter.narrow_non_saves && filter.learn {
+            // A walk during a session, or just after, learns first: the backup
+            // taken mid-session then carries what the game just wrote.
+            crate::learned::catch_up(root, &filter.shields);
+            crate::learned::folder_for(root)
         } else {
             None
         };
@@ -776,11 +795,56 @@ impl<'a> Narrowing<'a> {
             kind,
             Some(junkdirs::FolderKind::Install | junkdirs::FolderKind::Installer)
         ) && !filter.install_saves.is_empty();
+        // Every walk whose signature is compared with another narrows, so the
+        // rule rides with that flag: one walk seeing it and another not would
+        // flag the folder as changed forever.
+        let rules = if filter.narrow_non_saves {
+            crate::filerules::for_folder(root)
+        } else {
+            fileclass::FileRules::default()
+        };
         Self {
             kind,
             by_pattern,
             patterns: &filter.install_saves,
+            shields: &filter.shields,
+            learned,
+            rules,
         }
+    }
+
+    /// What the automatic rules alone keep, for the panel that shows them.
+    pub(crate) fn automatic(root: &Path, filter: &'a SourceFilter) -> Self {
+        Self {
+            rules: fileclass::FileRules::default(),
+            ..Self::of(root, filter)
+        }
+    }
+
+    /// Whether the file goes into a snapshot at all, before narrowing: what
+    /// the classifier backs up, or what the user ticked. A ticked type still
+    /// never brings back a telemetry folder.
+    pub(crate) fn backs_up(&self, rel: &str) -> bool {
+        match self.rules.verdict(rel) {
+            Some(v) => v,
+            None => fileclass::classify(rel, self.shields).is_backed_up(),
+        }
+    }
+
+    /// Why the automatic narrowing leaves a file out, `None` when it keeps it.
+    pub(crate) fn left_out_because(
+        &self,
+        rel: &str,
+        size: u64,
+    ) -> Option<crate::filerules::Reason> {
+        if self.keeps(rel, size) {
+            return None;
+        }
+        Some(match &self.learned {
+            Some(l) if l.removed.contains(rel) => crate::filerules::Reason::Removed,
+            Some(_) => crate::filerules::Reason::Learn,
+            None => crate::filerules::Reason::Game,
+        })
     }
 
     /// Whether the file at `rel` (relative to the root, `/`-separated), `size`
@@ -790,6 +854,23 @@ impl<'a> Narrowing<'a> {
     /// against a UE game whose saves were in `Saved/SaveGames`) or leave a
     /// sibling out (Inscryption's `SaveFile-Backup.gwsave`).
     pub(crate) fn keeps(&self, rel: &str, size: u64) -> bool {
+        // A file taken out by hand wins over everything, the catalogue and the
+        // user's own type rule too; the type rule wins over the rest.
+        if self
+            .learned
+            .as_ref()
+            .is_some_and(|l| l.removed.contains(rel))
+        {
+            return false;
+        }
+        if let Some(v) = self.rules.verdict(rel) {
+            return v;
+        }
+        if let Some(learned) = &self.learned {
+            return learned.keeps(rel)
+                || crate::savefilter::matches_install_pattern(rel, self.patterns)
+                || fileclass::matches_shield(rel, self.shields);
+        }
         match self.kind {
             None => true,
             Some(kind) => {
@@ -802,7 +883,7 @@ impl<'a> Narrowing<'a> {
     /// Whether the folder at `rel` can be skipped without reading it. Only a
     /// prefix's own system folders: `drive_c/windows` is thousands of files that
     /// could only ever be left out.
-    fn prunes(&self, rel: &str) -> bool {
+    pub(crate) fn prunes(&self, rel: &str) -> bool {
         self.kind == Some(junkdirs::FolderKind::WinePrefix) && junkdirs::is_prefix_system_dir(rel)
     }
 }
@@ -829,7 +910,6 @@ fn note_narrowed(root: &Path, kind: junkdirs::FolderKind, by_pattern: bool, skip
 }
 
 pub fn walk_source(root: &Path, filter: &SourceFilter) -> Result<Vec<UploadFile>> {
-    let shields: &[String] = &filter.shields;
     // A single-file save: the `local_path` IS the file. One `UploadFile` comes out
     // with its base name as the relative path, so the snapshot has exactly the
     // same shape as one from a folder with one file in it, and everything
@@ -855,7 +935,20 @@ pub fn walk_source(root: &Path, filter: &SourceFilter) -> Result<Vec<UploadFile>
         }]);
     }
 
-    let narrowing = Narrowing::of(root, filter);
+    walk_narrowed(
+        root,
+        Narrowing::of(root, filter),
+        crate::filerules::mark_source,
+    )
+}
+
+/// [`walk_source`] past the single-file case, with the narrowing and the marks'
+/// source in hand so a test can run it without the state folder.
+fn walk_narrowed(
+    root: &Path,
+    narrowing: Narrowing<'_>,
+    mark_source: impl FnOnce() -> Option<PathBuf>,
+) -> Result<Vec<UploadFile>> {
     let mut narrowed = 0usize;
 
     let mut out = Vec::new();
@@ -890,7 +983,13 @@ pub fn walk_source(root: &Path, filter: &SourceFilter) -> Result<Vec<UploadFile>
             };
             if ft.is_dir() {
                 if let Ok(rel) = path.strip_prefix(root) {
-                    if narrowing.prunes(&rel.to_string_lossy().replace('\\', "/")) {
+                    let rel = rel.to_string_lossy().replace('\\', "/");
+                    // Marks an older app restored to disk: they are the version's,
+                    // not the folder's.
+                    if rel.eq_ignore_ascii_case(fileclass::SHARED_MARK_DIR) {
+                        continue;
+                    }
+                    if narrowing.prunes(&rel) {
                         narrowed += 1;
                         continue;
                     }
@@ -903,7 +1002,7 @@ pub fn walk_source(root: &Path, filter: &SourceFilter) -> Result<Vec<UploadFile>
                     .to_string_lossy()
                     .replace('\\', "/");
                 // What is not save data does not go into the snapshot.
-                if !fileclass::classify(&rel, shields).is_backed_up() {
+                if !narrowing.backs_up(&rel) {
                     tracing::debug!(path = %rel, "skipping non-save file");
                     continue;
                 }
@@ -935,6 +1034,22 @@ pub fn walk_source(root: &Path, filter: &SourceFilter) -> Result<Vec<UploadFile>
     }
     if let (Some(k), true) = (narrowing.kind, narrowed > 0) {
         note_narrowed(root, k, narrowing.by_pattern, narrowed);
+    }
+    // One empty mark per ticked type tells the other machines this one shares
+    // it (`RestoreGate::allows`). Never into an empty walk: a version of marks
+    // alone would stand in for an empty folder, which is never uploaded.
+    if !out.is_empty() && !narrowing.rules.include.is_empty() {
+        if let Some(mark) = mark_source() {
+            for t in &narrowing.rules.include {
+                out.push(UploadFile {
+                    relative_path: fileclass::shared_mark(t),
+                    absolute_path: mark.clone(),
+                    size_bytes: 0,
+                    // Fixed, so the cheap signature does not move with the file.
+                    modified: None,
+                });
+            }
+        }
     }
     out.sort_by(|a, b| a.relative_path.cmp(&b.relative_path));
     Ok(out)
@@ -4068,5 +4183,56 @@ mod compress_upload_tests {
             worth_compressing("no_extension_at_all", 1024 * 1024),
             "a file with no extension is worth trying"
         );
+    }
+
+    /// A ticked type comes in, with its mark; an unticked one goes, saves
+    /// included; a telemetry folder stays out whatever is ticked.
+    #[test]
+    fn the_type_rule_reaches_the_walk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::write(root.join("slot1.sav"), b"save").unwrap();
+        std::fs::write(root.join("old.bak"), b"bak").unwrap();
+        std::fs::write(root.join("crash.dmp"), b"dump").unwrap();
+        std::fs::write(root.join("graphics.ini"), b"res").unwrap();
+        std::fs::create_dir_all(root.join("Unity/x/Analytics")).unwrap();
+        std::fs::write(root.join("Unity/x/Analytics/q.dmp"), b"q").unwrap();
+        // Marks an older app restored to disk are not the folder's.
+        std::fs::create_dir_all(root.join(".hoard-shared")).unwrap();
+        std::fs::write(root.join(".hoard-shared/ini"), b"").unwrap();
+
+        let filter = SourceFilter::default();
+        let mut narrowing = Narrowing::of(root, &filter);
+        narrowing.rules = fileclass::FileRules {
+            include: ["dmp".to_string()].into_iter().collect(),
+            exclude: ["bak".to_string()].into_iter().collect(),
+        };
+        let elsewhere = tempfile::tempdir().unwrap();
+        let mark = elsewhere.path().join("mark");
+        std::fs::write(&mark, b"").unwrap();
+        let files = walk_narrowed(root, narrowing, || Some(mark.clone())).unwrap();
+        let rels: Vec<&str> = files.iter().map(|f| f.relative_path.as_str()).collect();
+        assert_eq!(
+            rels,
+            vec![
+                ".hoard-shared/dmp",
+                "crash.dmp",
+                "graphics.ini",
+                "slot1.sav"
+            ]
+        );
+        assert_eq!((files[0].size_bytes, files[0].modified), (0, None));
+    }
+
+    /// An empty folder stays empty: marks alone never make a version.
+    #[test]
+    fn marks_never_fill_an_empty_walk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let filter = SourceFilter::default();
+        let mut narrowing = Narrowing::of(tmp.path(), &filter);
+        narrowing.rules.include.insert("ini".to_string());
+        assert!(walk_narrowed(tmp.path(), narrowing, || None)
+            .unwrap()
+            .is_empty());
     }
 }

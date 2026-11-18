@@ -211,6 +211,17 @@ const NON_GAME_PROCESS: &[&str] = &[
     "googledrive",
     // El propio Hoard.
     "hoard",
+    // The helper processes of embedded web engines: Hoard's own window on Linux
+    // runs on WebKit, and a Faugus user's Dawnwalker was named "WebKitWebProces"
+    // after one (03-11-2026; Linux cuts process names to 15 characters, hence the
+    // short forms). Never "webkit" alone: Super Web Kittens is a game.
+    "webkitwebproc",
+    "webkitnetworkpr",
+    "webkitgpuproc",
+    "msedgewebview",
+    "qtwebengineproc",
+    "crashpad_handle",
+    "cefsharp.browse",
 ];
 
 /// Processes that are never a game but whose name is too short for a substring

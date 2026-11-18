@@ -6,8 +6,10 @@
 //! consumed by `detection.rs` and the integration tests). This module
 //! wraps it and adds two Linux-only sources:
 //!
-//! - **Lutris**: per-runner prefixes under
+//! - **Lutris**: the prefix each game's config names (`games/*.yml`), and the
+//!   per-runner prefixes under
 //!   `~/.local/share/lutris/runners/wine/<runner>/prefixes/<game>/drive_c/`.
+//! - **Faugus Launcher**: the prefix of every game in its `games.json`.
 //! - **Bottles**: each bottle is itself a prefix root with `drive_c/`
 //!   directly inside, both for the native install
 //!   (`~/.local/share/bottles/bottles/<bottle>/`) and the Flatpak install
@@ -32,6 +34,7 @@ pub enum PrefixKind {
     Proton,
     Lutris,
     Bottles,
+    Faugus,
     /// A plain Wine prefix not managed by any of the launchers above:
     /// `$WINEPREFIX`, the default `~/.wine*`, PlayOnLinux, or any prefix a
     /// `.desktop` launcher references. Not tied to a single game: the whole
@@ -52,6 +55,19 @@ pub struct WinePrefix {
     /// to slugify and cross-reference against the Ludusavi catalog.
     pub identifier: String,
     pub prefix_root: PathBuf,
+    /// The one game in the prefix, as the launcher that made it describes it.
+    /// `None` when nothing but the folder is known.
+    pub game: Option<LauncherGame>,
+}
+
+/// What a launcher's own config says about the game in a prefix. Any of the
+/// three can name it in the catalogue; detection tries them in this order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LauncherGame {
+    /// Lutris' slug for the game, which the catalogue indexes (`id.lutris`).
+    pub lutris_slug: Option<String>,
+    pub title: Option<String>,
+    pub exe: Option<PathBuf>,
 }
 
 /// Enumerate every Wine-style prefix this host has.
@@ -78,6 +94,7 @@ fn list_wine_prefixes_mode(os: Os, deep: bool) -> Vec<WinePrefix> {
             kind: PrefixKind::Proton,
             identifier: p.app_id.to_string(),
             prefix_root: p.prefix_root,
+            game: None,
         });
     }
 
@@ -86,6 +103,7 @@ fn list_wine_prefixes_mode(os: Os, deep: bool) -> Vec<WinePrefix> {
     // foreign OS).
     if matches!(os, Os::Linux) {
         out.extend(discover_lutris_prefixes());
+        out.extend(discover_faugus_prefixes());
         out.extend(discover_bottles_prefixes());
         // Generic prefixes come last and are deduplicated against everything
         // already found, so a prefix Steam/Lutris/Bottles already own isn't
@@ -167,6 +185,7 @@ fn discover_generic_prefixes() -> Vec<WinePrefix> {
             kind: PrefixKind::Generic,
             identifier,
             prefix_root: root,
+            game: None,
         });
     }
     out
@@ -268,6 +287,7 @@ fn discover_deep_prefixes() -> Vec<WinePrefix> {
                 kind: PrefixKind::Generic,
                 identifier,
                 prefix_root: root,
+                game: None,
             });
         }
     }
@@ -351,32 +371,64 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-/// Walk `~/.local/share/lutris/runners/wine/<runner>/prefixes/<game>/`.
+/// Lutris' prefixes: first the one each game's config names, then the ones under
+/// the runners' own `prefixes/` folder.
 ///
-/// Each runner directory (e.g. `lutris-fshack-7.2-x86_64`) carries its own
-/// `prefixes/` subtree. A prefix is only reported when its `drive_c/`
-/// exists, mirroring `list_proton_prefixes`'s "skip prefixes Steam left
-/// half-created" check.
+/// The configs are what count. Lutris installs a game into `~/Games/<slug>` by
+/// default and the prefix goes wherever the installer put it, so the runners'
+/// folder, which is all this used to read, held almost none of them, and a
+/// Lutris game Steam did not also know was never looked for (a user's report,
+/// 03-11-2026). A prefix is only reported when its `drive_c/` exists.
 fn discover_lutris_prefixes() -> Vec<WinePrefix> {
     let Some(home) = home() else {
         return Vec::new();
     };
-    let runners_root = home.join(".local/share/lutris/runners/wine");
-    let runner_entries = match std::fs::read_dir(&runners_root) {
-        Ok(e) => e,
-        Err(_) => return Vec::new(),
-    };
-
     let mut out: Vec<WinePrefix> = Vec::new();
+    let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+
+    for dir in [
+        home.join(".local/share/lutris/games"),
+        home.join(".config/lutris/games"),
+        home.join(".var/app/net.lutris.Lutris/data/lutris/games"),
+        home.join(".var/app/net.lutris.Lutris/config/lutris/games"),
+    ] {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_yml = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("yml"));
+            if !is_yml {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+            let Some(prefix) = lutris_prefix_from_config(&text, stem, &home) else {
+                continue;
+            };
+            if seen.insert(canonical(&prefix.prefix_root)) {
+                out.push(prefix);
+            }
+        }
+    }
+
+    let runners_root = home.join(".local/share/lutris/runners/wine");
+    let Ok(runner_entries) = std::fs::read_dir(&runners_root) else {
+        return out;
+    };
     for runner in runner_entries.flatten() {
         let prefixes_dir = runner.path().join("prefixes");
-        let prefix_entries = match std::fs::read_dir(&prefixes_dir) {
-            Ok(e) => e,
-            Err(_) => continue,
+        let Ok(prefix_entries) = std::fs::read_dir(&prefixes_dir) else {
+            continue;
         };
         for prefix in prefix_entries.flatten() {
             let prefix_path = prefix.path();
-            if !prefix_path.join("drive_c").is_dir() {
+            if !prefix_path.join("drive_c").is_dir() || !seen.insert(canonical(&prefix_path)) {
                 continue;
             }
             let Some(name) = prefix_path.file_name().and_then(|s| s.to_str()) else {
@@ -386,10 +438,139 @@ fn discover_lutris_prefixes() -> Vec<WinePrefix> {
                 kind: PrefixKind::Lutris,
                 identifier: name.to_string(),
                 prefix_root: prefix_path,
+                game: None,
             });
         }
     }
     out
+}
+
+/// One Lutris game config (`games/<slug>-<timestamp>.yml`): `game.prefix` is the
+/// prefix, `game.exe` the executable. The slug is `game_slug` when the file
+/// carries it and otherwise the file's name without the timestamp Lutris
+/// appends.
+fn lutris_prefix_from_config(text: &str, file_stem: &str, home: &Path) -> Option<WinePrefix> {
+    let config: serde_yaml::Value = serde_yaml::from_str(text).ok()?;
+    let game = config.get("game")?;
+    let prefix = expand_home(game.get("prefix")?.as_str()?, home)?;
+    let prefix_root = prefix_root_at(&prefix)?;
+    let text_of = |v: Option<&serde_yaml::Value>| {
+        v.and_then(serde_yaml::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    // The timestamp is ten digits; a short number is the game's own
+    // (`fallout-4`).
+    let slug = text_of(config.get("game_slug")).or_else(|| {
+        let trimmed = file_stem.trim_end_matches(|c: char| c.is_ascii_digit());
+        trimmed
+            .strip_suffix('-')
+            .filter(|s| !s.is_empty() && file_stem.len() - trimmed.len() >= 9)
+            .map(str::to_string)
+    });
+    let identifier = slug.clone().unwrap_or_else(|| file_stem.to_string());
+    Some(WinePrefix {
+        kind: PrefixKind::Lutris,
+        identifier,
+        prefix_root,
+        game: Some(LauncherGame {
+            lutris_slug: slug,
+            title: text_of(config.get("name")),
+            exe: text_of(game.get("exe")).and_then(|e| expand_home(&e, home)),
+        }),
+    })
+}
+
+/// Faugus Launcher's games: `games.json` holds one entry per game with its
+/// `prefix`, `title` and the executable's `path`. Every game has a prefix of its
+/// own (`~/Faugus/<game>` by default), and nothing else on the system points at
+/// them, so before this a Faugus game was only ever found by luck (a user's
+/// report, 03-11-2026).
+fn discover_faugus_prefixes() -> Vec<WinePrefix> {
+    let Some(home) = home() else {
+        return Vec::new();
+    };
+    let mut out: Vec<WinePrefix> = Vec::new();
+    let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    for file in [
+        home.join(".config/faugus-launcher/games.json"),
+        home.join(".local/share/faugus-launcher/games.json"),
+        home.join(".var/app/io.github.Faugus.faugus-launcher/config/faugus-launcher/games.json"),
+        home.join(".var/app/io.github.Faugus.faugus-launcher/data/faugus-launcher/games.json"),
+    ] {
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        for prefix in faugus_prefixes_from_json(&text, &home) {
+            if seen.insert(canonical(&prefix.prefix_root)) {
+                out.push(prefix);
+            }
+        }
+    }
+    out
+}
+
+fn faugus_prefixes_from_json(text: &str, home: &Path) -> Vec<WinePrefix> {
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    // A list of games; tolerate one wrapped in an object too.
+    let games: Vec<&serde_json::Value> = match &json {
+        serde_json::Value::Array(items) => items.iter().collect(),
+        serde_json::Value::Object(map) => map
+            .values()
+            .filter_map(serde_json::Value::as_array)
+            .flatten()
+            .collect(),
+        _ => Vec::new(),
+    };
+    let text_of = |g: &serde_json::Value, key: &str| {
+        g.get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    let mut out = Vec::new();
+    for g in games {
+        let Some(prefix) = text_of(g, "prefix").and_then(|p| expand_home(&p, home)) else {
+            continue;
+        };
+        let Some(prefix_root) = prefix_root_at(&prefix) else {
+            continue;
+        };
+        let identifier = text_of(g, "gameid")
+            .or_else(|| {
+                prefix
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .map(str::to_string)
+            })
+            .unwrap_or_else(|| "faugus".to_string());
+        out.push(WinePrefix {
+            kind: PrefixKind::Faugus,
+            identifier,
+            prefix_root,
+            game: Some(LauncherGame {
+                lutris_slug: None,
+                title: text_of(g, "title"),
+                exe: text_of(g, "path").and_then(|e| expand_home(&e, home)),
+            }),
+        });
+    }
+    out
+}
+
+/// An absolute path from a launcher's config, with a leading `~` resolved.
+/// Anything else (`$GAMEDIR`, a relative path) names no folder we can find.
+fn expand_home(raw: &str, home: &Path) -> Option<PathBuf> {
+    let raw = raw.trim();
+    let path = match raw.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(raw),
+    };
+    path.is_absolute().then_some(path)
 }
 
 /// Walk Bottles' native and Flatpak data dirs.
@@ -424,6 +605,7 @@ fn discover_bottles_prefixes() -> Vec<WinePrefix> {
                 kind: PrefixKind::Bottles,
                 identifier: name.to_string(),
                 prefix_root: bottle_path,
+                game: None,
             });
         }
     }
@@ -496,6 +678,99 @@ mod tests {
             );
             assert_eq!(lutris[0].identifier, "some-game");
             assert_eq!(lutris[0].prefix_root, prefix_root);
+        });
+    }
+
+    /// Lutris installs into `~/Games/<slug>` by default; only its config says
+    /// where the prefix is. The file has no `game_slug`: the name carries it,
+    /// with the timestamp Lutris appends.
+    #[test]
+    fn a_lutris_config_names_its_prefix_wherever_it_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let prefix = home.join("Games/cities-skylines");
+        std::fs::create_dir_all(prefix.join("drive_c")).unwrap();
+        let games = home.join(".local/share/lutris/games");
+        std::fs::create_dir_all(&games).unwrap();
+        std::fs::write(
+            games.join("cities-skylines-1730000000.yml"),
+            format!(
+                "game:\n  exe: {}/drive_c/Games/Cities.exe\n  prefix: {}\nsystem: {{}}\nwine:\n  version: lutris-GE\n",
+                prefix.display(),
+                prefix.display()
+            ),
+        )
+        .unwrap();
+        // A config whose prefix is still a variable names no folder.
+        std::fs::write(
+            games.join("other-1730000001.yml"),
+            "game:\n  prefix: $GAMEDIR\n",
+        )
+        .unwrap();
+
+        with_home(home, || {
+            let lutris: Vec<WinePrefix> = list_wine_prefixes(Os::Linux)
+                .into_iter()
+                .filter(|p| p.kind == PrefixKind::Lutris)
+                .collect();
+            assert_eq!(lutris.len(), 1, "{lutris:?}");
+            assert_eq!(lutris[0].prefix_root, prefix);
+            assert_eq!(lutris[0].identifier, "cities-skylines");
+            let game = lutris[0].game.clone().unwrap();
+            assert_eq!(game.lutris_slug.as_deref(), Some("cities-skylines"));
+            assert_eq!(game.exe, Some(prefix.join("drive_c/Games/Cities.exe")));
+        });
+    }
+
+    #[test]
+    fn a_lutris_file_name_without_a_timestamp_is_not_cut() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("p/drive_c")).unwrap();
+        let yml = format!("game:\n  prefix: {}\n", tmp.path().join("p").display());
+        let p = lutris_prefix_from_config(&yml, "fallout-4", tmp.path()).unwrap();
+        assert_eq!(p.game.unwrap().lutris_slug, None);
+        assert_eq!(p.identifier, "fallout-4");
+    }
+
+    #[test]
+    fn faugus_games_come_with_their_prefix_title_and_exe() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let prefix = home.join("Faugus/dawnwalker");
+        std::fs::create_dir_all(prefix.join("drive_c")).unwrap();
+        let dir = home.join(".config/faugus-launcher");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("games.json"),
+            serde_json::json!([
+                {
+                    "gameid": "dawnwalker",
+                    "title": "The Blood of Dawnwalker",
+                    "path": "~/Games/Dawnwalker/Dawnwalker.exe",
+                    "prefix": "~/Faugus/dawnwalker",
+                    "runner": "GE-Proton"
+                },
+                { "gameid": "gone", "title": "Gone", "prefix": "~/Faugus/gone" }
+            ])
+            .to_string(),
+        )
+        .unwrap();
+
+        with_home(home, || {
+            let faugus: Vec<WinePrefix> = list_wine_prefixes(Os::Linux)
+                .into_iter()
+                .filter(|p| p.kind == PrefixKind::Faugus)
+                .collect();
+            assert_eq!(
+                faugus.len(),
+                1,
+                "a prefix with no drive_c is skipped: {faugus:?}"
+            );
+            assert_eq!(faugus[0].prefix_root, prefix);
+            assert_eq!(faugus[0].identifier, "dawnwalker");
+            let game = faugus[0].game.clone().unwrap();
+            assert_eq!(game.title.as_deref(), Some("The Blood of Dawnwalker"));
+            assert_eq!(game.exe, Some(home.join("Games/Dawnwalker/Dawnwalker.exe")));
         });
     }
 

@@ -41,6 +41,18 @@
 //! condemned. The catalogue has enormous holes (one game is a bare directory
 //! with not a single pattern), and trusting it to exclude would mean trusting a
 //! hole to delete.
+//!
+//! ## The user's word per type
+//!
+//! [`FileRules`] lets the user tick or untick a file type for one folder on one
+//! machine, over everything above. Ticked, a type that the rules leave out is
+//! uploaded, and a restore writes it where both machines ticked it. That is how
+//! the version says so: the uploader puts a [`shared_mark`] for the type in it.
+//! Config the user never ticked still goes up as before and nobody writes it.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
 
 /// What a file inside the save folder is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -212,6 +224,21 @@ pub struct RestoreGate {
     /// always off in auto-restore: writing PC A's config onto PC B is precisely
     /// the crash this module exists to prevent.
     pub allow_device_local: bool,
+    /// The catalogue tags the destination folder as config and save at once
+    /// (`savefilter::catalog_tags_config_as_save` in the agent). A snapshot of
+    /// such a folder with no save data but its config has its config written,
+    /// because there the config is the save: Space Marine II's campaign is
+    /// `story_progression.cfg`. Decided per snapshot by [`Self::settle`].
+    pub config_may_be_save: bool,
+    /// Files the catalogue names one by one for this game, lowercased
+    /// (`savedata.ini`). A snapshot with nothing else that is save data has them
+    /// written, since then they are the save. Decided by [`Self::settle`] too.
+    pub named_files: Vec<String>,
+    /// This machine's [`FileRules`] for the destination folder.
+    pub rules: FileRules,
+    /// The types the uploading machine ticked, read off the version's
+    /// [`shared_mark`]s by [`Self::settle`].
+    pub shared: BTreeSet<String>,
 }
 
 impl RestoreGate {
@@ -221,12 +248,62 @@ impl RestoreGate {
         Self {
             shields: Vec::new(),
             allow_device_local: true,
+            config_may_be_save: false,
+            named_files: Vec::new(),
+            rules: FileRules::default(),
+            shared: BTreeSet::new(),
         }
     }
 
+    /// The gate for one snapshot, once its file list is known: open for config
+    /// when not one file is save data otherwise, and either
+    /// [`Self::config_may_be_save`] holds or the snapshot carries one of
+    /// [`Self::named_files`]. Also where the uploader's [`shared_mark`]s are read.
+    pub fn settle<'a>(&self, rel_paths: impl IntoIterator<Item = &'a str>) -> RestoreGate {
+        let mut gate = self.clone();
+        let guess =
+            !gate.allow_device_local && (gate.config_may_be_save || !gate.named_files.is_empty());
+        let mut any = false;
+        let mut named = false;
+        let mut has_save = false;
+        for p in rel_paths {
+            if let Some(t) = shared_type(p) {
+                gate.shared.insert(t);
+                continue;
+            }
+            if !guess || has_save {
+                continue;
+            }
+            any = true;
+            if classify(p, &gate.shields) == FileClass::SaveData {
+                has_save = true;
+                continue;
+            }
+            let name = p.rsplit('/').next().unwrap_or(p).to_lowercase();
+            named |= gate.named_files.contains(&name);
+        }
+        if guess && !has_save {
+            gate.allow_device_local = any && (gate.config_may_be_save || named);
+        }
+        gate
+    }
+
     /// Does this snapshot file get written to disk?
+    ///
+    /// A type unticked here never is. A ticked one goes past what the automatic
+    /// rules write only if the uploader ticked it too: otherwise PC A, which
+    /// shares its `graphics.ini` with a laptop on the same monitor, would get
+    /// the Deck's, which the Deck only uploaded as insurance.
     pub fn allows(&self, rel_path: &str) -> bool {
-        classify(rel_path, &self.shields).is_restored(self.allow_device_local)
+        if is_shared_mark(rel_path) {
+            return false;
+        }
+        let automatic = classify(rel_path, &self.shields).is_restored(self.allow_device_local);
+        match self.rules.verdict(rel_path) {
+            Some(false) => false,
+            Some(true) => automatic || self.shared.contains(&file_type(rel_path)),
+            None => automatic,
+        }
     }
 }
 
@@ -239,6 +316,13 @@ impl RestoreGate {
 pub fn classify(rel_path: &str, shields: &[String]) -> FileClass {
     let lower = rel_path.to_ascii_lowercase();
     let name = lower.rsplit('/').next().unwrap_or(&lower);
+
+    // The version's own bookkeeping (`shared_mark`), never a file of the save.
+    // `.hoard-shared/ini` has no extension, which would make it player data,
+    // and the server would name the version after it.
+    if is_shared_mark(rel_path) {
+        return FileClass::Junk;
+    }
 
     // 1. The manifest rules: if it says this is a save, it is a save.
     if shielded(name, shields) {
@@ -264,19 +348,7 @@ pub fn classify(rel_path: &str, shields: &[String]) -> FileClass {
             return FileClass::Junk;
         }
     }
-    let segments: Vec<&str> = lower.split('/').collect();
-    // Everything hanging off a telemetry directory.
-    if segments
-        .iter()
-        .take(segments.len().saturating_sub(1))
-        .any(|s| JUNK_SEGMENTS.contains(s))
-    {
-        return FileClass::Junk;
-    }
-    // The Unity Analytics event queue, `Unity/<guid>/Analytics/...`. The GUID
-    // identifies the *install*, so restoring it onto another machine clones its
-    // analytics identity.
-    if is_under_unity_analytics(&segments) {
+    if junk_location(&lower) {
         return FileClass::Junk;
     }
 
@@ -312,6 +384,29 @@ pub fn classify(rel_path: &str, shields: &[String]) -> FileClass {
     }
 
     FileClass::SaveData
+}
+
+/// Under a folder of engine telemetry or caches, whatever the file is. The one
+/// kind of junk the user's [`FileRules`] cannot bring back: a ticked `.json`
+/// does not mean Unity's analytics queue.
+pub fn in_junk_location(rel_path: &str) -> bool {
+    junk_location(&rel_path.to_ascii_lowercase())
+}
+
+fn junk_location(lower: &str) -> bool {
+    let segments: Vec<&str> = lower.split('/').collect();
+    // Everything hanging off a telemetry directory.
+    if segments
+        .iter()
+        .take(segments.len().saturating_sub(1))
+        .any(|s| JUNK_SEGMENTS.contains(s))
+    {
+        return true;
+    }
+    // The Unity Analytics event queue, `Unity/<guid>/Analytics/...`. The GUID
+    // identifies the *install*, so restoring it onto another machine clones its
+    // analytics identity.
+    is_under_unity_analytics(&segments)
 }
 
 /// LevelDB and RocksDB name their write-ahead log `000003.log`: Electron and
@@ -439,6 +534,93 @@ pub fn glob_match(pattern: &str, name: &str) -> bool {
         pi += 1;
     }
     pi == p.len()
+}
+
+// ---- the user's word per type
+
+/// What the user ticked and unticked in one folder's "File types" panel, on
+/// this machine. Extensions are lowercase and without the dot, and `""` is a
+/// file with none. Only what differs from the automatic rules is stored, so a
+/// folder nobody touched has none and behaves as it always did.
+///
+/// It does not travel: each machine has its own. See [`RestoreGate::allows`]
+/// for how two machines agree on a type without knowing each other's.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileRules {
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub include: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub exclude: BTreeSet<String>,
+}
+
+impl FileRules {
+    pub fn is_empty(&self) -> bool {
+        self.include.is_empty() && self.exclude.is_empty()
+    }
+
+    /// `Some(true)` ticked, `Some(false)` unticked, `None` left to the automatic
+    /// rules. Unticked wins a tie, and a telemetry folder is never ticked.
+    pub fn verdict(&self, rel_path: &str) -> Option<bool> {
+        let t = file_type(rel_path);
+        if self.exclude.contains(&t) {
+            return Some(false);
+        }
+        if self.include.contains(&t) && !in_junk_location(rel_path) {
+            return Some(true);
+        }
+        None
+    }
+}
+
+/// The type the panel files `rel_path` under: its extension, lowercase, or `""`.
+pub fn file_type(rel_path: &str) -> String {
+    let name = rel_path.rsplit('/').next().unwrap_or(rel_path);
+    let name = name.to_ascii_lowercase();
+    extension_of(&name).unwrap_or("").to_string()
+}
+
+/// The folder a version carries its [`shared_mark`]s in. A restore never writes
+/// it and a walk never uploads one found on disk (an older app restoring a newer
+/// version leaves it there).
+pub const SHARED_MARK_DIR: &str = ".hoard-shared";
+
+/// How a mark names a file with no extension.
+const NO_EXT_MARK: &str = "(none)";
+
+/// An empty file in the version that says "the machine that uploaded this
+/// ticked `file_type`".
+pub fn shared_mark(file_type: &str) -> String {
+    let t = if file_type.is_empty() {
+        NO_EXT_MARK
+    } else {
+        file_type
+    };
+    format!("{SHARED_MARK_DIR}/{t}")
+}
+
+/// Whether `rel_path` lies in [`SHARED_MARK_DIR`].
+pub fn is_shared_mark(rel_path: &str) -> bool {
+    rel_path
+        .split('/')
+        .next()
+        .is_some_and(|first| first.eq_ignore_ascii_case(SHARED_MARK_DIR))
+        && rel_path.contains('/')
+}
+
+/// The type a [`shared_mark`] stands for.
+pub fn shared_type(rel_path: &str) -> Option<String> {
+    if !is_shared_mark(rel_path) {
+        return None;
+    }
+    let (_, t) = rel_path.split_once('/')?;
+    if t.is_empty() || t.contains('/') {
+        return None;
+    }
+    Some(if t == NO_EXT_MARK {
+        String::new()
+    } else {
+        t.to_ascii_lowercase()
+    })
 }
 
 #[cfg(test)]
@@ -586,10 +768,16 @@ mod tests {
     }
 
     #[test]
-    fn a_log_the_catalogue_names_comes_back() {
+    fn a_log_the_catalogue_or_the_user_names_comes_back() {
         let shield = vec!["*.log".to_string()];
         assert_eq!(classify("journal.log", &shield), FileClass::SaveData);
         assert_eq!(classify("Logs/journal.log", &shield), FileClass::SaveData);
+
+        let ticked = FileRules {
+            include: ["log".to_string()].into(),
+            exclude: BTreeSet::new(),
+        };
+        assert_eq!(ticked.verdict("Saved/Logs/SMG029UE5.log"), Some(true));
     }
 
     #[test]
@@ -666,6 +854,9 @@ mod tests {
         let gate = RestoreGate {
             shields: Vec::new(),
             allow_device_local: true,
+            config_may_be_save: false,
+            named_files: Vec::new(),
+            ..RestoreGate::default()
         };
         assert!(gate.allows("graphics.ini"));
         // Litter does not come back even on request.
@@ -678,8 +869,128 @@ mod tests {
         let gate = RestoreGate {
             shields: vec!["*.ini".to_string()],
             allow_device_local: false,
+            config_may_be_save: false,
+            named_files: Vec::new(),
+            ..RestoreGate::default()
         };
         assert!(gate.allows("save01.ini"));
+    }
+
+    #[test]
+    fn a_config_only_snapshot_of_a_config_and_save_folder_writes_its_config() {
+        let gate = RestoreGate {
+            config_may_be_save: true,
+            ..RestoreGate::default()
+        };
+        let settled = gate.settle(["story_progression.cfg", "weapon_progression.cfg"]);
+        assert!(settled.allows("story_progression.cfg"));
+        // With real save data beside it, the config is this machine's again.
+        let settled = gate.settle(["slot1.sav", "graphics.cfg"]);
+        assert!(!settled.allows("graphics.cfg"));
+        // And never without the catalogue's word.
+        let settled = RestoreGate::default().settle(["story_progression.cfg"]);
+        assert!(!settled.allows("story_progression.cfg"));
+    }
+
+    #[test]
+    fn a_file_the_catalogue_names_is_written_when_it_is_all_there_is() {
+        let gate = RestoreGate {
+            named_files: vec!["savedata.ini".into()],
+            ..RestoreGate::default()
+        };
+        assert!(gate.settle(["savedata.ini"]).allows("savedata.ini"));
+        // Next to real saves it is config again.
+        assert!(!gate
+            .settle(["slot1.sav", "savedata.ini"])
+            .allows("savedata.ini"));
+        // And a snapshot without it opens nothing.
+        assert!(!gate.settle(["graphics.ini"]).allows("graphics.ini"));
+    }
+
+    fn rules(include: &[&str], exclude: &[&str]) -> FileRules {
+        FileRules {
+            include: include.iter().map(|s| s.to_string()).collect(),
+            exclude: exclude.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_rule_goes_by_extension_and_never_into_telemetry() {
+        let r = rules(&["json", ""], &["log"]);
+        assert_eq!(r.verdict("Saves/GraphicsSettings.JSON"), Some(true));
+        assert_eq!(r.verdict("README"), Some(true));
+        assert_eq!(r.verdict("debug.log"), Some(false));
+        assert_eq!(r.verdict("slot1.sav"), None);
+        assert_eq!(
+            r.verdict("Unity/ShaderVariantAnalytics/ShaderRuntimeInfoEvent.json"),
+            None
+        );
+        // Unticked wins a tie.
+        assert_eq!(rules(&["ini"], &["ini"]).verdict("a.ini"), Some(false));
+    }
+
+    #[test]
+    fn marks_round_trip() {
+        assert_eq!(shared_mark("ini"), ".hoard-shared/ini");
+        assert_eq!(shared_type(".hoard-shared/ini"), Some("ini".into()));
+        assert_eq!(shared_type(&shared_mark("")), Some(String::new()));
+        assert_eq!(shared_type(".hoard-shared"), None);
+        assert_eq!(shared_type("saves/.hoard-shared/ini"), None);
+        assert!(is_shared_mark(".hoard-shared/whatever/deep"));
+        assert!(!is_shared_mark("graphics.ini"));
+        // Not even a catalogue pattern makes one a save.
+        assert_eq!(
+            classify(".hoard-shared/ini", &["*".to_string()]),
+            FileClass::Junk
+        );
+    }
+
+    /// The whole point: PC and laptop tick `.ini`, the Deck does not.
+    #[test]
+    fn config_crosses_only_where_both_ends_ticked_it() {
+        let pc = RestoreGate {
+            rules: rules(&["ini"], &[]),
+            ..RestoreGate::default()
+        };
+        // The laptop ticked it too: its version carries the mark.
+        let from_laptop = pc.settle(["slot1.sav", "graphics.ini", ".hoard-shared/ini"]);
+        assert!(from_laptop.allows("graphics.ini"));
+        assert!(!from_laptop.allows(".hoard-shared/ini"));
+        // The Deck uploaded its own as insurance: no mark, not written.
+        let from_deck = pc.settle(["slot1.sav", "graphics.ini"]);
+        assert!(!from_deck.allows("graphics.ini"));
+        assert!(from_deck.allows("slot1.sav"));
+        // And the Deck, which did not tick it, writes nobody's.
+        let deck =
+            RestoreGate::default().settle(["slot1.sav", "graphics.ini", ".hoard-shared/ini"]);
+        assert!(!deck.allows("graphics.ini"));
+    }
+
+    #[test]
+    fn unticked_is_never_written_and_ticked_junk_needs_the_mark() {
+        let gate = RestoreGate {
+            rules: rules(&["dmp"], &["sav"]),
+            allow_device_local: true,
+            ..RestoreGate::default()
+        };
+        assert!(!gate.settle(["slot1.sav"]).allows("slot1.sav"));
+        assert!(!gate.settle(["crash.dmp"]).allows("crash.dmp"));
+        assert!(gate
+            .settle(["crash.dmp", ".hoard-shared/dmp"])
+            .allows("crash.dmp"));
+    }
+
+    /// The marks are not files of the save: they must not count as the save
+    /// data that keeps a config-only snapshot's config shut.
+    #[test]
+    fn a_mark_is_not_save_data_for_the_config_guess() {
+        let gate = RestoreGate {
+            config_may_be_save: true,
+            ..RestoreGate::default()
+        };
+        let settled = gate.settle([".hoard-shared/cfg", "story_progression.cfg"]);
+        assert!(settled.allows("story_progression.cfg"));
+        assert!(settled.shared.contains("cfg"));
     }
 
     #[test]

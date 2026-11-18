@@ -605,6 +605,24 @@
     notify_on_update: "updates",
   };
 
+  /** Self-hosted: the largest catalogue folder automatic mode tracks on its
+   *  own, shown in GB, stored in MB (`Prefs::auto_track_max_folder_mb`). */
+  const autoTrackCapGb = $derived(
+    Math.round((($prefs?.auto_track_max_folder_mb ?? 3072) / 1024) * 10) / 10,
+  );
+
+  async function saveAutoTrackCap(gb: number) {
+    if (!Number.isFinite(gb) || gb <= 0) return;
+    saving = "auto_track_max_folder_mb";
+    try {
+      await updatePrefs({ auto_track_max_folder_mb: Math.round(Math.min(gb, 1024) * 1024) });
+    } catch (e) {
+      toastError(typeof e === "string" ? e : (e as Error).message);
+    } finally {
+      saving = null;
+    }
+  }
+
   async function toggle(field: keyof api.Prefs, value: boolean) {
     if (!$prefs) return;
     saving = field;
@@ -1398,6 +1416,30 @@
             <p class="mt-3 text-xs leading-relaxed text-zinc-500">
               {$_("settings.forget_server_desc")}
             </p>
+            <div class="mt-4 flex items-start justify-between gap-4 border-t border-white/[0.06] pt-4">
+              <div class="min-w-0 flex-1">
+                <label for="auto-track-cap" class="text-sm text-zinc-100">
+                  {$_("settings.auto_track_cap_title")}
+                </label>
+                <p class="mt-1 text-xs leading-relaxed text-zinc-500">
+                  {$_("settings.auto_track_cap_desc")}
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-2 text-sm text-zinc-300">
+                <input
+                  id="auto-track-cap"
+                  type="number"
+                  min="0.5"
+                  max="1024"
+                  step="0.5"
+                  value={autoTrackCapGb}
+                  disabled={saving === "auto_track_max_folder_mb"}
+                  onchange={(e) => saveAutoTrackCap(e.currentTarget.valueAsNumber)}
+                  class="block w-20 rounded-md border border-zinc-700 bg-layer-2 px-2.5 py-1.5 text-right text-sm text-zinc-100 outline-none transition-colors focus:border-[var(--color-accent)] focus:ring-1 focus:ring-[var(--color-accent)]"
+                />
+                {$_("settings.auto_track_cap_unit")}
+              </div>
+            </div>
           </Card>
         </section>
       {/if}

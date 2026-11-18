@@ -43,6 +43,7 @@
     MirrorWarning,
     LinkWarning,
     FolderWarning,
+    LearnWarning,
     TrackedSave,
   } from "../lib/api";
   import { auth, refreshQuota } from "../lib/stores/auth";
@@ -261,6 +262,7 @@
   let mirrorWarnings = $state<MirrorWarning[]>([]);
   let linkWarnings = $state<LinkWarning[]>([]);
   let folderWarnings = $state<FolderWarning[]>([]);
+  let learnWarnings = $state<LearnWarning[]>([]);
 
   async function loadMirrorWarnings() {
     try {
@@ -268,12 +270,14 @@
       mirrorWarnings = report?.mirror_warnings ?? [];
       linkWarnings = report?.link_warnings ?? [];
       folderWarnings = report?.folder_warnings ?? [];
+      learnWarnings = report?.learn_warnings ?? [];
     } catch {
       // No cache yet (first run) or unreadable: nothing to warn about that we
       // can prove, so stay quiet rather than guess.
       mirrorWarnings = [];
       linkWarnings = [];
       folderWarnings = [];
+      learnWarnings = [];
     }
   }
 
@@ -785,11 +789,12 @@
   <!-- Above the offline banner on purpose: the service being down is a
        transient the user already knows about, while syncing the wrong folder
        has been quietly costing them quota for weeks. -->
-  {#if !loading && mirrorWarnings.length + linkWarnings.length + folderWarnings.length > 0}
+  {#if !loading && mirrorWarnings.length + linkWarnings.length + folderWarnings.length + learnWarnings.length > 0}
     <WarningsTray
       mirror={mirrorWarnings}
       links={linkWarnings}
       folders={folderWarnings}
+      learn={learnWarnings}
       {footprints}
       onMirrorFixed={async () => {
         saves = await api.listTrackedSaves();

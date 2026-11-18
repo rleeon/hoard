@@ -140,6 +140,15 @@ pub async fn apply(
     let gate = hoard_core::kernel::fileclass::RestoreGate {
         shields,
         allow_device_local: allow_ini,
+        config_may_be_save: slug
+            .as_deref()
+            .is_some_and(|s| hoard_agent::savefilter::catalog_tags_config_as_save(s, &dest)),
+        named_files: slug
+            .as_deref()
+            .map(hoard_agent::savefilter::catalog_named_files)
+            .unwrap_or_default(),
+        rules: hoard_agent::filerules::for_folder(&dest),
+        ..Default::default()
     };
 
     // What is going to happen to the folder. Nothing is downloaded: it crosses
@@ -456,7 +465,7 @@ fn print_preview(out: &RestoreOut, full: bool) {
     );
 }
 
-fn fmt_bytes(b: u64) -> String {
+pub(crate) fn fmt_bytes(b: u64) -> String {
     let b = b as f64;
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;

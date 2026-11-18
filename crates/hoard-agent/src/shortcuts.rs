@@ -296,6 +296,7 @@ mod tests {
             kind: PrefixKind::Proton,
             identifier: id.to_string(),
             prefix_root: root.to_path_buf(),
+            game: None,
         }
     }
 

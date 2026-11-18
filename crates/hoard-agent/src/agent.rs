@@ -2875,6 +2875,31 @@ fn handle_add(
     let save_id = save.save_id.clone();
     let known_version = save.known_version;
     let last_set_hash = save.set_hash.clone();
+    // A folder that holds the whole game goes into learn mode before its first
+    // fingerprint, so every walk of it agrees from here on. One that was backed
+    // up before starts from what those backups held.
+    if !save.track_only {
+        let had_backups = last_set_hash.is_some() || known_version.is_some();
+        let (root, slug) = (save.local_path.clone(), save.game_slug.clone());
+        let seeded = crate::learned::ensure(&root, had_backups, || {
+            let filter = crate::backup::SourceFilter {
+                learn: false,
+                ..crate::backup::SourceFilter::for_slug(&slug)
+            };
+            crate::backup::walk_source(&root, &filter)
+                .map(|files| {
+                    files
+                        .into_iter()
+                        .map(|f| f.relative_path)
+                        .filter(|rel| !kernel::fileclass::is_shared_mark(rel))
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        if let Err(e) = seeded {
+            tracing::warn!(save_id = %save_id, error = %format!("{e:#}"), "learned: couldn't set up learn mode");
+        }
+    }
     // Seed the synced fingerprint from the persisted set-hash (state.json) so
     // "converged means zero actions" holds from the first tick: without it a save
     // already uploaded would re-upload its baseline on start.
@@ -3744,6 +3769,19 @@ async fn run_auto_restore(
             gate: hoard_core::kernel::fileclass::RestoreGate {
                 shields: crate::savefilter::shields_for_slug(&save.game_slug),
                 allow_device_local: save.allow_device_local.unwrap_or(false),
+                // Only while the user has not decided: an explicit no stands.
+                config_may_be_save: save.allow_device_local.is_none()
+                    && crate::savefilter::catalog_tags_config_as_save(
+                        &save.game_slug,
+                        &save.local_path,
+                    ),
+                named_files: if save.allow_device_local.is_none() {
+                    crate::savefilter::catalog_named_files(&save.game_slug)
+                } else {
+                    Vec::new()
+                },
+                rules: crate::filerules::for_folder(&save.local_path),
+                ..Default::default()
             },
             // Nothing is placed from here: `restore_files_into` below does the
             // merge, narrowing included, and parks its own losers under
@@ -3764,6 +3802,16 @@ async fn run_auto_restore(
         }
     };
     let _ = outcome; // we walk the staging dir directly for the diff
+
+    let (target, staged) = (save.local_path.clone(), staging.clone());
+    let misrooted =
+        tokio::task::spawn_blocking(move || crate::restore::misrooted_snapshot(&target, &staged))
+            .await
+            .unwrap_or(None);
+    if let Some(why) = misrooted {
+        cleanup_staging(&staging).await;
+        anyhow::bail!("{why}");
+    }
 
     // Per-attempt timestamped subdir so concurrent restores never collide
     // and the TTL sweep can drop the whole subtree in one shot. We compute
@@ -3949,7 +3997,6 @@ pub(crate) async fn restore_files_into(
     conflict_backup_dir: Option<&Path>,
     filter: &crate::backup::SourceFilter,
 ) -> Result<RestoreStats> {
-    let shields: &[String] = &filter.shields;
     let narrowing = crate::backup::Narrowing::of(target, filter);
     let in_prefix = crate::restore::in_wine_prefix(target);
     let mut stats = RestoreStats::default();
@@ -4113,7 +4160,7 @@ pub(crate) async fn restore_files_into(
             // are in sync" and the next backup would skip the file down the fast path
             // without ever having uploaded it.
             let rel_str = rel.to_string_lossy().replace('\\', "/");
-            if !kernel::fileclass::classify(&rel_str, shields).is_backed_up() {
+            if kernel::fileclass::is_shared_mark(&rel_str) || !narrowing.backs_up(&rel_str) {
                 continue;
             }
             // Nor is the game itself, in a tracked folder that is its install.
@@ -4597,8 +4644,8 @@ fn build_watcher(
 /// (issue #68: ~10k "fs event observed" lines in one session), put a countdown on
 /// screen and hold off pulls, all for a file the walk then leaves out.
 ///
-/// It answers as the walk does (`walk_source`): dropping something the walk
-/// keeps would leave that change waiting for the hourly sweep. Anything it
+/// It answers as the walk does (`Narrowing::backs_up`): dropping something the
+/// walk keeps would leave that change waiting for the hourly sweep. Anything it
 /// cannot place wakes the engine.
 fn wakes_engine(root: &Path, path: &Path, shields: &[String]) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
@@ -4611,7 +4658,10 @@ fn wakes_engine(root: &Path, path: &Path, shields: &[String]) -> bool {
     if path.is_dir() {
         return !kernel::fileclass::is_log_dir(&rel);
     }
-    kernel::fileclass::classify(&rel, shields).is_backed_up()
+    match crate::filerules::for_folder(root).verdict(&rel) {
+        Some(kept) => kept,
+        None => kernel::fileclass::classify(&rel, shields).is_backed_up(),
+    }
 }
 
 /// Find which save a path event belongs to. The fs watcher emits the root
@@ -5276,7 +5326,17 @@ async fn run_backup_with_retry(
                     // becoming empty is a legitimate state change and the user is not
                     // bothered.
                     let likely_wrong_path = save.known_version.is_none();
-                    if likely_wrong_path {
+                    let waiting = crate::learned::folder_for(&save.local_path).is_some();
+                    if waiting {
+                        // Learn mode with nothing learned yet and nothing the
+                        // catalogue names: the folder is right, the game has
+                        // just not been seen playing.
+                        tracing::info!(
+                            save_id = %save.save_id,
+                            game_slug = %save.game_slug,
+                            "agent: backup waits; nothing in this folder is known to be a save until the game is seen playing"
+                        );
+                    } else if likely_wrong_path {
                         tracing::warn!(
                             save_id = %save.save_id,
                             game_slug = %save.game_slug,
@@ -6423,6 +6483,10 @@ fn process_poll(
                 corr_process = %corr_process.as_deref().unwrap_or("-"),
                 "agent: GameStarted"
             );
+            // A folder in learn mode is noted as it is now, off this loop: it
+            // reads the small files.
+            let root = local_path.clone();
+            tokio::task::spawn_blocking(move || crate::learned::session_started(&root));
             let _ = events_tx.try_send(AgentEvent::GameStarted {
                 save_id: id.clone(),
                 game_slug,
@@ -6481,6 +6545,12 @@ fn process_poll(
                 game_slug = %game_slug,
                 had_pending,
                 "agent: GameStopped"
+            );
+            // Learned here, before the `reconcile_all` that follows takes the
+            // final backup, so that backup carries what the game just wrote.
+            crate::learned::session_stopped(
+                &local_path,
+                &crate::savefilter::shields_for_slug(&game_slug),
             );
             let _ = events_tx.try_send(AgentEvent::GameStopped {
                 save_id: id.clone(),

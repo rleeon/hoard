@@ -205,6 +205,8 @@ fn concurrency_override() -> Option<usize> {
 /// a report carries: the per-file lines are debug. A Deck that never received four
 /// files of a desktop's RetroArch folder sent a log with nothing about it (Nov 2026).
 fn log_withheld(mut withheld: Vec<&str>) {
+    // The file-type marks are never written anywhere; they are no news.
+    withheld.retain(|p| !hoard_core::kernel::fileclass::is_shared_mark(p));
     if withheld.is_empty() {
         return;
     }
@@ -451,6 +453,16 @@ where
     )
     .await?;
 
+    if !fetched.single_file {
+        let (target, staged) = (dest.to_path_buf(), staging.path().to_path_buf());
+        let misrooted = tokio::task::spawn_blocking(move || misrooted_snapshot(&target, &staged))
+            .await
+            .context("comparing the version with the folder")?;
+        if let Some(why) = misrooted {
+            bail!("{why}");
+        }
+    }
+
     before_place.await;
     let dest_owned = dest.to_path_buf();
     let staging_path = staging.path().to_path_buf();
@@ -636,7 +648,7 @@ async fn fetch_self_hosted<F>(
     version: i64,
     dest: &Path,
     out: &Path,
-    options: RestoreOptions,
+    mut options: RestoreOptions,
     progress: F,
 ) -> Result<Fetched>
 where
@@ -659,6 +671,7 @@ where
     ensure_single_file_shape(dest, &names)?;
     let single_file = extraction_root(dest, &names) != dest;
     ensure_may_write(dest, single_file, options.force)?;
+    options.gate = options.gate.settle(names.iter().copied());
     if !single_file {
         log_withheld(
             expected
@@ -1174,7 +1187,7 @@ async fn restore_cloud_cas<F>(
     client: &ApiClient,
     dest: &Path,
     out: &Path,
-    options: RestoreOptions,
+    mut options: RestoreOptions,
     manifest: crate::api::CloudVersionManifestOut,
     progress: F,
 ) -> Result<Fetched>
@@ -1189,6 +1202,7 @@ where
     ensure_single_file_shape(dest, &names)?;
     let single_file = extraction_root(dest, &names) != dest;
     ensure_may_write(dest, single_file, options.force)?;
+    options.gate = options.gate.settle(names.iter().copied());
 
     // The gate is applied once, and here, and everything below (the progress
     // total, the jobs, the byte plan) comes off THIS list. Filtering only the jobs
@@ -1959,6 +1973,102 @@ where
     }
 }
 
+// ---- where a snapshot was taken
+
+/// Refuses to write `staged`, a downloaded version, into `target` when the
+/// version was taken from another level of the folder tree: the folder that
+/// holds `target`, or a folder inside it. `None` when it fits, or when there is
+/// nothing in `target` to tell by.
+///
+/// The server files a save by game and label, so a folder can end up paired with
+/// a save another machine tracked one level up or down. Restoring that copy
+/// does not fail: it nests. ARK: Survival Ascended on the 02-11-2026 Windows,
+/// tracked at `SavedArksLocal`, took on 01-09 a version taken at
+/// `ShooterGame\Saved` and grew `SavedArksLocal\SavedArksLocal`, `Cache` and
+/// `SaveGames` inside; on 14-09 and 12-10 two more versions of the wrong level
+/// went one floor deeper each time, 130 MB the first. Detection then took the
+/// nested `SaveGames` for the save folder, and the game's own saves stopped
+/// reaching the backup.
+///
+/// Told apart by path, not by bytes: the same files of the same game are named
+/// the same on both machines even when their contents differ.
+pub(crate) fn misrooted_snapshot(target: &Path, staged: &Path) -> Option<String> {
+    const BUDGET: usize = 20_000;
+    let local = relative_files(target, BUDGET);
+    if local.is_empty() {
+        return None;
+    }
+    let snap = relative_files(staged, BUDGET);
+    let aligned = snap.iter().filter(|p| local.contains(*p)).count();
+
+    // Taken one level up: the snapshot holds a folder named like `target`.
+    let name = target.file_name()?.to_string_lossy().to_lowercase();
+    let prefix = format!("{name}/");
+    let above = snap
+        .iter()
+        .filter_map(|p| p.strip_prefix(&prefix))
+        .filter(|p| local.contains(*p))
+        .count();
+    let names_target = snap.iter().any(|p| p.starts_with(&prefix))
+        && !local.iter().any(|p| p.starts_with(&prefix));
+    if above > 2 * aligned || (aligned == 0 && names_target) {
+        return Some(format!(
+            "this version was taken from the folder that holds {}, not from that folder itself; \
+             restoring it here would put a second copy of the save inside the save. Nothing was written",
+            target.display()
+        ));
+    }
+
+    // Taken one level down: its files are what one subfolder of `target` holds.
+    let mut by_subdir: HashMap<&str, usize> = HashMap::new();
+    for (d, rest) in local.iter().filter_map(|p| p.split_once('/')) {
+        if snap.contains(rest) {
+            *by_subdir.entry(d).or_default() += 1;
+        }
+    }
+    let below = by_subdir.into_iter().map(|(d, n)| (n, d)).max();
+    if let Some((n, d)) = below {
+        if n > 2 * aligned {
+            return Some(format!(
+                "this version was taken from {}, a folder inside {}; restoring it here would put \
+                 that folder's files one level too high. Nothing was written",
+                target.join(d).display(),
+                target.display()
+            ));
+        }
+    }
+    None
+}
+
+/// Every file under `root`, relative, lowercased and `/`-separated, up to
+/// `budget` entries.
+fn relative_files(root: &Path, budget: usize) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let mut seen = 0usize;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            seen += 1;
+            if seen > budget {
+                return out;
+            }
+            let Ok(ft) = entry.file_type() else { continue };
+            let path = entry.path();
+            if ft.is_dir() && !ft.is_symlink() {
+                stack.push(path);
+            } else if ft.is_file() {
+                if let Ok(rel) = path.strip_prefix(root) {
+                    out.insert(rel.to_string_lossy().replace('\\', "/").to_lowercase());
+                }
+            }
+        }
+    }
+    out
+}
+
 // ---- staging and placement
 
 /// Staging left behind longer than this is from a restore that died without
@@ -2723,6 +2833,80 @@ pub(crate) fn dest_in(root: &Path, rel: &Path, in_prefix: bool) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tree(root: &Path, files: &[&str]) {
+        for f in files {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+    }
+
+    /// ARK on the 02-11-2026 Windows: a version taken at `ShooterGame\Saved`
+    /// about to be written into `SavedArksLocal`.
+    #[test]
+    fn a_version_taken_one_level_up_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("SavedArksLocal");
+        tree(
+            &target,
+            &["TheIsland_WP/TheIsland_WP.ark", "LocalPlayer.arkprofile"],
+        );
+        let staged = tmp.path().join("staged");
+        tree(
+            &staged,
+            &[
+                "SavedArksLocal/TheIsland_WP/TheIsland_WP.ark",
+                "SavedArksLocal/Extinction_WP/Extinction_WP.ark",
+                "Config/WindowsNoEditor/Game.ini",
+                "Cache/blob.bin",
+            ],
+        );
+        assert!(misrooted_snapshot(&target, &staged).is_some());
+
+        // Even sharing no file: the version holds a folder named like the target.
+        let other = tmp.path().join("other/SavedArksLocal");
+        tree(&other, &["Genesis_WP/Genesis_WP.ark"]);
+        assert!(misrooted_snapshot(&other, &staged).is_some());
+    }
+
+    #[test]
+    fn a_version_taken_one_level_down_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("Saved");
+        tree(
+            &target,
+            &[
+                "SaveGames/slot1.sav",
+                "SaveGames/slot2.sav",
+                "Config/Game.ini",
+            ],
+        );
+        let staged = tmp.path().join("staged");
+        tree(&staged, &["slot1.sav", "slot2.sav"]);
+        assert!(misrooted_snapshot(&target, &staged).is_some());
+    }
+
+    #[test]
+    fn a_version_of_the_same_folder_goes_through() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("Saves");
+        tree(&target, &["slot1.sav", "backup/slot1.sav", "profile.dat"]);
+        let staged = tmp.path().join("staged");
+        tree(
+            &staged,
+            &["slot1.sav", "slot2.sav", "backup/slot1.sav", "profile.dat"],
+        );
+        assert_eq!(misrooted_snapshot(&target, &staged), None);
+        // Other file names entirely is no evidence either way.
+        let staged2 = tmp.path().join("staged2");
+        tree(&staged2, &["autosave_0917.sav"]);
+        assert_eq!(misrooted_snapshot(&target, &staged2), None);
+        // And an empty folder has nothing to tell by.
+        let empty = tmp.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        assert_eq!(misrooted_snapshot(&empty, &staged), None);
+    }
 
     #[test]
     fn export_folder_name_is_one_safe_component() {

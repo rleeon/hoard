@@ -178,6 +178,7 @@ pub async fn against_disk(
     // makes, the single-file save exception included, rather than a copy of it
     // that drifts away.
     let names: Vec<&str> = remote.iter().map(|f| f.relative_path.as_str()).collect();
+    let gate = &gate.settle(names.iter().copied());
     let filtered: Vec<RemoteFile>;
     let remote = if crate::restore::is_single_file_snapshot(dest, &names) {
         remote
@@ -201,6 +202,7 @@ pub async fn against_disk(
     let local: Vec<LocalFile> = match crate::backup::walk_source(dest, &local_filter) {
         Ok(files) => files
             .into_iter()
+            .filter(|f| !hoard_core::kernel::fileclass::is_shared_mark(&f.relative_path))
             .map(|f| LocalFile {
                 relative_path: f.relative_path,
                 size_bytes: f.size_bytes,

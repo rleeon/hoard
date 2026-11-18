@@ -151,6 +151,15 @@ pub struct DetectedGame {
     /// says so next to the game; nothing in the pipeline reads it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steam_cloud: bool,
+    /// Folders the catalogue named exactly that are clean
+    /// ([`is_clean_catalog_folder`]) or the game's whole folder, which the backup
+    /// learns ([`is_whole_game_catalog_folder`]). They grade `High`, so automatic
+    /// mode tracks them, where a folder whose name says nothing about saves used
+    /// to be thrown away. On a self-hosted server the clean ones are held to the
+    /// size cap (`Prefs::auto_track_max_folder_mb`, see `library::run_auto_track`);
+    /// a whole folder is not, since only what it learns goes up.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub catalog_exact: Vec<PathBuf>,
 }
 
 /// Aggregate result of a detection pass. The numeric counts let the UI show a
@@ -180,6 +189,23 @@ pub struct DetectionReport {
     /// prefix ([`detect_tracked_non_save_folders`]).
     #[serde(default)]
     pub folder_warnings: Vec<FolderWarning>,
+    /// Tracked folders in learn mode worth a word ([`detect_learning_folders`]).
+    #[serde(default)]
+    pub learn_warnings: Vec<LearnWarning>,
+}
+
+/// A tracked folder that holds the whole game, so the backup learns which of
+/// its files are the saves ([`crate::learned`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LearnWarning {
+    pub save_id: String,
+    pub game_slug: String,
+    pub label: String,
+    pub tracked_path: PathBuf,
+    /// Nothing in it is known to be a save yet, so nothing is uploaded until the
+    /// game is played. `false`: it was backed up whole before, and from now on
+    /// only its saves go up.
+    pub waiting: bool,
 }
 
 /// A tracked folder that is not a save folder: the backup already narrows it to
@@ -426,6 +452,7 @@ where
                 install_dir: Some(app.install_dir.clone()),
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
     }
@@ -532,7 +559,7 @@ where
             }
             // Refine root-pointing hits down to their save subdirectory
             // (or drop them entirely so the UI shows the amber alert).
-            let refined = refine_save_dir(&slug, hits);
+            let (refined, clean) = refine_catalog_hits(&slug, hits);
             if refined.is_empty() && root_matched {
                 // The fs heuristic saw the game on disk but the refinement
                 // discarded every hit (either an override demanded a subdir
@@ -541,11 +568,11 @@ where
                 // report with no path so the UI shows an amber alert
                 // prompting the user to pick a folder instead of silently
                 // dropping the game.
-                Some((slug, display_name, Vec::new()))
+                Some((slug, display_name, Vec::new(), Vec::new()))
             } else if refined.is_empty() {
                 None
             } else {
-                Some((slug, display_name, refined))
+                Some((slug, display_name, refined, clean))
             }
         }));
     }
@@ -556,9 +583,11 @@ where
     let mut done = 0usize;
     for t in tasks {
         match t.await {
-            Ok(Some((slug, display_name, hits))) => {
+            Ok(Some((slug, display_name, hits, clean))) => {
                 stats.fs_template_slugs += 1;
-                merge_fs_hit_graded(&mut by_slug, slug, display_name, hits, &corr_store);
+                let existed = by_slug.contains_key(&slug);
+                merge_fs_hit_graded(&mut by_slug, slug.clone(), display_name, hits, &corr_store);
+                note_catalog_exact(&mut by_slug, &slug, existed, clean);
             }
             Ok(None) => {}
             Err(e) => {
@@ -605,16 +634,18 @@ where
             count = hits.len(),
             "registry expand produced filesystem hits"
         );
-        let refined = refine_save_dir(&entry.slug, hits);
+        let (refined, clean) = refine_catalog_hits(&entry.slug, hits);
         if refined.is_empty() {
             continue;
         }
+        let existed = by_slug.contains_key(&entry.slug);
         merge_fs_hit(
             &mut by_slug,
             entry.slug.clone(),
             entry.display_name.clone(),
             refined,
         );
+        note_catalog_exact(&mut by_slug, &entry.slug, existed, clean);
     }
     stats.registry_slugs = registry_hits;
     if registry_hits > 0 {
@@ -645,19 +676,26 @@ where
                     }
                 }
             }
-            if hits.is_empty() {
+            // Refined like a native hit: a template naming a FILE is its folder,
+            // a game's root goes down to its save subfolder. Unrefined, a prefix
+            // offered every file of one folder as a candidate of its own
+            // (Automation's five `.sav`, the 06-11-2026 catalogue sweep).
+            let (refined, clean) = refine_catalog_hits(&entry.slug, hits);
+            if refined.is_empty() {
                 continue;
             }
             // Same merge semantics as a native-fs hit: if the slug already
             // exists from the Steam cross-reference, promote to Both/High;
             // otherwise create a fresh entry.
             stats.proton_slugs += 1;
+            let existed = by_slug.contains_key(&entry.slug);
             merge_fs_hit(
                 &mut by_slug,
                 entry.slug.clone(),
                 entry.display_name.clone(),
-                hits,
+                refined,
             );
+            note_catalog_exact(&mut by_slug, &entry.slug, existed, clean);
         }
     }
 
@@ -687,42 +725,52 @@ where
         } else {
             wine_prefixes::list_wine_prefixes(os)
         };
-        prefix_owners = shortcuts::prefix_owners(
-            &all_prefixes,
-            &shortcuts::list(&steam::detect_steam_libraries(os)),
-            &shortcuts::unifideck_games(),
-        );
-        let mut cross_ref_roots: Vec<PathBuf> = Vec::new();
+        prefix_owners = all_prefix_owners(os, &all_prefixes);
+        // Each prefix with the one game to look for in it, when its launcher said
+        // which; `None` is every game in the catalogue.
+        let mut cross_ref_roots: Vec<(PathBuf, Option<String>)> = Vec::new();
         for p in all_prefixes {
-            let keep = match p.kind {
-                PrefixKind::Generic => true,
+            let only = match p.kind {
+                PrefixKind::Generic | PrefixKind::Bottles => None,
                 // Only Proton prefixes the catalog can't resolve by appid.
-                PrefixKind::Proton => p
-                    .identifier
-                    .parse::<u64>()
-                    .ok()
-                    .and_then(ludusavi::find_by_steam_app_id)
-                    .is_none(),
-                PrefixKind::Lutris | PrefixKind::Bottles => false,
+                PrefixKind::Proton => {
+                    let resolved = p
+                        .identifier
+                        .parse::<u64>()
+                        .ok()
+                        .and_then(ludusavi::find_by_steam_app_id)
+                        .is_some();
+                    if resolved {
+                        continue;
+                    }
+                    None
+                }
+                // One game per prefix, and the launcher's config says which. A
+                // title the catalogue does not know may still be one of its games
+                // under another name, so that prefix gets the whole catalogue.
+                PrefixKind::Lutris | PrefixKind::Faugus => prefix_owners
+                    .get(&p.prefix_root)
+                    .map(|o| o.slug.clone())
+                    .filter(|slug| ludusavi::find_by_slug(slug).is_some()),
             };
-            if keep {
-                cross_ref_roots.push(p.prefix_root);
-            }
+            cross_ref_roots.push((p.prefix_root, only));
         }
-        let mut targets: Vec<(PathBuf, String)> = Vec::new();
-        for root in &cross_ref_roots {
+        let mut targets: Vec<(PathBuf, String, Option<String>)> = Vec::new();
+        for (root, only) in &cross_ref_roots {
             for user in roots::prefix_windows_users(root) {
-                targets.push((root.clone(), user));
+                targets.push((root.clone(), user, only.clone()));
             }
         }
         let mut tasks = Vec::new();
-        for (root, user) in targets {
+        for (root, user, only) in targets {
             let permit = semaphore.clone().acquire_owned().await?;
             tasks.push(tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 let mut found: Vec<(String, String, Vec<PathBuf>)> = Vec::new();
                 for entry in ludusavi::catalog() {
-                    if entry.paths.windows.is_empty() {
+                    if entry.paths.windows.is_empty()
+                        || only.as_deref().is_some_and(|s| s != entry.slug)
+                    {
                         continue;
                     }
                     let mut hits: Vec<PathBuf> = Vec::new();
@@ -734,8 +782,16 @@ where
                             }
                         }
                     }
-                    if !hits.is_empty() {
-                        found.push((entry.slug.clone(), entry.display_name.clone(), hits));
+                    if hits.is_empty() {
+                        continue;
+                    }
+                    // Refined like a native hit; see the Proton stage above. Not
+                    // graded by `note_catalog_exact`, though: a prefix nobody vouches
+                    // for is one signal, not two, and stays below `High` (and
+                    // automatic tracking) unless its owner is known.
+                    let (refined, _) = refine_catalog_hits(&entry.slug, hits);
+                    if !refined.is_empty() {
+                        found.push((entry.slug.clone(), entry.display_name.clone(), refined));
                     }
                 }
                 (root, found)
@@ -754,7 +810,7 @@ where
                                 verdict::offered(
                                     &slug,
                                     hit,
-                                    "inside the prefix of its own non-Steam shortcut",
+                                    "inside its own prefix (a non-Steam shortcut, Lutris or Faugus)",
                                 );
                             }
                         }
@@ -1096,6 +1152,7 @@ where
                             install_dir: None,
                             needs_folder: false,
                             steam_cloud: false,
+                            catalog_exact: Vec::new(),
                         },
                     );
                     new_games += 1;
@@ -1235,6 +1292,7 @@ where
 
     let link_warnings = detect_tracked_links(state);
     let folder_warnings = detect_tracked_non_save_folders(state, &games);
+    let learn_warnings = detect_learning_folders(state);
 
     Ok(DetectionReport {
         games,
@@ -1245,7 +1303,46 @@ where
         mirror_warnings,
         link_warnings,
         folder_warnings,
+        learn_warnings,
     })
+}
+
+/// Tracked folders in learn mode the user has to hear about: one with nothing
+/// in it known to be a save yet, so nothing goes up until the game is played,
+/// and one that came into learn mode already backed up and has not been played
+/// since, so the next version is smaller than the last and that is on purpose.
+fn detect_learning_folders(state: &CliState) -> Vec<LearnWarning> {
+    let mut out = Vec::new();
+    let mut saves: Vec<_> = state.saves.iter().collect();
+    saves.sort_by_key(|(a, _)| *a);
+    for (save_id, s) in saves {
+        let Some(folder) = crate::learned::folder_for(&s.local_path) else {
+            continue;
+        };
+        if folder.sessions > 0 {
+            continue;
+        }
+        // Nothing learned and nothing chosen: only what the catalogue names goes
+        // up, which takes a walk to know.
+        let waiting = folder.kept().next().is_none()
+            && crate::backup::walk_source(
+                &s.local_path,
+                &crate::backup::SourceFilter::for_slug(&s.game_slug),
+            )
+            .map(|v| v.is_empty())
+            .unwrap_or(false);
+        if !waiting && !folder.freshly_seeded() {
+            continue;
+        }
+        out.push(LearnWarning {
+            save_id: save_id.clone(),
+            game_slug: s.game_slug.clone(),
+            label: s.label.clone(),
+            tracked_path: s.local_path.clone(),
+            waiting,
+        });
+    }
+    out
 }
 
 /// Every tracked folder that [`junkdirs::folder_kind`] says is not a save folder.
@@ -1707,6 +1804,7 @@ fn apply_steam_name_fallback(
                 install_dir: Some(app.install_dir.clone()),
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
         if via_fuzzy {
@@ -1813,6 +1911,7 @@ fn apply_launcher_name_fallback(
                         install_dir: Some(app.install_dir.clone()),
                         needs_folder: false,
                         steam_cloud: false,
+                        catalog_exact: Vec::new(),
                     },
                 );
             }
@@ -1879,8 +1978,8 @@ fn build_prefix_root_by_slug(os: Os) -> HashMap<String, PathBuf> {
             // fallback for Bottles, and for the Lutris games the manifest
             // doesn't list, but it only works when the folder happens to be
             // named like the game.
-            PrefixKind::Lutris => ludusavi::find_by_lutris_slug(&prefix.identifier)
-                .map(|e| e.slug.clone())
+            PrefixKind::Lutris | PrefixKind::Faugus => launcher_owner(&prefix)
+                .map(|o| o.slug)
                 .unwrap_or_else(|| ludusavi::slugify(&prefix.identifier)),
             PrefixKind::Bottles => ludusavi::slugify(&prefix.identifier),
             // Generic prefixes have no per-game identifier: a single prefix
@@ -1903,6 +2002,72 @@ fn build_prefix_root_by_slug(os: Os) -> HashMap<String, PathBuf> {
         map.insert(slug, prefix.prefix_root);
     }
     map
+}
+
+/// Which game each prefix belongs to, when something says so: a non-Steam
+/// shortcut (see [`shortcuts::prefix_owners`]) or the config of the launcher that
+/// made it (Lutris, Faugus). A shortcut wins: it is what the user launches.
+fn all_prefix_owners(
+    os: Os,
+    prefixes: &[wine_prefixes::WinePrefix],
+) -> HashMap<PathBuf, shortcuts::PrefixOwner> {
+    let mut owners = shortcuts::prefix_owners(
+        prefixes,
+        &shortcuts::list(&steam::detect_steam_libraries(os)),
+        &shortcuts::unifideck_games(),
+    );
+    for p in prefixes {
+        if let Some(owner) = launcher_owner(p) {
+            owners.entry(p.prefix_root.clone()).or_insert(owner);
+        }
+    }
+    owners
+}
+
+/// The game in a Lutris or Faugus prefix: by Lutris' slug, then by title, then by
+/// the executable, then by the folder the executable is in. A game the catalogue
+/// does not know keeps the launcher's title, which still beats any name a process
+/// or a folder would give it.
+fn launcher_owner(prefix: &wine_prefixes::WinePrefix) -> Option<shortcuts::PrefixOwner> {
+    if !matches!(prefix.kind, PrefixKind::Lutris | PrefixKind::Faugus) {
+        return None;
+    }
+    let game = prefix.game.clone().unwrap_or_default();
+    let lutris_slug = game
+        .lutris_slug
+        .or_else(|| (prefix.kind == PrefixKind::Lutris).then(|| prefix.identifier.clone()));
+    let exe = game.exe.as_deref();
+    let entry = lutris_slug
+        .as_deref()
+        .and_then(ludusavi::find_by_lutris_slug)
+        .or_else(|| {
+            game.title.as_deref().and_then(|t| {
+                ludusavi::find_by_canon_name(t).or_else(|| ludusavi::find_by_name_prefix(t))
+            })
+        })
+        .or_else(|| {
+            exe.and_then(|e| e.file_name())
+                .and_then(|n| n.to_str())
+                .and_then(ludusavi::find_by_exe)
+        })
+        .or_else(|| {
+            exe.and_then(|e| e.parent())
+                .and_then(|d| d.file_name())
+                .and_then(|n| n.to_str())
+                .and_then(ludusavi::find_by_canon_name)
+        });
+    if let Some(entry) = entry {
+        return Some(shortcuts::PrefixOwner {
+            slug: entry.slug.clone(),
+            display_name: entry.display_name.clone(),
+        });
+    }
+    let title = game.title?;
+    let slug = crate::library::catalog_slug(&slug_for_name(&title), Some(&title));
+    (!slug.is_empty()).then_some(shortcuts::PrefixOwner {
+        slug,
+        display_name: title,
+    })
 }
 
 /// Merge a filesystem hit into the dedupe map, promoting source/confidence
@@ -1963,6 +2128,7 @@ fn merge_fs_hit(
                     install_dir: None,
                     needs_folder: false,
                     steam_cloud: false,
+                    catalog_exact: Vec::new(),
                 },
             );
         }
@@ -2001,6 +2167,200 @@ fn merge_fs_hit_graded(
     }
 }
 
+/// Records the folders the catalogue named exactly and that are clean
+/// ([`refine_catalog_hits`]), and grades a game new to this pass `High` for them,
+/// the same evidence a verified save index is. A slug an earlier stage brought
+/// keeps the grade that stage gave it (`merge_fs_hit` already promotes a Steam
+/// match to `High`).
+fn note_catalog_exact(
+    by_slug: &mut HashMap<String, DetectedGame>,
+    slug: &str,
+    existed: bool,
+    clean: Vec<PathBuf>,
+) {
+    if clean.is_empty() {
+        return;
+    }
+    let Some(g) = by_slug.get_mut(slug) else {
+        return;
+    };
+    // Tracked on its own only when the game wrote there lately: a folder left
+    // behind by a game uninstalled years ago is still offered, but uploading it
+    // unasked is not "careful".
+    if !existed && clean.iter().any(|p| written_lately(p)) {
+        g.confidence = Confidence::High;
+    }
+    for p in clean {
+        if !g.catalog_exact.contains(&p) {
+            g.catalog_exact.push(p);
+        }
+    }
+}
+
+/// [`refine_save_dir`] for hits the catalogue itself named. On top of what that
+/// keeps, the exact folder stays when it is a save folder by what it holds
+/// ([`is_clean_catalog_folder`]), whatever its name says. Returns what was kept,
+/// and which of those are such a clean exact folder.
+fn refine_catalog_hits(slug: &str, hits: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    // The catalogue's own folders: each hit, and for a hit that is a file
+    // (`<winAppData>/Game/save.dat`) the folder holding it, which is what gets kept.
+    let mut named: HashSet<PathBuf> = HashSet::new();
+    for h in &hits {
+        named.insert(h.clone());
+        if h.is_file() {
+            if let Some(parent) = h.parent() {
+                named.insert(parent.to_path_buf());
+            }
+        }
+    }
+    let kept = refine_hits(slug, hits, true);
+    // One template can name a folder and another one a folder inside it (HumanitZ:
+    // `SaveGames/**/*.sav` and `SaveGames/Minimap/*.sav`). The outer one takes the
+    // inner along, and offering both has them fight over the same files. Not when
+    // the outer one is a whole game's folder in learn mode: there the inner one is
+    // the precise answer.
+    let kept: Vec<PathBuf> = kept
+        .iter()
+        .filter(|p| {
+            !kept.iter().any(|outer| {
+                outer != *p && p.starts_with(outer) && !crate::learned::learn_mode(outer)
+            })
+        })
+        .cloned()
+        .collect();
+    // Never a folder many games share, though: Environmental Station Alpha's
+    // Linux template is the whole `MMFApplications`, where every Clickteam game
+    // saves, and graded `High` it was tracked as that one game whatever was in it
+    // (Five Nights at Freddy's, in the 06-11-2026 naming sweep).
+    let clean = kept
+        .iter()
+        .filter(|p| {
+            named.contains(*p)
+                && !catalog_folder_is_shared(slug, p)
+                && (is_clean_catalog_folder(slug, p) || is_whole_game_catalog_folder(p))
+        })
+        .cloned()
+        .collect();
+    (kept, clean)
+}
+
+/// Something in the folder was written inside [`RECENT_SAVE_FILE_WINDOW`] (180
+/// days), looking a few levels down. Any file counts, whatever its extension:
+/// Windrose's saves are a RocksDB with none. A tree too big to finish counts as
+/// written: not knowing must not stop the tracking of a folder that is all but
+/// certainly in use.
+fn written_lately(dir: &Path) -> bool {
+    const MAX_ENTRIES: usize = 4_000;
+    const MAX_DEPTH: usize = 4;
+    let now = SystemTime::now();
+    let mut seen = 0usize;
+    let mut stack = vec![(dir.to_path_buf(), 0usize)];
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            seen += 1;
+            if seen > MAX_ENTRIES {
+                return true;
+            }
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                if depth < MAX_DEPTH {
+                    stack.push((entry.path(), depth + 1));
+                }
+            } else if ft.is_file() {
+                let recent = entry
+                    .metadata()
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| now.duration_since(t).ok())
+                    .is_some_and(|age| age <= RECENT_SAVE_FILE_WINDOW);
+                if recent {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// The catalogue pointed at the game's whole folder: player data beside the
+/// game's own stuff (mods, Workshop, screenshots, a heavy cache), and nothing
+/// save-named inside to narrow it to. It used to be dropped, leaving "pick a
+/// folder", and the user then picked it whole (16-24 GB in the 01-11-2026
+/// Hoard-help report). It is kept now, because the backup learns which of its
+/// files are the saves and uploads only those ([`crate::learned`]).
+fn is_whole_game_catalog_folder(dir: &Path) -> bool {
+    dir.is_dir()
+        && !is_too_broad(dir)
+        && !never_offer_whole(dir)
+        && junkdirs::folder_kind(dir).is_none()
+        && !dir_is_empty(dir)
+        && crate::learned::learn_mode(dir)
+}
+
+/// The catalogue pointed at exactly this folder, and it is a save folder by what
+/// it holds, whatever its name: player data inside, and nothing that makes it the
+/// game's own folder rather than its saves' (mods, Workshop, a heavy cache). Never
+/// a profile root, an installation, an installer or a Wine prefix.
+///
+/// The name rules cannot see this shape, and it is common: 5,835 of the 21,238
+/// games with Windows paths in the catalogue end every template on a folder whose
+/// name says nothing about saves. Star Wars Jedi: Fallen Order, Assassin's Creed
+/// II and Windrose (`RocksDB_v2`) are three, and each came out as the amber "pick
+/// a folder" alert: the Hoard-help report of 01-11-2026 picked the very same
+/// folders by hand.
+fn is_clean_catalog_folder(slug: &str, dir: &Path) -> bool {
+    if !dir.is_dir() || is_too_broad(dir) || never_offer_whole(dir) {
+        return false;
+    }
+    if junkdirs::folder_kind(dir).is_some() || junkdirs::holds_foreign_subdir(dir) {
+        return false;
+    }
+    let shields = crate::savefilter::shields_for_slug(slug);
+    matches!(
+        inspect_save_folder(slug, dir, &shields),
+        FolderContents::SaveData
+    )
+}
+
+/// [`inspect_folder`], except that a folder the catalogue tags as config and save
+/// at once, and that holds nothing but config, is save data: there the config IS
+/// the save. Space Marine II keeps the campaign in `story_progression.cfg` and the
+/// armoury in `weapon_progression.cfg`, and by extension alone that was "nothing
+/// inside is player data".
+///
+/// The same goes for a folder holding a file the catalogue names one by one
+/// (`savedata.ini`, `PlayerPrefs.txt`): see [`crate::savefilter::catalog_named_files`].
+fn inspect_save_folder(slug: &str, dir: &Path, shields: &[String]) -> FolderContents {
+    match inspect_folder(dir, shields) {
+        FolderContents::NoSaveData
+            if crate::savefilter::catalog_tags_config_as_save(slug, dir)
+                || holds_a_catalog_named_file(slug, dir) =>
+        {
+            FolderContents::SaveData
+        }
+        other => other,
+    }
+}
+
+fn holds_a_catalog_named_file(slug: &str, dir: &Path) -> bool {
+    let named = crate::savefilter::catalog_named_files(slug);
+    if named.is_empty() {
+        return false;
+    }
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    read.flatten().any(|e| {
+        e.file_type().is_ok_and(|t| t.is_file())
+            && e.file_name()
+                .to_str()
+                .is_some_and(|n| named.contains(&n.to_lowercase()))
+    })
+}
+
 /// Refine raw filesystem hits down to the actual save directory.
 ///
 /// Order of operations per slug:
@@ -2023,6 +2383,14 @@ fn merge_fs_hit_graded(
 /// inside the same `FS_PARALLELISM` semaphore as the existing stat() pass,
 /// so total concurrency stays bounded.
 fn refine_save_dir(slug: &str, hits: Vec<PathBuf>) -> Vec<PathBuf> {
+    refine_hits(slug, hits, false)
+}
+
+/// `catalog`: the hits are folders the catalogue named, so a clean one is kept
+/// whole ([`refine_catalog_hits`]). Off for hits a heuristic made up, such as a
+/// folder named like the game under Documents, which can be the game's whole
+/// folder.
+fn refine_hits(slug: &str, hits: Vec<PathBuf>, catalog: bool) -> Vec<PathBuf> {
     if let Some((_, subdir)) = SAVE_DIR_OVERRIDES.iter().find(|(s, _)| *s == slug) {
         let mut refined: Vec<PathBuf> = Vec::new();
         for hit in hits {
@@ -2067,9 +2435,13 @@ fn refine_save_dir(slug: &str, hits: Vec<PathBuf>) -> Vec<PathBuf> {
         // catalog did not name, with nothing in the UI to say it happened.
         if hit.is_file() {
             let candidate = match hit.parent() {
+                // `never_offer_whole`, not `is_too_broad` alone: inside a Wine
+                // prefix only the first knows `drive_c/windows` or a user's whole
+                // profile, and the 06-11-2026 catalogue sweep had SkiFree's
+                // `entpack.ini` offer the Windows folder.
                 Some(parent)
                     if !parent.as_os_str().is_empty()
-                        && !is_too_broad(parent)
+                        && !never_offer_whole(parent)
                         && !junkdirs::holds_foreign_subdir(parent) =>
                 {
                     parent.to_path_buf()
@@ -2128,6 +2500,22 @@ fn refine_save_dir(slug: &str, hits: Vec<PathBuf>) -> Vec<PathBuf> {
             }
             continue;
         }
+        if catalog
+            && keep_whole
+            && subdirs_found.is_empty()
+            && (is_clean_catalog_folder(slug, &hit) || is_whole_game_catalog_folder(&hit))
+        {
+            if !refined.contains(&hit) {
+                refined.push(hit);
+            }
+            continue;
+        }
+        if catalog && keep_whole && newer_saves_beside(slug, &hit, &subdirs_found) {
+            if !refined.contains(&hit) {
+                refined.push(hit);
+            }
+            continue;
+        }
         let mut subdirs = subdirs_found;
         // Content validation (ADR 0019): when a single hit yields several
         // save-named subdirs, prefer the ones that actually hold a recent
@@ -2176,6 +2564,85 @@ fn refine_save_dir(slug: &str, hits: Vec<PathBuf>) -> Vec<PathBuf> {
         }
     }
     kept
+}
+
+/// The catalogue named `dir`, it has save-named subfolders, and the game's latest
+/// save went beside them rather than into them. Then the subfolders are not where
+/// the game saves and refining into them tracks the wrong folder.
+///
+/// ARK: Survival Ascended on the 02-11-2026 Windows: the catalogue says
+/// `SavedArksLocal`, detection went into the `SaveGames` inside it, and that was
+/// a copy of another machine's folder a restore had nested there in September.
+/// The game kept writing `TheIsland_WP` and `Genesis_WP` beside it until late
+/// October, and none of that reached the backup.
+///
+/// Only save data counts on both sides: config and logs are rewritten on every
+/// launch, and mods, screenshots and caches are no save's. And only when the
+/// folder's own name speaks of saves: the same Windows had Stellaris write
+/// `continue_game.json`, `dlc_signature` and its settings a second after every
+/// save, beside `save games`, and the whole game folder would have been offered.
+fn newer_saves_beside(slug: &str, dir: &Path, save_subdirs: &[PathBuf]) -> bool {
+    if save_subdirs.is_empty() || !hit_name_suggests_saves(dir) {
+        return false;
+    }
+    let shields = crate::savefilter::shields_for_slug(slug);
+    let inside = save_subdirs
+        .iter()
+        .filter_map(|d| newest_save_write(d, &shields, &[]))
+        .max();
+    match (newest_save_write(dir, &shields, save_subdirs), inside) {
+        (Some(beside), Some(inside)) => beside > inside,
+        _ => false,
+    }
+}
+
+/// The newest mtime among the files under `dir` that are save data, a few levels
+/// down, leaving out `skip` and the folders that are no save's.
+fn newest_save_write(dir: &Path, shields: &[String], skip: &[PathBuf]) -> Option<SystemTime> {
+    const MAX_ENTRIES: usize = 4_000;
+    const MAX_DEPTH: usize = 4;
+    let mut newest: Option<SystemTime> = None;
+    let mut seen = 0usize;
+    let mut stack = vec![(dir.to_path_buf(), String::new(), 0usize)];
+    while let Some((d, rel, depth)) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            seen += 1;
+            if seen > MAX_ENTRIES {
+                return newest;
+            }
+            let Ok(ft) = entry.file_type() else { continue };
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let child = if rel.is_empty() {
+                name.to_string()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if ft.is_dir() {
+                let path = entry.path();
+                let lower = name.to_ascii_lowercase();
+                let no_saves = junkdirs::is_foreign_dir_name(name)
+                    || junkdirs::is_cache_dir_name(name)
+                    || matches!(lower.as_str(), "logs" | "crashes");
+                if depth < MAX_DEPTH && !no_saves && !skip.contains(&path) {
+                    stack.push((path, child, depth + 1));
+                }
+                continue;
+            }
+            if !ft.is_file()
+                || fileclass::classify(&child, shields) != fileclass::FileClass::SaveData
+            {
+                continue;
+            }
+            if let Ok(t) = entry.metadata().and_then(|m| m.modified()) {
+                newest = Some(newest.map_or(t, |n| n.max(t)));
+            }
+        }
+    }
+    newest
 }
 
 /// The manifest named FILES in this exact folder, and at least one of them is
@@ -2304,6 +2771,7 @@ fn apply_manual_overrides(
                     install_dir: None,
                     needs_folder: false,
                     steam_cloud: false,
+                    catalog_exact: Vec::new(),
                 },
             );
             applied += 1;
@@ -2749,24 +3217,21 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
     // each prefix, exactly like the whole-catalog cross-reference does.
     if os == Os::Linux && !entry.paths.windows.is_empty() {
         let prefixes = wine_prefixes::list_wine_prefixes(os);
-        let owners = shortcuts::prefix_owners(
-            &prefixes,
-            &shortcuts::list(&steam::detect_steam_libraries(os)),
-            &shortcuts::unifideck_games(),
-        );
+        let owners = all_prefix_owners(os, &prefixes);
         for prefix in prefixes {
-            let own = owners
-                .get(&prefix.prefix_root)
-                .is_some_and(|o| o.slug == entry.slug);
+            let owner = owners.get(&prefix.prefix_root);
+            let own = owner.is_some_and(|o| o.slug == entry.slug);
             let qualifies = match prefix.kind {
-                PrefixKind::Generic => true,
+                PrefixKind::Generic | PrefixKind::Bottles => true,
                 PrefixKind::Proton => prefix
                     .identifier
                     .parse::<u64>()
                     .ok()
                     .and_then(ludusavi::find_by_steam_app_id)
                     .is_none(),
-                PrefixKind::Lutris | PrefixKind::Bottles => false,
+                PrefixKind::Lutris | PrefixKind::Faugus => {
+                    own || owner.is_none_or(|o| ludusavi::find_by_slug(&o.slug).is_none())
+                }
             };
             if !qualifies {
                 continue;
@@ -2899,7 +3364,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
     // recorded so the user can see *why* a path that looked promising
     // didn't make the final cut.
     let pre_refine: Vec<PathBuf> = raw_hits.clone();
-    let refined = refine_save_dir(slug, raw_hits);
+    let refined = refine_catalog_hits(slug, raw_hits).0;
     let refined_set: HashSet<PathBuf> = refined.iter().cloned().collect();
     let mut refine_step = TraceStep {
         kind: "refine".into(),
@@ -3299,7 +3764,7 @@ fn drop_folders_without_saves(g: &mut DetectedGame) -> HashSet<PathBuf> {
             verdict::not_offered(&g.slug, &path, why);
             continue;
         }
-        match inspect_folder(&path, &shields) {
+        match inspect_save_folder(&g.slug, &path, &shields) {
             FolderContents::NoSaveData => {
                 verdict::not_offered(&g.slug, &path, "nothing inside is player data");
             }
@@ -3333,6 +3798,9 @@ fn not_a_save_folder(slug: &str, path: &Path) -> Option<&'static str> {
 
 /// What an empty candidate folder gets told about itself.
 const EMPTY_OFFER_REASON: &str = "empty: the game has not written a save here yet";
+/// What a folder the catalogue named exactly, with saves and nothing heavy in
+/// it, is told about itself ([`is_clean_catalog_folder`]).
+const CATALOG_EXACT_REASON: &str = "the catalogue's exact folder, with saves in it";
 
 /// Pin every empty folder's **path** grade to `Low`.
 ///
@@ -3925,6 +4393,18 @@ const PHASE4_DEEP_WALK_TIMEOUT: Duration = Duration::from_millis(5000);
 /// user's home path, which no static list can know: an OEM Windows box whose
 /// account is literally `user` was the single biggest source of the bad names.
 fn segment_names_no_game(name: &str) -> bool {
+    // A name in another script (`アヤカシガミ`, `Сталкер`) has no ASCII to judge
+    // it by, and the generic rules below read it as empty. Two letters of its own
+    // make it a name.
+    let foreign_letters = name
+        .chars()
+        .filter(|c| c.is_alphabetic() && !c.is_ascii())
+        .count();
+    if foreign_letters >= 2
+        && hoard_core::ids::canon_token(name).len() < hoard_core::ids::MIN_NAMEABLE_LEN
+    {
+        return false;
+    }
     hoard_core::ids::is_generic_name(name)
         || crate::agent::is_generic_identity_token(&hoard_core::ids::canon_token(name))
 }
@@ -3996,9 +4476,11 @@ pub fn discover_unattributed_mode(
 }
 
 /// Phase-4 finds inside the prefix of one non-Steam game belong to that game,
-/// whatever process or folder name the attribution came up with: the shortcut
-/// names it the same on every machine, which is what lets two of them meet on
-/// one save. The only find in such a prefix is its save and goes `High`; with
+/// whatever process or folder name the attribution came up with: the shortcut,
+/// or the Lutris or Faugus config, names it the same on every machine, which is
+/// what lets two of them meet on one save. A Faugus user's Dawnwalker came out
+/// as "WebKitWebProces" and Expedition 33 as "Sandfall" (03-11-2026) for want of
+/// this. The only find in such a prefix is its save and goes `High`; with
 /// several, or when the catalog already found the game there, the user picks.
 fn claim_for_shortcuts(
     mut found: Vec<AttributedSave>,
@@ -4028,7 +4510,7 @@ fn claim_for_shortcuts(
         if per_prefix.get(root) == Some(&1) && !catalog_found_it {
             a.confidence = Confidence::High;
             a.reason = format!(
-                "the only save folder in the prefix of the non-Steam game {}",
+                "the only save folder in the prefix of {}",
                 owner.display_name
             );
         }
@@ -4516,7 +4998,7 @@ fn push_attributed(out: &mut Vec<AttributedSave>, dir: &Path, store: &Correlatio
         );
         return;
     };
-    let slug = crate::library::catalog_slug(&ludusavi::slugify(&display_name), Some(&display_name));
+    let slug = crate::library::catalog_slug(&slug_for_name(&display_name), Some(&display_name));
     if slug.is_empty() {
         return;
     }
@@ -4600,14 +5082,12 @@ fn discover_in_roots(
                 extend_without_repeats(&mut out, found);
                 continue;
             }
-            let Some(display_name) = attribute_game_name(&path, store) else {
+            let Some(display_name) = attribute_game_name_in(&path, store, Some(&root)) else {
                 verdict::not_offered("", &path, "no folder on the path names a game");
                 continue;
             };
-            let slug = crate::library::catalog_slug(
-                &ludusavi::slugify(&display_name),
-                Some(&display_name),
-            );
+            let slug =
+                crate::library::catalog_slug(&slug_for_name(&display_name), Some(&display_name));
             if slug.is_empty() {
                 continue;
             }
@@ -4678,14 +5158,28 @@ pub fn path_is_inside(inner: &Path, outer: &Path) -> bool {
 /// `steam` (11), `settings`, `logs` and bare Steam appids, all minted here,
 /// all of them unpairable across machines and unsearchable in the library.
 fn attribute_game_name(path: &Path, store: &CorrelationStore) -> Option<String> {
+    attribute_game_name_in(path, store, None)
+}
+
+/// [`attribute_game_name`] for a folder a walk found under `root`. The folder's
+/// own name never comes from `root` or above it: a save root is a container
+/// (`~/.local/share`, a games disk), and its name is nobody's game.
+fn attribute_game_name_in(
+    path: &Path,
+    store: &CorrelationStore,
+    root: Option<&Path>,
+) -> Option<String> {
     let obs = store.signal_for(path);
     // The attributed process name, only when it still passes the CURRENT rules: an
     // attribution poisoned before the `is_installer_like` fix (say
     // `Codex Windows Sandbox Setup.exe`) is still in the persisted store and must not
     // rename a save that its folder names perfectly well.
+    // With its executable, so the path rules (a system binary, a browser's
+    // helper by its file name) judge the stored attribution too.
     let proc_name: Option<&str> = obs
+        .filter(|o| crate::correlation::is_game_like(&o.process_name, o.exe.as_deref()))
         .map(|o| o.process_name.trim())
-        .filter(|n| !n.is_empty() && crate::correlation::is_game_like(n, None));
+        .filter(|n| !n.is_empty());
 
     // ---- signals the CATALOGUE can confirm, most direct first
     //
@@ -4721,59 +5215,308 @@ fn attribute_game_name(path: &Path, store: &CorrelationStore) -> Option<String> 
             return Some(title.to_string());
         }
     }
-    // 3. The save's first ancestor with a name of its own, when it is a manifest
+    // 3. The folder sits where one catalogue game's template says it saves.
+    //    Expedition 33 saves in `AppData/Local/Sandfall/Saved/SaveGames`, and
+    //    without this it was named "Sandfall", its studio's folder.
+    if let Some(entry) = catalog_game_for_path(path) {
+        return Some(entry.display_name.clone());
+    }
+    // 4. The save's first ancestor with a name of its own, when it is a manifest
     //    game. `.../Saved Games/Surviving Mars Relaunched/<steamid>` is one.
-    let ancestor = meaningful_ancestor(path);
-    if let Some(title) = ancestor.and_then(ludusavi::title_for_canon_name) {
+    let ancestor = meaningful_ancestor(path, None);
+    if let Some(title) = ancestor.as_deref().and_then(ludusavi::title_for_canon_name) {
         return Some(title.to_string());
     }
-    // 4. The same ancestor, but with the catalogue's title as a PREFIX: the folder
+    // 5. The same ancestor, but with the catalogue's title as a PREFIX: the folder
     //    carries a qualifier the catalogue does not have (`Surviving Mars
     //    Relaunched`, `... Definitive Edition`). Without this every edition
     //    becomes a phantom game with a name of its own.
-    if let Some(entry) = ancestor.and_then(ludusavi::find_by_name_prefix) {
+    if let Some(entry) = ancestor.as_deref().and_then(ludusavi::find_by_name_prefix) {
         return Some(entry.display_name.clone());
     }
 
     // ---- and when the catalogue recognises nothing, the raw names
     //
+    // The folder's before the process's. The folder is where the save is and is
+    // named the same on every machine; the process is only whatever was busy when
+    // the folder was written, and every program that slipped past the veto lists
+    // named a save after itself: ChatGPT, `Codex Windows Sandbox Setup`,
+    // `WebKitWebProces`. `ancestor` already passed the gate when it was chosen.
+    let ancestor = if root.is_some() {
+        meaningful_ancestor(path, root)
+    } else {
+        ancestor
+    };
+    if let Some(ancestor) = ancestor {
+        return Some(ancestor);
+    }
     // Raw, but through the same gate: a process called `game.exe` or `steam.exe`
-    // names things as badly as the path segment already vetoed, and here there is no
-    // catalogue behind it to contradict it.
-    if let Some(name) = proc_name {
-        // Without the extension: the name goes to the UI, not to a matcher.
-        let bare = name.strip_suffix(".exe").unwrap_or(name);
-        if !segment_names_no_game(bare) {
-            return Some(prettify_process_name(bare));
+    // names things as badly as the path segment already vetoed. `path`'s last
+    // segment is NOT a substitute: it is precisely the one the climb discarded.
+    let name = proc_name?;
+    let bare = name.strip_suffix(".exe").unwrap_or(name);
+    (!segment_names_no_game(bare)).then(|| prettify_process_name(bare))
+}
+
+/// The catalogue game whose save template `path` sits in: the folders a template
+/// spells out after its placeholder (`Sandfall/Saved/SaveGames`) appear in the
+/// path, one after another. Only when exactly one game claims the longest such
+/// run, and never on templates inside an installation or a store (`<base>`,
+/// `<root>`), whose folders (`Saved/SaveGames`, `Data`) every game shares.
+fn catalog_game_for_path(path: &Path) -> Option<&'static ludusavi::LudusaviEntry> {
+    /// First literal folder of a run, to the catalogue entries whose templates
+    /// spell it out and the whole run.
+    type RunIndex = HashMap<String, Vec<(usize, Vec<String>)>>;
+    static INDEX: std::sync::OnceLock<RunIndex> = std::sync::OnceLock::new();
+    let index = INDEX.get_or_init(|| {
+        let mut index = RunIndex::new();
+        for (i, entry) in ludusavi::catalog().iter().enumerate() {
+            let templates = entry
+                .paths
+                .windows
+                .iter()
+                .chain(entry.paths.linux.iter())
+                .chain(entry.paths.mac.iter());
+            for t in templates {
+                let Some(run) = template_literal_run(&t.path) else {
+                    continue;
+                };
+                let slot = index.entry(run[0].clone()).or_default();
+                if !slot.iter().any(|(j, r)| *j == i && *r == run) {
+                    slot.push((i, run));
+                }
+            }
+        }
+        index
+    });
+    let segments: Vec<String> = path
+        .components()
+        .filter_map(|c| c.as_os_str().to_str())
+        .map(|s| s.to_lowercase())
+        .collect();
+    let mut best: Vec<usize> = Vec::new();
+    let mut best_len = 0usize;
+    for (at, seg) in segments.iter().enumerate() {
+        let Some(candidates) = index.get(seg) else {
+            continue;
+        };
+        for (i, run) in candidates {
+            let fits = segments.len() >= at + run.len()
+                && run.iter().zip(&segments[at..]).all(|(a, b)| a == b);
+            if !fits || run.len() < best_len {
+                continue;
+            }
+            if run.len() > best_len {
+                best_len = run.len();
+                best.clear();
+            }
+            if !best.contains(i) {
+                best.push(*i);
+            }
         }
     }
-    // `ancestor` already passed the gate when it was chosen; without one there is no
-    // name. `path`'s last segment is NOT a substitute: it is precisely the one the
-    // climb just discarded.
-    ancestor.map(str::to_string)
+    match best.as_slice() {
+        [only] => ludusavi::catalog().get(*only),
+        _ => None,
+    }
+}
+
+/// The folders a template names right after its placeholder, lowercased, minus
+/// the generic ones in front (`My Games`, `.local/share`): `None` when fewer than
+/// two are left, or when the template lives under `<base>` or `<root>`.
+fn template_literal_run(template: &str) -> Option<Vec<String>> {
+    let mut parts = template.split('/');
+    let head = parts.next()?;
+    if !head.starts_with('<') || matches!(head, "<base>" | "<root>" | "<game>") {
+        return None;
+    }
+    let run: Vec<String> = parts
+        .take_while(|s| !s.is_empty() && !s.contains(['<', '*', '?']))
+        // Not `is_shared_folder_name`: a shared folder cannot be a name, but
+        // with the game's folder after it (`ZOG/Hercules2`, `renpy/<game>`) it
+        // is what makes the pair one game's. Dropping it cost 244 right names
+        // in the 06-11-2026 naming sweep.
+        .skip_while(|s| segment_names_no_game(s) || scoring::name_recognised(s))
+        .map(str::to_lowercase)
+        .collect();
+    (run.len() >= 2).then_some(run)
 }
 
 /// The first segment climbing up from `path` that could be a game's name: not a
 /// generic container (`AppData`, `Saved Games`), not an account id
 /// (`.../Plan B Terraform/76561197960287930/saves` has to give "Plan B Terraform",
-/// not the SteamID), and not a save word.
+/// not the SteamID), not a save word, and not a folder many games share
+/// ([`is_shared_folder_name`]). Failing that, a folder whose name is the game's
+/// with a save word stuck to it (`AurionSaves`, see [`strip_save_words`]). With
+/// `root`, only folders below it count.
 ///
-/// `None` means the climb reached the filesystem root without finding one.
-/// That is an answer, not a failure: it is what `~/.local/share/<opaque>` and
-/// `C:\Users\user\AppData\Local` really have to say about which game wrote
-/// there, and inventing a name from the last segment looked at, which is what
-/// this used to fall back to, is how `local`, `user` and `logs` became games.
-fn meaningful_ancestor(path: &Path) -> Option<&str> {
-    let mut cur = Some(path);
-    while let Some(dir) = cur {
-        if let Some(name) = dir.file_name().and_then(|s| s.to_str()) {
-            if !segment_names_no_game(name) && !scoring::name_recognised(name) {
-                return Some(name);
+/// `None` means the climb found nothing. That is an answer, not a failure: it is
+/// what `~/.local/share/<opaque>` and `C:\Users\user\AppData\Local` really have to
+/// say about which game wrote there, and inventing a name from the last segment
+/// looked at, which is what this used to fall back to, is how `local`, `user` and
+/// `logs` became games.
+fn meaningful_ancestor(path: &Path, root: Option<&Path>) -> Option<String> {
+    let names: Vec<&str> = path
+        .ancestors()
+        .take_while(|d| root.is_none_or(|r| *d != r && d.starts_with(r)))
+        .filter_map(|d| d.file_name().and_then(|s| s.to_str()))
+        .filter(|n| !is_shared_folder_name(n))
+        .collect();
+    if let Some(name) = names
+        .iter()
+        .find(|n| !segment_names_no_game(n) && !scoring::name_recognised(n))
+    {
+        return Some(name.to_string());
+    }
+    names.iter().find_map(|n| strip_save_words(n))
+}
+
+/// A folder name with the save words taken out, when what is left names a game:
+/// `AurionSaves` is "Aurion", `Absolum_SaveGame_Steam` "Absolum", `15 Days
+/// Savegames` "15 Days". Without this the whole name read as a save word, the
+/// climb found nothing and the save was named after whatever process was busy:
+/// 8 of the 30 such names in the 06-11-2026 naming sweep.
+fn strip_save_words(name: &str) -> Option<String> {
+    // Longest first, so `savegames` goes whole rather than leaving `games`.
+    const SAVE_WORDS: &[&str] = &[
+        "savegames",
+        "savefiles",
+        "quicksave",
+        "savegame",
+        "savedata",
+        "savefile",
+        "autosave",
+        "saved",
+        "saves",
+        "save",
+    ];
+    const LEFTOVERS: &[&str] = &[
+        "steam", "gog", "epic", "data", "user", "users", "player", "players", "files", "file",
+        "slot", "slots", "game", "games",
+    ];
+    if !name.is_ascii() {
+        return None;
+    }
+    let lower = name.to_ascii_lowercase();
+    let mut keep = vec![true; name.len()];
+    for w in SAVE_WORDS {
+        let mut from = 0;
+        while let Some(i) = lower[from..].find(w) {
+            let at = from + i;
+            if keep[at..at + w.len()].iter().all(|k| *k) {
+                keep[at..at + w.len()].iter_mut().for_each(|k| *k = false);
+            }
+            from = at + w.len();
+        }
+    }
+    if keep.iter().all(|k| *k) {
+        return None;
+    }
+    let rest: String = name
+        .chars()
+        .zip(&keep)
+        .map(|(c, k)| if *k { c } else { ' ' })
+        .collect();
+    let words: Vec<&str> = rest
+        .split([' ', '_', '-', '.'])
+        .filter(|w| !w.is_empty() && !LEFTOVERS.contains(&w.to_ascii_lowercase().as_str()))
+        .collect();
+    let out = words.join(" ");
+    (!out.is_empty() && !segment_names_no_game(&out) && !scoring::name_recognised(&out))
+        .then_some(out)
+}
+
+/// Folder names that three or more catalogue games keep their saves under
+/// without it being their name: a studio (`Spiderweb Software`, 17 games), an
+/// engine (`Godot`, 115; `Utage`, 12), a runtime's shared folder
+/// (`MMFApplications`, 27). As a name each one is wrong for all but at most one
+/// of them: the naming sweep of 06-11-2026 named every Avernum "Spiderweb
+/// Software" and every Clickteam game after one of them. Built from the catalogue,
+/// so it follows it; a folder counts against a game only when the game's own title
+/// does not contain it (`Fallout4` is Fallout 4 VR's name too).
+fn is_shared_folder_name(name: &str) -> bool {
+    static SHARED: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
+    let shared = SHARED.get_or_init(|| {
+        let mut games: HashMap<String, HashSet<usize>> = HashMap::new();
+        for (i, entry) in ludusavi::catalog().iter().enumerate() {
+            let title = hoard_core::ids::canon_token(&entry.display_name);
+            let templates = entry
+                .paths
+                .windows
+                .iter()
+                .chain(entry.paths.linux.iter())
+                .chain(entry.paths.mac.iter());
+            for t in templates {
+                for seg in t.path.split('/') {
+                    if seg.is_empty() || seg.contains(['<', '*', '?']) {
+                        continue;
+                    }
+                    let canon = hoard_core::ids::canon_token(seg);
+                    if canon.is_empty() || title.contains(&canon) {
+                        continue;
+                    }
+                    games.entry(seg.to_lowercase()).or_default().insert(i);
+                }
             }
         }
-        cur = dir.parent();
+        games
+            .into_iter()
+            .filter(|(_, g)| g.len() >= 3)
+            .map(|(s, _)| s)
+            .collect()
+    });
+    shared.contains(&name.to_lowercase())
+}
+
+/// `slug`'s catalogue template names `dir` with nothing in it that is the game's
+/// own: only generic folders and ones many games share (`<xdgData>/MMFApplications`).
+fn catalog_folder_is_shared(slug: &str, dir: &Path) -> bool {
+    let Some(name) = dir.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    if !is_shared_folder_name(name) {
+        return false;
     }
-    None
+    let Some(entry) = ludusavi::find_by_slug(slug) else {
+        return false;
+    };
+    entry
+        .paths
+        .windows
+        .iter()
+        .chain(entry.paths.linux.iter())
+        .chain(entry.paths.mac.iter())
+        .any(|t| {
+            let literal: Vec<&str> = t
+                .path
+                .split('/')
+                .filter(|s| !s.is_empty() && !s.contains(['<', '*', '?']))
+                .collect();
+            literal.last().is_some_and(|l| l.eq_ignore_ascii_case(name))
+                && literal.iter().all(|s| {
+                    segment_names_no_game(s)
+                        || scoring::name_recognised(s)
+                        || is_shared_folder_name(s)
+                })
+        })
+}
+
+/// The slug for a name a folder or process gave, never the `game` filler that
+/// `slugify` falls back to: a name written in another script (`アヤカシガミ`) has
+/// no ASCII letters to keep, and every such game would have shared that one slug.
+/// They get a stable one of their own, the same on every machine.
+fn slug_for_name(name: &str) -> String {
+    if name.chars().any(|c| c.is_ascii_alphanumeric()) {
+        return ludusavi::slugify(name);
+    }
+    if !name.chars().any(char::is_alphabetic) {
+        return String::new();
+    }
+    // FNV-1a: fixed, so two machines agree.
+    let hash = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("u-{hash:016x}")
 }
 
 /// Turn a raw process name into a presentable Library display name:
@@ -5292,6 +6035,18 @@ fn grade_and_rank_paths(
                 if empty_offers.contains(p) {
                     return (p.clone(), Confidence::Low, EMPTY_OFFER_REASON.to_string());
                 }
+                // The scorer reads names, and this folder's name says nothing:
+                // re-grading it here would take back what the catalogue gave it.
+                if g.catalog_exact.contains(p) {
+                    // The game's whole folder leads only on its own: a clean
+                    // folder beside it is the better place to back up.
+                    let c = if crate::learned::learn_mode(p) || !written_lately(p) {
+                        Confidence::Medium
+                    } else {
+                        Confidence::High
+                    };
+                    return (p.clone(), c, CATALOG_EXACT_REASON.to_string());
+                }
                 let (c, r) = grade_path_reasoned(p, store);
                 (p.clone(), c, r)
             })
@@ -5308,8 +6063,21 @@ fn grade_and_rank_paths(
                     .any(|(q, _, _)| q != p && is_backup_mirror(p, q))
             })
             .collect();
+        // Between equals, the folder whose name says saves leads: HumanitZ's
+        // catalogue lists `Saved/Minimap/*.exr` before `Saved/SaveGames/**/*.sav`,
+        // and the minimap's images were what automatic tracking would have taken.
+        let says_saves: Vec<bool> = graded
+            .iter()
+            .map(|(p, _, _)| segment_matches_save_pattern(p) || hit_name_suggests_saves(p))
+            .collect();
         let mut order: Vec<usize> = (0..graded.len()).collect();
-        order.sort_by_key(|&i| (mirrors[i], std::cmp::Reverse(confidence_rank(graded[i].1))));
+        order.sort_by_key(|&i| {
+            (
+                mirrors[i],
+                std::cmp::Reverse(confidence_rank(graded[i].1)),
+                !says_saves[i],
+            )
+        });
         let ranked: Vec<_> = order.iter().map(|&i| graded[i].clone()).collect();
 
         // An empty folder never decides the game's grade; see
@@ -5490,6 +6258,7 @@ mod tests {
                 install_dir: Some(PathBuf::from("/steam/x")),
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
 
@@ -5665,8 +6434,108 @@ mod tests {
         std::fs::create_dir_all(root.join("mod")).unwrap();
         std::fs::create_dir_all(root.join("config")).unwrap();
 
-        let refined = refine_save_dir("game-root", vec![root]);
+        let refined = refine_save_dir("game-root", vec![root.clone()]);
         assert!(refined.is_empty());
+        // Named by the catalogue it is still dropped: nothing in it is a save.
+        assert!(refine_catalog_hits("game-root", vec![root]).0.is_empty());
+    }
+
+    /// The shapes of the 01-11-2026 Hoard-help report: a folder the catalogue
+    /// names exactly, whose name says nothing about saves, holding the saves.
+    /// Each one came out as "pick a folder", and the user picked these very
+    /// folders by hand.
+    #[test]
+    fn the_catalogues_exact_folder_with_saves_is_kept_and_marked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let jedi = tmp
+            .path()
+            .join("Saved")
+            .join("SaveGames-not")
+            .join("Respawn");
+        std::fs::create_dir_all(&jedi).unwrap();
+        std::fs::write(jedi.join("SaveGame_1.sav"), b"save").unwrap();
+        let windrose = tmp.path().join("Windrose").join("RocksDB_v2");
+        std::fs::create_dir_all(&windrose).unwrap();
+        for f in ["000005.sst", "CURRENT", "MANIFEST-000004"] {
+            std::fs::write(windrose.join(f), b"data").unwrap();
+        }
+        for dir in [&jedi, &windrose] {
+            let (kept, clean) = refine_catalog_hits("some-game", vec![dir.clone()]);
+            assert_eq!(kept, vec![dir.clone()], "{}", dir.display());
+            assert_eq!(clean, vec![dir.clone()], "{}", dir.display());
+        }
+        // A heuristic hit of the same shape is not the catalogue's word for it.
+        assert!(refine_save_dir("some-game", vec![windrose]).is_empty());
+    }
+
+    /// The game's whole folder, mods and all, is not clean: that is the 18-24 GB
+    /// folder the same report ended up uploading. It is kept for learn mode.
+    #[test]
+    fn the_catalogues_exact_folder_is_not_clean_with_mods_beside_the_saves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game = tmp.path().join("Euro Truck Simulator 2");
+        std::fs::create_dir_all(game.join("mod")).unwrap();
+        std::fs::write(game.join("mod").join("big.scs"), b"mod").unwrap();
+        std::fs::write(game.join("game.sii"), b"save").unwrap();
+        assert!(!is_clean_catalog_folder("euro-truck-simulator-2", &game));
+        // Kept for learn mode instead of dropped: the backup takes the saves
+        // the game writes, not the folder.
+        let (kept, marked) = refine_catalog_hits("euro-truck-simulator-2", vec![game.clone()]);
+        assert_eq!(kept, vec![game.clone()]);
+        assert_eq!(marked, vec![game.clone()]);
+        // A heuristic hit of that shape is still dropped.
+        assert!(refine_save_dir("euro-truck-simulator-2", vec![game]).is_empty());
+    }
+
+    /// A clean folder a game last wrote years ago is offered, not tracked on its
+    /// own: an uninstalled game's leftovers are not uploaded unasked.
+    #[test]
+    fn only_a_folder_written_lately_is_tracked_on_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let old = tmp.path().join("Old Game").join("Profile");
+        std::fs::create_dir_all(&old).unwrap();
+        let f = std::fs::File::create(old.join("progress.dat")).unwrap();
+        f.set_modified(SystemTime::now() - Duration::from_secs(400 * 24 * 60 * 60))
+            .unwrap();
+        drop(f);
+        assert!(!written_lately(&old));
+        let mut by_slug = HashMap::new();
+        merge_fs_hit(
+            &mut by_slug,
+            "old-game".into(),
+            "Old Game".into(),
+            vec![old.clone()],
+        );
+        // `existed` is false: a slug this pass found first.
+        note_catalog_exact(&mut by_slug, "old-game", false, vec![old.clone()]);
+        assert_ne!(by_slug["old-game"].confidence, Confidence::High);
+        assert_eq!(by_slug["old-game"].catalog_exact, vec![old.clone()]);
+
+        let new = tmp.path().join("New Game").join("Profile");
+        std::fs::create_dir_all(&new).unwrap();
+        std::fs::write(new.join("progress.dat"), b"save").unwrap();
+        assert!(written_lately(&new));
+        merge_fs_hit(
+            &mut by_slug,
+            "new-game".into(),
+            "New Game".into(),
+            vec![new.clone()],
+        );
+        note_catalog_exact(&mut by_slug, "new-game", false, vec![new]);
+        assert_eq!(by_slug["new-game"].confidence, Confidence::High);
+    }
+
+    /// A save-named folder the catalogue points at exactly is marked too: the
+    /// mark is about where the catalogue pointed, not about the name.
+    #[test]
+    fn a_save_named_exact_folder_is_marked_clean() {
+        let tmp = tempfile::tempdir().unwrap();
+        let saves = tmp.path().join("Game").join("Saves");
+        std::fs::create_dir_all(&saves).unwrap();
+        std::fs::write(saves.join("slot1.sav"), b"save").unwrap();
+        let (kept, clean) = refine_catalog_hits("game", vec![saves.clone()]);
+        assert_eq!(kept, vec![saves.clone()]);
+        assert_eq!(clean, vec![saves]);
     }
 
     /// The catalogue names files rather than a folder
@@ -5984,6 +6853,7 @@ mod tests {
                 install_dir: Some(PathBuf::from("/steam/Test Game")),
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
 
@@ -6336,6 +7206,7 @@ mod tests {
                 install_dir: None,
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
 
@@ -6344,6 +7215,43 @@ mod tests {
         let g = &by_slug["sinkr"];
         assert_eq!(g.found_paths, vec![real], "only the folder with saves");
         assert_eq!(g.path_confidences.len(), g.found_paths.len());
+    }
+
+    /// HumanitZ on the 05-11-2026 Windows: two catalogue folders with the same
+    /// grade, the minimap's images listed first. The one named for saves leads.
+    #[test]
+    fn between_equal_folders_the_one_named_for_saves_leads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let minimap = tmp.path().join("Saved/Minimap");
+        let games = tmp.path().join("Saved/SaveGames");
+        std::fs::create_dir_all(&minimap).unwrap();
+        std::fs::create_dir_all(&games).unwrap();
+        std::fs::write(minimap.join("Map.exr"), "x").unwrap();
+        std::fs::write(games.join("Save_ClanData.sav"), "x").unwrap();
+
+        let mut by_slug = HashMap::new();
+        by_slug.insert(
+            "humanitz".to_string(),
+            DetectedGame {
+                slug: "humanitz".into(),
+                display_name: "HumanitZ".into(),
+                found_paths: vec![minimap.clone(), games.clone()],
+                path_confidences: Vec::new(),
+                path_reasons: Vec::new(),
+                confidence: Confidence::Medium,
+                source: DetectionSource::FilesystemHeuristic,
+                steam_app_id: None,
+                install_dir: None,
+                needs_folder: false,
+                steam_cloud: false,
+                catalog_exact: vec![minimap.clone(), games.clone()],
+            },
+        );
+
+        grade_and_rank_paths(&mut by_slug, &CorrelationStore::default());
+
+        let g = &by_slug["humanitz"];
+        assert_eq!(g.found_paths, vec![games, minimap]);
     }
 
     /// An empty folder is offered, but never above `Low` and never ahead of a
@@ -6373,6 +7281,7 @@ mod tests {
                 install_dir: None,
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
 
@@ -6414,6 +7323,7 @@ mod tests {
                 install_dir: None,
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
 
@@ -6448,6 +7358,7 @@ mod tests {
                 install_dir: None,
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
 
@@ -6528,6 +7439,7 @@ mod tests {
                 install_dir: Some(PathBuf::from("/steam/stellaris")),
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
         let mut overrides = HashMap::new();
@@ -6580,6 +7492,7 @@ mod tests {
                 install_dir: None,
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
         let overrides = HashMap::from([("factorio".to_string(), picked.clone())]);
@@ -6610,6 +7523,7 @@ mod tests {
                 install_dir: None,
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             },
         );
         let overrides = HashMap::from([("stellaris".to_string(), b.clone())]);
@@ -7146,6 +8060,90 @@ mod tests {
         );
     }
 
+    /// The 02-11-2026 Windows: `SavedArksLocal` holds a `SaveGames` (a copy a
+    /// restore nested there in September) and the game kept saving beside it.
+    /// The catalogue's folder wins over the save-named subfolder.
+    #[test]
+    fn a_catalogue_folder_saved_into_beside_its_save_subfolder_is_kept_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hit = tmp.path().join("SavedArksLocal");
+        for f in [
+            "SaveGames/TheIsland_WP/TheIsland_WP.ark",
+            "TheIsland_WP/TheIsland_WP.ark",
+        ] {
+            std::fs::create_dir_all(hit.join(f).parent().unwrap()).unwrap();
+            std::fs::write(hit.join(f), b"x").unwrap();
+        }
+        let old = filetime::FileTime::from_unix_time(1_757_000_000, 0);
+        filetime::set_file_mtime(hit.join("SaveGames/TheIsland_WP/TheIsland_WP.ark"), old).unwrap();
+        assert_eq!(
+            refine_catalog_hits("ark-survival-ascended", vec![hit.clone()]).0,
+            vec![hit.clone()]
+        );
+
+        // The other way round, the save-named subfolder is the save, as before.
+        filetime::set_file_mtime(hit.join("TheIsland_WP/TheIsland_WP.ark"), old).unwrap();
+        let newer = filetime::FileTime::from_unix_time(1_760_000_000, 0);
+        filetime::set_file_mtime(hit.join("SaveGames/TheIsland_WP/TheIsland_WP.ark"), newer)
+            .unwrap();
+        assert_eq!(
+            refine_catalog_hits("ark-survival-ascended", vec![hit.clone()]).0,
+            vec![hit.join("SaveGames")]
+        );
+    }
+
+    /// HumanitZ: `SaveGames/**/*.sav` and `SaveGames/Minimap/*.sav` name a folder
+    /// and one inside it. Only the outer one is offered.
+    #[test]
+    fn a_catalogue_hit_inside_another_one_is_folded_into_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let games = tmp.path().join("SaveGames");
+        std::fs::create_dir_all(games.join("Minimap")).unwrap();
+        std::fs::write(games.join("Save_ClanData.sav"), b"x").unwrap();
+        std::fs::write(games.join("Minimap/Map.sav"), b"x").unwrap();
+        let (kept, _) = refine_catalog_hits("humanitz", vec![games.clone(), games.join("Minimap")]);
+        assert_eq!(kept, vec![games]);
+    }
+
+    /// Space Marine II keeps its progress in `.cfg` files, in a folder the
+    /// catalogue tags `config` and `save`.
+    #[test]
+    fn a_config_and_save_folder_holding_only_config_is_a_save_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp
+            .path()
+            .join("storage/steam/user/76561197960271872/Main/config");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("story_progression.cfg"), b"x").unwrap();
+        std::fs::write(dir.join("weapon_progression.cfg"), b"x").unwrap();
+        let slug = "warhammer-40-000-space-marine-ii";
+        assert_eq!(
+            refine_catalog_hits(slug, vec![dir.clone()]).0,
+            vec![dir.clone()]
+        );
+        // A game whose catalogue folder is tagged `save` alone still drops it.
+        assert!(!is_clean_catalog_folder("game-root", &dir));
+    }
+
+    /// Stellaris on the same Windows: its folder gets settings and
+    /// `continue_game.json` a second after every save, beside `save games`. Its
+    /// name says nothing of saves, so the save-named subfolder still wins.
+    #[test]
+    fn a_game_folder_written_beside_its_saves_still_refines_into_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hit = tmp.path().join("Stellaris");
+        std::fs::create_dir_all(hit.join("save games/empire")).unwrap();
+        std::fs::write(hit.join("save games/empire/2349.02.04.sav"), b"x").unwrap();
+        std::fs::write(hit.join("continue_game.json"), b"{}").unwrap();
+        std::fs::write(hit.join("dlc_signature"), b"x").unwrap();
+        let old = filetime::FileTime::from_unix_time(1_757_000_000, 0);
+        filetime::set_file_mtime(hit.join("save games/empire/2349.02.04.sav"), old).unwrap();
+        assert_eq!(
+            refine_catalog_hits("stellaris", vec![hit.clone()]).0,
+            vec![hit.join("save games")]
+        );
+    }
+
     /// But the root of a game that mixes saves with mods and config still gives the
     /// amber alert: there we do not know which subfolder it is, and tracking the whole
     /// thing would upload the mods.
@@ -7482,17 +8480,18 @@ mod tests {
     /// the ancestor heuristic; with no process, the first non-generic segment
     /// climbing the tree is used.
     #[test]
-    fn attribute_game_name_prefers_process_then_ancestor() {
-        let path = PathBuf::from("/home/u/.local/share/Skyrim/Saves");
+    fn attribute_game_name_prefers_the_folder_to_a_raw_process_name() {
+        let path = PathBuf::from("/home/u/.local/share/Zzqxland/Saves");
 
-        // With no correlation it climbs from `Saves` (a save word) up to `Skyrim`.
+        // With no correlation it climbs from `Saves` (a save word) up to the game.
         let empty = CorrelationStore::default();
         assert_eq!(
             attribute_game_name(&path, &empty).as_deref(),
-            Some("Skyrim")
+            Some("Zzqxland")
         );
 
-        // With correlation, the attributed process is what decides.
+        // A process the catalogue does not know does not rename it: the folder
+        // is named the same on every machine, the busy process is not.
         let mut store = CorrelationStore::default();
         store.record(
             &path,
@@ -7503,8 +8502,136 @@ mod tests {
         );
         assert_eq!(
             attribute_game_name(&path, &store).as_deref(),
+            Some("Zzqxland")
+        );
+
+        // With no folder to go by, the process still names it.
+        let bare = PathBuf::from("/home/u/.local/share/Saves");
+        let mut store = CorrelationStore::default();
+        store.record(
+            &bare,
+            &[crate::correlation::GameProcess {
+                name: "EldenRing.exe".into(),
+                exe: None,
+            }],
+        );
+        assert_eq!(
+            attribute_game_name(&bare, &store).as_deref(),
             Some("EldenRing")
         );
+    }
+
+    /// The Faugus user's two names (03-11-2026): Expedition 33's folder is its
+    /// studio's, and the process that wrote Dawnwalker's was a web engine's.
+    #[test]
+    fn a_catalogue_path_names_the_game_and_a_web_engine_never_does() {
+        let save = PathBuf::from(
+            "/home/u/Faugus/e33/drive_c/users/steamuser/AppData/Local/Sandfall/Saved/SaveGames/76561197960287930",
+        );
+        assert_eq!(
+            attribute_game_name(&save, &CorrelationStore::default()).as_deref(),
+            Some("Clair Obscur: Expedition 33")
+        );
+
+        let dawnwalker = PathBuf::from(
+            "/home/u/Faugus/dw/drive_c/users/steamuser/AppData/Local/Zzqxwalker/Saved/SaveGames",
+        );
+        let mut store = CorrelationStore::default();
+        store.record(
+            &dawnwalker,
+            &[crate::correlation::GameProcess {
+                name: "WebKitWebProces".into(),
+                exe: Some(PathBuf::from(
+                    "/tmp/.mount_HoardX/usr/lib/webkit2gtk-4.1/WebKitWebProcess",
+                )),
+            }],
+        );
+        assert_eq!(
+            attribute_game_name(&dawnwalker, &store).as_deref(),
+            Some("Zzqxwalker")
+        );
+    }
+
+    /// The 06-11-2026 naming sweep's leftovers: a save word glued to the name, a
+    /// folder many games share, a name in another script.
+    #[test]
+    fn folder_names_lose_their_save_words_and_shared_folders_name_nobody() {
+        assert_eq!(strip_save_words("AurionSaves").as_deref(), Some("Aurion"));
+        assert_eq!(
+            strip_save_words("Absolum_SaveGame_Steam").as_deref(),
+            Some("Absolum")
+        );
+        assert_eq!(
+            strip_save_words("15 Days Savegames").as_deref(),
+            Some("15 Days")
+        );
+        assert_eq!(strip_save_words("WingsSaveData").as_deref(), Some("Wings"));
+        assert_eq!(strip_save_words("SavedGames"), None);
+        assert_eq!(strip_save_words("PlayerSaves"), None);
+        assert_eq!(strip_save_words("Hollow Knight"), None);
+
+        let store = CorrelationStore::default();
+        assert_eq!(
+            attribute_game_name(Path::new("/home/u/Documents/AurionSaves"), &store).as_deref(),
+            Some("Aurion")
+        );
+        // A proper folder above beats a stripped one below.
+        assert_eq!(
+            attribute_game_name(Path::new("/home/u/Documents/Zzqx Quest/Hero Saves"), &store)
+                .as_deref(),
+            Some("Zzqx Quest")
+        );
+
+        assert!(is_shared_folder_name("MMFApplications"));
+        let tmp = tempfile::tempdir().unwrap();
+        let mmf = tmp.path().join("MMFApplications");
+        std::fs::create_dir_all(mmf.join("freddy")).unwrap();
+        std::fs::write(mmf.join("freddy/slot1.sav"), b"x").unwrap();
+        let (kept, clean) = refine_catalog_hits("environmental-station-alpha", vec![mmf.clone()]);
+        assert!(kept.contains(&mmf) || kept.is_empty(), "{kept:?}");
+        assert!(
+            clean.is_empty(),
+            "a shared folder is never one game's for sure"
+        );
+        assert!(is_shared_folder_name("Spiderweb Software"));
+        assert!(!is_shared_folder_name("Hollow Knight"));
+        // The studio folder no longer names its games; the game's folder does.
+        assert_eq!(
+            attribute_game_name(
+                Path::new("/home/u/Documents/Spiderweb Software/Zzqx Ruins/Saves"),
+                &store
+            )
+            .as_deref(),
+            Some("Zzqx Ruins")
+        );
+
+        assert!(!segment_names_no_game("アヤカシガミ"));
+        assert_eq!(
+            attribute_game_name(Path::new("/home/u/.local/share/アヤカシガミ"), &store).as_deref(),
+            Some("アヤカシガミ")
+        );
+        let slug = slug_for_name("アヤカシガミ");
+        assert!(
+            slug.starts_with("u-") && slug != slug_for_name("ヨルシカ"),
+            "{slug}"
+        );
+        assert_eq!(slug_for_name("Hollow Knight"), "hollow-knight");
+    }
+
+    /// Templates under the installation say nothing about which game a folder is:
+    /// every Unreal game has `Saved/SaveGames`.
+    #[test]
+    fn install_relative_templates_never_name_a_folder() {
+        assert_eq!(template_literal_run("<base>/Saved/SaveGames"), None);
+        assert_eq!(
+            template_literal_run("<winDocuments>/My Games/Fallout4"),
+            None
+        );
+        assert_eq!(
+            template_literal_run("<winLocalAppData>/Sandfall/Saved/SaveGames/<storeUserId>/*.sav"),
+            Some(vec!["sandfall".into(), "saved".into(), "savegames".into()])
+        );
+        assert!(catalog_game_for_path(Path::new("/games/Other/Saved/SaveGames")).is_none());
     }
 
     /// The catalogue's title beats the process's raw name. That is what stabilises
@@ -7632,6 +8759,54 @@ mod tests {
         }
     }
 
+    /// A Faugus prefix is named by the game its launcher says it holds: from the
+    /// catalogue when the title is one of its games, as the launcher wrote it
+    /// otherwise.
+    #[test]
+    fn a_launcher_prefix_is_owned_by_the_game_its_config_names() {
+        let faugus = |title: &str| wine_prefixes::WinePrefix {
+            kind: PrefixKind::Faugus,
+            identifier: "whatever".into(),
+            prefix_root: PathBuf::from("/home/u/Faugus/whatever"),
+            game: Some(wine_prefixes::LauncherGame {
+                title: Some(title.into()),
+                ..Default::default()
+            }),
+        };
+        let known = launcher_owner(&faugus("Terraria")).unwrap();
+        assert_eq!(known.slug, "terraria");
+        let unknown = launcher_owner(&faugus("Zzqx Tiny Indie")).unwrap();
+        assert_eq!(unknown.display_name, "Zzqx Tiny Indie");
+        assert_eq!(unknown.slug, "zzqx-tiny-indie");
+
+        // A plain prefix says nothing about its game.
+        let generic = wine_prefixes::WinePrefix {
+            kind: PrefixKind::Generic,
+            ..faugus("Terraria")
+        };
+        assert!(launcher_owner(&generic).is_none());
+    }
+
+    /// A file the catalogue names in a prefix's Windows folder or right in a
+    /// user's profile is offered alone, never with the folder around it.
+    #[test]
+    fn a_lone_file_in_a_prefix_system_folder_never_brings_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let windows = tmp.path().join(".wine/drive_c/windows");
+        let profile = tmp.path().join(".wine/drive_c/users/u");
+        std::fs::create_dir_all(&windows).unwrap();
+        std::fs::create_dir_all(&profile).unwrap();
+        let ini = windows.join("entpack.ini");
+        let prefs = profile.join("loot.sav");
+        std::fs::write(&ini, b"x").unwrap();
+        std::fs::write(&prefs, b"x").unwrap();
+        assert_eq!(refine_save_dir("skifree", vec![ini.clone()]), vec![ini]);
+        assert_eq!(
+            refine_save_dir("loot-run", vec![prefs.clone()]),
+            vec![prefs]
+        );
+    }
+
     /// The process wrote `ZzqxStudio`'s folder, but the prefix is the shortcut's,
     /// and the shortcut's name is the one both machines agree on.
     #[test]
@@ -7703,6 +8878,7 @@ mod tests {
             install_dir: None,
             needs_folder: false,
             steam_cloud: false,
+            catalog_exact: Vec::new(),
         };
         let by_slug = HashMap::from([("stardew-valley".to_string(), game)]);
         let out = claim_for_shortcuts(
@@ -8196,6 +9372,7 @@ mod tests {
                 install_dir: None,
                 needs_folder: false,
                 steam_cloud: true,
+                catalog_exact: Vec::new(),
             },
         );
         grade_and_rank_paths(&mut map, &CorrelationStore::default());
@@ -8236,6 +9413,7 @@ mod tests {
             install_dir: None,
             needs_folder: false,
             steam_cloud: true,
+            catalog_exact: Vec::new(),
         }];
         let warnings = detect_tracked_mirrors(&state, &games);
         assert_eq!(warnings.len(), 1, "one warning for the tracked mirror");

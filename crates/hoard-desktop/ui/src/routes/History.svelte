@@ -45,6 +45,8 @@
   import Button from "../lib/components/Button.svelte";
   import AnimIcon from "../lib/components/AnimIcon.svelte";
   import Card from "../lib/components/Card.svelte";
+  import LearnedFiles from "../lib/components/LearnedFiles.svelte";
+  import FileTypesButton from "../lib/components/FileTypesButton.svelte";
   import Modal from "../lib/components/Modal.svelte";
   import Input from "../lib/components/Input.svelte";
   import Cover from "../lib/components/Cover.svelte";
@@ -655,27 +657,6 @@
     }
   }
 
-  let savingAllowConfig = $state(false);
-
-  /** Settle, for this game, whether a restore writes its config back. The
-   *  restore dialog starts from here and automatic restores honour it, which is
-   *  what makes the setting worth having.
-   *
-   *  It belongs to the GAME, not the folder: the backend applies it to every
-   *  tracked folder of the title at once (see `set_allow_device_local`). */
-  async function changeAllowConfig(allow: boolean) {
-    if (!save) return;
-    savingAllowConfig = true;
-    try {
-      await api.setSaveAllowConfig(saveId, allow);
-      await hydrate();
-    } catch (e) {
-      toastError(typeof e === "string" ? e : (e as Error).message);
-    } finally {
-      savingAllowConfig = false;
-    }
-  }
-
   async function changeBackupWhen(value: string) {
     if (!save) return;
     const next = value === "closing" ? true : value === "saving" ? false : null;
@@ -890,31 +871,15 @@
           <Edit3 size={14} data-anim="pop" /> {$_("history.edit_folder")}
         </Button>
         <!-- A cloud-only row (`orphan`) has no `state.json` entry on this
-             machine, so there is nowhere to store the decision: the backend
-             answered a raw "That save isn't tracked on this machine". Disable
-             the choice and say why, rather than offering something that
-             cannot work. -->
-        <div
-          class="flex items-center gap-2 text-xs text-zinc-400"
-          title={save.orphan || !save.local_path
-            ? $_("history.allow_config_game_orphan")
-            : save.allow_device_local
-              ? $_("history.allow_config_game_hint_on")
-              : $_("history.allow_config_game_hint_off")}
-        >
-          <span class="text-zinc-500">{$_("history.restore_settings")}</span>
-          <Select
-            size="sm"
-            aria-label={$_("history.restore_settings")}
-            disabled={savingAllowConfig || save.orphan || !save.local_path}
-            value={save.allow_device_local ? "yes" : "no"}
-            onchange={(v) => changeAllowConfig(v === "yes")}
-            options={[
-              { value: "yes", label: $_("common.yes") },
-              { value: "no", label: $_("common.no") },
-            ]}
-          />
-        </div>
+             machine, so there is no folder to choose types for. -->
+        <FileTypesButton
+          {saveId}
+          localPath={save.local_path ?? ""}
+          gameSlug={save.game_slug}
+          disabled={save.orphan || !save.local_path}
+          legacyAllowConfig={save.allow_device_local === true}
+          onSaved={hydrate}
+        />
         {#if presets.length > 0}
           <div class="flex items-center gap-2 text-xs text-zinc-400">
             <span class="text-zinc-500">{$_("presets.label")}</span>
@@ -955,15 +920,6 @@
           />
         </div>
       </div>
-      <p class="mt-2 text-xs text-zinc-500">
-        {#if save.orphan || !save.local_path}
-          {$_("history.allow_config_game_orphan")}
-        {:else if save.allow_device_local}
-          {$_("history.allow_config_game_hint_on")}
-        {:else}
-          {$_("history.allow_config_game_hint_off")}
-        {/if}
-      </p>
       {#if save.preset}
         <p class="mt-2 text-xs text-zinc-500">
           {$_(`presets.${save.preset}.desc`)}
@@ -1000,6 +956,9 @@
               : $_("archived.reactivate")}
           </button>
         </div>
+      {/if}
+      {#if !save.orphan && save.local_path}
+        <LearnedFiles localPath={save.local_path} gameSlug={save.game_slug} />
       {/if}
     </header>
 

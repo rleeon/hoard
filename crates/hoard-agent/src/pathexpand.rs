@@ -110,7 +110,8 @@ pub const NON_STEAM_STORE_ROOTS: &[StoreRootLayout] = &[StoreRootLayout {
 ///
 /// * `<base>` → each of `scope.install_dirs`
 /// * `<root>` → each of `scope.store_roots`
-/// * `<storeUserId>` → `*` (globbed): the Steam account id isn't knowable
+/// * `<storeUserId>` → `*` (globbed), `*/` when it ends the template (see
+///   [`store_user_id_glob`]): the Steam account id isn't knowable
 ///   from a template, but the glob machinery resolves it against the real
 ///   directory. 5.8k templates carry it mid-path and used to expand to a
 ///   literal `<storeUserId>` segment that could never exist.
@@ -120,6 +121,10 @@ pub const NON_STEAM_STORE_ROOTS: &[StoreRootLayout] = &[StoreRootLayout {
 /// template whose scope placeholder has no candidates yields nothing; the
 /// game isn't installed here, so there is nothing to stat.
 pub fn expand_path_scoped(template: &str, os: Os, scope: &PathScope) -> Vec<PathBuf> {
+    tidy_all(expand_path_scoped_raw(template, os, scope))
+}
+
+fn expand_path_scoped_raw(template: &str, os: Os, scope: &PathScope) -> Vec<PathBuf> {
     let substituted = substitute_inline(template);
     let Some((placeholder, tail)) = split_placeholder(&substituted) else {
         // A literal that isn't absolute would resolve against the process
@@ -147,7 +152,15 @@ pub fn expand_path_scoped(template: &str, os: Os, scope: &PathScope) -> Vec<Path
             // location, and offering it would snapshot the whole game.
             continue;
         }
-        if has_glob(tail_clean) {
+        // `<base>/**/*.sav`: the folder in front of `**` would be the whole
+        // installation. The save is wherever the matches are, so those folders
+        // are what comes back. 201 templates of 61 games have this shape.
+        let globstar_rest = tail_clean
+            .strip_prefix("**/")
+            .or_else(|| tail_clean.strip_prefix("**\\"));
+        if let Some(rest) = globstar_rest.filter(|r| !r.is_empty()) {
+            expand_globstar(base, rest, &mut out, true);
+        } else if has_glob(tail_clean) {
             expand_glob_tail(base, tail_clean, &mut out);
         } else {
             out.push(base.join(tail_clean));
@@ -162,7 +175,7 @@ fn substitute_inline(template: &str) -> String {
     let mut s = template.to_string();
     if s.contains("<storeUserId>") {
         // Not knowable from the template; the glob resolves it on disk.
-        s = s.replace("<storeUserId>", "*");
+        s = store_user_id_glob(&s);
     }
     if s.contains("<osUserName>") {
         if let Some(user) = os_user_name() {
@@ -170,6 +183,32 @@ fn substitute_inline(template: &str) -> String {
         }
     }
     s
+}
+
+/// `<storeUserId>` as a glob. At the end of a template it is a FOLDER, the
+/// account's own, so it becomes `*/`: the trailing separator is what tells
+/// [`expand_glob_tail`] to return the matching folders. A bare `*` there reads
+/// as a file pattern (`*.sav`) and yields the parent, which is how 581 games
+/// (GTA V's `Profiles/<storeUserId>`, Horizon Forbidden West's) came back with
+/// the folder above the save, where nothing says save and it got dropped.
+fn store_user_id_glob(template: &str) -> String {
+    let trimmed = template.trim_end_matches(['/', '\\']);
+    match trimmed.strip_suffix("<storeUserId>") {
+        Some(head) => format!("{}*/", head.replace("<storeUserId>", "*")),
+        None => template.replace("<storeUserId>", "*"),
+    }
+}
+
+/// A store's account folder: Steam's 17-digit id or its short form, a Rockstar
+/// or Ubisoft id, a GUID. Never a plain word: 98 Windows templates read
+/// `<base>/…/<storeUserId>`, and the folder glob must not offer an installation's
+/// `Binaries` or `Data` as somebody's account.
+fn looks_like_account_id(name: &str) -> bool {
+    (6..=64).contains(&name.len())
+        && name.bytes().any(|b| b.is_ascii_digit())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'{' | b'}'))
 }
 
 fn os_user_name() -> Option<String> {
@@ -255,6 +294,10 @@ fn glob_match(pattern: &str, name: &str) -> bool {
 /// When the tail has no glob the result is identical to [`expand_path`] ???
 /// no filesystem access, pure join.
 pub fn expand_path_globbed(template: &str, os: Os) -> Vec<PathBuf> {
+    tidy_all(expand_path_globbed_raw(template, os))
+}
+
+fn expand_path_globbed_raw(template: &str, os: Os) -> Vec<PathBuf> {
     let (placeholder, tail) = match split_placeholder(template) {
         Some(parts) => parts,
         None => {
@@ -306,11 +349,16 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
         out.push(base.to_path_buf());
         return;
     }
-    let (first, rest) = match tail.find(['/', '\\']) {
-        Some(i) => (&tail[..i], &tail[i + 1..]),
-        None => (tail, ""),
+    let (first, rest, folder) = match tail.find(['/', '\\']) {
+        Some(i) => (&tail[..i], &tail[i + 1..], true),
+        None => (tail, "", false),
     };
     let rest = rest.trim_start_matches(['/', '\\']);
+
+    if first == "**" && !rest.is_empty() {
+        expand_globstar(base, rest, out, false);
+        return;
+    }
 
     if !has_glob(first) {
         let next = base.join(first);
@@ -318,6 +366,22 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
             out.push(next);
         } else {
             expand_glob_tail(&next, rest, out);
+        }
+        return;
+    }
+
+    if rest.is_empty() && folder {
+        // Glob in the last segment, written as a folder (`…/<storeUserId>/`):
+        // the matching folders themselves.
+        if let Ok(rd) = std::fs::read_dir(base) {
+            for e in rd.take(MAX_GLOB_FANOUT).flatten() {
+                let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+                if let (true, Some(name)) = (is_dir, e.file_name().to_str()) {
+                    if glob_match(first, name) && looks_like_account_id(name) {
+                        out.push(base.join(name));
+                    }
+                }
+            }
         }
         return;
     }
@@ -365,6 +429,117 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// `a/b/../c` as `a/c`, by the text alone. 23 catalogue templates step back with
+/// `..` (`<winDocuments>/../batclient`, `<winLocalAppData>/../LocalLow/...`), and
+/// left in, the guards that compare a folder against the profile or `AppData`
+/// did not recognise `Documents/..` as the profile it is: the 06-11-2026 sweep
+/// offered a whole profile for one game.
+fn tidy(path: PathBuf) -> PathBuf {
+    use std::path::Component;
+    if !path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return path;
+    }
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                let at_root = matches!(
+                    out.components().next_back(),
+                    None | Some(Component::RootDir | Component::Prefix(_))
+                );
+                if at_root {
+                    out.push("..");
+                } else {
+                    out.pop();
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn tidy_all(paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::with_capacity(paths.len());
+    for p in paths.into_iter().map(tidy) {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// How deep `**` looks, and how many entries it reads in all, before giving up.
+const GLOBSTAR_MAX_DEPTH: usize = 6;
+const GLOBSTAR_BUDGET: usize = 10_000;
+
+/// `**` is any number of folders, none included.
+///
+/// It used to be read as `*`, exactly one folder, so `SaveGames/**/*.sav` never
+/// produced `SaveGames` itself: HumanitZ came out as `SaveGames\SaveList` and
+/// `SaveGames\Minimap`, and the `.sav` files lying in `SaveGames` were not backed
+/// up. 1,316 games in the catalogue use `/**/` in a Windows path.
+///
+/// Followed by nothing but a file pattern, the save is the folder in front of the
+/// `**`, which holds every match: the folder is returned once if anything at any
+/// depth below it matches, rather than one candidate per subfolder holding a
+/// match. Followed by more folders (`**/Saved/SaveGames/*.sav`), those are looked
+/// for at every depth.
+///
+/// `spread` returns instead every folder holding a match, for when the folder in
+/// front of `**` is not one to offer (a game's installation).
+fn expand_globstar(base: &Path, rest: &str, out: &mut Vec<PathBuf>, spread: bool) {
+    if !base.is_dir() {
+        return;
+    }
+    let file_pattern = !rest.contains(['/', '\\']);
+    let mut budget = GLOBSTAR_BUDGET;
+    // Breadth first, so the shallow levels, where saves usually are, are read
+    // before the budget runs out.
+    let mut queue = std::collections::VecDeque::from([(base.to_path_buf(), 0usize)]);
+    while let Some((dir, depth)) = queue.pop_front() {
+        if !file_pattern {
+            let mut found = Vec::new();
+            expand_glob_tail(&dir, rest, &mut found);
+            for p in found {
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            if budget == 0 {
+                return;
+            }
+            budget -= 1;
+            let Ok(ft) = e.file_type() else { continue };
+            if file_pattern {
+                let matched = e.file_name().to_str().is_some_and(|n| glob_match(rest, n));
+                if matched && !spread {
+                    if !out.iter().any(|p| p == base) {
+                        out.push(base.to_path_buf());
+                    }
+                    return;
+                }
+                if matched && !out.contains(&dir) {
+                    out.push(dir.clone());
+                }
+            }
+            // Never through a link: a junction back up the tree would loop.
+            if ft.is_dir() && !ft.is_symlink() && depth < GLOBSTAR_MAX_DEPTH {
+                queue.push_back((e.path(), depth + 1));
+            }
+        }
+    }
+}
+
 /// Expand a Ludusavi Windows template against a Proton/Wine prefix root.
 ///
 /// `prefix` points at the `pfx/` directory of one Steam compatdata entry
@@ -389,14 +564,16 @@ pub fn expand_path_in_prefix(template: &str, prefix: &Path) -> Vec<PathBuf> {
 /// launchers) name their user after the host login (`$USER`), not
 /// `steamuser`, so the caller must pass the real user-dir name.
 pub fn expand_path_in_prefix_as_user(template: &str, prefix: &Path, user: &str) -> Vec<PathBuf> {
+    tidy_all(expand_path_in_prefix_as_user_raw(template, prefix, user))
+}
+
+fn expand_path_in_prefix_as_user_raw(template: &str, prefix: &Path, user: &str) -> Vec<PathBuf> {
     // Same inline substitution the native path does, with the prefix's own
     // Windows user instead of the host login. Without it `<storeUserId>` stayed
     // literal inside a prefix, so every template that carries one mid-path (the
     // whole Ubisoft launcher family, `savegames/<storeUserId>/<gameId>`)
     // expanded to a directory that can't exist.
-    let substituted = template
-        .replace("<storeUserId>", "*")
-        .replace("<osUserName>", user);
+    let substituted = store_user_id_glob(template).replace("<osUserName>", user);
     let Some((placeholder, tail)) = split_placeholder(&substituted) else {
         // Literal templates don't apply to a prefix; they're absolute
         // host paths, not Wine paths. Drop them.
@@ -1147,6 +1324,87 @@ mod tests {
         std::fs::remove_dir_all(&tmp).ok();
     }
 
+    /// HumanitZ on the 02-11-2026 Windows: `SaveGames/**/*.sav` with `.sav`
+    /// files in `SaveGames` itself and in two subfolders. One candidate, the
+    /// folder that holds them all.
+    #[test]
+    fn a_globstar_before_a_file_pattern_is_the_folder_in_front_of_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let games = tmp.path().join("Saved/SaveGames");
+        std::fs::create_dir_all(games.join("SaveList")).unwrap();
+        std::fs::create_dir_all(games.join("Minimap")).unwrap();
+        std::fs::write(games.join("Save_ClanData.sav"), b"x").unwrap();
+        std::fs::write(games.join("SaveList/Slot1.sav"), b"x").unwrap();
+        std::fs::write(games.join("Minimap/Map.sav"), b"x").unwrap();
+        let mut out = Vec::new();
+        expand_glob_tail(tmp.path(), "Saved/SaveGames/**/*.sav", &mut out);
+        assert_eq!(out, vec![games.clone()]);
+
+        // Only deep matches still name the folder in front of `**`.
+        std::fs::remove_file(games.join("Save_ClanData.sav")).unwrap();
+        let mut out = Vec::new();
+        expand_glob_tail(tmp.path(), "Saved/SaveGames/**/*.sav", &mut out);
+        assert_eq!(out, vec![games.clone()]);
+
+        // And no match anywhere is no hit.
+        let mut out = Vec::new();
+        expand_glob_tail(tmp.path(), "Saved/SaveGames/**/*.exr", &mut out);
+        assert!(out.is_empty(), "got {out:?}");
+    }
+
+    /// `<base>/**/*.sav` (61 games): never the whole installation, but the
+    /// folders inside it that hold the saves.
+    #[test]
+    fn a_globstar_right_after_the_install_returns_the_folders_with_saves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let install = tmp.path().join("A Shelter Full of Cats");
+        std::fs::create_dir_all(install.join("www/save")).unwrap();
+        std::fs::create_dir_all(install.join("www/img")).unwrap();
+        std::fs::write(install.join("game.exe"), b"x").unwrap();
+        std::fs::write(install.join("www/save/file1.sav"), b"x").unwrap();
+        std::fs::write(install.join("www/img/title.png"), b"x").unwrap();
+        let scope = PathScope {
+            install_dirs: vec![install.clone()],
+            ..PathScope::default()
+        };
+        assert_eq!(
+            expand_path_scoped("<base>/**/*.sav", Os::Windows, &scope),
+            vec![install.join("www/save")]
+        );
+    }
+
+    #[test]
+    fn a_step_back_in_a_template_is_resolved() {
+        assert_eq!(
+            tidy(PathBuf::from("/home/u/Documents/../batclient")),
+            PathBuf::from("/home/u/batclient")
+        );
+        assert_eq!(
+            tidy(PathBuf::from("/p/AppData/Local/../LocalLow/./Game")),
+            PathBuf::from("/p/AppData/LocalLow/Game")
+        );
+        assert_eq!(tidy(PathBuf::from("/../x")), PathBuf::from("/../x"));
+    }
+
+    #[test]
+    fn a_globstar_before_folders_looks_at_every_depth_including_none() {
+        let tmp = tempfile::tempdir().unwrap();
+        for d in ["Saves", "a/Saves", "a/b/c/Saves", "a/other"] {
+            std::fs::create_dir_all(tmp.path().join(d)).unwrap();
+            std::fs::write(tmp.path().join(d).join("slot.sav"), b"x").unwrap();
+        }
+        let mut out = Vec::new();
+        expand_glob_tail(tmp.path(), "**/Saves/*.sav", &mut out);
+        out.sort();
+        let mut want = vec![
+            tmp.path().join("Saves"),
+            tmp.path().join("a/Saves"),
+            tmp.path().join("a/b/c/Saves"),
+        ];
+        want.sort();
+        assert_eq!(out, want);
+    }
+
     #[test]
     fn glob_no_wildcard_delegates_to_expand_path() {
         // No glob -> identical to expand_path, no FS access.
@@ -1257,6 +1515,59 @@ mod tests {
         };
         let out = expand_path_scoped("<root>/userdata/<storeUserId>/413150", Os::Linux, &scope);
         assert_eq!(out, vec![real]);
+    }
+
+    /// GTA V's `Profiles/<storeUserId>`: the account's folder, not `Profiles`.
+    /// It used to come back as the parent, where nothing says save, and the game
+    /// ended up with no folder at all (Hoard-help report, 01-11-2026).
+    #[test]
+    fn a_trailing_store_user_id_is_the_accounts_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let profiles = tmp.path().join("GTA V").join("Profiles");
+        let account = profiles.join("A1B2C3D4");
+        std::fs::create_dir_all(&account).unwrap();
+        std::fs::write(account.join("SGTA50000"), b"save").unwrap();
+        // A file beside the accounts is not one of them, nor a folder with a
+        // plain name.
+        std::fs::write(profiles.join("notes.txt"), b"x").unwrap();
+        std::fs::create_dir_all(profiles.join("Backups")).unwrap();
+        let scope = PathScope {
+            install_dirs: vec![tmp.path().to_path_buf()],
+            store_roots: Vec::new(),
+        };
+        assert_eq!(
+            expand_path_scoped("<base>/GTA V/Profiles/<storeUserId>", Os::Linux, &scope),
+            vec![account.clone()]
+        );
+        // Inside a prefix as well.
+        let prefix = tmp.path().join("pfx");
+        let user =
+            prefix.join("drive_c/users/steamuser/Documents/Rockstar Games/GTA V/Profiles/9F8E7D6C");
+        std::fs::create_dir_all(&user).unwrap();
+        assert_eq!(
+            expand_path_in_prefix(
+                "<winDocuments>/Rockstar Games/GTA V/Profiles/<storeUserId>",
+                &prefix
+            ),
+            vec![user]
+        );
+    }
+
+    /// A file pattern in the last segment still means the folder holding it.
+    #[test]
+    fn a_trailing_file_glob_is_still_its_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Twelve Minutes");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("slot1.savegame"), b"save").unwrap();
+        let scope = PathScope {
+            install_dirs: vec![tmp.path().to_path_buf()],
+            store_roots: Vec::new(),
+        };
+        assert_eq!(
+            expand_path_scoped("<base>/Twelve Minutes/*.savegame", Os::Linux, &scope),
+            vec![dir]
+        );
     }
 
     #[test]

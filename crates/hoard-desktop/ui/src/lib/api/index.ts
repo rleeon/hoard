@@ -155,7 +155,86 @@ export type DetectionReport = {
   mirror_warnings?: MirrorWarning[];
   link_warnings?: LinkWarning[];
   folder_warnings?: FolderWarning[];
+  learn_warnings?: LearnWarning[];
 };
+
+/** A tracked folder that holds the whole game: the backup learns which of its
+ *  files are the saves (`hoard_agent::learned`). `waiting`: nothing in it is
+ *  known to be a save yet, so nothing goes up until the game is played; false:
+ *  it was backed up whole before and from now on only its saves go up. */
+export type LearnWarning = {
+  save_id: string;
+  game_slug: string;
+  label: string;
+  tracked_path: string;
+  waiting: boolean;
+};
+
+/** What a folder in learn mode uploads, for History. */
+export type LearnedStatus = {
+  /** What the backup takes now, `/`-separated, relative to the folder. */
+  uploaded: string[];
+  /** Files in the folder the backup considers at all. */
+  total: number;
+  added: string[];
+  removed: string[];
+  sessions: number;
+  seeded: boolean;
+};
+
+export function learnedStatus(localPath: string, gameSlug: string): Promise<LearnedStatus | null> {
+  return invoke<LearnedStatus | null>("learned_status", { localPath, gameSlug });
+}
+
+/** Keeps or takes out one file of a folder in learn mode. `file` is relative
+ *  to the folder or an absolute path inside it. */
+export function learnedChoose(localPath: string, file: string, keep: boolean): Promise<void> {
+  return invoke<void>("learned_choose", { localPath, file, keep });
+}
+
+/** What the automatic rules do with a file type: back it up and sync it, keep a
+ *  backup copy only, or leave it out. */
+export type FileTypeAuto = "save" | "copy" | "off";
+
+/** One row of the "File types" panel (`hoard_agent::filerules`). */
+export type FileTypeRow = {
+  /** Lowercase, no dot; `""` for files without an extension. */
+  ext: string;
+  files: number;
+  bytes: number;
+  auto: FileTypeAuto;
+  /** With `auto: "save"`, files of the type that are only copied… */
+  copies: number;
+  /** …and files of it that are left out. */
+  left_out: number;
+  reason: "dump" | "junk" | "game" | "learn" | "removed" | null;
+};
+
+/** This machine's ticks for one folder, as differences from the automatic rules. */
+export type FileRules = { include?: string[]; exclude?: string[] };
+
+export type FileTypes = {
+  rows: FileTypeRow[];
+  rules: FileRules;
+  /** The save is a single file: always copied whole, nothing to choose. */
+  single_file: boolean;
+};
+
+export function saveFileTypes(localPath: string, gameSlug: string): Promise<FileTypes> {
+  return invoke<FileTypes>("save_file_types", { localPath, gameSlug });
+}
+
+export function saveFileRules(localPath: string): Promise<FileRules> {
+  return invoke<FileRules>("save_file_rules", { localPath });
+}
+
+export function setSaveFileRules(
+  saveId: string,
+  include: string[],
+  exclude: string[],
+): Promise<void> {
+  return invoke<void>("set_save_file_rules", { saveId, include, exclude });
+}
 
 /** What a folder is when it isn't a save folder. */
 export type FolderKind = "install" | "installer" | "wine_prefix";
@@ -962,6 +1041,9 @@ export type Prefs = {
    *  staggers per-save work across an effective window that grows with the
    *  total footprint, so this is the nominal cadence, not a hard ceiling. */
   automatic_backup_interval_secs: number;
+  /** Self-hosted only: the largest folder automatic mode tracks on its own when
+   *  the catalogue named it exactly, in MB. Default 3072. */
+  auto_track_max_folder_mb: number;
   /** Days to retain per-save conflict backups under
    *  `<state_dir>/conflicts/<save_id>/<rfc3339>/`. Defaults to 14;
    *  validated on the Rust side to 1..=30. */

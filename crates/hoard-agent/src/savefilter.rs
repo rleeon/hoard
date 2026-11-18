@@ -123,9 +123,108 @@ pub fn matches_install_pattern(rel: &str, patterns: &[String]) -> bool {
     })
 }
 
+/// The files the catalogue names one by one for `slug` (`.../_12ibt6/savedata.ini`),
+/// lowercased: a template whose last segment is a literal name with an extension.
+///
+/// 6,639 templates of 2,867 games have that shape, 463 of them an `.ini`, 500 a
+/// `.txt`, 240 a `.cfg`. By extension alone those are config, so the folder
+/// holding one was "nothing inside is player data" and the game was dropped: 142
+/// games in the 06-11-2026 catalogue sweep. The catalogue naming the file is
+/// what says otherwise.
+pub fn catalog_named_files(slug: &str) -> Vec<String> {
+    let Some(entry) = hoard_manifest::ludusavi::find_by_slug(slug) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    let all = entry
+        .paths
+        .windows
+        .iter()
+        .chain(entry.paths.linux.iter())
+        .chain(entry.paths.mac.iter());
+    for p in all {
+        let Some(last) = p.path.trim_end_matches('/').rsplit('/').next() else {
+            continue;
+        };
+        if last.contains(['*', '?', '<']) {
+            continue;
+        }
+        let looks_like_file = last.rsplit_once('.').is_some_and(|(stem, ext)| {
+            !stem.is_empty()
+                && (1..=6).contains(&ext.len())
+                && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        });
+        let lower = last.to_lowercase();
+        if looks_like_file && !out.contains(&lower) {
+            out.push(lower);
+        }
+    }
+    out
+}
+
+/// The catalogue names `dir` itself as a folder holding both config and save
+/// data (a template ending in this folder, tagged `config` and `save`).
+///
+/// Where such a folder holds nothing but config by extension, the config is the
+/// save: Space Marine II keeps the campaign in `story_progression.cfg`. Detection
+/// offers it then, and a restore writes it (`RestoreGate::config_may_be_save`).
+/// 2,954 templates of 2,029 games carry both tags. A folder tagged `save` alone
+/// is not enough: a settings-only folder of a game not played yet looks the same.
+pub fn catalog_tags_config_as_save(slug: &str, dir: &std::path::Path) -> bool {
+    let Some(entry) = hoard_manifest::ludusavi::find_by_slug(slug) else {
+        return false;
+    };
+    let dir = dir.to_string_lossy().replace('\\', "/").to_lowercase();
+    let dir = dir.trim_end_matches('/');
+    entry
+        .paths
+        .windows
+        .iter()
+        .chain(entry.paths.linux.iter())
+        .chain(entry.paths.mac.iter())
+        .filter(|p| p.tags.iter().any(|t| t == "save") && p.tags.iter().any(|t| t == "config"))
+        .any(|p| {
+            // The literal folders after the last placeholder or wildcard: what
+            // the folder's path has to end in.
+            let segments: Vec<&str> = p.path.trim_end_matches('/').split('/').collect();
+            let literal = segments
+                .iter()
+                .rev()
+                .take_while(|s| !s.contains(['<', '*', '?']))
+                .count();
+            if literal == 0 {
+                return false;
+            }
+            let tail = segments[segments.len() - literal..]
+                .join("/")
+                .to_lowercase();
+            dir == tail || dir.ends_with(&format!("/{tail}"))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_tagged_config_and_save_is_named_by_its_literal_tail() {
+        let dir = std::path::Path::new(
+            r"C:\Users\x\AppData\Local\Saber\Space Marine 2\storage\steam\user\76561197960271872\Main\config",
+        );
+        assert!(catalog_tags_config_as_save(
+            "warhammer-40-000-space-marine-ii",
+            dir
+        ));
+        assert!(!catalog_tags_config_as_save(
+            "warhammer-40-000-space-marine-ii",
+            std::path::Path::new(r"C:\Users\x\AppData\Local\Saber\Space Marine 2\storage")
+        ));
+        // Tagged `save` alone: Fallout 4's `Saves`.
+        assert!(!catalog_tags_config_as_save(
+            "fallout-4",
+            std::path::Path::new(r"C:\Users\x\Documents\My Games\Fallout4\Saves")
+        ));
+    }
 
     #[test]
     fn install_patterns_come_from_base_templates() {

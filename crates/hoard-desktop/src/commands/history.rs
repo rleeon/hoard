@@ -10,7 +10,7 @@
 //! a synchronous "backup the current state first" step so the user can roll
 //! back if they restored the wrong version.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use hoard_agent::config::CliConfig;
 use hoard_agent::presets;
@@ -107,6 +107,7 @@ pub async fn list_save_snapshots(
 async fn restore_gate(
     state: &AppState,
     save_id: &str,
+    dest: &Path,
     allow_config: bool,
 ) -> (
     hoard_core::kernel::fileclass::RestoreGate,
@@ -115,7 +116,7 @@ async fn restore_gate(
     let slug = CliState::load_default()
         .ok()
         .and_then(|(st, _)| st.saves.get(save_id).map(|s| s.game_slug.clone()));
-    restore_filters(state, slug.as_deref(), allow_config).await
+    restore_filters(state, slug.as_deref(), dest, allow_config).await
 }
 
 /// The gate for a restore of `slug`, and the narrowing for when the folder turns
@@ -124,6 +125,7 @@ async fn restore_gate(
 async fn restore_filters(
     state: &AppState,
     slug: Option<&str>,
+    dest: &Path,
     allow_config: bool,
 ) -> (
     hoard_core::kernel::fileclass::RestoreGate,
@@ -132,8 +134,9 @@ async fn restore_filters(
     let Some(slug) = slug else {
         return (
             hoard_core::kernel::fileclass::RestoreGate {
-                shields: Vec::new(),
                 allow_device_local: allow_config,
+                rules: hoard_agent::filerules::for_folder(dest),
+                ..Default::default()
             },
             None,
         );
@@ -143,11 +146,18 @@ async fn restore_filters(
         shields: facts.shields.clone(),
         install_saves: facts.install_saves,
         narrow_non_saves: true,
+        // The same rule the upload follows, or a restore into a folder in learn
+        // mode counts the whole game as local changes.
+        learn: true,
     };
     (
         hoard_core::kernel::fileclass::RestoreGate {
             shields: facts.shields,
             allow_device_local: allow_config,
+            config_may_be_save: hoard_agent::savefilter::catalog_tags_config_as_save(slug, dest),
+            named_files: hoard_agent::savefilter::catalog_named_files(slug),
+            rules: hoard_agent::filerules::for_folder(dest),
+            ..Default::default()
         },
         Some(narrow),
     )
@@ -177,7 +187,7 @@ pub async fn preview_restore(
                 .ok_or_else(|| "NEEDS_DESTINATION".to_string())?
         }
     };
-    let (gate, narrow) = restore_gate(&state, &save_id, allow_config).await;
+    let (gate, narrow) = restore_gate(&state, &save_id, &dest, allow_config).await;
     hoard_agent::preview::restore_preview(&client, &save_id, version, &dest, &gate, narrow.as_ref())
         .await
         .map_err(pretty_error)
@@ -476,8 +486,10 @@ pub async fn restore_snapshot(
     // The shields go by game, and `restore_gate` reads the game from the row,
     // which a save new to this machine does not have yet.
     let (gate, narrow) = match &home {
-        Some(home) => restore_filters(&state, Some(&home.game_slug), allow_config).await,
-        None => restore_gate(&state, &save_id, allow_config).await,
+        Some(home) => {
+            restore_filters(&state, Some(&home.game_slug), &local_path, allow_config).await
+        }
+        None => restore_gate(&state, &save_id, &local_path, allow_config).await,
     };
 
     // 2) Download + verify + extract. We pass `force = true` because the
@@ -923,6 +935,76 @@ pub async fn set_save_local_path(
     let reseat =
         hoard_agent::library::set_local_path(&save_id, &new_path).map_err(|e| e.to_string())?;
     apply_reseat(&state, reseat).await;
+    Ok(())
+}
+
+/// What a folder holding the whole game uploads, for History
+/// (`hoard_agent::learned`). `None` when the backup takes the folder whole. It
+/// walks the folder, so it runs off the async runtime.
+#[tauri::command]
+pub async fn learned_status(
+    local_path: String,
+    game_slug: String,
+) -> Result<Option<hoard_agent::learned::Status>, String> {
+    tokio::task::spawn_blocking(move || {
+        hoard_agent::learned::status(std::path::Path::new(&local_path), &game_slug)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// The "File types" panel's list for one folder (`hoard_agent::filerules`). It
+/// walks the folder, so it runs off the async runtime.
+#[tauri::command]
+pub async fn save_file_types(
+    local_path: String,
+    game_slug: String,
+) -> Result<hoard_agent::filerules::FileTypes, String> {
+    tokio::task::spawn_blocking(move || {
+        hoard_agent::filerules::types(std::path::Path::new(&local_path), &game_slug)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+/// Just the folder's rule, without walking it: the History button marks a
+/// folder that has one.
+#[tauri::command]
+pub fn save_file_rules(local_path: String) -> hoard_core::kernel::fileclass::FileRules {
+    hoard_agent::filerules::for_folder(std::path::Path::new(&local_path))
+}
+
+/// Saves what the panel ticked for this folder on this machine.
+#[tauri::command]
+pub async fn set_save_file_rules(
+    save_id: String,
+    include: Vec<String>,
+    exclude: Vec<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let rules = hoard_core::kernel::fileclass::FileRules {
+        include: include.into_iter().collect(),
+        exclude: exclude.into_iter().collect(),
+    };
+    let reseat =
+        hoard_agent::library::set_file_rules(&save_id, rules).map_err(|e| e.to_string())?;
+    apply_reseat(&state, reseat).await;
+    Ok(())
+}
+
+/// The user keeps or takes out one file of such a folder. The service reloads
+/// the save so the next backup follows at once.
+#[tauri::command]
+pub async fn learned_choose(
+    local_path: String,
+    file: String,
+    keep: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    hoard_agent::learned::choose(std::path::Path::new(&local_path), &file, keep)
+        .map_err(|e| e.to_string())?;
+    state.daemon.notify_reload().await;
     Ok(())
 }
 

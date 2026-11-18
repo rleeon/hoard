@@ -231,6 +231,15 @@ pub struct Prefs {
     #[serde(default = "default_backup_interval_secs")]
     pub automatic_backup_interval_secs: u64,
 
+    /// On a self-hosted server, the largest folder automatic mode tracks on its
+    /// own when the catalogue named it exactly (`DetectedGame::catalog_exact`), in
+    /// MB. Bigger ones are still offered, the user adds them. Hoard One has no cap
+    /// of its own here: the plan's per-save limit already is one. Default 3 GB,
+    /// under the 4 GB per-snapshot limit a server ships with, which is what a
+    /// Hoard-help user hit four times in one evening with folders he had picked.
+    #[serde(default = "default_auto_track_max_folder_mb")]
+    pub auto_track_max_folder_mb: u64,
+
     /// Days to keep per-save conflict backups under
     /// `<state_dir>/conflicts/<save_id>/<rfc3339>/`. The agent sweeps and
     /// removes older subdirs at the start of every auto-restore tick.
@@ -288,6 +297,10 @@ fn default_true() -> bool {
 
 fn default_scan_interval_secs() -> u64 {
     600
+}
+
+fn default_auto_track_max_folder_mb() -> u64 {
+    3 * 1024
 }
 
 fn default_backup_interval_secs() -> u64 {
@@ -369,6 +382,7 @@ impl Default for Prefs {
             automatic_mode: false,
             automatic_scan_interval_secs: default_scan_interval_secs(),
             automatic_backup_interval_secs: default_backup_interval_secs(),
+            auto_track_max_folder_mb: default_auto_track_max_folder_mb(),
             conflict_retention_days: default_conflict_retention_days(),
             cloud_savings_mode: false,
             live_activity_visible: true,

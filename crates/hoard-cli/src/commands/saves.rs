@@ -117,6 +117,26 @@ pub enum SaveCommand {
         /// Save id (UUID), see `hoard saves`
         id: String,
     },
+    /// Which file types of the save's folder this machine backs up and syncs
+    /// (the History "File types" panel). With no flag it lists them. A ticked
+    /// type syncs between the machines that have it ticked. Local-only.
+    Files {
+        /// Save id (UUID), see `hoard saves`
+        id: String,
+        /// Tick a type: back it up, and write it where it comes from a machine
+        /// that ticked it too (`--include ini`)
+        #[arg(long, value_name = "EXT")]
+        include: Vec<String>,
+        /// Untick a type: leave it out of the backup and never write it
+        #[arg(long, value_name = "EXT")]
+        exclude: Vec<String>,
+        /// Hand a type back to the automatic rules
+        #[arg(long, value_name = "EXT")]
+        auto: Vec<String>,
+        /// Hand every type back to the automatic rules
+        #[arg(long)]
+        reset: bool,
+    },
     /// Change the local save folder for a save (moved install, new drive). The
     /// folder is created if missing. Local-only.
     Path {
@@ -205,6 +225,13 @@ pub async fn run(cmd: SaveCommand) -> Result<()> {
             println!("{id} {said} ({applied})");
             return Ok(());
         }
+        SaveCommand::Files {
+            id,
+            include,
+            exclude,
+            auto,
+            reset,
+        } => return files(id, include, exclude, auto, *reset).await,
         SaveCommand::Path { id, path } => {
             library::set_local_path(id, path)?;
             let applied = link::notify_reload().await;
@@ -423,6 +450,7 @@ pub async fn run(cmd: SaveCommand) -> Result<()> {
         | SaveCommand::Preset { .. }
         | SaveCommand::BackupWhen { .. }
         | SaveCommand::Untrack { .. }
+        | SaveCommand::Files { .. }
         | SaveCommand::Folders { .. }
         | SaveCommand::Path { .. } => unreachable!("handled before the client is built"),
     }
@@ -469,6 +497,86 @@ fn folders(
             println!("{}  ({status})", folder.path.display());
         }
     })
+}
+
+async fn files(
+    id: &str,
+    include: &[String],
+    exclude: &[String],
+    auto: &[String],
+    reset: bool,
+) -> Result<()> {
+    let (state, _) = CliState::load_default()?;
+    let Some(save) = state.saves.get(id) else {
+        return Err(output::err(
+            "not_tracked",
+            format!("no save with id {id} is tracked on this machine, see `hoard saves`"),
+        ));
+    };
+    let ext = |e: &String| e.trim().trim_start_matches('.').to_ascii_lowercase();
+    if reset || !include.is_empty() || !exclude.is_empty() || !auto.is_empty() {
+        let mut rules = if reset {
+            Default::default()
+        } else {
+            hoard_agent::filerules::for_folder(&save.local_path)
+        };
+        for e in include.iter().map(ext) {
+            rules.exclude.remove(&e);
+            rules.include.insert(e);
+        }
+        for e in exclude.iter().map(ext) {
+            rules.include.remove(&e);
+            rules.exclude.insert(e);
+        }
+        for e in auto.iter().map(ext) {
+            rules.include.remove(&e);
+            rules.exclude.remove(&e);
+        }
+        library::set_file_rules(id, rules)?;
+        let applied = link::notify_reload().await;
+        println!("file types for {id} saved ({applied})");
+    }
+
+    let types = hoard_agent::filerules::types(&save.local_path, &save.game_slug)?;
+    if types.single_file {
+        println!("This save is a single file: it's always copied whole.");
+        return Ok(());
+    }
+    for row in &types.rows {
+        let ticked = if types.rules.include.contains(&row.ext) {
+            true
+        } else if types.rules.exclude.contains(&row.ext) {
+            false
+        } else {
+            row.auto == hoard_agent::filerules::Auto::Save
+        };
+        let what = match (ticked, row.auto) {
+            (true, _) if types.rules.include.contains(&row.ext) => "synced (yours)",
+            (true, _) => "synced",
+            (false, _) if types.rules.exclude.contains(&row.ext) => "left out (yours)",
+            (false, hoard_agent::filerules::Auto::Copy) => "backup copy only",
+            (false, _) => "left out",
+        };
+        let name = if row.ext.is_empty() {
+            "(no extension)".to_string()
+        } else {
+            format!(".{}", row.ext)
+        };
+        let files = format!(
+            "{} {}",
+            row.files,
+            if row.files == 1 { "file" } else { "files" }
+        );
+        println!(
+            "[{}] {:<14} {:>12} {:>12}  {}",
+            if ticked { "x" } else { " " },
+            name,
+            files,
+            crate::commands::restore::fmt_bytes(row.bytes),
+            what
+        );
+    }
+    Ok(())
 }
 
 fn cloud_row(s: CloudManifestEntry) -> SaveInfo {

@@ -2295,6 +2295,54 @@ pub struct AutoTrackRun {
     pub pruned: Vec<String>,
 }
 
+/// The size cap for a catalogue folder automatic mode tracks on its own, in
+/// bytes: the user's on a self-hosted server, none on Hoard One, whose plan
+/// limit per save already is one. A server not probed yet is told apart by its
+/// address.
+fn auto_track_cap(client: &ApiClient) -> Option<u64> {
+    let cloud = client
+        .probed_is_cloud()
+        .unwrap_or_else(|| crate::serverclass::is_cloud_host(&client.url("")));
+    if cloud {
+        return None;
+    }
+    let mb = crate::prefs::Prefs::load_default()
+        .map(|(p, _)| p.auto_track_max_folder_mb)
+        .unwrap_or_else(|_| crate::prefs::Prefs::default().auto_track_max_folder_mb);
+    Some(mb.saturating_mul(1024 * 1024))
+}
+
+/// Whether the folder holds more than `cap` bytes, counting only until it knows.
+/// A tree too big to finish counts as over: the cap decides whether a folder is
+/// tracked without asking, and not knowing is a reason to ask.
+fn folder_exceeds(root: &Path, cap: u64) -> bool {
+    const MAX_ENTRIES: usize = 200_000;
+    let mut total = 0u64;
+    let mut seen = 0usize;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            seen += 1;
+            if seen > MAX_ENTRIES {
+                return true;
+            }
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() {
+                stack.push(entry.path());
+            } else if ft.is_file() {
+                total += entry.metadata().map(|m| m.len()).unwrap_or(0);
+                if total > cap {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 /// Carries out an automatic pass over `games`: adopts the server's rows, tracks
 /// the new ones and hands back the folders to probe. `phase(done, total)` runs
 /// before each game. One game failing does not stop the rest: a single 422/409 on
@@ -2316,6 +2364,23 @@ pub async fn run_auto_track(
         plan.track.retain(|g| free(&g.found_paths[0]));
         plan.adopt.retain(|(_, p)| free(p));
         plan.probe.retain(|p| free(p));
+    }
+    if let Some(cap) = auto_track_cap(client) {
+        plan.track.retain(|g| {
+            let path = &g.found_paths[0];
+            if g.catalog_exact.contains(path)
+                && !crate::learned::learn_mode(path)
+                && folder_exceeds(path, cap)
+            {
+                crate::detection::verdict::auto_track(
+                    &g.slug,
+                    path,
+                    "not tracked on its own: bigger than the self-hosted cap (auto_track_max_folder_mb); left for the user to add",
+                );
+                return false;
+            }
+            true
+        });
     }
     let total = plan.adopt.len() + plan.track.len();
     let mut run = AutoTrackRun {
@@ -2420,6 +2485,7 @@ pub fn scan_folder(root: &Path) -> Result<Vec<DetectedGame>> {
             needs_folder: false,
             // A loose folder resolves no catalogue entry, so there is no note to give.
             steam_cloud: false,
+            catalog_exact: Vec::new(),
         })
         .collect())
 }
@@ -3282,6 +3348,38 @@ pub fn set_allow_device_local(save_id: &str, allow: Option<bool>) -> Result<Live
     })
 }
 
+/// Replaces what the "File types" panel ticked for one tracked folder on this
+/// machine ([`crate::filerules`]) and returns the row to reseat, so the next
+/// backup follows at once.
+///
+/// A game set to "restore settings: yes" before the panel existed is shown with
+/// its config ticked, and saving the panel moves that answer into the rule:
+/// from then on a type crosses only where both machines ticked it. Only this
+/// folder's row lets go of it.
+pub fn set_file_rules(
+    save_id: &str,
+    rules: hoard_core::kernel::fileclass::FileRules,
+) -> Result<LiveReseat> {
+    let (mut cli_state, path) = CliState::load_default()?;
+    let entry = cli_state.saves.get_mut(save_id).context(
+        "This game isn't tracked on this machine; link a local folder before choosing this.",
+    )?;
+    crate::filerules::set(Path::new(&entry.local_path), rules)?;
+    if entry.allow_device_local == Some(true) {
+        entry.allow_device_local = None;
+    }
+    let snapshot = entry.clone();
+    cli_state.save(&path)?;
+    Ok(if snapshot.paused {
+        LiveReseat::Noop
+    } else {
+        LiveReseat::Reseat(
+            save_id.to_string(),
+            Box::new(watched_from_snapshot(save_id.to_string(), &snapshot)),
+        )
+    })
+}
+
 /// Changes a save's local path (the user moved the folder: reinstalled on another
 /// disk, went from Steam to GOG). It creates the folder when missing and reseats the
 /// watcher on the new location.
@@ -3729,6 +3827,7 @@ mod tests {
                 install_dir: None,
                 needs_folder: false,
                 steam_cloud: false,
+                catalog_exact: Vec::new(),
             }],
             catalog_size: 0,
             steam_apps_found: 0,
@@ -3737,6 +3836,7 @@ mod tests {
             mirror_warnings: Vec::new(),
             link_warnings: Vec::new(),
             folder_warnings: Vec::new(),
+            learn_warnings: Vec::new(),
         }
     }
 
@@ -4243,6 +4343,7 @@ mod tests {
             install_dir: None,
             needs_folder: false,
             steam_cloud: false,
+            catalog_exact: Vec::new(),
         }
     }
 
@@ -4256,6 +4357,7 @@ mod tests {
             mirror_warnings: Vec::new(),
             link_warnings: Vec::new(),
             folder_warnings: Vec::new(),
+            learn_warnings: Vec::new(),
         }
     }
 
@@ -4473,6 +4575,7 @@ mod tests {
             install_dir: None,
             needs_folder: false,
             steam_cloud: false,
+            catalog_exact: Vec::new(),
         }
     }
 
@@ -4486,6 +4589,7 @@ mod tests {
             mirror_warnings: Vec::new(),
             link_warnings: Vec::new(),
             folder_warnings: Vec::new(),
+            learn_warnings: Vec::new(),
         }
     }
 
@@ -4655,6 +4759,7 @@ mod auto_declined_tests {
             install_dir: None,
             needs_folder: false,
             steam_cloud: false,
+            catalog_exact: Vec::new(),
         }
     }
 
@@ -4806,6 +4911,19 @@ mod folder_note_tests {
             advise_folder(prefix.path(), None).kind,
             Some(FolderNote::WinePrefix)
         );
+    }
+
+    /// The self-hosted cap counts until it knows, and a folder under it is
+    /// tracked as before.
+    #[test]
+    fn folder_exceeds_counts_until_it_knows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Game");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("a.sav"), vec![0u8; 600]).unwrap();
+        std::fs::write(dir.join("sub").join("b.sav"), vec![0u8; 600]).unwrap();
+        assert!(folder_exceeds(&dir, 1000));
+        assert!(!folder_exceeds(&dir, 1200));
     }
 }
 

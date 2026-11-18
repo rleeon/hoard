@@ -15,15 +15,17 @@
   import { _ } from "svelte-i18n";
 
   import FolderWarningBanner from "./FolderWarningBanner.svelte";
+  import LearnWarningBanner from "./LearnWarningBanner.svelte";
   import LinkWarningBanner from "./LinkWarningBanner.svelte";
   import MirrorWarningBanner from "./MirrorWarningBanner.svelte";
   import { glow } from "../actions/glow";
-  import type { FolderWarning, LinkWarning, MirrorWarning } from "../api";
+  import type { FolderWarning, LearnWarning, LinkWarning, MirrorWarning } from "../api";
 
   type Props = {
     mirror: MirrorWarning[];
     links: LinkWarning[];
     folders: FolderWarning[];
+    learn?: LearnWarning[];
     footprints?: Record<string, number>;
     onMirrorFixed?: () => void;
     onFolderFixed?: () => void;
@@ -33,6 +35,7 @@
     mirror,
     links,
     folders,
+    learn = [],
     footprints = {},
     onMirrorFixed,
     onFolderFixed,
@@ -45,7 +48,8 @@
   let shownMirror = $state(0);
   let shownLinks = $state(0);
   let shownFolders = $state(0);
-  const count = $derived(shownMirror + shownLinks + shownFolders);
+  let shownLearn = $state(0);
+  const count = $derived(shownMirror + shownLinks + shownFolders + shownLearn);
 
   // Pixel heights rather than `grid-template-rows: 0fr -> 1fr`: WebKitGTK does
   // not interpolate grid tracks, so the tray jumped open there and only the fade
@@ -129,6 +133,7 @@
             onFixed={onFolderFixed}
             bind:shown={shownFolders}
           />
+          <LearnWarningBanner warnings={learn} bind:shown={shownLearn} />
         </div>
         <div class="tray-card tray-close mt-1.5">
           <button
