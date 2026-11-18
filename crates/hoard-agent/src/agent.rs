@@ -3201,7 +3201,7 @@ struct Outage {
 static NETWORK_OUTAGE: std::sync::Mutex<Option<Outage>> = std::sync::Mutex::new(None);
 
 /// The request never reached a server: no route, refused, DNS, timed out.
-fn is_network_unreachable(e: &anyhow::Error) -> bool {
+pub fn is_network_unreachable(e: &anyhow::Error) -> bool {
     e.chain().any(|cause| {
         cause
             .downcast_ref::<reqwest::Error>()

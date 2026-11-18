@@ -170,6 +170,10 @@ pub fn classify(e: &anyhow::Error) -> Classified {
         Some(ApiError::Conflict(_)) => plain("conflict", 1),
         Some(ApiError::BadRequest(_)) => plain("bad_request", 1),
         Some(ApiError::Server { .. }) => plain("server", 1),
+        // Not every request goes through `ApiError`: `whoami` and the snapshot
+        // list call reqwest themselves, and a server that is down reached the
+        // envelope as a plain error with exit 1.
+        None if hoard_agent::agent::is_network_unreachable(e) => plain("network", 6),
         None => plain("error", 1),
     }
 }
