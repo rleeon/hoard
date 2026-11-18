@@ -445,7 +445,10 @@
   });
 </script>
 
-<div class="relative min-h-0 flex-1 overflow-hidden" bind:clientHeight={height} bind:clientWidth={width} aria-hidden="true">
+<!-- `overflow-clip`, not `hidden`: a hidden box can still be scrolled, and the
+     arrows centring the spider (`scrollIntoView`) slid the web out of its
+     corner. -->
+<div class="relative min-h-0 flex-1 overflow-clip" bind:clientHeight={height} bind:clientWidth={width} aria-hidden="true">
   {#if web && spot}
     <svg
       class="pointer-events-none absolute bottom-0 left-0"

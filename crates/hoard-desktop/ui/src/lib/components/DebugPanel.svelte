@@ -26,10 +26,18 @@
     wizardPreview,
   } from "../stores/debug";
   import { routeForStep, type OnboardingStep } from "../stores/onboarding";
-  import { setSpecialChoice, specialActive, specialChoice } from "../stores/theme";
+  import {
+    christmas,
+    setDebugDay,
+    setSpecialChoice,
+    specialActive,
+    specialChoice,
+  } from "../stores/theme";
   import {
     SPIDER_DEFAULTS,
     garlandRoll,
+    penguinTrick,
+    skyShow,
     spiderTune,
     spiderWalkNow,
     type SpiderTune,
@@ -77,6 +85,25 @@
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   });
+
+  /** The calendar as the special modes see it, to look at December in
+   *  November. A clock that keeps running from where it is set: "31 Dec" is
+   *  ten seconds before midnight. */
+  const DAYS = [
+    ["real", null],
+    ["24 Oct", "10-24T12:00:00"],
+    ["20 Dec", "12-20T12:00:00"],
+    ["31 Dec", "12-31T23:59:50"],
+    ["1 Jan", "01-01T12:00:00"],
+    ["5 Jan 21h", "01-05T21:00:00"],
+    ["6 Jan 15h", "01-06T15:00:00"],
+  ] as const;
+  let day = $state<string>("real");
+  function pickDay(label: string, md: string | null) {
+    day = label;
+    const year = new Date().getFullYear() + (md?.startsWith("01") ? 1 : 0);
+    setDebugDay(md ? new Date(`${year}-${md}`) : null);
+  }
   // Cloud branch first, then the self-hosted one, in the order a user meets them.
   const WIZARD_STEPS: OnboardingStep[] = ["language", "choose", "terms", "server", "token", "done"];
 
@@ -394,7 +421,52 @@
           </button>
         {/each}
       </div>
+      <div class="mt-1 grid grid-cols-4 gap-1">
+        {#each DAYS as [label, md] (label)}
+          <button
+            type="button"
+            class="rounded border px-1 py-1 {day === label
+              ? 'border-violet-400 text-violet-200'
+              : 'border-zinc-700 hover:border-violet-400 hover:text-violet-200'}"
+            onclick={() => pickDay(label, md)}
+          >
+            {label}
+          </button>
+        {/each}
+      </div>
     </div>
+    {#if $christmas}
+      <div class="mt-4 border-t border-white/[0.08] pt-3">
+        <span class="mb-2 block font-semibold text-violet-300">penguin</span>
+        <div class="grid grid-cols-3 gap-1">
+          {#each ["walk", "slip", "sneeze", "shake", "flap", "horn", "wave"] as const as what (what)}
+            <button
+              type="button"
+              class="rounded border border-zinc-700 px-1 py-1 hover:border-violet-400 hover:text-violet-200"
+              onclick={() => penguinTrick.set({ what, at: performance.now() })}
+            >
+              {what}
+            </button>
+          {/each}
+          <button
+            type="button"
+            class="rounded border border-zinc-700 px-1 py-1 hover:border-orange-400 hover:text-orange-200"
+            onclick={() => garlandRoll.update((n) => n + 1)}
+          >
+            new lights
+          </button>
+          {#each ["fireworks", "star"] as const as what (what)}
+            <button
+              type="button"
+              class="rounded border border-zinc-700 px-1 py-1 hover:border-orange-400 hover:text-orange-200"
+              onclick={() => skyShow.set({ what, at: performance.now() })}
+            >
+              {what}
+            </button>
+          {/each}
+        </div>
+      </div>
+    {/if}
     <div class="mt-4 border-t border-white/[0.08] pt-3">
       <span class="mb-2 block font-semibold text-violet-300">spider</span>
       {#each SPIDER_SLIDERS as sl (sl.key)}

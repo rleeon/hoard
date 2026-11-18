@@ -484,6 +484,7 @@
   "settings.special_label": "特別モード",
   "settings.special_desc": "ジェムの上に重ねる季節のテーマ。その時期になると自動でオンになります。",
   "settings.special_halloween": "ハロウィン",
+  "settings.special_christmas": "クリスマス",
   "settings.gem_emerald": "エメラルド",
   "settings.gem_citrine": "シトリン",
   "settings.gem_amber": "アンバー",

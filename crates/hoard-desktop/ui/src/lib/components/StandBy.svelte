@@ -16,8 +16,12 @@
    * needle stops at the circle and curls into its stem, the wedges become its
    * eyes and a grin goes under the lettering. The little numbers go, they
    * would sit on an eye.
+   *
+   * At Christmas it is a snow globe: a fir and its star over the lettering, a
+   * drift and a snowman under it, the ladder turned into the stand, and snow
+   * falling inside the glass.
    */
-  import { halloween } from "../stores/theme";
+  import { christmas, halloween } from "../stores/theme";
 
   // Each card carries its own copy, and a pattern id has to be unique in the page.
   const uid = `standby-${nextId++}`;
@@ -37,6 +41,15 @@
   // The funnel under the inner circle, narrowing towards the bottom of the ring.
   const ladder = [52, 42, 33, 25, 18, 12, 7].map((w, i) => ({ y: 142 + i * 6.2, w }));
   const numbers = ["2", "3", "4", "5"];
+  // Christmas: the globe's snow, each flake on its own clock.
+  const FLAKES = Array.from({ length: 16 }, () => ({
+    x: 64 + Math.random() * 72,
+    r: 0.8 + Math.random() * 0.9,
+    o: 0.35 + Math.random() * 0.4,
+    drift: (Math.random() - 0.5) * 8,
+    dur: 5 + Math.random() * 5,
+    delay: Math.random() * 10,
+  }));
 </script>
 
 <div class="standby relative h-full w-full overflow-hidden" aria-hidden="true">
@@ -62,7 +75,7 @@
 
   <svg class="absolute inset-[4%] h-[92%] w-[92%]" viewBox="0 0 200 200" fill="none">
     <g stroke={INK} stroke-linecap="round">
-      <path d={$halloween ? "M100 8V60" : "M100 8V136"} stroke-width="1.4" opacity="0.7" />
+      <path d={$halloween || $christmas ? "M100 8V60" : "M100 8V136"} stroke-width="1.4" opacity="0.7" />
       <path
         d="M37 37 72 72M163 37 128 72M37 163 72 128M163 163 128 128"
         stroke-width="1.6"
@@ -80,13 +93,50 @@
         fill={INK}
         opacity="0.6"
       />
+    {:else if $christmas}
+      <!-- The snow is SMIL, which reduced motion leaves alone. -->
+      <defs>
+        <clipPath id="{uid}-glass"><circle cx="100" cy="100" r="38.5" /></clipPath>
+      </defs>
+      <g fill={INK}>
+        <path d="M100 64.5 101.3 68.2H105.2L102.1 70.5 103.3 74.2 100 72 96.7 74.2 97.9 70.5 94.8 68.2H98.7Z" opacity="0.8" />
+        <path d="M100 73 90 84.5H94.5L86.5 93H113.5L105.5 84.5H110Z" opacity="0.5" />
+      </g>
+      <g clip-path="url(#{uid}-glass)">
+        <path d="M58 127Q78 117 98 123T142 119V145H58Z" fill={INK} opacity="0.22" />
+        <g stroke={INK} stroke-width="1.3" fill="none" opacity="0.75">
+          <circle cx="117" cy="125.5" r="5.6" />
+          <circle cx="117" cy="116.6" r="3.8" />
+          <path d="M111.6 121 107.8 118.6M122.4 121 126 118" stroke-linecap="round" />
+        </g>
+        <g fill={INK} opacity="0.75">
+          <circle cx="115.7" cy="115.9" r="0.7" />
+          <circle cx="118.3" cy="115.9" r="0.7" />
+          <path d="M117 117.3 120.2 118 117 118.5Z" />
+          <path d="M113.4 113.4H120.6L119.6 112.6V108.6H114.4V112.6Z" opacity="0.85" />
+        </g>
+        {#each FLAKES as f, i (i)}
+          <circle cx={f.x} cy="0" r={f.r} fill={INK} opacity={f.o}>
+            <animateTransform
+              attributeName="transform"
+              type="translate"
+              values="0 {56};{f.drift} {100};0 {146}"
+              dur="{f.dur}s"
+              begin="-{f.delay}s"
+              repeatCount="indefinite"
+            />
+          </circle>
+        {/each}
+      </g>
+      <path d="M68 140.5H132L139 156H61Z" fill={INK} opacity="0.55" />
+      <path d="M58 156H142" stroke={INK} stroke-width="2.4" stroke-linecap="round" opacity="0.7" />
     {:else}
       <path d={wedge(40, 205, 240)} fill={INK} opacity="0.55" />
       <path d={wedge(40, 25, 60)} fill={INK} opacity="0.55" />
       <path d="M97 62 103 62 106 140 94 140Z" fill={INK} opacity="0.35" />
     {/if}
     <circle cx="100" cy="100" r="40" stroke={INK} stroke-width="2" opacity="0.85" />
-    {#each $halloween ? [] : numbers as n, i (n)}
+    {#each $halloween || $christmas ? [] : numbers as n, i (n)}
       {@const p = polar(30, -68 + i * 11)}
       {@const q = polar(30, 112 + i * 11)}
       <text x={p.x} y={p.y} fill={INK} font-size="6.5" font-weight="700" text-anchor="middle" opacity="0.6"
@@ -97,7 +147,7 @@
       >
     {/each}
     <g stroke={INK} stroke-linecap="round" stroke-width="2" opacity="0.7">
-      {#each ladder as l (l.y)}
+      {#each $christmas ? [] : ladder as l (l.y)}
         <path d="M{C - l.w} {l.y}H{C + l.w}" />
       {/each}
     </g>

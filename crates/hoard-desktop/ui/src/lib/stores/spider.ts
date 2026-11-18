@@ -54,3 +54,12 @@ export const spiderWalkNow = writable(0);
 /** Bumped by the debug panel's "new garland": the title bar mounts the garland
  *  again, which rolls a fresh one, as starting the app does. */
 export const garlandRoll = writable(0);
+
+/** The Christmas penguin's tricks, played on demand from the debug panel.
+ *  `horn` is New Year's Day's and `wave` the goodbye on the 6th of January. */
+export type PenguinTrick = "walk" | "slip" | "sneeze" | "shake" | "flap" | "horn" | "wave";
+export const penguinTrick = writable<{ what: PenguinTrick; at: number } | null>(null);
+
+/** The debug panel's way to see the title bar's sky without waiting for its
+ *  night: a short fireworks show, or one pass of the Kings' star. */
+export const skyShow = writable<{ what: "fireworks" | "star"; at: number } | null>(null);

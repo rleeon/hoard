@@ -1300,6 +1300,11 @@ export function setTrayState(state: TrayStateName): Promise<void> {
   return invoke<void>("set_tray_state", { state });
 }
 
+/** Christmas's hat (or the Kings' crown) on the tray and window icons. */
+export function setTrayDress(dress: "plain" | "christmas" | "kings"): Promise<void> {
+  return invoke<void>("set_tray_dress", { dress });
+}
+
 // ---------------------------------------------------------------------------
 // Snapshot history, restore, manual override, logs
 // ---------------------------------------------------------------------------

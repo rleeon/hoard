@@ -75,8 +75,9 @@
   import ActivityFeed from "./lib/components/ActivityFeed.svelte";
   import StorageFullBanner from "./lib/components/StorageFullBanner.svelte";
   import PassReminderBanner from "./lib/components/PassReminderBanner.svelte";
+  import ChristmasPenguin from "./lib/components/ChristmasPenguin.svelte";
   import HalloweenSpider from "./lib/components/HalloweenSpider.svelte";
-  import { halloween } from "./lib/stores/theme";
+  import { christmas, halloween, kings } from "./lib/stores/theme";
   import {
     subscribeLive,
     unsubscribeLive,
@@ -431,6 +432,12 @@
   const hasUpdate = $derived(
     !!(updates && (updates.client.available || updates.server?.available)),
   );
+
+  // The tray and the taskbar wear the H's hat too.
+  $effect(() => {
+    const dress = $kings ? "kings" : $christmas ? "christmas" : "plain";
+    api.setTrayDress(dress).catch((e) => console.warn("setTrayDress failed:", e));
+  });
 
   onMount(async () => {
     // The window is born hidden (`"visible": false` in tauri.conf.json) so nobody
@@ -1008,9 +1015,9 @@
           </button>
 {/snippet}
 
-      <!-- At Halloween the menu stops growing and the spider takes the space
-           it leaves above the footer. -->
-      <nav class="{$halloween && !narrow ? 'flex-none' : 'flex-1'} space-y-1 px-3 py-2">
+      <!-- At Halloween and Christmas the menu stops growing and the spider or
+           the penguin takes the space it leaves above the footer. -->
+      <nav class="{($halloween || $christmas) && !narrow ? 'flex-none' : 'flex-1'} space-y-1 px-3 py-2">
         {#each navEntries as entry (entry.kind === "group" ? entry.id : entry.route)}
           {#if entry.kind === "link"}
             {@render navLink(entry, false)}
@@ -1050,6 +1057,7 @@
         {/each}
       </nav>
       {#if $halloween && !narrow}<HalloweenSpider />{/if}
+      {#if $christmas && !narrow}<ChristmasPenguin />{/if}
 
       <!-- Sidebar footer: "Modo Automático" toggle. The "Update available"
            alert lives next to the version up top now, not here. Colour

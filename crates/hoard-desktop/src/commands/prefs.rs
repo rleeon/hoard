@@ -18,7 +18,7 @@ use crate::commands::agent::push_pref;
 use crate::commands::automatic;
 use crate::commands::error::AppError;
 use crate::state::AppState;
-use crate::tray::{TrayController, TrayState};
+use crate::tray::{Dress, TrayController, TrayState};
 
 /// Read the prefs file from disk. Cheap; called by the Settings page on mount.
 #[tauri::command]
@@ -780,6 +780,20 @@ pub fn set_tray_state(app: AppHandle, state: String) -> Result<(), String> {
         other => return Err(format!("unknown tray state '{other}'")),
     };
     app.state::<TrayController>().set_state(parsed);
+    Ok(())
+}
+
+/// The season's hat on the tray and window icons, decided by the UI, which
+/// owns the calendar and the user's switch for it.
+#[tauri::command]
+pub fn set_tray_dress(app: AppHandle, dress: String) -> Result<(), String> {
+    let parsed = match dress.as_str() {
+        "plain" => Dress::Plain,
+        "christmas" => Dress::Christmas,
+        "kings" => Dress::Kings,
+        other => return Err(format!("unknown tray dress '{other}'")),
+    };
+    app.state::<TrayController>().set_dress(&app, parsed);
     Ok(())
 }
 

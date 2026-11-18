@@ -17,6 +17,11 @@
 //! silhouette that adapts to light/dark menu bars), so the dot is skipped
 //! there and the state lives in the tooltip instead.
 //!
+//! At Christmas the icon wears the same hat as the H inside the app, or the
+//! Three Kings' crown on the 5th and 6th of January, and so does the window's
+//! own icon (the taskbar's, Alt+Tab's). The UI decides when, since the season
+//! and the user's switch for it live there, and says so with `set_dress`.
+//!
 //! The tray menu carries: Show Hoard, Back up everything now, Open Settings,
 //! Sign out, Quit, in the user's language (`tray_text`). Left-click the icon to
 //! toggle the main window.
@@ -63,13 +68,40 @@ impl TrayState {
     }
 }
 
+/// What the icon wears over the H.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Dress {
+    #[default]
+    Plain,
+    Christmas,
+    Kings,
+}
+
+impl Dress {
+    fn tray_png(self) -> &'static [u8] {
+        match self {
+            Dress::Plain => ICON_PNG,
+            Dress::Christmas => include_bytes!("../icons/seasonal/christmas-64.png"),
+            Dress::Kings => include_bytes!("../icons/seasonal/kings-64.png"),
+        }
+    }
+
+    fn window_png(self) -> Option<&'static [u8]> {
+        match self {
+            Dress::Plain => None,
+            Dress::Christmas => Some(include_bytes!("../icons/seasonal/christmas-256.png")),
+            Dress::Kings => Some(include_bytes!("../icons/seasonal/kings-256.png")),
+        }
+    }
+}
+
 /// Slot the live `TrayIcon` lives in once the app has launched. We hold it
 /// behind a Mutex so the agent forwarder can mutate the icon from any thread
 /// when state changes; AppHandle is `Clone`, so we don't store it here.
 pub struct TrayController {
     inner: Mutex<Option<tauri::tray::TrayIcon>>,
-    /// The last state, so `retitle` can refresh the tooltip in the new language.
-    state: Mutex<TrayState>,
+    /// The last state and dress, so a change of either redraws with the other.
+    look: Mutex<(TrayState, Dress)>,
     /// What the menu and the tooltip speak.
     lang: Mutex<Lang>,
 }
@@ -78,7 +110,7 @@ impl Default for TrayController {
     fn default() -> Self {
         Self {
             inner: Mutex::new(None),
-            state: Mutex::new(TrayState::Offline),
+            look: Mutex::new((TrayState::Offline, Dress::Plain)),
             lang: Mutex::new(Lang::En),
         }
     }
@@ -88,7 +120,11 @@ impl TrayController {
     /// Replace the tray icon's appearance to reflect the given state.
     /// Cheap (a few hundred bytes of RGBA), so safe to call on every event.
     pub fn set_state(&self, state: TrayState) {
-        *self.state.lock().unwrap() = state;
+        let dress = {
+            let mut look = self.look.lock().unwrap();
+            look.0 = state;
+            look.1
+        };
         let Some(tray) = self.inner.lock().unwrap().clone() else {
             // No tray yet (we're still inside `setup`, or running on a
             // platform that didn't grant us one). Drop the update silently:
@@ -99,7 +135,7 @@ impl TrayController {
         // re-rendered bitmap is pointless (and resets the template flag on
         // some Tauri versions), so only the tooltip changes there.
         if !cfg!(target_os = "macos") {
-            match render_icon(state) {
+            match render_icon(state, dress) {
                 Ok(img) => {
                     if let Err(e) = tray.set_icon(Some(img)) {
                         tracing::warn!(error = %e, "couldn't update tray icon");
@@ -131,8 +167,51 @@ impl TrayController {
             }
             Err(e) => tracing::warn!(error = %e, "couldn't build the tray menu"),
         }
-        let state = *self.state.lock().unwrap();
+        let state = self.look.lock().unwrap().0;
         let _ = tray.set_tooltip(Some(text.tooltip(state)));
+    }
+
+    /// Put the hat (or the crown) on, or take it off: the tray icon keeps its
+    /// status dot, and the main window's icon goes along. Not on macOS, where
+    /// the tray is a template silhouette and the window has no icon of its own.
+    pub fn set_dress(&self, app: &AppHandle, dress: Dress) {
+        if cfg!(target_os = "macos") {
+            return;
+        }
+        let state = {
+            let mut look = self.look.lock().unwrap();
+            if look.1 == dress {
+                return;
+            }
+            look.1 = dress;
+            look.0
+        };
+        if let Some(tray) = self.inner.lock().unwrap().clone() {
+            match render_icon(state, dress) {
+                Ok(img) => {
+                    if let Err(e) = tray.set_icon(Some(img)) {
+                        tracing::warn!(error = %e, "couldn't dress tray icon");
+                    }
+                }
+                Err(e) => tracing::warn!(error = %e, "tray icon render failed"),
+            }
+        }
+        let Some(window) = app.get_webview_window(crate::commands::window::MAIN_LABEL) else {
+            return;
+        };
+        let icon = match dress.window_png() {
+            Some(png) => Image::from_bytes(png).map(Some),
+            None => Ok(app.default_window_icon().cloned()),
+        };
+        match icon {
+            Ok(Some(img)) => {
+                if let Err(e) = window.set_icon(img) {
+                    tracing::warn!(error = %e, "couldn't dress window icon");
+                }
+            }
+            Ok(None) => {}
+            Err(e) => tracing::warn!(error = %e, "window icon decode failed"),
+        }
     }
 }
 
@@ -146,7 +225,7 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     let text = tray_text::for_lang(lang);
     let menu = build_menu(app, text)?;
 
-    let icon = render_icon(TrayState::Offline)?;
+    let icon = render_icon(TrayState::Offline, Dress::Plain)?;
     #[allow(unused_mut)]
     let mut builder = TrayIconBuilder::with_id("hoard-tray")
         .icon(icon)
@@ -273,8 +352,8 @@ const ICON_PNG: &[u8] = include_bytes!("../icons/64x64.png");
 /// lower-right (except on macOS: see the module docs, where the template
 /// silhouette would flatten any colour, so the base icon is returned untouched and
 /// the tooltip carries the state).
-fn render_icon(state: TrayState) -> tauri::Result<Image<'static>> {
-    let base = Image::from_bytes(ICON_PNG)?;
+fn render_icon(state: TrayState, dress: Dress) -> tauri::Result<Image<'static>> {
+    let base = Image::from_bytes(dress.tray_png())?;
     let (w, h) = (base.width(), base.height());
     let mut buf = base.rgba().to_vec();
 

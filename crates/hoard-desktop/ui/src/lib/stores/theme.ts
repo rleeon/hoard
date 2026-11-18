@@ -141,21 +141,33 @@ export function initAccent(): void {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refreshAccent();
   });
+  // And on the stroke of midnight, so the party hat comes with the new year
+  // and not up to an hour after it.
+  const atMidnight = () => {
+    const d = new Date();
+    const wait = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - d.getTime();
+    setTimeout(() => {
+      refreshAccent();
+      atMidnight();
+    }, wait + 500);
+  };
+  atMidnight();
 }
 
 // ---- special modes
 
 /**
  * A seasonal look worn over the gem: the accent, the edges and whatever the
- * mode adds (Halloween's spider and green title bar). Settings has a switch
- * and a picker for them; there is only Halloween so far.
+ * mode adds (Halloween's spider and green title bar, Christmas's penguin and
+ * lights). Settings has a switch and a picker for them.
  *
- * Left alone, a mode turns itself on during its season. Switching it off is
- * remembered for good. Switching it on outside the season is remembered too,
- * but on during the season is just the default again, so nobody who flicks it
- * off and back on in October ends up with a pumpkin in March.
+ * Left alone, whichever mode is in season turns itself on; the picker only
+ * matters for wearing one out of season. Switching it off is remembered for
+ * good. Switching it on outside the season is remembered too, but on during
+ * the season is just the default again, so nobody who flicks it off and back
+ * on in October ends up with a pumpkin in March.
  */
-export type SpecialModeId = "halloween";
+export type SpecialModeId = "halloween" | "christmas";
 export type SpecialChoice = "auto" | "on" | "off";
 
 type SpecialMode = {
@@ -165,16 +177,78 @@ type SpecialMode = {
   inSeason: (d: Date) => boolean;
 };
 
+/** The debug panel's stand-in for the calendar, so December can be looked at
+ *  in November. It is a clock, not a frozen day: it starts where it is set and
+ *  keeps ticking, so midnight on New Year's Eve can be watched coming. A dev
+ *  server started with `VITE_DEBUG_DAY=2026-12-20` opens at noon that day.
+ *  Always null outside a dev build. */
+let debugClock: { base: number; at: number } | null =
+  import.meta.env.DEV && import.meta.env.VITE_DEBUG_DAY
+    ? { base: new Date(`${import.meta.env.VITE_DEBUG_DAY}T12:00:00`).getTime(), at: Date.now() }
+    : null;
+
+function today(): Date {
+  return debugClock ? new Date(debugClock.base + Date.now() - debugClock.at) : new Date();
+}
+
+/** The time as the special modes see it: the real one, or the debug clock. */
+export const seasonNow = today;
+
+export function setDebugDay(d: Date | null): void {
+  debugClock = d ? { base: d.getTime(), at: Date.now() } : null;
+  refreshAccent();
+}
+
 /** 24 October to 3 November, by the computer's own clock and time zone, so it
  *  is Halloween when it is Halloween where the user lives. */
-export function isHalloweenSeason(d: Date = new Date()): boolean {
+export function isHalloweenSeason(d: Date = today()): boolean {
   const day = d.getDate();
   return (d.getMonth() === 9 && day >= 24) || (d.getMonth() === 10 && day <= 3);
+}
+
+/** 1 December to 6 January: it ends with the Three Kings, not on Boxing Day. */
+export function isChristmasSeason(d: Date = today()): boolean {
+  return d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6);
+}
+
+/** The 5th and 6th of January, when the penguin and the H trade the hat for a
+ *  crown. */
+export function isKingsDay(d: Date = today()): boolean {
+  return d.getMonth() === 0 && (d.getDate() === 5 || d.getDate() === 6);
+}
+
+/** New Year's Day: the penguin swaps the hat for a party one. */
+export function isNewYearsDay(d: Date = today()): boolean {
+  return d.getMonth() === 0 && d.getDate() === 1;
+}
+
+/** Fireworks in the title bar all of New Year's Eve and New Year's Day, every
+ *  few seconds (a midnight-only show is one nobody is up to see), and thick
+ *  for the first quarter of an hour of the new year. */
+export function fireworksPhase(d: Date = today()): "day" | "show" | null {
+  if (isNewYearsDay(d) && d.getHours() === 0 && d.getMinutes() < 15) return "show";
+  if ((d.getMonth() === 11 && d.getDate() === 31) || isNewYearsDay(d)) return "day";
+  return null;
+}
+
+/** The night the Three Kings come, from five in the evening of the 5th of
+ *  January to six in the morning: their star crosses the title bar. */
+export function isKingsNight(d: Date = today()): boolean {
+  if (d.getMonth() !== 0) return false;
+  return (d.getDate() === 5 && d.getHours() >= 17) || (d.getDate() === 6 && d.getHours() < 6);
+}
+
+/** The afternoon of the 6th, the season's last: the penguin has packed and
+ *  waves goodbye. The next morning the app is its usual self. */
+export function isFarewell(d: Date = today()): boolean {
+  return d.getMonth() === 0 && d.getDate() === 6 && d.getHours() >= 14;
 }
 
 export const specialModes: SpecialMode[] = [
   // Pumpkin: the same lightness and chroma as every gem, only the hue moves.
   { id: "halloween", labelKey: "settings.special_halloween", hue: 50, inSeason: isHalloweenSeason },
+  // Holly: warmer than the ruby gem (20), which leans pink on the black.
+  { id: "christmas", labelKey: "settings.special_christmas", hue: 27, inSeason: isChristmasSeason },
 ];
 
 const SPECIAL_CHOICE_KEY = "hoard-special-mode";
@@ -186,6 +260,12 @@ export const specialModeId = writable<SpecialModeId>(readSpecialModeId());
 export const specialActive = writable(false);
 /** Whether that mode is Halloween. The spider and the title bar read this. */
 export const halloween = writable(false);
+/** Whether that mode is Christmas: the penguin, the lights, the hat. */
+export const christmas = writable(false);
+/** Christmas on the 5th or 6th of January. */
+export const kings = writable(false);
+/** Christmas on the 1st of January. */
+export const newYear = writable(false);
 
 function readSpecialChoice(): SpecialChoice {
   try {
@@ -205,27 +285,35 @@ function readSpecialModeId(): SpecialModeId {
   }
 }
 
-function currentMode(): SpecialMode {
+function pickedMode(): SpecialMode {
   const id = readSpecialModeId();
   return specialModes.find((m) => m.id === id) ?? specialModes[0];
 }
 
 function refreshAccent(): void {
+  const now = today();
   const choice = readSpecialChoice();
-  const mode = currentMode();
-  const on = choice === "on" || (choice === "auto" && mode.inSeason(new Date()));
+  const seasonal = specialModes.find((m) => m.inSeason(now));
+  // In season, the season's own mode; out of it, the one picked by hand.
+  const mode = choice === "auto" && seasonal ? seasonal : pickedMode();
+  const on = choice === "on" || (choice === "auto" && seasonal != null);
   applyAccentHue(on ? mode.hue : readAccent());
-  document.documentElement.toggleAttribute("data-halloween", on && mode.id === "halloween");
+  const root = document.documentElement;
+  root.toggleAttribute("data-halloween", on && mode.id === "halloween");
+  root.toggleAttribute("data-christmas", on && mode.id === "christmas");
   specialChoice.set(choice);
   specialModeId.set(mode.id);
   specialActive.set(on);
   halloween.set(on && mode.id === "halloween");
+  christmas.set(on && mode.id === "christmas");
+  kings.set(on && mode.id === "christmas" && isKingsDay(now));
+  newYear.set(on && mode.id === "christmas" && isNewYearsDay(now));
 }
 
 /** The Settings switch (and the debug panel, which can also hand it back to
  *  the calendar with "auto"). */
 export function setSpecialChoice(choice: SpecialChoice): void {
-  const inSeason = currentMode().inSeason(new Date());
+  const inSeason = pickedMode().inSeason(today());
   const stored = choice === "on" && inSeason ? "auto" : choice;
   try {
     if (stored === "auto") localStorage.removeItem(SPECIAL_CHOICE_KEY);
@@ -236,9 +324,16 @@ export function setSpecialChoice(choice: SpecialChoice): void {
   refreshAccent();
 }
 
+/** The picker says which mode the switch wears. Left on "auto" in another
+ *  mode's season, picking this one means wearing it instead of the season's;
+ *  picking the season's own hands it back to the calendar. */
 export function setSpecialModeId(id: SpecialModeId): void {
   try {
     localStorage.setItem(SPECIAL_ID_KEY, id);
+    const choice = readSpecialChoice();
+    const seasonal = specialModes.find((m) => m.inSeason(today()));
+    if (choice === "auto" && seasonal && seasonal.id !== id) localStorage.setItem(SPECIAL_CHOICE_KEY, "on");
+    else if (choice === "on" && seasonal?.id === id) localStorage.removeItem(SPECIAL_CHOICE_KEY);
   } catch {
     /* best-effort */
   }

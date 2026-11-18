@@ -484,6 +484,7 @@
   "settings.special_label": "Special mode",
   "settings.special_desc": "A seasonal look over your gem. It turns itself on when its date comes.",
   "settings.special_halloween": "Halloween",
+  "settings.special_christmas": "Christmas",
   "settings.gem_emerald": "Emerald",
   "settings.gem_citrine": "Citrine",
   "settings.gem_amber": "Amber",

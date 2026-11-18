@@ -965,6 +965,18 @@ html[data-halloween] .titlebar[data-nav-layer][data-nav-focus] > span,
 html[data-halloween] .titlebar[data-nav-layer][data-nav-focus] button:not(.titlebar-star) {
   color: var(--color-emerald-950);
 }
+/* Christmas's bar is dark pine, where the holly red of the accent turns to
+   mud: the arrows light it in its own gold instead. */
+html[data-christmas] .titlebar[data-nav-layer][data-nav-focus],
+html[data-christmas] .titlebar [data-nav-focus] {
+  --nav-ring: var(--xmas-gold);
+}
+html[data-christmas] .titlebar[data-nav-layer][data-nav-focus] {
+  --bar-tint: color-mix(in oklab, var(--xmas-gold) 22%, transparent);
+}
+html[data-christmas] .titlebar [data-nav-focus]:not(.titlebar-close) {
+  background-color: color-mix(in oklab, var(--xmas-gold) 22%, transparent);
+}
 
 /* ---- Native control legibility (webkit2gtk) ------------------------- */
 /* webkit2gtk renders <select> + its option list through GTK and ignores
@@ -1107,6 +1119,67 @@ html[data-halloween] ::-webkit-scrollbar-thumb:hover {
   background-clip: content-box;
 }
 html[data-halloween] ::selection {
+  background-color: color-mix(in oklab, var(--color-emerald-500) 45%, transparent);
+}
+
+/* ---- Christmas ------------------------------------------------------ */
+/* Holly red over the whole app, like the pumpkin at Halloween, with one
+   difference: the green that means "on" (Sync, Automatic) stays green.
+   `keep-emerald` only gives way at Halloween, and red there would read as off. */
+:root {
+  --xmas-pine: oklch(0.33 0.065 155);
+  --xmas-gold: oklch(0.8 0.12 85);
+  --xmas-cream: oklch(0.96 0.025 95);
+  --xmas-sage: oklch(0.85 0.045 140);
+  --xmas-holly: oklch(0.6 0.2 27);
+}
+html[data-christmas] {
+  /* The upgrade pill goes gold instead of red: red pills read as warnings. */
+  --color-teal-300: oklch(0.86 0.12 88);
+  --color-teal-400: oklch(0.82 0.13 85);
+  --edge: color-mix(in oklab, var(--color-emerald-700) 55%, transparent);
+  --edge-strong: color-mix(in oklab, var(--color-emerald-600) 65%, transparent);
+}
+@layer utilities {
+  :where(html[data-christmas])
+    :is(
+      [class~="border-white/[0.08]"],
+      [class~="border-white/[0.09]"],
+      [class~="border-white/[0.1]"],
+      [class~="border-white/[0.10]"],
+      [class~="border-white/[0.12]"],
+      [class~="border-white/[0.14]"],
+      [class~="border-zinc-800"],
+      [class~="border-zinc-800/60"]
+    ) {
+    border-color: color-mix(in oklab, var(--color-emerald-700) 55%, transparent);
+  }
+  :where(html[data-christmas])
+    :is([class~="border-zinc-700"], [class~="border-zinc-600"], [class~="border-l-zinc-700"]) {
+    border-color: color-mix(in oklab, var(--color-emerald-600) 65%, transparent);
+  }
+  :where(html[data-christmas])
+    :is(
+      [class~="divide-white/[0.06]"],
+      [class~="divide-zinc-800"],
+      [class~="divide-zinc-800/60"]
+    )
+    > :not(:last-child) {
+    border-color: color-mix(in oklab, var(--color-emerald-700) 40%, transparent);
+  }
+}
+html[data-christmas] * {
+  scrollbar-color: color-mix(in oklab, var(--color-emerald-500) 40%, transparent) transparent;
+}
+html[data-christmas] ::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--color-emerald-500) 35%, transparent);
+  background-clip: content-box;
+}
+html[data-christmas] ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--color-emerald-500) 60%, transparent);
+  background-clip: content-box;
+}
+html[data-christmas] ::selection {
   background-color: color-mix(in oklab, var(--color-emerald-500) 45%, transparent);
 }
 

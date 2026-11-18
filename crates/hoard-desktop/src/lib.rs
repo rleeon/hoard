@@ -326,6 +326,7 @@ pub fn run() {
             commands::prefs::set_live_activity_visible,
             commands::prefs::set_data_saving,
             commands::prefs::set_tray_state,
+            commands::prefs::set_tray_dress,
             commands::playtime::list_playtime,
             commands::playtime::list_playtime_games,
             commands::playtime::exclude_playtime_game,

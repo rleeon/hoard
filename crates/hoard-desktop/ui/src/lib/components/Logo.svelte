@@ -10,10 +10,12 @@
    * Settings repoints to the user's chosen hue. The tile itself stays
    * near-black on every theme, it's the mark, not a surface.
    *
-   * At Halloween the H grows a pumpkin's stem and leaf off its left post.
-   * They stand above the box, which `overflow` lets them do.
+   * At Halloween the H grows a pumpkin's stem and leaf off its left post; at
+   * Christmas it wears Father Christmas's hat, or the Three Kings' crown on
+   * the 5th and 6th of January. They stand above the box, which `overflow`
+   * lets them do.
    */
-  import { halloween } from "../stores/theme";
+  import { christmas, halloween, kings } from "../stores/theme";
 
   /** `mono` drops the tile and the gem gradient and draws the H in
    *  `currentColor`. It is for the places where the mark is a piece of
@@ -49,7 +51,7 @@
   fill="none"
   xmlns="http://www.w3.org/2000/svg"
   class={klass}
-  overflow={$halloween ? "visible" : undefined}
+  overflow={$halloween || $christmas ? "visible" : undefined}
   role="img"
   aria-label="Hoard"
 >
@@ -86,7 +88,39 @@
     <rect x="28.5" y="11" width="6.5" height="26" rx="2.5" ry="2.7" />
     <rect x="13" y="21" width="22" height="6" rx="1" />
   </g>
-  {#if $halloween}
+  {#if $christmas && $kings}
+    <!-- The Three Kings: a gold crown, one stone for each of them. -->
+    <g transform="rotate(-8 20 10)">
+      <path
+        d="M12.6 13.4 11.6 4.6 16.4 8.8 20.2 2.6 24 8.8 28.8 4.6 27.8 13.4Z"
+        fill="oklch(0.82 0.15 85)"
+        stroke="oklch(0.58 0.11 70)"
+        stroke-width="0.9"
+        stroke-linejoin="round"
+      />
+      <circle cx="11.6" cy="4.6" r="1.1" fill="oklch(0.9 0.1 90)" />
+      <circle cx="20.2" cy="2.6" r="1.1" fill="oklch(0.9 0.1 90)" />
+      <circle cx="28.8" cy="4.6" r="1.1" fill="oklch(0.9 0.1 90)" />
+      <circle cx="15.8" cy="11.2" r="1.15" fill="oklch(0.58 0.2 27)" />
+      <circle cx="20.2" cy="11" r="1.15" fill="oklch(0.6 0.14 155)" />
+      <circle cx="24.6" cy="11.2" r="1.15" fill="oklch(0.55 0.16 260)" />
+    </g>
+  {:else if $christmas}
+    <!-- Father Christmas's hat, worn over the left post and flopping past the
+         right one, the bobble hanging off the end. -->
+    <path
+      d="M12.4 12.6C13.2 6 19.2 2.2 25.6 3.2 30.4 4 33.8 7.4 35.6 12 32.8 9.8 29.8 9 27.4 10 28 10.8 28.4 11.8 28.4 12.8Z"
+      fill="oklch(0.58 0.2 27)"
+    />
+    <path d="M27.4 10C29.8 9 32.8 9.8 35.6 12 33 8.6 29.6 7.6 27.4 10Z" fill="oklch(0.46 0.17 25)" />
+    <path
+      d="M11.2 12Q20 9.4 29.2 11.8 29.9 13.4 29.3 15.2 20 12.8 11.4 15.4 10.6 13.6 11.2 12Z"
+      fill="oklch(0.97 0.01 90)"
+      stroke="oklch(0.8 0.02 90)"
+      stroke-width="0.5"
+    />
+    <circle cx="35.8" cy="13.2" r="2.7" fill="oklch(0.97 0.01 90)" stroke="oklch(0.8 0.02 90)" stroke-width="0.5" />
+  {:else if $halloween}
     <path
       d="M16.2 11.8C16 8.4 17 6 19.8 4.4"
       stroke={mono ? "currentColor" : "oklch(0.48 0.09 130)"}

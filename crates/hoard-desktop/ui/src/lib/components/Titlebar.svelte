@@ -21,9 +21,11 @@
   import { _ } from "svelte-i18n";
 
   import AnimIcon from "./AnimIcon.svelte";
+  import ChristmasLights from "./ChristmasLights.svelte";
   import HalloweenGarland from "./HalloweenGarland.svelte";
   import Logo from "./Logo.svelte";
   import MarioStar from "./MarioStar.svelte";
+  import TitlebarSky from "./TitlebarSky.svelte";
   import { notifications } from "../stores/notifications";
   import {
     eyeOpen,
@@ -36,7 +38,7 @@
   } from "../stores/panels";
   import { prefs } from "../stores/prefs";
   import { garlandRoll } from "../stores/spider";
-  import { halloween } from "../stores/theme";
+  import { christmas, halloween } from "../stores/theme";
   import { isWindows } from "../os";
   import { lastReport } from "../stores/updates";
   import { tapVersion } from "../stores/versionTap";
@@ -82,7 +84,21 @@
     rule: "bg-emerald-800/40",
     close: "text-emerald-900",
   };
-  const look = $derived($halloween ? HALLOWEEN : NORMAL);
+  /** Christmas: a dark pine strip with a gold edge, the lights hanging off it.
+   *  Its own colours, not the gem's, which is holly red by then. */
+  const CHRISTMAS = {
+    bar: "border-(--xmas-gold)/70 bg-(--xmas-pine)",
+    brand: "text-(--xmas-cream)",
+    version: "text-(--xmas-sage)/80",
+    update: "border-amber-300/50 bg-amber-300/15 text-amber-200 hover:bg-amber-300/25",
+    star: "text-yellow-300 hover:bg-black/20 hover:ring-(--xmas-gold)/40",
+    on: "bg-black/20 text-(--xmas-cream) ring-(--xmas-gold)/50",
+    off: "text-(--xmas-sage) ring-transparent hover:bg-black/20 hover:text-(--xmas-cream) hover:ring-(--xmas-gold)/40",
+    badge: "bg-(--xmas-holly) text-white",
+    rule: "bg-(--xmas-gold)/30",
+    close: "text-(--xmas-sage)",
+  };
+  const look = $derived($halloween ? HALLOWEEN : $christmas ? CHRISTMAS : NORMAL);
 
   onMount(() => {
     let dispose: (() => void) | null = null;
@@ -150,6 +166,9 @@
   tabindex="-1"
   class="titlebar fixed inset-x-0 top-0 z-[400] flex h-8 select-none items-center justify-between border-b {look.bar} pl-3 pr-1"
 >
+  {#if $christmas}
+    <TitlebarSky />
+  {/if}
   <span
     data-tauri-drag-region
     class="pointer-events-none flex items-center gap-2 {look.brand}"
@@ -327,6 +346,10 @@
 {#if $halloween}
   {#key $garlandRoll}
     <HalloweenGarland />
+  {/key}
+{:else if $christmas}
+  {#key $garlandRoll}
+    <ChristmasLights />
   {/key}
 {/if}
 
