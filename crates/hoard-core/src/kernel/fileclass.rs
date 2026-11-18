@@ -367,7 +367,7 @@ pub fn classify(rel_path: &str, shields: &[String]) -> FileClass {
             FileClass::Junk
         };
     }
-    if in_log_dir(&lower) {
+    if in_log_dir(&lower) && looks_like_a_log(name) {
         return FileClass::Junk;
     }
 
@@ -425,6 +425,15 @@ fn in_log_dir(lower: &str) -> bool {
         .iter()
         .take(segments.len().saturating_sub(1))
         .any(|s| LOG_DIR_NAMES.contains(s))
+}
+
+/// What a game leaves in its `Logs` folder besides `.log` files: rotated ones
+/// (`latest.log.gz`, `game.log.1`) and plain text. The folder's name alone is
+/// not enough to stop uploading a file: a game that keeps its progress in
+/// `Log/` (a captain's log, a quest journal) would lose it with no way back.
+/// Anything else in there meets the rules below as it would anywhere.
+fn looks_like_a_log(name: &str) -> bool {
+    name.contains(".log.") || extension_of(name) == Some("txt")
 }
 
 /// Is this folder, relative to the save root, one of logs or inside one? For the
@@ -749,6 +758,28 @@ mod tests {
         );
         // A file merely called `log` is not in a log folder.
         assert_eq!(c("captain/log"), FileClass::SaveData);
+    }
+
+    /// Only what looks like a log goes. A save that happens to live in a
+    /// folder called `Log` still uploads.
+    #[test]
+    fn a_log_folder_does_not_swallow_saves() {
+        for p in [
+            "logs/game.log.1",
+            "Logs/old/client.log.old",
+            "log/notes.txt",
+        ] {
+            assert_eq!(c(p), FileClass::Junk, "{p}");
+        }
+        for p in [
+            "Log/progress.json",
+            "CaptainsLog/log/entry_03.sav",
+            "logs/world.dat",
+            "logs/voyage.logbook",
+        ] {
+            assert_eq!(c(p), FileClass::SaveData, "{p}");
+        }
+        assert_eq!(c("Logs/LogSettings.ini"), FileClass::DeviceLocal);
     }
 
     #[test]
