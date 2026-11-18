@@ -27,8 +27,8 @@ custom-protocol = ["tauri/custom-protocol"]
 # versions Tauri's own `wry` builds against, so the controller it hands out is
 # the type these crates know.
 [target.'cfg(windows)'.dependencies]
-webview2-com = "0.38"
-windows-core = "0.61"
+webview2-com = "0.39"
+windows-core = "0.62"
 
 # The GLib log writer that catches GDK's Wayland protocol error (`graphics.rs`).
 # The version GTK already pulls in through Tauri.
