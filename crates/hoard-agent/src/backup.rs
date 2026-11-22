@@ -156,11 +156,19 @@ where
     Fut: std::future::Future<Output = Result<T>>,
 {
     let mut retries = 0u32;
+    let mut relayed = false;
     loop {
         let err = match attempt().await {
             Ok(v) => return Ok(v),
             Err(e) => e,
         };
+        // R2 couldn't be reached and the relay has just opened: once, straight
+        // away, with no backoff. If the relay can't be reached either, the
+        // error goes up and the agent parks the save as it always did.
+        if !relayed && crate::api::relay_opened(&err) {
+            relayed = true;
+            continue;
+        }
         let Some(hint_secs) = paced_wait_hint(&err) else {
             return Err(err);
         };
@@ -1966,9 +1974,11 @@ where
                             &to.upload
                         };
                         let len = patch.len() as u64;
+                        let patch = bytes::Bytes::from(patch);
                         put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                            let body = stream::once(std::future::ready(Ok(patch.clone())));
                             client
-                                .put_presigned(url, reqwest::Body::from(patch.clone()), len)
+                                .put_presigned(url, body, len)
                                 .await
                                 .with_context(|| format!("uploading {}", f.relative_path))?;
                             Ok(())
@@ -1993,11 +2003,7 @@ where
                             .with_context(|| format!("opening {}", tmp.display()))?;
                         let stream = tokio_util::io::ReaderStream::new(file);
                         client
-                            .put_presigned(
-                                &blob.upload,
-                                reqwest::Body::wrap_stream(stream),
-                                *stored,
-                            )
+                            .put_presigned(&blob.upload, stream, *stored)
                             .await
                             .with_context(|| format!("uploading {}", f.relative_path))
                     })
@@ -2028,11 +2034,7 @@ where
                             .with_context(|| format!("opening {}", f.absolute_path.display()))?;
                         let (stream, sent) = verified_stream(file, &blob.sha256, f.size_bytes);
                         let put = client
-                            .put_presigned(
-                                &blob.upload,
-                                reqwest::Body::wrap_stream(stream),
-                                f.size_bytes,
-                            )
+                            .put_presigned(&blob.upload, stream, f.size_bytes)
                             .await;
                         // What must not happen, and what did, is a version being
                         // confirmed that points at bytes that are not its own. The

@@ -8,10 +8,19 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::OnceCell;
 
+mod storage_relay;
+pub use storage_relay::relay_opened;
+
 /// How long a snapshot download may go without a single byte arriving before we
 /// call it stalled. Not a budget for the transfer (it resets on every chunk)
 /// so it bounds a dead stream without capping a big, slow, healthy one.
 const STREAM_STALL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Connect phase only, on the two transfer clients. Left to the OS, a route
+/// that is down took ~21 s per attempt on Windows and over two minutes on
+/// Linux before anything could fall back; a handshake with a healthy endpoint
+/// takes milliseconds.
+const STORAGE_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Error)]
 pub enum ApiError {
@@ -661,6 +670,7 @@ pub struct ApiClient {
     plan_cap: Arc<RwLock<Option<PlanCap>>>,
     /// The last `/v1/cloud/sync` answer and its ETag; a 304 hands it back.
     sync_cache: Arc<std::sync::Mutex<Option<SyncCache>>>,
+    relay: storage_relay::Relay,
 }
 
 #[derive(Debug, Clone)]
@@ -713,6 +723,7 @@ impl ApiClient {
             // keepalive RSTs a connection that genuinely stopped flowing, while
             // a slow-but-progressing upload is left to finish.
             .tcp_keepalive(Duration::from_secs(30))
+            .connect_timeout(STORAGE_CONNECT_TIMEOUT)
             .pool_idle_timeout(None)
             .no_gzip()
             .no_zstd()
@@ -720,6 +731,7 @@ impl ApiClient {
         let download_http = Client::builder()
             .user_agent(concat!("hoard-agent/", env!("CARGO_PKG_VERSION")))
             .tcp_keepalive(Duration::from_secs(30))
+            .connect_timeout(STORAGE_CONNECT_TIMEOUT)
             .pool_idle_timeout(None)
             .no_gzip()
             .no_zstd()
@@ -747,6 +759,7 @@ impl ApiClient {
             version_counts: Arc::new(OnceCell::new()),
             plan_cap: Arc::new(RwLock::new(None)),
             sync_cache: Arc::new(std::sync::Mutex::new(None)),
+            relay: storage_relay::Relay::default(),
         })
     }
 
@@ -1031,26 +1044,70 @@ impl ApiClient {
     /// Upload bytes directly to a presigned R2 URL. No `Authorization`
     /// header, since the presigned URL carries its own signature in the query
     /// string, and an extra auth header breaks the S3 v4 signature.
-    pub async fn put_presigned(
+    ///
+    /// While the relay is open (see `storage_relay`) the same request goes
+    /// through it instead. A direct attempt that can't connect opens it, but
+    /// its body is already spent, so it fails with [`relay_opened`] for the
+    /// caller to run again.
+    pub async fn put_presigned<S>(
         &self,
         presigned: &PresignedUrl,
-        body: reqwest::Body,
+        body: S,
         content_length: u64,
-    ) -> Result<PutOutcome> {
+    ) -> Result<PutOutcome>
+    where
+        S: futures::Stream<Item = std::io::Result<bytes::Bytes>> + Send + 'static,
+    {
+        let relayed = self.relay.url_for(&presigned.url);
+        if let Some(url) = relayed.as_deref().filter(|_| self.relay.is_open()) {
+            if content_length > storage_relay::PART_BYTES {
+                return storage_relay::put_in_parts(
+                    &self.upload_http,
+                    url,
+                    &presigned.headers,
+                    body,
+                    content_length,
+                    storage_relay::PART_BYTES,
+                )
+                .await;
+            }
+            return self.send_put(presigned, url, body, content_length).await;
+        }
+        let sent = self
+            .send_put(presigned, &presigned.url, body, content_length)
+            .await;
+        match (sent, relayed) {
+            (Err(e), Some(_)) if self.relay.open_on(&e) => {
+                Err(e.context(storage_relay::RelayOpened))
+            }
+            (sent, _) => sent,
+        }
+    }
+
+    async fn send_put<S>(
+        &self,
+        presigned: &PresignedUrl,
+        url: &str,
+        body: S,
+        content_length: u64,
+    ) -> Result<PutOutcome>
+    where
+        S: futures::Stream<Item = std::io::Result<bytes::Bytes>> + Send + 'static,
+    {
         let method = reqwest::Method::from_bytes(presigned.method.as_bytes())
             .unwrap_or(reqwest::Method::PUT);
         let mut req = self
             .upload_http
-            .request(method, &presigned.url)
+            .request(method, url)
             .header(reqwest::header::CONTENT_LENGTH, content_length);
         for (name, value) in &presigned.headers {
             req = req.header(name.as_str(), value.as_str());
         }
         let resp = req
-            .body(body)
+            .body(reqwest::Body::wrap_stream(body))
             .send()
             .await
-            .map_err(|e| storage_transport_error(&presigned.url, e))?;
+            .map_err(|e| storage_transport_error(url, e))?;
         if resp.status() == StatusCode::PRECONDITION_FAILED && !presigned.headers.is_empty() {
             return Ok(PutOutcome::AlreadyStored);
         }
@@ -1322,15 +1379,31 @@ impl ApiClient {
     /// total timeout also covered the streaming, and every Cloud restore of a
     /// save too big to land inside a minute died mid-body with "operation timed
     /// out", forever, since the next attempt was no faster.
+    ///
+    /// Nothing is spent by a GET that never connected, so when R2 can't be
+    /// reached this one opens the relay and goes straight through it.
     pub async fn get_presigned(&self, presigned: &PresignedUrl) -> Result<reqwest::Response> {
-        let method = reqwest::Method::from_bytes(presigned.method.as_bytes())
-            .unwrap_or(reqwest::Method::GET);
+        let relayed = self.relay.url_for(&presigned.url);
+        if let Some(url) = relayed.as_deref().filter(|_| self.relay.is_open()) {
+            return self.send_get(&presigned.method, url).await;
+        }
+        let direct = self.send_get(&presigned.method, &presigned.url).await;
+        match (direct, relayed) {
+            (Err(e), Some(url)) if self.relay.open_on(&e) => {
+                self.send_get(&presigned.method, &url).await
+            }
+            (direct, _) => direct,
+        }
+    }
+
+    async fn send_get(&self, method: &str, url: &str) -> Result<reqwest::Response> {
+        let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap_or(reqwest::Method::GET);
         let resp = self
             .download_http
-            .request(method, &presigned.url)
+            .request(method, url)
             .send()
             .await
-            .map_err(|e| storage_transport_error(&presigned.url, e))?;
+            .map_err(|e| storage_transport_error(url, e))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();

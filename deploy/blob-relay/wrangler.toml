@@ -1,0 +1,33 @@
+# Relay into the blob bucket for clients whose network can't reach R2's S3
+# endpoint. The client side, and why it exists, is in
+# crates/hoard-agent/src/api/storage_relay.rs.
+#
+# Secrets: R2_SIGNING_KEYS, a JSON object of R2 access key id to secret for the
+# keys the server presigns with, and R2_SIGNING_KEYS_HOARD_STAGING for the
+# staging server's key, which only signs for its own bucket. Only multipart
+# uploads need them; everything else is forwarded and R2 checks the signature
+# itself.
+#
+#   npx wrangler@4 secret put R2_SIGNING_KEYS
+#   npx wrangler@4 secret put R2_SIGNING_KEYS_HOARD_STAGING
+#   npx wrangler@4 deploy
+
+name = "hoard-blob-relay"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+workers_dev = false
+routes = [{ pattern = "blobs.hoard.services", custom_domain = true }]
+
+[vars]
+R2_ORIGIN = "https://3364c6f8c665ce3d09e18aea67d076b5.r2.cloudflarestorage.com"
+
+# One binding per bucket the relay serves, named after the bucket in upper
+# case. A path naming any other bucket is refused. Hoard One keeps every blob
+# in `hoard`, its staging server in `hoard-staging`.
+[[r2_buckets]]
+binding = "HOARD"
+bucket_name = "hoard"
+
+[[r2_buckets]]
+binding = "HOARD_STAGING"
+bucket_name = "hoard-staging"
