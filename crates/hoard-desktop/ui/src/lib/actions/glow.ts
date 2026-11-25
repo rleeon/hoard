@@ -1,3 +1,5 @@
+import { perfIsOff } from "../stores/perf";
+
 /**
  * Glow action, a highlight that follows the pointer across buttons and small
  * interactive elements.
@@ -19,6 +21,7 @@ export function glow(node: HTMLElement) {
   }
 
   function onMove(e: MouseEvent) {
+    if (perfIsOff("glow")) return;
     // `mouseenter` always precedes `mousemove` on the same element, but we measure
     // here too in case the action mounts with the cursor already on it (a list
     // re-rendering under the mouse).

@@ -486,6 +486,12 @@ fn spawn_daemon(endpoint: &Endpoint) -> Result<()> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    // Started by the AppImage, it would carry `AppRun`'s library paths into a
+    // process that outlives the app and the mount they point into, and pass them
+    // on to everything it runs. It needs none of the image's: it links libc,
+    // libdbus and libsystemd, which every desktop has.
+    #[cfg(target_os = "linux")]
+    crate::setup::leave_the_appimage(&mut command);
     detach(&mut command);
     command.spawn().map_err(|e| {
         // `NotFound` here is not "the start failed", it is "the engine is missing".
@@ -530,6 +536,8 @@ pub fn respawn_service() -> Result<u32> {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    #[cfg(target_os = "linux")]
+    crate::setup::leave_the_appimage(&mut command);
     detach(&mut command);
     let child = command
         .spawn()

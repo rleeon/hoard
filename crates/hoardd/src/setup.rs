@@ -1175,8 +1175,11 @@ pub fn launch_setup(exe: &Path, args: &[&str]) -> Result<()> {
 /// Wayland and X11 (which the browser already died on, see the desktop's
 /// `open_external`), from a mount that goes away the moment Setup closes the
 /// app. The values from before the AppImage come back where it kept them.
+///
+/// The service the app starts when there is none (`client::spawn_daemon`) goes
+/// through here too: it outlives the app, and with it the mount those paths name.
 #[cfg(target_os = "linux")]
-fn leave_the_appimage(command: &mut std::process::Command) {
+pub(crate) fn leave_the_appimage(command: &mut std::process::Command) {
     if std::env::var_os("APPIMAGE").is_none() {
         return;
     }

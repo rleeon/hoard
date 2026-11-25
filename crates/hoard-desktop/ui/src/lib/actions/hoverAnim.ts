@@ -13,6 +13,8 @@
  * (`AnimIcon` swaps its own classes) and would wipe ours on the next render.
  */
 
+import { perfIsOff } from "../stores/perf";
+
 function play(icon: Element): void {
   if (icon.hasAttribute("data-anim-play")) return;
   icon.setAttribute("data-anim-play", "");
@@ -30,6 +32,7 @@ function play(icon: Element): void {
  *  `from` is one just entered; the first that did means everything above was
  *  entered earlier. */
 function enter(target: Element | null, from: Node | null): void {
+  if (perfIsOff("hoveranim")) return;
   for (let el = target; el; el = el.parentElement) {
     if (from && el.contains(from)) break;
     const icons = el.classList.contains("anim-host")

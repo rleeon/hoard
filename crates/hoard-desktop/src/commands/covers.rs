@@ -179,11 +179,34 @@ pub async fn cover_bytes(
         return Ok(Response::new(bytes));
     };
     let stem = cover.stem();
-    let served = tokio::task::spawn_blocking(move || sized_copy(&dir, &stem, side, bytes))
+    let cached =
+        tokio::task::spawn_blocking(move || match cached_copy(&dir, &stem, side, &bytes) {
+            Some(hit) => Ok(hit),
+            None => Err((dir, stem, bytes)),
+        })
         .await
         .map_err(|e| e.to_string())?;
+    let served = match cached {
+        Ok(hit) => hit,
+        Err((dir, stem, bytes)) => {
+            let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
+            tokio::task::spawn_blocking(move || sized_copy(&dir, &stem, side, bytes))
+                .await
+                .map_err(|e| e.to_string())?
+        }
+    };
     Ok(Response::new(served))
 }
+
+/// How many covers are scaled at once. A shelf asks for every cover on it in the
+/// same instant, each miss decodes a 600x900 image, and the blocking pool grows
+/// to hundreds of threads: the first paint of a 1000-game library (23-11-2026)
+/// had nothing keeping it off every core at once. Half the cores leaves the
+/// window and the game room; a copy already on disk never waits here.
+static THUMB_SLOTS: LazyLock<tokio::sync::Semaphore> = LazyLock::new(|| {
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    tokio::sync::Semaphore::new((cores / 2).max(1))
+});
 
 /// The art as stored, in the order [`cover_bytes`] describes.
 async fn source_bytes(
@@ -412,15 +435,11 @@ fn thumb_side(size: u32) -> Option<u32> {
 /// Returns `bytes` untouched when they are already about that small or can't
 /// be decoded: the frame shows what it always showed, only heavier.
 fn sized_copy(dir: &Path, stem: &str, side: u32, bytes: Vec<u8>) -> Vec<u8> {
+    if let Some(cached) = cached_copy(dir, stem, side, &bytes) {
+        return cached;
+    }
     let prefix = format!("{stem}_s{side}_");
     let name = format!("{prefix}{:016x}", fingerprint(&bytes));
-    for ext in ["jpg", "png"] {
-        if let Ok(cached) = std::fs::read(dir.join(format!("{name}.{ext}"))) {
-            if !cached.is_empty() {
-                return cached;
-            }
-        }
-    }
     let Some((small, ext)) = make_thumb(&bytes, side) else {
         return bytes;
     };
@@ -429,6 +448,16 @@ fn sized_copy(dir: &Path, stem: &str, side: u32, bytes: Vec<u8>) -> Vec<u8> {
     // made again next time.
     let _ = hoard_agent::atomic_write::write_atomic(&dir.join(format!("{name}.{ext}")), &small);
     small
+}
+
+/// The copy [`sized_copy`] made of these exact `bytes` at this size, if it is on disk.
+fn cached_copy(dir: &Path, stem: &str, side: u32, bytes: &[u8]) -> Option<Vec<u8>> {
+    let name = format!("{stem}_s{side}_{:016x}", fingerprint(bytes));
+    ["jpg", "png"].into_iter().find_map(|ext| {
+        std::fs::read(dir.join(format!("{name}.{ext}")))
+            .ok()
+            .filter(|cached| !cached.is_empty())
+    })
 }
 
 /// Delete this game's copies at this size, scaled from art it no longer has.

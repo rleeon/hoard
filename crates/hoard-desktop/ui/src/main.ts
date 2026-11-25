@@ -7,6 +7,7 @@ import { tagOs } from "./lib/os";
 import { installHoverAnim } from "./lib/actions/hoverAnim";
 import { installSpatialNav } from "./lib/actions/spatialNav";
 import { installGamepad } from "./lib/actions/gamepad";
+import { initPerfSwitches } from "./lib/stores/perf";
 import { mount } from "svelte";
 import "./app.css";
 import App from "./App.svelte";
@@ -16,6 +17,7 @@ import Overlay from "./lib/overlay/Overlay.svelte";
 // chosen gem instead of flashing emerald first. Pure DOM, no i18n, so it is
 // safe to run synchronously here.
 initAccent();
+initPerfSwitches();
 installHoverAnim();
 if (!isOverlayWindow()) {
   // Ctrl+wheel and Ctrl +/-/0. Wiring two listeners costs nothing and belongs

@@ -811,6 +811,7 @@
               slug={save.game_slug}
               name={save.game_slug}
               class="h-11 w-11 shrink-0 rounded-xl"
+              px={44}
               initialClass="text-lg"
             />
             <h1
@@ -1143,6 +1144,7 @@
                     slug={save.game_slug}
                     name={insight?.t ?? save.game_slug}
                     class="h-10 w-10 shrink-0 rounded-lg"
+                    px={40}
                     initialClass="text-sm"
                   />
                   <div class="min-w-0 flex-1">

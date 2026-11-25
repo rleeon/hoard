@@ -78,6 +78,15 @@ const NON_GAME_PROCESS: &[&str] = &[
     "gsd-",
     "pipewire-",
     "wireplumber",
+    // Root daemons and a snap app on one Ubuntu laptop, 22 to 24 Nov 2026: each
+    // asked for a detection scan of about 3 s. A root process's executable can't
+    // be read, so the system-path rule never sees them. `unattended-upgr` is how
+    // Linux cuts `unattended-upgrades` to 15 characters.
+    "udisksd",
+    "snapd",
+    "unattended-upgr",
+    "apport",
+    "whatsapp",
     // Launchers, overlays and clients (not the game itself).
     "steamwebhelper",
     "steam.exe",
@@ -252,6 +261,13 @@ const NON_GAME_PROCESS_EXACT: &[&str] = &[
     "link.exe",
     "ld",
     "ld.lld",
+    // Same laptop, same days: `bash` seven times, `llama-bench` four. `python3`
+    // and `java` stay out on purpose: Ren'Py games and Minecraft run under
+    // those names.
+    "bash",
+    "snap",
+    "llama-bench",
+    "odoo",
 ];
 
 /// A process born inside this window after the SYSTEM booted is autostart

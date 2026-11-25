@@ -66,6 +66,7 @@
     hydrateCoverAspect,
   } from "../lib/stores/coverAspect.svelte";
   import { toastError, toastSuccess } from "../lib/stores/toasts";
+  import { perfCount, perfIsOff } from "../lib/stores/perf";
   import { keepPage, keptPage, pageCount } from "../lib/stores/gridPages";
   import {
     formatBytes,
@@ -97,6 +98,8 @@
     const scroller = el.closest("main") ?? document.documentElement;
     let last = "";
     const refit = () => {
+      perfCount("refit");
+      if (perfIsOff("refit")) return;
       const key = `${el.clientWidth}x${scroller.clientHeight}`;
       if (key === last) return;
       last = key;
@@ -479,9 +482,24 @@
   // animate. Skip the state write while the window is hidden (minimised / in
   // the tray): nobody can see them, and the write would force a pointless
   // re-render.
+  //
+  // Only a countdown needs every second. The relative times count in minutes,
+  // so for them `now` moves only when a minute turns over for one of the saves:
+  // writing it every second re-ran every card on the page to print the same text.
+  function timesChanged(at: number, shown: number): boolean {
+    if (saves.some((s) => $activity[s.save_id]?.state === "scheduled")) return true;
+    return saves.some((s) => {
+      if (!s.last_backup_at) return false;
+      const then = Date.parse(s.last_backup_at);
+      return Math.floor((at - then) / 60_000) !== Math.floor((shown - then) / 60_000);
+    });
+  }
+
   $effect(() => {
     const id = setInterval(() => {
-      if (!document.hidden) now = Date.now();
+      if (document.hidden || perfIsOff("tick")) return;
+      const at = Date.now();
+      if (timesChanged(at, now)) now = at;
     }, 1000);
     return () => clearInterval(id);
   });

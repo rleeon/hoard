@@ -3897,6 +3897,7 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "uuid",
+ "webkit2gtk",
  "webview2-com 0.38.2",
  "windows-core 0.61.2",
 ]

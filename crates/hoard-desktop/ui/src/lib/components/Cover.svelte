@@ -26,6 +26,7 @@
   import { _ } from "svelte-i18n";
   import { Pencil, RotateCcw } from "@lucide/svelte";
   import StandBy from "./StandBy.svelte";
+  import { boxSize } from "../actions/boxSize";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import {
     FULL,
@@ -65,6 +66,9 @@
     showEditor = false,
     /** `data-nav-*` links for the editor button (see `spatialNav.ts`). */
     editorNav = {},
+    /** The frame's side in CSS px, when `class` fixes it (`h-12 w-12` is 48).
+     *  Then the frame is not measured; see `actions/boxSize.ts`. */
+    px = null,
   }: {
     appId?: number | null;
     slug?: string | null;
@@ -76,6 +80,7 @@
     fallback?: "initial" | "outline" | "standby";
     showEditor?: boolean;
     editorNav?: Record<string, string>;
+    px?: number | null;
   } = $props();
 
   const initial = $derived((name.trim().charAt(0) || "?").toUpperCase());
@@ -94,6 +99,12 @@
   let imgRatio = $state<number | null>(null);
   let boxW = $state(0);
   let boxH = $state(0);
+  const frameW = $derived(px ?? boxW);
+  const frameH = $derived(px ?? boxH);
+  const measured = (w: number, h: number) => {
+    boxW = w;
+    boxH = h;
+  };
 
   /**
    * True when image and frame disagree enough that cropping would eat the art.
@@ -107,9 +118,9 @@
    *   header   in either      → 114%+ letterbox, the 460×215 capsule
    */
   const letterbox = $derived.by(() => {
-    if (fit !== "smart" || imgRatio == null || boxW === 0 || boxH === 0)
+    if (fit !== "smart" || imgRatio == null || frameW === 0 || frameH === 0)
       return false;
-    const box = boxW / boxH;
+    const box = frameW / frameH;
     return Math.abs(imgRatio - box) / box > 0.4;
   });
 
@@ -121,8 +132,8 @@
   // The frame's longer side in device pixels, as a size step (`coverSize`).
   // Null until the box has been measured, so nothing is fetched at a guess.
   const wanted = $derived(
-    boxW > 0 && boxH > 0
-      ? coverSize(Math.max(boxW, boxH) * (window.devicePixelRatio || 1))
+    frameW > 0 && frameH > 0
+      ? coverSize(Math.max(frameW, frameH) * (window.devicePixelRatio || 1))
       : null,
   );
 
@@ -222,8 +233,7 @@
           ? "border border-white/[0.08] bg-zinc-800"
           : "border border-white/[0.08] bg-black"
   } ${klass}`}
-  bind:clientWidth={boxW}
-  bind:clientHeight={boxH}
+  use:boxSize={px == null ? measured : null}
   onmouseenter={() => (hovered = true)}
   onmouseleave={() => (hovered = false)}
 >

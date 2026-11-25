@@ -10,6 +10,8 @@ mod daemon;
 mod gamepad;
 #[cfg(target_os = "linux")]
 mod graphics;
+#[cfg(target_os = "linux")]
+mod scheme;
 mod state;
 mod titlebar;
 mod tray;
@@ -387,7 +389,7 @@ pub fn run() {
             // bars stacking.
             if let Some(window) = app.get_webview_window("main") {
                 titlebar::apply(app.handle(), &window);
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "linux"))]
                 commands::window::watch_engine(&window);
             }
 
@@ -581,13 +583,26 @@ pub fn run() {
             // is a no-op when the scheme is already registered.
             //
             // Skipped entirely under Flatpak: since flatpak registers through
-            // the .desktop file.
-            #[cfg(any(target_os = "linux", windows))]
+            // the .desktop file. On Linux it is done in `scheme.rs`, without the
+            // plugin, for the AppImage's sake.
+            #[cfg(windows)]
+            {
+                if let Err(e) = app.deep_link().register("hoard") {
+                    tracing::warn!(error = %e, "couldn't register hoard:// scheme at runtime");
+                }
+            }
+            #[cfg(target_os = "linux")]
             {
                 if !hoard_agent::install::running_under_flatpak() {
-                    if let Err(e) = app.deep_link().register("hoard") {
-                        tracing::warn!(error = %e, "couldn't register hoard:// scheme at runtime");
-                    }
+                    let handle = app.handle().clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = scheme::register(&handle).await {
+                            tracing::warn!(
+                                error = %format!("{e:#}"),
+                                "couldn't register hoard:// scheme at runtime"
+                            );
+                        }
+                    });
                 }
             }
             Ok(())

@@ -34,9 +34,49 @@
     spiderWalkNow,
     type SpiderTune,
   } from "../stores/spider";
+  import {
+    PERF_SWITCHES,
+    perfCounts,
+    perfOff,
+    setAllPerfOff,
+    setPerfOff,
+  } from "../stores/perf";
 
   const GB = 1024 ** 3;
 
+  // Frames in the last second, the slowest of them and how many card refits ran.
+  // The meter's own requestAnimationFrame loop costs a little, so it is opt-in.
+  let meter = $state(false);
+  let fps = $state(0);
+  let worstMs = $state(0);
+  let refits = $state(0);
+  $effect(() => {
+    if (!meter || !$debugPanelOpen) return;
+    let raf = 0;
+    let frames = 0;
+    let worst = 0;
+    let last = performance.now();
+    let since = last;
+    let seenRefits = perfCounts.refit ?? 0;
+    const step = (t: number) => {
+      frames++;
+      worst = Math.max(worst, t - last);
+      last = t;
+      if (t - since >= 1000) {
+        fps = Math.round((frames * 1000) / (t - since));
+        worstMs = Math.round(worst);
+        const r = perfCounts.refit ?? 0;
+        refits = r - seenRefits;
+        seenRefits = r;
+        frames = 0;
+        worst = 0;
+        since = t;
+      }
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  });
   // Cloud branch first, then the self-hosted one, in the order a user meets them.
   const WIZARD_STEPS: OnboardingStep[] = ["language", "choose", "terms", "server", "token", "done"];
 
@@ -422,6 +462,44 @@
       >
         surfaces back to the stylesheet
       </button>
+    </div>
+    <div class="mt-4 border-t border-white/[0.08] pt-3">
+      <span class="mb-2 block font-semibold text-violet-300">perf</span>
+      {#each PERF_SWITCHES as sw (sw.key)}
+        <label class="mb-1 flex items-center gap-2" for="dbg-p-{sw.key}">
+          <input
+            id="dbg-p-{sw.key}"
+            type="checkbox"
+            class="accent-violet-500"
+            checked={$perfOff[sw.key] === true}
+            onchange={(e) => setPerfOff(sw.key, (e.currentTarget as HTMLInputElement).checked)}
+          />
+          <span>off: {sw.label}</span>
+        </label>
+      {/each}
+      <div class="my-2 grid grid-cols-2 gap-1">
+        <button
+          type="button"
+          class="rounded border border-zinc-700 px-2 py-1 hover:border-violet-500 hover:text-zinc-100"
+          onclick={() => setAllPerfOff(true)}
+        >
+          all off
+        </button>
+        <button
+          type="button"
+          class="rounded border border-zinc-700 px-2 py-1 hover:border-emerald-500 hover:text-emerald-300"
+          onclick={() => setAllPerfOff(false)}
+        >
+          all on
+        </button>
+      </div>
+      <label class="mb-1 flex items-center gap-2" for="dbg-p-meter">
+        <input id="dbg-p-meter" type="checkbox" class="accent-violet-500" bind:checked={meter} />
+        <span>fps meter</span>
+      </label>
+      {#if meter}
+        <p class="text-zinc-100">{fps} fps · worst {worstMs} ms · {refits} refits/s</p>
+      {/if}
     </div>
   </div>
 {/if}

@@ -129,53 +129,7 @@ fn opener(target: &std::ffi::OsStr) -> tokio::process::Command {
     let cmd = {
         let mut c = Command::new("xdg-open");
         c.arg(target);
-        // AppImage-injected loader/toolkit vars: restore the pre-AppImage value
-        // if AppRun stashed it as `<VAR>_ORIG`, otherwise drop it entirely so
-        // the child falls back to the host defaults.
-        const POLLUTED: &[&str] = &[
-            "LD_LIBRARY_PATH",
-            "LD_PRELOAD",
-            "GTK_PATH",
-            "GDK_PIXBUF_MODULE_FILE",
-            "GIO_MODULE_DIR",
-            "GST_PLUGIN_SYSTEM_PATH",
-            "GSETTINGS_SCHEMA_DIR",
-        ];
-        for var in POLLUTED {
-            match std::env::var_os(format!("{var}_ORIG")) {
-                Some(orig) => {
-                    c.env(var, orig);
-                }
-                None => {
-                    c.env_remove(var);
-                }
-            }
-        }
-        // The AppImage also rewrites `XDG_DATA_DIRS`, which decides which
-        // `.desktop` file wins the `https` handler. Its GTK hook puts
-        // `/usr/share` ahead of the Flatpak export dirs, and SteamOS ships a stub
-        // `/usr/share/applications/firefox.desktop` that opens Discover to
-        // install Firefox: with the Flatpak Firefox already installed, every
-        // "Sign in" still landed in Discover. Hand the opener the session's order.
-        if let Some(appdir) = std::env::var_os("APPDIR") {
-            let dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
-            match host_data_dirs(&dirs, std::path::Path::new(&appdir)) {
-                Some(host) => {
-                    c.env("XDG_DATA_DIRS", host);
-                }
-                None => {
-                    c.env_remove("XDG_DATA_DIRS");
-                }
-            }
-            // The rest of what the GTK hook exports points into the bundle too.
-            // A Flatpak browser never sees it, but a native GTK one (DroidDeck's
-            // Firefox, #115) loads the bundle's input-method modules and our
-            // forced light theme. The hook keeps no copy of the session's value,
-            // so dropping them is as close to the host as we can get.
-            for var in APPIMAGE_GTK {
-                c.env_remove(var);
-            }
-        }
+        host_env(&mut c);
         c
     };
 
@@ -197,6 +151,59 @@ const APPIMAGE_GTK: &[&str] = &[
     "GTK_THEME",
     "GI_TYPELIB_PATH",
 ];
+
+/// `command` with what the AppImage did to the environment undone, for a host
+/// program: see [`open_external`].
+#[cfg(target_os = "linux")]
+pub(crate) fn host_env(c: &mut tokio::process::Command) {
+    // AppImage-injected loader/toolkit vars: restore the pre-AppImage value
+    // if AppRun stashed it as `<VAR>_ORIG`, otherwise drop it entirely so
+    // the child falls back to the host defaults.
+    const POLLUTED: &[&str] = &[
+        "LD_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "GTK_PATH",
+        "GDK_PIXBUF_MODULE_FILE",
+        "GIO_MODULE_DIR",
+        "GST_PLUGIN_SYSTEM_PATH",
+        "GSETTINGS_SCHEMA_DIR",
+    ];
+    for var in POLLUTED {
+        match std::env::var_os(format!("{var}_ORIG")) {
+            Some(orig) => {
+                c.env(var, orig);
+            }
+            None => {
+                c.env_remove(var);
+            }
+        }
+    }
+    // The AppImage also rewrites `XDG_DATA_DIRS`, which decides which
+    // `.desktop` file wins the `https` handler. Its GTK hook puts
+    // `/usr/share` ahead of the Flatpak export dirs, and SteamOS ships a stub
+    // `/usr/share/applications/firefox.desktop` that opens Discover to
+    // install Firefox: with the Flatpak Firefox already installed, every
+    // "Sign in" still landed in Discover. Hand the program the session's order.
+    if let Some(appdir) = std::env::var_os("APPDIR") {
+        let dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+        match host_data_dirs(&dirs, std::path::Path::new(&appdir)) {
+            Some(host) => {
+                c.env("XDG_DATA_DIRS", host);
+            }
+            None => {
+                c.env_remove("XDG_DATA_DIRS");
+            }
+        }
+        // The rest of what the GTK hook exports points into the bundle too.
+        // A Flatpak browser never sees it, but a native GTK one (DroidDeck's
+        // Firefox, #115) loads the bundle's input-method modules and our
+        // forced light theme. The hook keeps no copy of the session's value,
+        // so dropping them is as close to the host as we can get.
+        for var in APPIMAGE_GTK {
+            c.env_remove(var);
+        }
+    }
+}
 
 /// `XDG_DATA_DIRS` as the session had it before the AppImage launched us, or
 /// `None` when it had none.

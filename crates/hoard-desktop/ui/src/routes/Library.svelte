@@ -199,15 +199,20 @@
         progress = event.payload;
       },
     );
+    // The played-without-backup list sweeps the disks for Steam libraries
+    // (seconds with a NAS mapped, issue #67), and it was awaited with the rest:
+    // the whole page waited for it. It fills its own section when it arrives.
+    api
+      .listPlaytimeGames()
+      .then((pg) => (playtimeGames = pg))
+      .catch(() => {});
     try {
-      const [cached, t, pg] = await Promise.all([
+      const [cached, t] = await Promise.all([
         api.cachedDetection(),
         api.listTrackedSaves(),
-        api.listPlaytimeGames().catch(() => [] as PlaytimeGameInfo[]),
       ]);
       report = cached;
       tracked = t;
-      playtimeGames = pg;
     } catch (e) {
       toastError(typeof e === "string" ? e : (e as Error).message);
     }
@@ -1378,6 +1383,7 @@
                     slug={entry.slug}
                     name={entry.name}
                     class="h-12 w-12 rounded-xl"
+                    px={48}
                     fallback="outline"
                     initialClass="text-lg"
                   />
@@ -1840,6 +1846,7 @@
                 slug={save.game_slug}
                 name={save.game_slug}
                 class="h-9 w-9 shrink-0 rounded-lg"
+                px={36}
                 fallback="outline"
                 initialClass="text-xs"
               />
@@ -1936,6 +1943,7 @@
               slug={game.slug}
               name={game.display_name}
               class="h-9 w-9 shrink-0 rounded-md"
+              px={36}
               fallback="outline"
               initialClass="text-sm"
             />

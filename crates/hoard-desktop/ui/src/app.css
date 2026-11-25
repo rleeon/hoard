@@ -185,6 +185,19 @@ body::before {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
+/* Not on WebKitGTK. The grain is one fixed layer over the whole window, blended
+   with what is under it, and WebKitGTK's compositor has no blend modes (its own
+   developers say TextureMapper never implemented them), so it can't be left to
+   the GPU: whatever moves under it, a scroll included, has to be blended again.
+   The two Linux reports of a lagging window (#105 and one on Discord, Nov 2026)
+   were on large NVIDIA desktops, one worse maximized, which is how a cost per
+   pixel behaves. What it gives up: `overlay` at 3.5 % moves a pixel on these
+   near-black surfaces by less than 1/255, and by up to about 4/255 on the
+   mid-tones of a cover or an accent chip. */
+html.is-linux body::before {
+  display: none;
+}
+
 /* La ventana del HUD es transparente: sin esto, el fondo negro del `body` (y
    su capa de grano) taparía el juego con un rectángulo opaco en vez de dejar
    ver lo de debajo. La pone `main.ts` al montar en esa ventana. */

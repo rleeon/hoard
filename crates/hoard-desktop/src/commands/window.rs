@@ -27,7 +27,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use std::time::Instant;
 
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -59,9 +59,9 @@ const RELEASE_AFTER: Duration = Duration::from_secs(10 * 60);
 /// Rebuilds a dead engine gets within [`RECOVERY_WINDOW`]. A runtime that dies on
 /// every start would otherwise rebuild the window in a loop for as long as the app
 /// runs.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 const MAX_RECOVERIES: usize = 3;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 const RECOVERY_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 /// Decides whether the window should be shown on this start.
@@ -83,11 +83,11 @@ impl StartHidden {
     }
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 #[derive(Debug, Default)]
 struct RecoveryBudget(Mutex<Vec<Instant>>);
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 impl RecoveryBudget {
     fn take(&self, now: Instant) -> bool {
         let mut recent = self.0.lock().unwrap();
@@ -120,7 +120,7 @@ pub struct WindowLife {
     /// A tray action for a UI that had to be rebuilt first, and so had no listener
     /// yet when it was sent.
     pending_intent: Mutex<Option<String>>,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     recoveries: RecoveryBudget,
 }
 
@@ -291,7 +291,7 @@ fn rebuild_main(app: &AppHandle) -> Result<WebviewWindow, String> {
     // also where a change to the switch in Settings lands, since the window the
     // user was looking at keeps the bar it opened with.
     crate::titlebar::apply(app, &window);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     watch_engine(&window);
     app.state::<WindowLife>()
         .reopened
@@ -367,6 +367,58 @@ fn set_backgrounded(window: &WebviewWindow, background: bool) {
 
 #[cfg(not(windows))]
 fn set_backgrounded(_window: &WebviewWindow, _background: bool) {}
+
+/// Reloads the main page when WebKitGTK's web process dies under it. WebKitGTK
+/// does not bring a page back by itself: the window stays on its last frame, or
+/// blank, until the user quits. The same budget as WebView2's recovery keeps an
+/// engine that dies on every load from reloading in a loop.
+///
+/// The reload goes through a task, not the signal: this runs on the GTK thread,
+/// where asking Tauri about a window waits on that same thread. And a window this
+/// module dropped (`release_later`) is gone by then, so a web process that dies
+/// on its way out is left alone.
+#[cfg(target_os = "linux")]
+pub(crate) fn watch_engine(window: &WebviewWindow) {
+    use webkit2gtk::{WebProcessTerminationReason, WebViewExt};
+    let app = window.app_handle().clone();
+    let label = window.label().to_string();
+    let watched = window.with_webview(move |webview| {
+        webview
+            .inner()
+            .connect_web_process_terminated(move |_, reason| {
+                tracing::warn!(window = %label, ?reason, "webkit: the web process died");
+                if label != MAIN_LABEL || reason == WebProcessTerminationReason::TerminatedByApi {
+                    return;
+                }
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let life = app.state::<WindowLife>();
+                    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+                        return;
+                    };
+                    if life.releasing.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    if !life.recoveries.take(Instant::now()) {
+                        tracing::error!(
+                            "webkit: the web process keeps dying, leaving the window as it is"
+                        );
+                        return;
+                    }
+                    life.reopened.store(true, Ordering::SeqCst);
+                    match window.reload() {
+                        Ok(()) => {
+                            tracing::info!("webkit: page reloaded after its web process died")
+                        }
+                        Err(e) => tracing::error!(error = %e, "webkit: couldn't reload the page"),
+                    }
+                });
+            });
+    });
+    if let Err(e) = watched {
+        tracing::warn!(error = %e, "webkit: couldn't reach the webview to watch it");
+    }
+}
 
 /// Logs every WebView2 process that dies under `window`, with what the engine says
 /// about it, and one line when the engine comes up. The deaths that take the window

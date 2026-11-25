@@ -262,6 +262,12 @@
   /** Live status pill for this save (LOCAL state, see the invariant). */
   const pill = $derived(pillFor(save));
 
+  // The dot pings only while bytes are moving. A game being played used to ping
+  // for the whole session, and an endless animation keeps the engine drawing a
+  // new frame of the window on every refresh, for hours, with nothing changing.
+  // "Playing" and "scheduled" keep the same dot, still.
+  const pinging = $derived($activity[save.save_id]?.state === "uploading");
+
   /**
    * Vertical half of the corner drag: how tall the cover is relative to the
    * card. The handle opens every gesture with `dy = 0`, which is where the
@@ -614,9 +620,11 @@
       >
         {#if pill.dot}
           <span class="relative flex h-1.5 w-1.5 shrink-0">
-            <span
-              class="absolute inline-flex h-full w-full animate-ping rounded-full {pill.dot} opacity-60"
-            ></span>
+            {#if pinging}
+              <span
+                class="absolute inline-flex h-full w-full animate-ping rounded-full {pill.dot} opacity-60"
+              ></span>
+            {/if}
             <span
               class="relative inline-flex h-1.5 w-1.5 rounded-full {pill.dot}"
             ></span>
