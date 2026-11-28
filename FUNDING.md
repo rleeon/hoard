@@ -7,15 +7,14 @@ Every € goes to keeping it running and improving.
 
 ## Costs (Monthly / Total)
 
-Last change **14/10/2026**.
-- Hoard One: **427 Users**
+Last change **29/11/2026**.
+- Hoard One: **716 Users**
 
-THis is incorrect give me a moment to fix it, looks like a month get deleted.
-| Service | 07/2026 | 08/2026 | 09/2026 | 10/2026 |
-|---------|----------------|----------------|----------------|----------------|
-| **Fly,io** (server hosting) | -8.76$ | -6.16$ | -6.02$ | -2.27$ |
-| **Cloudflare R2** (storage) | free | -0.15c | -1.12c | -1.22$ |
-| **Pro** | 0 | +1.68$ | +1.68$ | +8.42$ | +3.37$ |
+| Service | 07/2026 | 08/2026 | 09/2026 | 10/2026 | 11/2026 |
+|---------|----------------|----------------|----------------|----------------|----------------|
+| **Fly,io** (server hosting) | -8.73$ | -6.18$ | -6.02$ | -5.94$ | -5.88$ |
+| **Cloudflare R2** (storage) | free | free | -1.12$ | -2.15$ | -3.35$ |
+| **Pro** | 0 | +2.26$ | +8.19$ | +7.47$ | +9.73$ |
 
 
 In total "ignoring developing costs and including yearly subscriptions": **8-10€** 
@@ -32,7 +31,7 @@ Im gonna calculate this in 6-12 months.
 
 ## Pro
 
-At the moment we have **4** Pro users.
+At the moment we have **5** Pro users.
 Here is what happend when you buy 1 month.
 - Price is 1.99€ in some countryes "USA" payment is like 2.15€ because taxs
 - Now polar change € in $ and the 1.99€ now are ~2.27$
