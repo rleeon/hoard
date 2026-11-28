@@ -82,8 +82,8 @@
   {/if}
   <!-- The H: two posts + crossbar -->
   <g fill={mono ? ($halloween ? PUMPKIN : "currentColor") : `url(#${gid})`}>
-    <rect x="13" y="11" width="6.5" height="26" rx="1" />
-    <rect x="28.5" y="11" width="6.5" height="26" rx="1" />
+    <rect x="13" y="11" width="6.5" height="26" rx="2.5" ry="2.7" />
+    <rect x="28.5" y="11" width="6.5" height="26" rx="2.5" ry="2.7" />
     <rect x="13" y="21" width="22" height="6" rx="1" />
   </g>
   {#if $halloween}

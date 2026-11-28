@@ -6,6 +6,6 @@
   "publish": {
     "tags": ["saves", "sync", "backup"],
     "description": "Hoard save sync in Game Mode: upload and restore notifications, and what the sync service is doing right now.",
-    "image": "https://hoard.services/og.png"
+    "image": "https://hoard.services/icon.png"
   }
 }

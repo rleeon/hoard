@@ -112,6 +112,7 @@ pub async fn desktop(
             super::windows::unregister().await;
             std::fs::remove_file(path).with_context(|| format!("deleting {}", path.display()))?;
             let _ = std::fs::remove_file(path.with_extension("old"));
+            let _ = std::fs::remove_file(super::icons::stamp_path(path));
             if let Some(dir) = path.parent() {
                 let _ = std::fs::remove_dir(dir);
             }

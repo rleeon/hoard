@@ -144,6 +144,15 @@ pub async fn run(options: Options) -> Result<Outcome> {
     // Windows the installer kills the daemon that set the marker, so the guard's
     // `Drop` never runs and only a fresh service can say it's over.
     hoard_agent::install::Swap::forget();
+    // The same moment is the first a new version gets to put its icon in front
+    // of the user (`install::icons`). Not in a daemon a test starts. Its own
+    // thread, like the keyring's: tokio waits for its blocking pool on the way
+    // out, and this one calls into the shell, which can hang.
+    if options.with_engine {
+        let _ = std::thread::Builder::new()
+            .name("icons".into())
+            .spawn(hoard_agent::install::icons::refresh);
+    }
 
     let log = Arc::new(EventLog::new());
     let engine = Engine::new();

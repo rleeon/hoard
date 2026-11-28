@@ -119,6 +119,9 @@ windows-sys = { version = "0.59", features = [
     "Win32_Storage_FileSystem",
     # `DRIVE_FIXED`, which lives in a different module from the two functions using it.
     "Win32_System_WindowsProgramming",
+    # `SHChangeNotify` in `install::icons`: Explorer keeps an updated app's old icon
+    # on its shortcuts until it is told.
+    "Win32_UI_Shell",
 ] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 

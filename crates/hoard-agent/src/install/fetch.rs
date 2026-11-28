@@ -792,6 +792,27 @@ fn write_menu_icon(home: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Puts this version's icon over the one an earlier version left in the menu
+/// (see `install::icons`, which only asks for an AppImage install). Only over
+/// one that is there: an install whose menu entry was removed by hand stays so.
+#[cfg(target_os = "linux")]
+pub(super) fn refresh_menu_icon() {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return;
+    };
+    if let Err(e) = refresh_menu_icon_in(&home) {
+        tracing::warn!(error = %e, "icons: couldn't refresh the menu icon");
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn refresh_menu_icon_in(home: &Path) -> Result<bool> {
+    match std::fs::read(menu_icon_path(home)) {
+        Ok(bytes) if bytes != MENU_ICON => write_menu_icon(home).map(|()| true),
+        _ => Ok(false),
+    }
+}
+
 /// Points the app's start at login at `app`, keeping its arguments.
 ///
 /// The app writes that entry itself, with the path it ran from, so after a
@@ -1352,6 +1373,21 @@ mod tests {
 
         // Updating rewrites both over what is already there.
         write_desktop_entry(&home, &exe).unwrap();
+        std::fs::remove_dir_all(&home).ok();
+    }
+
+    #[test]
+    fn a_new_version_replaces_the_menu_icon_it_finds_and_adds_none() {
+        let home = tempdir();
+        let icon = menu_icon_path(&home);
+        assert!(!refresh_menu_icon_in(&home).unwrap());
+        assert!(!icon.exists(), "no AppImage install of ours: the menu is not ours");
+
+        std::fs::create_dir_all(icon.parent().unwrap()).unwrap();
+        std::fs::write(&icon, b"the old icon").unwrap();
+        assert!(refresh_menu_icon_in(&home).unwrap());
+        assert_eq!(std::fs::read(&icon).unwrap(), MENU_ICON);
+        assert!(!refresh_menu_icon_in(&home).unwrap());
         std::fs::remove_dir_all(&home).ok();
     }
 

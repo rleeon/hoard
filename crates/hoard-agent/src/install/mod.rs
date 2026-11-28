@@ -34,6 +34,7 @@
 
 pub mod auto;
 pub mod fetch;
+pub mod icons;
 pub mod layout;
 pub mod legacy;
 pub mod remove;

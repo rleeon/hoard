@@ -5,19 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>Hoard</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23050706'/%3E%3Crect x='9' y='9' width='14' height='46' rx='6' fill='%2334d399'/%3E%3Crect x='41' y='9' width='14' height='46' rx='6' fill='%2334d399'/%3E%3Crect x='9' y='25' width='46' height='14' rx='5' fill='%2334d399'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' fill='%23000'/%3E%3Crect x='129' y='93' width='94' height='326' rx='36' ry='39.5' fill='%2300bf63'/%3E%3Crect x='289' y='93' width='94' height='326' rx='36' ry='39.5' fill='%2300bf63'/%3E%3Crect x='129' y='212' width='254' height='92' fill='%2300bf63'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/panel/panel.css">
 <script src="/panel/panel.js" defer></script>
 </head>
 <body>
 
 <!-- The mark is inlined once and referenced with <use> so the header and the
-     login screen can't drift apart. -->
+     login screen can't drift apart. It is the app icon's H, in the same
+     coordinates as web/static/favicon.svg (which the favicon above copies);
+     the viewBox is a square around it, so the H keeps the air it had. -->
 <svg class="sprite" aria-hidden="true" focusable="false">
-  <symbol id="mark" viewBox="0 0 64 64">
-    <rect x="9" y="9" width="14" height="46" rx="6"/>
-    <rect x="41" y="9" width="14" height="46" rx="6"/>
-    <rect x="9" y="25" width="46" height="14" rx="5"/>
+  <symbol id="mark" viewBox="29 29 454 454">
+    <rect x="129" y="93" width="94" height="326" rx="36" ry="39.5"/>
+    <rect x="289" y="93" width="94" height="326" rx="36" ry="39.5"/>
+    <rect x="129" y="212" width="254" height="92"/>
   </symbol>
   <symbol id="eye" viewBox="0 0 24 24">
     <path d="M1.8 12S5.4 5.5 12 5.5 22.2 12 22.2 12 18.6 18.5 12 18.5 1.8 12 1.8 12Z"

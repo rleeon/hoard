@@ -16,7 +16,7 @@
   aria-hidden="true"
   class={klass}
 >
-  <rect x="0" y="0" width="9" height="44" />
-  <rect x="24" y="0" width="9" height="44" />
+  <rect x="0" y="0" width="9" height="44" rx="3.4" ry="3.8" />
+  <rect x="24" y="0" width="9" height="44" rx="3.4" ry="3.8" />
   <rect x="0" y="17" width="33" height="9" />
 </svg>
