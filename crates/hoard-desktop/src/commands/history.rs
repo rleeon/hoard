@@ -12,7 +12,6 @@
 
 use std::path::PathBuf;
 
-use hoard_agent::backup;
 use hoard_agent::config::CliConfig;
 use hoard_agent::presets;
 use hoard_agent::restore::{self, ExportOptions, RestoreOptions};
@@ -448,42 +447,29 @@ pub async fn restore_snapshot(
             .map(|mut it| it.any(|e| e.is_ok()))
             .unwrap_or(false);
         if any_files {
-            let app_for_progress = app.clone();
-            let save_id_for_progress = save_id.clone();
             emit_phase(&app, &save_id, version, RestorePhase::PreBackup, 0, 0);
-            let outcome = backup::upload_directory(
-                &client,
-                &save_id,
-                &game_slug,
-                &label,
-                &local_path,
-                // Pre-restore safety backup is an explicit user action; don't
-                // gate it on fast-forward.
-                None,
-                // No re-upload check either (ADR 0021 D.8.3): this safety copy has
-                // to exist as a version of its own before the folder is overwritten,
-                // even when its content matches the head.
-                None,
-                // The safety copy before a restore is the net that makes undoing it
-                // possible. It is labelled deliberate so no automatic burst can push
-                // it out of the history.
-                hoard_core::wire::VersionOrigin::PreRestore,
-                move |uploaded, total| {
-                    let _ = app_for_progress.emit(
-                        "restore://progress",
-                        RestoreProgress {
-                            save_id: save_id_for_progress.clone(),
-                            version,
-                            phase: RestorePhase::PreBackup,
-                            downloaded: uploaded,
-                            total,
-                        },
-                    );
-                },
-            )
-            .await
-            .map_err(pretty_error)?;
-            safety_version = Some(outcome.snapshot.version_num);
+            let progress = |uploaded, total| {
+                emit_phase(
+                    &app,
+                    &save_id,
+                    version,
+                    RestorePhase::PreBackup,
+                    uploaded,
+                    total,
+                )
+            };
+            safety_version = Some(
+                restore::upload_safety_copy(
+                    &client,
+                    &save_id,
+                    &game_slug,
+                    &label,
+                    &local_path,
+                    progress,
+                )
+                .await
+                .map_err(pretty_error)?,
+            );
         }
     }
 
@@ -571,6 +557,33 @@ pub async fn restore_snapshot(
             .ok()
             .or(safety_version);
         hold.release(head).await;
+
+        // "Everything by hand" uploads nothing on its own, the restored folder
+        // included. Once the safety copy is the head, leaving it there means the
+        // other devices pull the very state the user just replaced, and the
+        // restore never leaves this machine. So it goes up as if "Back up now"
+        // had been pressed: through the service, on top of the head it was just
+        // handed, so the service's fingerprint moves with it. Only from here,
+        // after a release that named a head (a safety copy always gives one):
+        // without it the upload would leave on the old base, and the 409 merge
+        // that follows can undo the restore.
+        let manual_only =
+            hoard_agent::prefs::Prefs::load_default().is_ok_and(|(prefs, _)| prefs.manual_only);
+        if manual_only && safety_version.is_some() {
+            if let Err(err) = state
+                .daemon
+                .request(Request::BackupNow {
+                    save_id: save_id.clone(),
+                })
+                .await
+            {
+                tracing::warn!(
+                    save_id = %save_id,
+                    error = %format!("{err:#}"),
+                    "restore: couldn't ask the service to upload the restored folder"
+                );
+            }
+        }
     }
 
     Ok(RestoreOutcome {

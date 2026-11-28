@@ -302,6 +302,67 @@ pub async fn resolve_version(
         .ok_or_else(|| anyhow!("save has no snapshots yet"))
 }
 
+/// The copy of the folder a restore takes before it overwrites anything, as the
+/// next version on top of the server's head. Returns that version's number.
+///
+/// It names the head as its base. With no base, Hoard One reads a null local
+/// cursor (base 0) and refuses it against any save with history, which stopped
+/// every restore with the safety copy on before it downloaded a byte ("head
+/// 2581, base 0", Factorio, 28-11). The copy is a version the user asked for,
+/// so it goes on top of whatever the head is. A device that pushes between the
+/// lookup and the upload costs one retry, on the head its 409 names.
+pub async fn upload_safety_copy<F>(
+    client: &ApiClient,
+    save_id: &str,
+    game_slug: &str,
+    label: &str,
+    folder: &Path,
+    progress: F,
+) -> Result<i64>
+where
+    F: Fn(u64, u64) + Send + Sync,
+{
+    let mut base = resolve_version(client, save_id, None).await.ok();
+    let mut retried = false;
+    loop {
+        let attempt = crate::backup::upload_directory(
+            client,
+            save_id,
+            game_slug,
+            label,
+            folder,
+            base,
+            // No re-upload check either (ADR 0021 D.8.3): this copy has to exist
+            // as a version of its own before the folder is overwritten, even when
+            // its content matches the head.
+            None,
+            // It is the net that makes undoing the restore possible, labelled
+            // deliberate so no automatic burst can push it out of the history.
+            hoard_core::wire::VersionOrigin::PreRestore,
+            &progress,
+        )
+        .await;
+        let err = match attempt {
+            Ok(outcome) => return Ok(outcome.snapshot.version_num),
+            Err(err) => err,
+        };
+        let named_head = err
+            .chain()
+            .find_map(|c| c.downcast_ref::<crate::api::ApiError>())
+            .and_then(|api| match api {
+                crate::api::ApiError::NonFastForward(refused) => refused.head(),
+                _ => None,
+            });
+        match named_head {
+            Some(head) if !retried && base != Some(head) => {
+                base = Some(head);
+                retried = true;
+            }
+            _ => return Err(err),
+        }
+    }
+}
+
 /// Restore snapshot `version` of `save_id` into `dest`.
 ///
 /// Nothing under `dest` is touched until the whole version is down and verified.

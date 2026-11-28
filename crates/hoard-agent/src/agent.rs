@@ -2183,7 +2183,7 @@ async fn run_agent(
                     }
                     Some(AgentCommand::HoldSave { id, secs, adopt_head, reply }) => {
                         let state = apply_hold(
-                            &mut slots, &cloud_heads, &id, secs, adopt_head, TokioInstant::now(),
+                            &mut slots, &mut cloud_heads, &id, secs, adopt_head, TokioInstant::now(),
                         );
                         let _ = reply.send(state);
                         // Released: what the restore wrote is judged now, not on
@@ -2376,7 +2376,9 @@ async fn run_agent(
                         // what is synced (as with the backup's skip-by-set-hash,
                         // identical content produces no snapshot) and let the reducer
                         // decide. `needs_l1` forces a fresh fingerprint.
-                        if let Some(slot) = slots.get_mut(&id) {
+                        let slot = held_slot_id(&slots, &cloud_heads, &id)
+                            .and_then(|local| slots.get_mut(&local));
+                        if let Some(slot) = slot {
                             slot.needs_l1 = true;
                             slot.manual_requested = true;
                             // Pressing "back up now" IS the intervention a parked save
@@ -2958,7 +2960,7 @@ fn handle_add(
 /// what the restore wrote is judged on the tick the caller runs next.
 fn apply_hold(
     slots: &mut HashMap<String, SaveSlot>,
-    cloud: &CloudHeads,
+    cloud: &mut CloudHeads,
     id: &str,
     secs: u32,
     adopt_head: Option<i64>,
@@ -2971,6 +2973,25 @@ fn apply_hold(
     if secs == 0 {
         if slot.held_until.take().is_some() {
             tracing::info!(save_id = %id, ?adopt_head, "agent: restore finished, releasing the save");
+        }
+        if let Some(head) = adopt_head.filter(|&h| slot.known_version.is_none_or(|k| k < h)) {
+            // The client knows this head before our cache does: the dialog's
+            // safety copy made it a moment ago, and in "everything by hand" or
+            // "backup only" nothing pushes it to us for up to a minute and a half.
+            // The stale pair still passes `head_for`, so restoring the version
+            // that WAS the head read as "already uploaded" (D.8.3): a copy was
+            // announced, nothing went up, and the head stayed the safety copy
+            // (Factorio, 2581 restored over 2582, 28-11).
+            cloud.merge_version(cloud.cloud_id_for(&slot.save).to_string(), head);
+            // The folder now holds a version from the history, and the head is
+            // something else. Judged against what this machine last synced, a
+            // restore back to that very copy (to throw local changes away) looks
+            // unchanged and never goes up, leaving as the head the safety copy of
+            // the changes the user threw away. Forgotten, the next upload is
+            // measured against the server's head, and D.8.3 still skips content
+            // that is already there.
+            slot.synced_fingerprint = None;
+            slot.last_set_hash = None;
         }
         slot.adopted_head = adopt_head;
         slot.needs_l1 = true;
@@ -2993,9 +3014,11 @@ fn apply_hold(
     }
 }
 
-/// The slot a hold is for. The command line restores by the id the server
-/// knows, which is not always the one this machine gave the folder (a rebuilt
-/// `state.json`, a re-detected folder), so the cloud's id is tried too.
+/// The slot a hold or a "back up now" is for. The command line restores by the
+/// id the server knows, which is not always the one this machine gave the folder
+/// (a rebuilt `state.json`, a re-detected folder), so the cloud's id is tried
+/// too. The History dialog asks for the copy of what it restored by that same
+/// id, and a miss there is silent: the restore stays on this machine alone.
 fn held_slot_id(slots: &HashMap<String, SaveSlot>, cloud: &CloudHeads, id: &str) -> Option<String> {
     if slots.contains_key(id) {
         return Some(id.to_string());
@@ -6935,7 +6958,7 @@ mod tests {
         std::fs::write(dir.path().join("slot1.sav"), b"the restored version").unwrap();
         let mut save = tracked("s1", "fake-game", "main");
         save.local_path = dir.path().to_path_buf();
-        let heads = heads_with(&[("s1", "fake-game", "main", 6)]);
+        let mut heads = heads_with(&[("s1", "fake-game", "main", 6)]);
         let mut slot = test_slot(save);
         slot.known_version = Some(4);
         slot.synced_fingerprint = Some(1);
@@ -6945,7 +6968,7 @@ mod tests {
         let now = TokioInstant::now();
 
         assert_eq!(
-            apply_hold(&mut slots, &heads, "s1", 120, None, now),
+            apply_hold(&mut slots, &mut heads, "s1", 120, None, now),
             HoldState::Busy
         );
         slots.get_mut("s1").unwrap().pending_op_result = Some(kernel::OpResult::Ok {
@@ -6954,15 +6977,15 @@ mod tests {
             wrote: true,
         });
         assert_eq!(
-            apply_hold(&mut slots, &heads, "s1", 120, None, now),
+            apply_hold(&mut slots, &mut heads, "s1", 120, None, now),
             HoldState::Held
         );
         assert_eq!(
-            apply_hold(&mut slots, &heads, "someone-else", 120, None, now),
+            apply_hold(&mut slots, &mut heads, "someone-else", 120, None, now),
             HoldState::NotWatched
         );
         assert_eq!(
-            apply_hold(&mut slots, &heads, "s1", 0, Some(6), now),
+            apply_hold(&mut slots, &mut heads, "s1", 0, Some(6), now),
             HoldState::Released
         );
 
@@ -6985,6 +7008,154 @@ mod tests {
                 .any(|d| d.action() == Some(&kernel::Action::Backup)),
             "the restored folder goes up on v6: {decisions:?}"
         );
+    }
+
+    /// The release names a head the engine's cache hasn't seen yet: the dialog's
+    /// safety copy, made a second ago, with nothing pushing it here in
+    /// "everything by hand". Left alone, the cache kept pairing the old head with
+    /// its digest, and restoring that very version read as "already uploaded".
+    #[test]
+    fn a_release_retires_the_digest_of_the_head_it_replaced() {
+        let mut heads = CloudHeads::new(OffsetDateTime::UNIX_EPOCH);
+        heads.feed(
+            HashMap::from([("s1".to_string(), 2581)]),
+            None,
+            Some(HashMap::from([(
+                "s1".to_string(),
+                ServerHead {
+                    version_num: 2581,
+                    digest: "digest-of-2581".to_string(),
+                },
+            )])),
+            OffsetDateTime::UNIX_EPOCH + Duration::from_secs(1),
+        );
+        let save = tracked("s1", "factorio", "main");
+        let mut slot = test_slot(save.clone());
+        slot.known_version = Some(2502);
+        let mut slots = HashMap::from([("s1".to_string(), slot)]);
+        let now = TokioInstant::now();
+        assert_eq!(heads.head_for(&save).map(|h| h.version_num), Some(2581));
+
+        apply_hold(&mut slots, &mut heads, "s1", 120, None, now);
+        apply_hold(&mut slots, &mut heads, "s1", 0, Some(2582), now);
+
+        assert_eq!(heads.version_for(&save), Some(2582));
+        assert!(
+            heads.head_for(&save).is_none(),
+            "the digest of 2581 must not pass for the head any more"
+        );
+    }
+
+    /// A folder with the restored version in it and a temp dir that owns it.
+    /// The slot last synced exactly that content at v7, so the restore went back
+    /// to the last copy, and the safety copy of what it threw away is v8.
+    fn restored_to_the_last_sync() -> (tempfile::TempDir, HashMap<String, SaveSlot>, CloudHeads) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("slot1.sav"), b"the last synced copy").unwrap();
+        let mut save = tracked("s1", "fake-game", "main");
+        save.local_path = dir.path().to_path_buf();
+        let mut slot = test_slot(save);
+        slot.known_version = Some(7);
+        slot.synced_fingerprint = observe_local_fingerprint(dir.path(), "fake-game");
+        slot.last_set_hash = Some("set-hash-of-7".to_string());
+        let mut slots = HashMap::from([("s1".to_string(), slot)]);
+        let mut heads = heads_with(&[("s1", "fake-game", "main", 7)]);
+        let now = TokioInstant::now();
+        apply_hold(&mut slots, &mut heads, "s1", 120, None, now);
+        apply_hold(&mut slots, &mut heads, "s1", 0, Some(8), now);
+        (dir, slots, heads)
+    }
+
+    fn decide(
+        slot: &mut SaveSlot,
+        heads: &CloudHeads,
+        config: &AgentConfig,
+    ) -> Vec<kernel::Decision> {
+        let obs = observe_slot(slot, heads);
+        let wall = OffsetDateTime::now_utc();
+        let state = state_from_slot(slot, config, wall);
+        let (next, decisions) =
+            kernel::reconcile::reconcile(&state, &obs, kernel::World { now: wall, seed: 0 });
+        assert_eq!(next.known_version, Some(8));
+        apply_state_to_slot(slot, next);
+        decisions
+    }
+
+    /// Going back to the last copy to throw away what changed since: the
+    /// restored folder matches what this machine last synced, so judged against
+    /// that it never went up, and the head stayed the safety copy of the very
+    /// changes the user threw away, for every other device to pull.
+    #[test]
+    fn a_restore_back_to_the_last_sync_still_goes_up_on_the_new_head() {
+        let (_dir, mut slots, heads) = restored_to_the_last_sync();
+        let slot = slots.get_mut("s1").unwrap();
+        assert!(slot.last_set_hash.is_none());
+        let config = AgentConfig {
+            min_snapshot_interval_secs: 0,
+            ..AgentConfig::default()
+        };
+        let decisions = decide(slot, &heads, &config);
+        assert!(
+            decisions
+                .iter()
+                .any(|d| d.action() == Some(&kernel::Action::Backup)),
+            "the restored folder goes up on v8: {decisions:?}"
+        );
+    }
+
+    /// The same by hand: it waits for the user, and the History dialog's own
+    /// "back up now" is what sends it.
+    #[test]
+    fn by_hand_the_restore_back_to_the_last_sync_goes_up_when_asked() {
+        let (_dir, mut slots, heads) = restored_to_the_last_sync();
+        let slot = slots.get_mut("s1").unwrap();
+        let config = AgentConfig {
+            min_snapshot_interval_secs: 0,
+            manual_only: true,
+            ..AgentConfig::default()
+        };
+        let decisions = decide(slot, &heads, &config);
+        assert!(
+            decisions.iter().any(|d| matches!(
+                d,
+                kernel::Decision::Hold { reason } if *reason == kernel::reconcile::HOLD_BACKUP_MANUAL
+            )),
+            "nothing goes up on its own by hand: {decisions:?}"
+        );
+        slot.manual_requested = true;
+        let decisions = decide(slot, &heads, &config);
+        assert!(
+            decisions
+                .iter()
+                .any(|d| d.action() == Some(&kernel::Action::Backup)),
+            "asked for, the restored folder goes up on v8: {decisions:?}"
+        );
+    }
+
+    /// Restoring the head this machine already had (no safety copy, nobody else
+    /// pushed) keeps what was synced: no hashing the whole folder again, and no
+    /// duplicate version where D.8.3 can't tell.
+    #[test]
+    fn a_release_on_the_head_it_already_had_keeps_what_was_synced() {
+        let mut heads = heads_with(&[("s1", "factorio", "main", 7)]);
+        let mut slot = test_slot(tracked("s1", "factorio", "main"));
+        slot.known_version = Some(7);
+        slot.synced_fingerprint = Some(42);
+        slot.last_set_hash = Some("set-hash-of-7".to_string());
+        let mut slots = HashMap::from([("s1".to_string(), slot)]);
+
+        apply_hold(
+            &mut slots,
+            &mut heads,
+            "s1",
+            0,
+            Some(7),
+            TokioInstant::now(),
+        );
+
+        let slot = &slots["s1"];
+        assert_eq!(slot.synced_fingerprint, Some(42));
+        assert_eq!(slot.last_set_hash.as_deref(), Some("set-hash-of-7"));
     }
 
     /// The id still wins when the cloud knows it, alias or no alias.
