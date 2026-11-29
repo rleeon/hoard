@@ -17,7 +17,7 @@ Last change **29/11/2026**.
 | **Pro** | 0 | +2.26$ | +8.19$ | +7.47$ | +9.73$ |
 
 
-In total "ignoring developing costs and including yearly subscriptions": **8-10€** 
+In total "ignoring developing costs and including yearly subscriptions": **??** 
 
 ## Developing
 
