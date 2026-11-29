@@ -4,8 +4,9 @@
 use crate::cloud::{
     abandoned, account_purge, archive,
     auth::{require_active_account, require_cloud_auth, JwksCache},
-    auth_mirror, bandwidth, compress, db, device_prune, discord, export, feedback, incidents,
-    integrity, maintenance, memwatch, notify, polar, pollguard, product_events, r2, reconcile,
+    auth_mirror, bandwidth, catalog_gc, compress, db, device_prune, discord, export, feedback,
+    incidents, integrity, maintenance, memwatch, notify, polar, pollguard, product_events, r2,
+    reconcile,
     routes::{
         admin as admin_routes, blob_proxy, checkout, device as device_routes,
         entitlements as ent_routes, events as event_routes, feedback as feedback_routes,
@@ -509,6 +510,9 @@ fn spawn_background_tasks(state: &CloudState) {
     // Bucket against `cloud_blobs`: counts objects nothing owns and live rows
     // whose object is gone. Deletes only with `cloud.reconcile_delete`.
     reconcile::spawn(state.clone());
+    // Manifest catalogue entries no version points at. Deletes only with
+    // `cloud.catalog_gc_delete`.
+    catalog_gc::spawn(state.clone());
 
     // Fulfils `export_jobs` rows: builds the ZIP, uploads to R2, emails the
     // link, and expires old exports.

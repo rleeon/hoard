@@ -2120,3 +2120,215 @@ async fn the_whole_archive_upload_is_gone() {
     let resp = hoard_server::cloud::routes::saves::legacy_upload_gone().await;
     assert_eq!(resp.status().as_u16(), 410);
 }
+
+// ---- level 10: catalogue entries no version points at
+
+async fn entry_paths(pool: &PgPool, save_id: &str) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT relative_path FROM file_entries WHERE save_id = $1 ORDER BY relative_path",
+    )
+    .bind(save_id)
+    .fetch_all(pool)
+    .await
+    .expect("entries")
+}
+
+async fn orphan_entry(pool: &PgPool, save_id: &str, seed: u16) {
+    sqlx::query(
+        "INSERT INTO file_entries (save_id, relative_path, sha256, size_bytes)
+         VALUES ($1, $2, decode($3, 'hex'), 1)",
+    )
+    .bind(save_id)
+    .bind(format!("f{seed}.sav"))
+    .bind(sha(seed))
+    .execute(pool)
+    .await
+    .expect("orphan entry");
+}
+
+/// Files of a version as the restore reads them, through the catalogue.
+async fn manifest_of(pool: &PgPool, save_id: &str, v: i64) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT e.relative_path FROM save_versions sv
+           JOIN version_files vf ON vf.version_id = sv.id
+           JOIN file_entries e ON e.id = vf.entry_id
+          WHERE sv.save_id = $1 AND sv.version_num = $2
+          ORDER BY 1",
+    )
+    .bind(save_id)
+    .bind(v)
+    .fetch_all(pool)
+    .await
+    .expect("manifest")
+}
+
+fn cas_init_body(save_id: &str, slug: &str, base: i64, seeds: &[u16]) -> serde_json::Value {
+    serde_json::json!({
+        "save_id": save_id,
+        "game_slug": slug,
+        "label": "main",
+        "base_version": base,
+        "files": seeds.iter().map(|s| serde_json::json!({
+            "relative_path": format!("f{s}.sav"),
+            "sha256": sha(*s),
+            "size_bytes": 10,
+            "modified_at": 1,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+async fn cas_init(state: &CloudState, user: Uuid, body: serde_json::Value) -> u16 {
+    use axum::response::IntoResponse;
+    let body = serde_json::from_value(body).expect("cas_init body");
+    match hoard_server::cloud::routes::saves::cas_init(
+        axum::extract::State(state.clone()),
+        axum::Extension(ctx(user)),
+        axum::Json(body),
+    )
+    .await
+    {
+        Ok(r) => r.status().as_u16(),
+        Err(e) => e.into_response().status().as_u16(),
+    }
+}
+
+/// Counting writes nothing; deleting takes exactly the entries nothing points
+/// at, in this account only, and every version still reads whole.
+#[tokio::test]
+async fn catalog_gc_drops_only_entries_no_version_points_at() {
+    let Some(pool) = pool().await else { return };
+    let state = state_for(pool.clone()).await;
+    let user = new_user(&pool).await;
+    let other = new_user(&pool).await;
+    let a = new_save(&pool, user, "game-a").await;
+    let b = new_save(&pool, other, "game-a").await;
+    add_version(&pool, user, &a, 1, &[(1, 100), (2, 200)], true).await;
+    add_version(&pool, user, &a, 2, &[(1, 100), (3, 300)], true).await;
+    add_version(&pool, user, &a, 3, &[(4, 400)], false).await;
+    assert_eq!(delete_version(&state, user, &a, 1).await, 204);
+    orphan_entry(&pool, &a, 5).await;
+    orphan_entry(&pool, &b, 6).await;
+
+    let gc = hoard_server::cloud::catalog_gc::sweep;
+    let counted = gc(&pool, Some(&[user]), false).await.expect("count");
+    assert_eq!((counted.orphans, counted.deleted), (2, 0));
+    assert_eq!(
+        entry_paths(&pool, &a).await,
+        ["f1.sav", "f2.sav", "f3.sav", "f4.sav", "f5.sav"]
+    );
+
+    let swept = gc(&pool, Some(&[user]), true).await.expect("sweep");
+    assert_eq!((swept.saves, swept.busy, swept.deleted), (1, 0, 2));
+    assert_eq!(
+        entry_paths(&pool, &a).await,
+        ["f1.sav", "f3.sav", "f4.sav"],
+        "the pending upload's entry stays"
+    );
+    assert_eq!(manifest_of(&pool, &a, 2).await, ["f1.sav", "f3.sav"]);
+    assert_eq!(manifest_of(&pool, &a, 3).await, ["f4.sav"]);
+    assert_eq!(entry_paths(&pool, &b).await, ["f6.sav"], "another account");
+    assert_eq!(refcount(&pool, user, 1).await, Some((1, false)));
+    assert!(audit(&pool, &[user]).await.is_clean());
+
+    let again = gc(&pool, Some(&[user]), true).await.expect("again");
+    assert_eq!(again.deleted, 0);
+    cleanup(&pool, &[user, other]).await;
+}
+
+/// An upload holds the save's row from `resolve_save_row` to its commit. The
+/// sweep steps around it, and the entry the upload takes back is still there.
+#[tokio::test]
+async fn catalog_gc_leaves_a_save_an_upload_holds() {
+    let Some(pool) = pool().await else { return };
+    let user = new_user(&pool).await;
+    let a = new_save(&pool, user, "game-a").await;
+    add_version(&pool, user, &a, 1, &[(1, 100)], true).await;
+    orphan_entry(&pool, &a, 2).await;
+
+    let mut upload = pool.begin().await.expect("tx");
+    sqlx::query("UPDATE saves SET updated_at = now() WHERE id = $1")
+        .bind(&a)
+        .execute(&mut *upload)
+        .await
+        .expect("the lock cas_init takes");
+
+    let swept = hoard_server::cloud::catalog_gc::sweep(&pool, Some(&[user]), true)
+        .await
+        .expect("sweep");
+    assert_eq!((swept.busy, swept.deleted), (1, 0));
+
+    // The upload reuses the entry it found, as cas_init's insert does.
+    let (vid,): (i64,) = sqlx::query_as(
+        "INSERT INTO save_versions
+           (save_id, version_num, size_bytes, sha256, r2_key, file_count, content_addressed)
+         VALUES ($1, 2, 1, '', '', 1, TRUE) RETURNING id",
+    )
+    .bind(&a)
+    .fetch_one(&mut *upload)
+    .await
+    .expect("pending version");
+    sqlx::query(
+        "INSERT INTO version_files (version_id, entry_id, modified_at)
+         SELECT $1, id, 0 FROM file_entries WHERE save_id = $2 AND relative_path = 'f2.sav'",
+    )
+    .bind(vid)
+    .bind(&a)
+    .execute(&mut *upload)
+    .await
+    .expect("reference");
+    upload.commit().await.expect("upload commits");
+
+    let swept = hoard_server::cloud::catalog_gc::sweep(&pool, Some(&[user]), true)
+        .await
+        .expect("sweep");
+    assert_eq!((swept.busy, swept.deleted), (0, 0));
+    assert_eq!(manifest_of(&pool, &a, 2).await, ["f2.sav"]);
+    cleanup(&pool, &[user]).await;
+}
+
+/// The other order: the sweep holds the row and drops the entry, and a real
+/// `cas_init` naming the same (path, sha) waits for it, then catalogues the
+/// file again. The version it opens lists every file.
+#[tokio::test]
+async fn an_upload_behind_the_catalog_gc_catalogues_the_file_again() {
+    let Some(pool) = pool().await else { return };
+    let state = state_for(pool.clone()).await;
+    let user = new_user(&pool).await;
+    let a = new_save(&pool, user, "game-a").await;
+    add_version(&pool, user, &a, 1, &[(1, 100)], true).await;
+    orphan_entry(&pool, &a, 2).await;
+
+    // The sweep's own two statements, held open.
+    let mut gc = pool.begin().await.expect("tx");
+    sqlx::query("SELECT 1 FROM saves WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED")
+        .bind(&a)
+        .fetch_one(&mut *gc)
+        .await
+        .expect("lock");
+    let dropped = sqlx::query(
+        "DELETE FROM file_entries e WHERE e.save_id = $1
+           AND NOT EXISTS (SELECT 1 FROM version_files vf WHERE vf.entry_id = e.id)",
+    )
+    .bind(&a)
+    .execute(&mut *gc)
+    .await
+    .expect("delete")
+    .rows_affected();
+    assert_eq!(dropped, 1);
+
+    let upload = {
+        let state = state.clone();
+        let body = cas_init_body(&a, "game-a", 1, &[1, 2]);
+        tokio::spawn(async move { cas_init(&state, user, body).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert!(
+        !upload.is_finished(),
+        "cas_init waits for the sweep's batch"
+    );
+    gc.commit().await.expect("sweep commits");
+
+    assert_eq!(upload.await.expect("join"), 200);
+    assert_eq!(manifest_of(&pool, &a, 2).await, ["f1.sav", "f2.sav"]);
+    cleanup(&pool, &[user]).await;
+}

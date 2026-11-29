@@ -25,6 +25,7 @@ pub mod auth;
 pub mod auth_mirror;
 pub mod bandwidth;
 pub mod blob_refs;
+pub mod catalog_gc;
 pub mod compress;
 pub mod db;
 pub mod device_prune;

@@ -617,6 +617,11 @@ pub struct CloudConfig {
     /// `HOARD__CLOUD__REQUIRE_CONDITIONAL_PUT`.
     #[serde(default)]
     pub require_conditional_put: bool,
+    /// Let the daily catalogue sweep delete manifest entries no version points
+    /// at. Off by default, in which case it only counts.
+    /// `HOARD__CLOUD__CATALOG_GC_DELETE`.
+    #[serde(default)]
+    pub catalog_gc_delete: bool,
     /// Saves whose tracked folder is a game's install rather than its saves,
     /// as comma-separated save ids. A big push for one of them is turned away
     /// at `cas_init` before a single URL is minted; see `blocked_install` in
