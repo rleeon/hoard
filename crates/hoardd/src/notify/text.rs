@@ -7,9 +7,11 @@
 //!
 //! The language comes from the preference the user picked in Settings
 //! (`prefs.language`, which until now only the frontend read) and, when they have
-//! not touched it, from the environment (`LC_ALL`/`LC_MESSAGES`/`LANG`). A
-//! background service that notifies in a different language from the window reads
-//! like a different program.
+//! not touched it, from the environment (`LC_ALL`/`LC_MESSAGES`/`LANG`) and then the
+//! OS. Windows sets none of those variables, so without the last step a Windows
+//! machine with no choice saved got English. A background service that notifies in
+//! a different language from the window reads like a different program. The tray
+//! menu goes by the same rule.
 
 use hoard_core::ipc::events::TooLargeKind;
 
@@ -42,6 +44,7 @@ impl Lang {
     pub fn for_user(pref: Option<&str>) -> Self {
         pref.and_then(Self::parse)
             .or_else(Self::from_env)
+            .or_else(|| sys_locale::get_locale().as_deref().and_then(Self::parse))
             .unwrap_or(Lang::En)
     }
 

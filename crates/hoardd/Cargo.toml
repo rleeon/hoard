@@ -29,6 +29,9 @@ tracing-appender = { workspace = true }
 clap = { workspace = true }
 time = { workspace = true }
 uuid = { workspace = true }
+# The OS's language for notices and the tray menu when the user picked none:
+# Windows has no `LANG` to read. Hoard Setup already uses it.
+sys-locale = "0.3"
 
 # `flock` on the lock file: the real mutex with liveness that replaces the pidfile as
 # arbiter (ADR 0021, Part A). The kernel releases it when the process dies, so a
