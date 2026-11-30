@@ -37,6 +37,7 @@
   import Cover from "./Cover.svelte";
   import PinButton from "./PinButton.svelte";
   import { byKeys, navFocus } from "../actions/spatialNav";
+  import { osTag } from "../os";
   import type { TrackedSave } from "../api";
   import {
     coverAspectStyle,
@@ -452,10 +453,15 @@
         <span class="cover-history-label">{$_("dashboard.history")}</span>
       </span>
     </button>
-    <div
-      class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-zinc-950/70 to-transparent"
-      aria-hidden="true"
-    ></div>
+    <!-- Decorative bottom scrim over the cover. Omitted on Linux: compositing a
+         translucent gradient over every card costs ~8% CPU during scroll when
+         WebKitGTK paints on the CPU, and no text sits over this edge. -->
+    {#if osTag() !== "linux"}
+      <div
+        class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-zinc-950/70 to-transparent"
+        aria-hidden="true"
+      ></div>
+    {/if}
 
     <!-- Top-left stack: CLOUD head chip (never the local pill — see the
          invariant above) and the paused marker. -->

@@ -859,6 +859,18 @@ h2 {
     inset 0 0 0 1px oklch(1 0 0 / 0.2),
     0 0 0 3px color-mix(in oklab, var(--color-accent) 25%, transparent);
 }
+/* On Linux/WebKitGTK (especially NVIDIA where DMA-BUF is disabled and every
+   frame is painted on the CPU), fading a radial-gradient over each cover and
+   drawing a 32 px blurred badge shadow burns ~40% CPU when crossing cards.
+   Swap in a flat scrim with no transition and a plain border instead. */
+html.is-linux .cover-history-veil {
+  background: oklch(0.1 0 0 / 0.5);
+  transition: none;
+}
+html.is-linux .cover-history .cover-history-badge {
+  border: 1px solid oklch(1 0 0 / 0.2);
+  box-shadow: none;
+}
 @keyframes cover-rewind {
   to {
     transform: rotate(-360deg);
@@ -966,6 +978,27 @@ select option {
 html.is-linux {
   --surface-1: oklch(0.05 0.006 var(--tint-hue) / 80%);
   --surface-2: oklch(0.06 0.006 var(--tint-hue) / 88%);
+}
+
+/* On NVIDIA, WebKitGTK disables DMA-BUF and paints every frame on the CPU.
+   Measured on RTX 2050 + WebKitGTK 2.52.6 (30-11-2026): the 32-64 px black
+   drop shadows (nearly invisible against the pure #000 canvas) plus 1 px inset
+   hairlines on cards/panels dropped 1440p from 60 to 6.9 fps even with 0 games
+   and a 35-card dashboard from 71.8 to 11.9 fps at 99% CPU. Drop surface and
+   utility shadows on Linux while keeping keyboard/gamepad focus rings intact. */
+html.is-linux :is(
+    .panel,
+    .panel-raised,
+    .pop,
+    .sidebar-glass,
+    .card-glass,
+    .shadow-sm,
+    .shadow-lg,
+    .shadow-xl,
+    .shadow-2xl,
+    [class*="shadow-[inset_"]
+  ):not([data-nav-focus]) {
+  box-shadow: none;
 }
 
 /* ---- Fixed emerald --------------------------------------------------- */
@@ -1119,6 +1152,12 @@ html[data-halloween] ::selection {
 .glow:hover::after {
   /* Half strength, what the old relief setting's default painted. */
   opacity: 0.5;
+}
+/* Paired with the early return in `actions/glow.ts`: redrawing a pointer-driven
+   radial-gradient on every mousemove costs ~10% CPU under WebKitGTK's CPU
+   fallback for a barely visible tint. */
+html.is-linux .glow::after {
+  display: none;
 }
 
 /* Ripple, host clips the spawned span to the button's rounded corners. */

@@ -24,7 +24,7 @@
    * amber badge in the sidebar. A modal per release would be the opposite
    * problem.
    */
-  import { onMount, onDestroy } from "svelte";
+  import { onMount } from "svelte";
   import { _ } from "svelte-i18n";
   import { Loader2, Download, RefreshCw } from "@lucide/svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -38,11 +38,13 @@
   } from "../stores/updates";
   import { APP_VERSION } from "../version";
 
-  /** How often it asks again while the gate is on screen. Short on purpose: the
-   *  user is staring at a bar that does not move. */
+  /** How often it asks again while an update is moving or the gate is on screen.
+   *  Short on purpose: the user is staring at a bar that does not move. */
   const TICK_MS = 2_000;
+  /** Cadence when everything is quiet, just to notice a background service relief
+   *  while the window stays open for hours. */
+  const IDLE_TICK_MS = 60_000;
 
-  let timer: ReturnType<typeof setInterval> | null = null;
   let working = $state(false);
   let failed = $state<string | null>(null);
 
@@ -60,6 +62,14 @@
     !!svc && (svc.mandatory || behind || busy || working),
   );
 
+  /** Fast 2 s polling only while an update is in flight or blocking the window. */
+  const active = $derived(
+    visible ||
+      phase === "downloading" ||
+      phase === "ready" ||
+      phase === "waiting",
+  );
+
   /** Can it be closed? Only the "it already updated, restart whenever you like"
    *  case takes a no; a passed deadline and an install in progress do not. */
   const dismissible = $derived(behind && !svc?.mandatory && !busy);
@@ -69,7 +79,19 @@
 
   onMount(() => {
     void nudgeOnOpen();
-    timer = setInterval(() => void fetchServiceUpdate(), TICK_MS);
+    const onVisible = () => {
+      if (!document.hidden) void fetchServiceUpdate();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  });
+
+  $effect(() => {
+    const ms = active ? TICK_MS : IDLE_TICK_MS;
+    const id = setInterval(() => {
+      if (!document.hidden) void fetchServiceUpdate();
+    }, ms);
+    return () => clearInterval(id);
   });
 
   /**
@@ -97,11 +119,6 @@
       console.warn("update nudge on open failed:", e);
     }
   }
-
-  onDestroy(() => {
-    if (timer) clearInterval(timer);
-    timer = null;
-  });
 
   async function install() {
     working = true;

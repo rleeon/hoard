@@ -215,9 +215,12 @@
     typeof document !== "undefined" &&
     document.documentElement.classList.contains("has-titlebar");
 
-  // Ticking clock (1s) for the Eye panel's elapsed-time counter.
+  // Ticking clock (1s) for the Eye panel's elapsed-time counter, only while
+  // the panel is actually open.
   let now = $state(Date.now());
   $effect(() => {
+    if (!$eyeOpen) return;
+    now = Date.now();
     const id = setInterval(() => {
       if (!document.hidden) now = Date.now();
     }, 1000);

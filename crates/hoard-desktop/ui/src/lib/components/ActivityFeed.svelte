@@ -206,16 +206,39 @@
     expanded[id] = !expanded[id];
   }
 
-  // Tick once a second so relative timestamps stay honest. Wrapped in a
-  // counter so Svelte 5 notices the change. Skipped while the window is hidden
-  //, no visible timestamps to keep honest, so don't force re-renders.
+  // Keep relative timestamps honest without rewriting every visible row once a
+  // second when nothing displayed has changed. Matches `feedRelativeTime`'s
+  // thresholds (`utils/feedText.ts`), and parks the timer while the feed is empty.
+  function feedTimeBucket(at: number, nowMs: number): number {
+    const seconds = Math.round((nowMs - at) / 1000);
+    if (seconds < 5) return 0;
+    if (seconds < 60) return seconds;
+    const minutes = Math.round(seconds / 60);
+    if (minutes < 60) return 100 + minutes;
+    return 1000 + Math.round(minutes / 60);
+  }
+
   let tick = $state(0);
-  let timer: ReturnType<typeof setInterval>;
+  // Lives outside the effect so a new row arriving does not advance `shownAt`
+  // and mask an older row that just crossed a minute/hour boundary.
+  let shownAt = Date.now();
   $effect(() => {
-    timer = setInterval(() => {
-      if (!document.hidden) tick = tick + 1;
-    }, 1000);
-    return () => clearInterval(timer);
+    const visible = $activityFeed.slice(0, 50);
+    if (visible.length === 0) return;
+    const check = () => {
+      if (document.hidden) return;
+      const at = Date.now();
+      if (visible.some((e) => feedTimeBucket(e.at, at) !== feedTimeBucket(e.at, shownAt))) {
+        shownAt = at;
+        tick = tick + 1;
+      }
+    };
+    const timer = setInterval(check, 1000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
   });
   const _tickRef = $derived(tick); // touched in summary() via relativeTime call below
 

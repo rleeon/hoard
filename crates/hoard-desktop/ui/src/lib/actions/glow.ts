@@ -1,3 +1,4 @@
+import { osTag } from "../os";
 import { perfIsOff } from "../stores/perf";
 
 /**
@@ -7,8 +8,13 @@ import { perfIsOff } from "../stores/perf";
  * Sets the --tilt-glow-x/--tilt-glow-y CSS variables (named after the 3D tilt
  * that used to share them); the `.glow` class in app.css consumes them. No
  * transform, no perspective, so it's safe to attach to every button.
+ *
+ * Disabled on Linux: WebKitGTK falls back to CPU painting on NVIDIA, where
+ * repainting a radial-gradient on every pointer move burns ~10% CPU for a
+ * subtle tint (`html.is-linux .glow::after` hides the layer in `app.css`).
  */
 export function glow(node: HTMLElement) {
+  if (osTag() === "linux") return { destroy() {} };
   let raf = 0;
   /** The rect cached on enter. `getBoundingClientRect` forces a synchronous layout
    *  calculation, and calling it on every `mousemove` meant paying for it dozens of
