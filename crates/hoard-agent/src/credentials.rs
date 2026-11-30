@@ -626,9 +626,12 @@ fn write_session(s: &Session) -> Result<()> {
 /// the reset ran cleanly so the caller only retries the read when it is worth it.
 #[cfg(windows)]
 fn reset_acl_windows(path: &std::path::Path) -> bool {
+    use std::os::windows::process::CommandExt;
+    // `CREATE_NO_WINDOW`: from the app or the service a console would flash up.
     match std::process::Command::new("icacls")
         .arg(path)
         .arg("/reset")
+        .creation_flags(0x0800_0000)
         .output()
     {
         Ok(out) if out.status.success() => {

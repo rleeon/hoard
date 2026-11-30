@@ -662,10 +662,13 @@ pub async fn detect() -> Option<Installed> {
 /// windowless program on Windows and prints nothing there.
 pub async fn core_version(dir: &Path) -> Option<String> {
     let exe = dir.join(format!("hoard{}", std::env::consts::EXE_SUFFIX));
-    let run = tokio::process::Command::new(exe)
-        .arg("--version")
-        .stdin(std::process::Stdio::null())
-        .output();
+    let mut command = tokio::process::Command::new(exe);
+    command.arg("--version").stdin(std::process::Stdio::null());
+    // `CREATE_NO_WINDOW`: the service, Hoard Setup and the repair's detached
+    // `hoard install` have no console, so `hoard` would flash one up.
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let run = command.output();
     let out = tokio::time::timeout(std::time::Duration::from_secs(5), run)
         .await
         .ok()?

@@ -681,6 +681,7 @@ async fn app_running() -> bool {
     #[cfg(windows)]
     let out = tokio::process::Command::new("tasklist")
         .args(["/FI", "IMAGENAME eq hoard-desktop.exe", "/NH"])
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
         .output()
         .await;
     #[cfg(not(windows))]
@@ -950,8 +951,10 @@ fn spawn_through_wmi(exe: &Path, args: &[&str]) -> Result<()> {
            -Arguments @{{ CommandLine = '{}' }}; exit $r.ReturnValue",
         line.replace('\'', "''")
     );
+    use std::os::windows::process::CommandExt;
     let status = std::process::Command::new("powershell")
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

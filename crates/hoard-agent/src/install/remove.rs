@@ -36,8 +36,10 @@ pub async fn stop_running() {
 
     #[cfg(windows)]
     for name in names {
+        // `CREATE_NO_WINDOW`: Hoard Setup has no console, and three would flash up.
         let _ = tokio::process::Command::new("taskkill")
             .args(["/F", "/IM", &format!("{name}.exe")])
+            .creation_flags(0x0800_0000)
             .output()
             .await;
     }

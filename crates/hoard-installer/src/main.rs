@@ -503,8 +503,10 @@ fn open_url(url: &str) {
     let (program, args) = ("xdg-open", vec![url]);
     #[cfg(target_os = "macos")]
     let (program, args) = ("open", vec![url]);
+    // Not `cmd /C start`: a console flashed up behind Setup, and cmd splits the
+    // URL at every `&`. rundll32 has no console and passes it on verbatim.
     #[cfg(target_os = "windows")]
-    let (program, args) = ("cmd", vec!["/C", "start", "", url]);
+    let (program, args) = ("rundll32.exe", vec!["url.dll,FileProtocolHandler", url]);
 
     let _ = std::process::Command::new(program)
         .args(args)

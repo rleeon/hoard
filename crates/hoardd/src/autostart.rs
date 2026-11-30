@@ -481,8 +481,14 @@ pub async fn wait_until_serving() -> Result<()> {
     allow(dead_code)
 )]
 async fn run_quiet(program: &str, args: &[&str]) -> Result<bool> {
-    let out = tokio::process::Command::new(program)
-        .args(args)
+    let mut command = tokio::process::Command::new(program);
+    command.args(args);
+    // Neither the app nor the service has a console, so Windows gives `schtasks`
+    // a window of its own: the Settings page asks for the login task every time it
+    // opens, and a console flashed on screen each time (Nov 2026).
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    let out = command
         .output()
         .await
         .with_context(|| format!("running `{program}`"))?;
