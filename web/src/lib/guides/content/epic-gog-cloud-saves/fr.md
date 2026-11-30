@@ -1,8 +1,8 @@
 ---
-title: "Sauvegardes cloud d'Epic et GOG : ce qu'elles couvrent et comment synchroniser le reste"
+title: "Sauvegardes cloud Epic & GOG : limites et synchro auto"
 description: "Le cloud d'Epic et GOG ne marche que pour certains jeux, dans leur launcher, sans historique. Ce qu'il couvre et comment synchroniser le reste."
 order: 19.5
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Epic et GOG ont tous les deux des sauvegardes cloud, avec les mêmes limites que Steam : le développeur doit les prendre en charge jeu par jeu, elles ne fonctionnent qu'à travers le launcher de la boutique, et elles gardent la dernière copie plutôt qu'un historique. Voici ce que couvre chacun, où sont les trous, et comment garder tous vos jeux synchronisés entre vos PC et un Steam Deck, peu importe où vous les avez achetés.

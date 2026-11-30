@@ -1,8 +1,8 @@
 ---
-title: "エミュレーターのセーブをバックアップ・同期する方法（RetroArch、Dolphin、PCSX2）"
+title: "エミュレーターのセーブをバックアップ・同期（RetroArch・Dolphin・PCSX2）"
 description: "RetroArch、Dolphin、PCSX2、DuckStationなどのエミュレーターのセーブをPCとSteam Deck間でバックアップ・同期。履歴付き、保存場所の一覧も。"
 order: 6
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 エミュレーターのセーブは失われやすいものです。セーブファイルとセーブステートはあちこちのフォルダーに散らばり、再インストールや新しい PC で何年分もの進行が消えることがあります。Hoard はそれらを自動でバックアップし、Steam Deck を含むすべてのマシン間で同期し続けます。
@@ -64,13 +64,15 @@ DuckStation はメモリーカードを `memcards/` に置き、既定ではゲ�
 - Linux: `~/.local/share/duckstation/memcards`
 - Steam Deck: `~/.var/app/org.duckstation.DuckStation/` の `data/` または `config/` 内
 
+ゲーム別カードと共有カードの違いを含む詳しい手順：[DuckStation クラウドセーブ](/guides/duckstation-cloud-saves)。
+
 ### RetroArch のセーブ同期
 
 RetroArch は `saves/`（ゲーム内セーブ）と `states/`（セーブステート）を分けています。Hoard はセーブフォルダーを追跡します。ステートも使うなら `states/` を別のエントリーとして追加してください。
 
 - Windows: `%APPDATA%\RetroArch`、ポータブル版なら `retroarch.exe` の隣
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`、EmuDeck で導入した場合は `~/Emulation/saves/retroarch`
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`、EmuDeck で導入した場合は `~/Emulation/saves/retroarch` EmuDeck と Hoard の Decky プラグインの詳しい手順は[EmuDeck クラウドセーブ](/guides/emudeck-cloud-saves)をご覧ください。
 
 RetroArch には、自分で用意した WebDAV サーバーとやり取りする Cloud Sync も組み込まれています。RetroArch だけを使い、すでに WebDAV があるなら妥当な選択です。Hoard は WebDAV が不要で、巻き戻せるバージョン履歴を保持し、単体エミュレーターもカバーします。
 

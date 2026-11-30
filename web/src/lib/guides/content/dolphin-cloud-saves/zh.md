@@ -1,8 +1,8 @@
 ---
-title: "Dolphin 云存档：在 PC 和 Steam Deck 之间同步 GameCube 和 Wii 存档"
+title: "Dolphin 云存档：在 PC 和 Steam Deck 同步 GC 与 Wii"
 description: "Dolphin 没有云存档。在 PC 和 Steam Deck 之间自动同步 GameCube 和 Wii 存档，并保留版本历史：存档路径、记忆卡类型和常见陷阱。"
 order: 17
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 Dolphin 不会在机器之间同步存档：你的 GameCube 记忆卡和模拟的 Wii 都在一台 PC 的文件夹里。Hoard 会自动同步它们。你关闭 Dolphin 时，它会备份 GameCube 和 Wii 的存档，把它们带到你的其他 PC 和 Steam Deck 上，并保留每个版本，让你随时都能回退。

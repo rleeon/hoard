@@ -1,8 +1,8 @@
 ---
-title: "Alternativa a Steam Cloud: sincroniza y copia las partidas que Steam no guarda"
+title: "Alternativa a Steam Cloud: sincroniza todos tus juegos"
 description: "Steam Cloud se salta muchos juegos y no guarda historial. Sincroniza y copia todos, de cualquier launcher, entre PC y Steam Deck, con versiones para volver."
 order: 7
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Steam Cloud hace muy bien el trabajo concreto que hace, y la mayoría de la gente descubre sus límites justo el día que pierde algo. Esta guía explica dónde están esos límites y qué hacer con los juegos que se quedan fuera.
@@ -51,6 +51,10 @@ Si lo que te atrae es no depender de ninguna plataforma, Hoard se puede usar ent
 
 El mismo programa, la misma detección. Lo que cambia es de quién es el almacenamiento, y un ajuste por defecto: un servidor autoalojado va podando las versiones antiguas con el tiempo, salvo que lo desactives.
 
+## Ten en cuenta que estas herramientas cambian rápido
+
+Las herramientas de sincronización de partidas evolucionan rápido, así que las funciones, emuladores compatibles o límites de esta página pueden quedar desactualizados entre versiones. Consulta las [últimas versiones de Hoard](https://github.com/rleeon/hoard/releases) para ver qué ha cambiado. La forma más fiable de comprobar si Hoard encaja con tu equipo es [probarlo tú mismo](/download): la app, la CLI y el servidor son gratis y de código abierto (AGPL-3.0), Hoard One Free no pide tarjeta y el self-hosting no tiene cuotas.
+
 <!-- faq -->
 
 ## Preguntas frecuentes
@@ -77,4 +81,4 @@ No. Hoard captura una versión cuando el juego ha terminado de escribir y la car
 
 ### ¿Puedo mantener mis partidas fuera de las dos nubes?
 
-Sí. Autoaloja el servidor y tus partidas no salen nunca de hardware tuyo, sin cuenta y sin telemetría hacia ningún sitio.
+Sí. Autoaloja el servidor y tus partidas no salen nunca de hardware tuyo, sin cuenta con nosotros y sin telemetría hacia ningún sitio.

@@ -1,18 +1,18 @@
 ---
 title: "Onde ficam os saves de Elden Ring (PC e Steam Deck)"
-description: "Onde o Elden Ring guarda o ER0000.sl2 no PC e na Steam Deck, o que contém, Seamless Co-op e Nightreign, e como fazer backup de todas as personagens."
+description: "Onde o Elden Ring guarda o ER0000.sl2 no PC e no Steam Deck, o que contém, Seamless Co-op e Nightreign, e como fazer backup de todas as personagens."
 order: 26
-updated: 2026-10-18
+updated: 2026-11-30
 ---
 
-No PC, o Elden Ring guarda os saves em `%APPDATA%\EldenRing\<o teu ID do Steam>`, num único ficheiro, `ER0000.sl2`, que contém todas as personagens que criaste, até dez. Abaixo tens o caminho na Steam Deck, o que mais há na pasta, onde o Seamless Co-op e o Nightreign guardam os saves, e como manter tudo com backup e sincronizado entre o PC e a Steam Deck.
+No PC, o Elden Ring guarda os saves em `%APPDATA%\EldenRing\<o teu ID do Steam>`, num único arquivo, `ER0000.sl2`, que contém todas as personagens que criaste, até dez. Abaixo tens o caminho no Steam Deck, o que mais há na pasta, onde o Seamless Co-op e o Nightreign guardam os saves, e como manter tudo com backup e sincronizado entre o PC e o Steam Deck.
 
 ## Onde o Elden Ring guarda os saves
 
 - **Windows (Steam):** `%APPDATA%\EldenRing\<o teu ID do Steam>\ER0000.sl2`
 - **Steam Deck e Linux** (Proton): `~/.local/share/Steam/steamapps/compatdata/1245620/pfx/drive_c/users/steamuser/AppData/Roaming/EldenRing/<o teu ID do Steam>/`
 
-`%APPDATA%` é `C:\Users\<o teu utilizador>\AppData\Roaming`: cola `%APPDATA%\EldenRing` na barra de endereço do Explorador de Ficheiros para ires diretamente. A pasta do ID do Steam é um número longo ligado à tua conta Steam. Na Steam Deck o jogo corre com o Proton, por isso o save está dentro do prefixo do Proton que o Steam mantém para ele; `1245620` é o ID do jogo no Steam.
+`%APPDATA%` é `C:\Users\<o teu utilizador>\AppData\Roaming`: cola `%APPDATA%\EldenRing` na barra de endereço do Explorador de Arquivos para ires diretamente. A pasta do ID do Steam é um número longo ligado à tua conta Steam. No Steam Deck o jogo corre com o Proton, por isso o save está dentro do prefixo do Proton que o Steam mantém para ele; `1245620` é o ID do jogo no Steam.
 
 ## O que há na pasta de saves
 
@@ -22,20 +22,20 @@ No PC, o Elden Ring guarda os saves em `%APPDATA%\EldenRing\<o teu ID do Steam>`
 
 As definições gráficas não estão nesta pasta: ficam um nível acima, em `%APPDATA%\EldenRing\GraphicsConfig.xml`.
 
-Da forma como o ficheiro funciona resultam duas coisas:
+Da forma como o arquivo funciona resultam duas coisas:
 
 - **As personagens não se copiam nem se restauram uma a uma.** Restaurar um `ER0000.sl2` antigo leva todas as personagens de volta a esse momento, não só a que querias corrigir.
-- **O save está ligado à tua conta Steam.** O teu ID do Steam está escrito dentro do ficheiro, e o jogo não carrega um save criado noutra conta. Passar o teu próprio save entre os teus PCs e uma Steam Deck funciona sem problemas.
+- **O save está ligado à tua conta Steam.** O teu ID do Steam está escrito dentro do arquivo, e o jogo não carrega um save criado noutra conta. Passar o teu próprio save entre os teus PCs e um Steam Deck funciona sem problemas.
 
 ## Seamless Co-op e Nightreign
 
 ### Seamless Co-op
 
-O mod Seamless Co-op não mexe no `ER0000.sl2`: guarda o seu próprio save, `ER0000.co2`, na mesma pasta, por isso as tuas personagens com e sem mod são ficheiros diferentes. A comunidade do mod desaconselha copiar um `.co2` por cima do save normal para jogar online.
+O mod Seamless Co-op não mexe no `ER0000.sl2`: guarda o seu próprio save, `ER0000.co2`, na mesma pasta, por isso as tuas personagens com e sem mod são arquivos diferentes. A comunidade do mod desaconselha copiar um `.co2` por cima do save normal para jogar online.
 
 ### Elden Ring Nightreign
 
-O Nightreign é outro jogo, com a sua própria pasta: `%APPDATA%\Nightreign\<o teu ID do Steam>\NR0000.sl2` no Windows, e o mesmo caminho dentro do seu próprio prefixo do Proton na Steam Deck (`compatdata/2622380`). Nunca toca nas tuas personagens de Elden Ring.
+O Nightreign é outro jogo, com a sua própria pasta: `%APPDATA%\Nightreign\<o teu ID do Steam>\NR0000.sl2` no Windows, e o mesmo caminho dentro do seu próprio prefixo do Proton no Steam Deck (`compatdata/2622380`). Nunca toca nas tuas personagens de Elden Ring.
 
 ## O Elden Ring tem saves na nuvem?
 
@@ -49,10 +49,10 @@ Sim, através do Steam Cloud, que mantém o `ER0000.sl2` em dia entre as máquin
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) é gratuito e de código aberto. Faz backup dos teus saves de Elden Ring sempre que o jogo grava um e outra vez quando sais, guarda um histórico para onde podes voltar e sincroniza a pasta entre os teus PCs e uma Steam Deck. Só viajam os ficheiros que mudaram, comprimidos, e cada ficheiro é verificado com o seu hash SHA-256 quando regressa.
+O [Hoard](/download) é gratuito e de código aberto. Faz backup dos teus saves de Elden Ring sempre que o jogo grava um e outra vez quando sais, guarda um histórico para onde podes voltar e sincroniza a pasta entre os teus PCs e um Steam Deck. Só viajam os arquivos que mudaram, comprimidos, e cada arquivo é verificado com o seu hash SHA-256 quando regressa.
 
 1. Instala o Hoard e inicia sessão no Hoard One, recomendado para todos, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
-2. Abre a **Biblioteca**. O Elden Ring é detetado a partir da tua biblioteca Steam e da base de dados comunitária de saves.
+2. Abre a **Biblioteca**. O Elden Ring é detectado a partir da tua biblioteca Steam e do banco de dados comunitário de saves.
 3. Joga. Ao sair, a primeira versão aparece no histórico.
 
 O Hoard leva a pasta do ID do Steam inteira, por isso um save do Seamless Co-op também vai em cada versão. Cada versão são todas as tuas personagens nesse momento: para voltar atrás, [restaura uma versão anterior](/guides/restore-a-game-save), e as versões mais recentes ficam no histórico se mudares de ideias.
@@ -62,9 +62,9 @@ O Hoard leva a pasta do ID do Steam inteira, por isso um save do Seamless Co-op 
 O Hoard é gratuito das duas maneiras, e a aplicação é a mesma em ambas:
 
 - **Hoard One**, recomendado para todos. Nada para configurar nem para manter a correr: um servidor gerido na UE, gratuito com 2 GB e três dispositivos, sem cartão. O [Pro](/pricing) só acrescenta espaço, 100 GB e dispositivos ilimitados, para quando os teus saves já não couberem.
-- **O teu próprio servidor.** Corres o `hoard-server` num PC, num NAS ou num Raspberry Pi e todas as tuas máquinas sincronizam através dele. Sem conta connosco, sem telemetria para nós e sem quota nossa: nada passa pelos nossos servidores, porque não há nada nosso no caminho. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
+- **O teu próprio servidor.** Corres o `hoard-server` num PC, num NAS ou num Raspberry Pi e todas as tuas máquinas sincronizam através dele. Sem conta conosco, sem telemetria para nós e sem quota nossa: nada passa pelos nossos servidores, porque não há nada nosso no caminho. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
 
-O mesmo programa, a mesma deteção, o mesmo histórico. O Hoard One guarda todas as versões para sempre; no teu próprio servidor decides tu quanto histórico guardar.
+O mesmo programa, a mesma detecção, o mesmo histórico. O Hoard One guarda todas as versões para sempre; no teu próprio servidor decides tu quanto histórico guardar.
 
 <!-- faq -->
 
@@ -72,7 +72,7 @@ O mesmo programa, a mesma deteção, o mesmo histórico. O Hoard One guarda toda
 
 ### Posso usar o meu save de Elden Ring noutra conta Steam?
 
-Tal como está, não. O teu ID do Steam está escrito dentro do `ER0000.sl2`, e o jogo não carrega um save criado noutra conta. O teu próprio save, na tua própria conta, passa sem problemas entre os teus PCs e uma Steam Deck.
+Tal como está, não. O teu ID do Steam está escrito dentro do `ER0000.sl2`, e o jogo não carrega um save criado noutra conta. O teu próprio save, na tua própria conta, passa sem problemas entre os teus PCs e um Steam Deck.
 
 ### Restaurar um save antigo faz recuar todas as minhas personagens?
 
@@ -88,4 +88,4 @@ Sim. A aplicação, a linha de comandos e o servidor são gratuitos e de código
 
 ### O self-hosting envia alguma coisa ao Hoard?
 
-Não. No teu próprio servidor não há conta connosco nem telemetria para nós: os teus saves, os teus utilizadores e os teus logs ficam na tua máquina e nunca tocam nos nossos.
+Não. No teu próprio servidor não há conta conosco nem telemetria para nós: os teus saves, os teus usuários e os teus logs ficam na tua máquina e nunca tocam nos nossos.

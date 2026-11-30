@@ -1,73 +1,71 @@
 ---
-title: "Emplacement des sauvegardes de GTA 6 : PS5, Xbox et PC (ce qu'on sait)"
-description: "GTA 6 sort sur PS5 et Xbox le 19 novembre 2026, encore sans version PC. Où sont les sauvegardes sur console, comment les protéger et à quoi s'attendre sur PC."
+title: "Sauvegardes GTA 6 : emplacement & backup PC, PS5, Xbox"
+description: "Où sont les sauvegardes de GTA 6 sur PS5 et Xbox, chemins PC probables et comment sauvegarder et synchroniser tout dossier PC personnalisé avec Hoard."
 order: 25
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-GTA 6 sort le **19 novembre 2026, uniquement sur PS5 et Xbox Series X|S**. Il n'y a pas encore de version PC : Rockstar n'a annoncé aucune date, et la seule fenêtre qui circule vient d'un rapport d'octobre 2026, non confirmé, qui parle de début 2027. D'ici là, les sauvegardes de GTA 6 vivent sur la console et dans son cloud, pas dans un dossier que vous pouvez ouvrir. Voici comment ces sauvegardes sont conservées, comment les protéger et où les sauvegardes PC iront très probablement, à en juger par les dernières sorties PC de Rockstar. Dès que la version PC sortira, cette page donnera le vrai chemin.
+GTA 6 est pour l'instant **uniquement sur consoles (PS5 et Xbox Series X|S)**, sans date officielle de sortie PC annoncée par Rockstar. Sur console, les sauvegardes restent dans le système fermé de la machine et son cloud, pas dans un dossier accessible. Voici où se trouvent les sauvegardes console, où une version PC officielle devrait enregistrer d'après les derniers titres Rockstar, et comment sauvegarder et synchroniser automatiquement **n'importe quel dossier de sauvegarde PC autonome, non listé ou personnalisé** avec [Hoard](/download) pour éviter qu'un crash ne détruise votre progression.
 
-## Où GTA 6 range ses sauvegardes sur console
+## Où GTA 6 stocke ses sauvegardes sur console
 
-- **PS5 :** sur la console. Avec PlayStation Plus, la PS5 envoie aussi les sauvegardes dans son stockage en ligne automatiquement. Sans abonnement, la seule copie est celle de la console.
-- **Xbox Series X|S :** sur la console, synchronisées avec le cloud Xbox de votre compte Microsoft. C'est automatique et sans abonnement.
+- **PS5 :** sur le stockage interne de la console. Avec PlayStation Plus, la PS5 envoie aussi automatiquement les sauvegardes dans le cloud PlayStation. Sans abonnement, la seule copie reste sur la console.
+- **Xbox Series X|S :** sur la console, avec synchronisation automatique et gratuite vers le cloud Xbox lié à votre compte Microsoft.
 
-Aucune des deux n'est un dossier que vous pouvez parcourir depuis un ordinateur. La PS5 peut sauvegarder toute la console, sauvegardes de jeu comprises, sur une clé USB, mais cette copie ne se restaure que sur une PS5.
+Aucun de ces emplacements n'est consultable comme un dossier depuis un PC. La PS5 peut sauvegarder l'ensemble de la console sur clé USB, mais cette sauvegarde ne se restaure que sur une PS5.
 
-## Puis-je sauvegarder les parties de GTA 6 avec Hoard ?
+## Où seront probablement les sauvegardes PC de GTA 6
 
-Pas sur console. Hoard travaille avec des sauvegardes qui sont des fichiers sur un ordinateur : Windows, macOS, Linux et le Steam Deck. Les sauvegardes de console ne quittent jamais le système de la console, donc aucune application PC n'y a accès.
+Les sorties PC récentes de Rockstar utilisent toutes la même arborescence dans `Documents\Rockstar Games` :
 
-Une fois la version PC sortie, les sauvegardes de GTA 6 seront des fichiers comme pour n'importe quel autre jeu PC, et Hoard pourra les sauvegarder et les garder synchronisées entre vos PC.
+- **GTA V Legacy :** `%USERPROFILE%\Documents\Rockstar Games\GTA V\Profiles\<ID profil>`
+- **GTA V Enhanced :** `%USERPROFILE%\Documents\Rockstar Games\GTAV Enhanced\Profiles\<ID profil>`
+- **Red Dead Redemption 2 :** `%USERPROFILE%\Documents\Rockstar Games\Red Dead Redemption 2\Profiles\<ID profil>`
 
-## Où les sauvegardes PC seront probablement
+Chaque compte a son propre sous-dossier `Profiles\<ID profil>`. Par précédent, une version PC officielle devrait utiliser `Documents\Rockstar Games\<nom du jeu>\Profiles\<ID profil>`, mais **ce chemin n'est pas encore confirmé officiellement** et cette page sera mise à jour dès la sortie PC.
 
-Les dernières sorties PC de Rockstar sauvegardent toutes au même endroit, un dossier par jeu dans `Documents\Rockstar Games` :
+Attention à OneDrive : si Windows redirige `Documents` vers OneDrive, `Rockstar Games` se retrouve dans `%USERPROFILE%\OneDrive\Documents\Rockstar Games`, ce qui peut provoquer des conflits en pleine partie. Voir [OneDrive et les sauvegardes de jeux](/guides/onedrive-game-saves).
 
-- **GTA V Legacy :** `%USERPROFILE%\Documents\Rockstar Games\GTA V\Profiles\<ID de profil>`
-- **GTA V Enhanced :** `%USERPROFILE%\Documents\Rockstar Games\GTAV Enhanced\Profiles\<ID de profil>`
-- **Red Dead Redemption 2 :** `%USERPROFILE%\Documents\Rockstar Games\Red Dead Redemption 2\Profiles\<ID de profil>`
+## Sauvegarder et synchroniser GTA 6 sur PC (tout dossier ou installation autonome)
 
-Le dernier dossier porte le nom de votre compte Rockstar, donc chaque compte a le sien. Si GTA 6 suit le même schéma, ses sauvegardes finiront dans `Documents\Rockstar Games\<nom du jeu>\Profiles\<ID de profil>`. **C'est une supposition fondée sur les précédents, pas un chemin confirmé.**
+Hoard ne dépend ni de Steam Cloud, ni du Rockstar Games Launcher, ni du fait qu'un jeu soit déjà dans la base communautaire. Il travaille directement sur **des dossiers locaux sur disque** et peut donc protéger et synchroniser immédiatement toute installation PC autonome, hors Steam ou personnalisée.
 
-Si votre PC redirige `Documents` vers OneDrive, tout le dossier `Rockstar Games` part avec, dans `%USERPROFILE%\OneDrive\Documents\Rockstar Games`. OneDrive synchronise alors les sauvegardes de lui-même pendant que vous jouez, ce qui pose ses propres problèmes : voir [sauvegardes de jeux et OneDrive](/guides/onedrive-game-saves).
+Pour sauvegarder un dossier PC non listé ou personnalisé :
 
-## Le cloud de Rockstar sur PC
+1. **Trouver le dossier actif.** Vérifiez `Documents\Rockstar Games`, `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games` ou le dossier d'installation du jeu. Le plus sûr : sauvegardez en jeu, quittez, puis cherchez `datemodified:today` dans l'Explorateur Windows sous `C:\Users\<nom>` (ou `find ~ -type f -mmin -5 -not -path '*/.cache/*'` sous Linux/Steam Deck). Voir [où sont stockées les sauvegardes PC](/guides/where-are-pc-game-saves-stored).
+2. **Ajouter le dossier à la main dans Hoard.** [Téléchargez Hoard](/download) (Windows, Linux, macOS ou Steam Deck), connectez-vous à Hoard One Free (2 Go, 3 appareils, sans carte) ou à [votre propre serveur](/guides/self-host-hoard), ouvrez la **Bibliothèque** et ajoutez ce dossier une fois comme jeu personnalisé.
+3. **Profiter d'un historique automatique.** À chaque sauvegarde du jeu et à la fermeture, Hoard crée un instantané dédupliqué et vérifié par SHA-256. Si un crash corrompt votre fichier, revenez à la version précédente en un clic ou synchronisez le dossier sur un autre PC ou un Steam Deck.
 
-Sur PC, GTA V et Red Dead Redemption 2 synchronisent leurs sauvegardes via le Rockstar Games Launcher, pas via Steam Cloud, même si vous les avez achetés sur Steam. Les sauvegardes dans le cloud s'activent jeu par jeu dans les paramètres du launcher. Comme Steam Cloud, il garde les sauvegardes actuelles identiques d'une machine à l'autre ; il ne vous donne pas de versions antérieures où revenir.
+Pour les autres installations hors boutique, voir [synchroniser les sauvegardes des jeux hors Steam](/guides/non-steam-game-saves).
 
-Rockstar n'a pas dit comment GTA 6 gérera les sauvegardes sur PC. Utiliser le même cloud du launcher serait logique, mais tant qu'il n'y a pas d'annonce, c'est une hypothèse.
+## Le cloud Rockstar sur PC
 
-## Préparez la version PC avec Hoard
+Sur GTA V et Red Dead Redemption 2 sur PC, le cloud passe par le Rockstar Games Launcher et non Steam Cloud, même pour les copies Steam. Il ne conserve que le dernier état, sans historique : une sauvegarde corrompue écrase la bonne. Hoard en complément ajoute l'historique complet.
 
-[Hoard](/download) sauvegarde un dossier de sauvegardes chaque fois que le jeu enregistre, et une fois de plus quand vous quittez, puis garde toutes les versions : une sauvegarde corrompue ou une mission que vous préférez refaire n'est qu'à une restauration. Il garde aussi le dossier synchronisé entre vos PC et un Steam Deck, et il fonctionne déjà avec GTA V et Red Dead Redemption 2.
+## Hoard peut-il sauvegarder les parties console ?
 
-Quand GTA 6 arrivera sur PC :
-
-1. Installez Hoard et connectez-vous, ou pointez-le vers [votre propre serveur](/guides/self-host-hoard).
-2. Ouvrez la **Bibliothèque**. Un jeu tout juste sorti peut mettre un moment à entrer dans la base de données communautaire des sauvegardes : si GTA 6 n'y figure pas encore, ajoutez à la main son dossier dans `Documents\Rockstar Games`.
-3. Jouez. En quittant, la première version apparaît dans l'historique.
+Non sur PS5 ou Xbox. Hoard ne gère que les fichiers locaux sur Windows, macOS, Linux et Steam Deck.
 
 <!-- faq -->
 
 ## Questions fréquentes
 
-### GTA 6 sort-il sur PC ?
+### GTA 6 est-il sorti sur PC ?
 
-Pas au lancement. Le 19 novembre 2026, il sort sur PS5 et Xbox Series X|S. Rockstar n'a annoncé aucune date PC ; un rapport d'octobre 2026 évoque début 2027, sans confirmation.
+Pas officiellement. GTA 6 est sorti d'abord sur PS5 et Xbox Series X|S, et Rockstar n'a pas encore annoncé de date officielle sur PC.
 
-### Où sont les sauvegardes de GTA 6 sur PS5 ?
+### Où sont les sauvegardes de GTA 6 sur PS5 et Xbox ?
 
-Sur la console, et dans le stockage en ligne de PlayStation Plus si vous êtes abonné et que l'envoi automatique est activé. Ce ne sont pas des fichiers que vous pouvez ouvrir sur un ordinateur.
+Sur PS5, dans la console et dans le cloud PlayStation Plus si l'envoi automatique est actif. Sur Xbox Series X|S, sur la console et synchronisées gratuitement dans le cloud Xbox.
 
-### Puis-je transférer ma sauvegarde de GTA 6 de la console au PC ?
+### Hoard peut-il sauvegarder GTA 6 sur PC si le jeu n'est pas dans la base ou sans launcher ?
 
-Rockstar ne l'a pas dit. Pour GTA V, il a permis de transférer les sauvegardes du mode histoire vers les nouvelles consoles via son propre cloud, mais rien de semblable n'a été annoncé pour GTA 6.
+Oui. Hoard suit n'importe quel dossier local sur disque, sans lien requis avec Steam ou le Rockstar Launcher. Ajoutez le dossier une fois comme jeu personnalisé pour obtenir des instantanés automatiques à chaque sauvegarde, un retour arrière en un clic après un crash et la synchro entre PC et Steam Deck.
 
-### Le dossier de sauvegardes contient-il la progression en ligne ?
+### Que faire si le jeu écrase une seule sauvegarde auto ou plante ?
 
-Pas dans les jeux actuels de Rockstar : la progression de GTA Online et de Red Dead Online est stockée sur les serveurs de Rockstar, pas dans le dossier de sauvegardes. Il n'y a rien sur le disque à sauvegarder pour elle.
+Hoard enregistre chaque écriture comme une version distincte et dédupliquée dans l'historique, même si le jeu n'utilise qu'un seul emplacement de sauvegarde automatique. Vous pouvez restaurer n'importe quelle version antérieure après un plantage.
 
-### Hoard prendra-t-il en charge GTA 6 ?
+### Le dossier de sauvegarde contient-il la progression en ligne ?
 
-Sur PC, oui, tant qu'il sauvegarde dans un dossier comme les autres jeux PC de Rockstar. Les sauvegardes de console sont hors de portée de Hoard comme de toute autre application PC.
+Sur les jeux Rockstar sur PC (GTA Online et Red Dead Online), la progression en ligne est stockée sur les serveurs de Rockstar, pas en local : les sauvegardes locales ne couvrent que le mode Histoire.

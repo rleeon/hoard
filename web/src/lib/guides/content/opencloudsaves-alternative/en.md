@@ -1,9 +1,10 @@
 ---
-title: "OpenCloudSaves alternative: it's archived, so here's what to use instead"
+title: "OpenCloudSaves alternative: maintained open-source sync"
 description: "OpenCloudSaves was archived in January 2025. Hoard is a maintained, open-source replacement that syncs saves automatically and keeps every version."
 order: 28
-updated: 2026-11-05
+updated: 2026-11-30
 related: game-save-sync-comparison, ludusavi-alternative, onedrive-game-saves, syncthing-game-saves, self-host-hoard
+published: 2026-11-05
 ---
 
 OpenCloudSaves was archived on 20 January 2025. The code and the last release are still there, but the project takes no more changes, so nothing will fix it for new games, new launchers or system updates. If it was syncing your saves through a cloud drive, [Hoard](/download) is a free, open-source replacement that's actively maintained, finds your saves on its own and syncs them every time the game writes one.
@@ -26,7 +27,7 @@ OpenCloudSaves was archived on 20 January 2025. The code and the last release ar
 | | OpenCloudSaves | Hoard |
 |---|---|---|
 | Maintained | Archived since January 2025 | Yes, open source (AGPL-3.0) |
-| Finding saves | Save definitions, plus folders you add | Automatic: community save database, Steam, Epic, GOG, Proton and Wine prefixes, 19 emulators |
+| Finding saves | Save definitions, plus folders you add | Automatic: community save database, Steam, Epic, GOG, Proton and Wine prefixes, 21 emulators |
 | When it syncs | When a sync runs, after a dry run | Every time the game saves, and again when you quit |
 | Where saves live | Your cloud drive | Hoard One, or your own server on local disk or any S3-compatible storage |
 | History | Whatever the drive keeps | Every version, deduplicated |
@@ -51,6 +52,10 @@ Hoard is free either way, and the app is the same on both:
 - **Your own server.** Run `hoard-server` on a PC, a NAS or a Raspberry Pi and every machine syncs through it. There's no account with us, no telemetry to us and no quota from us: nothing passes through our servers, because there's nothing of ours in the path. See [how to self-host Hoard](/guides/self-host-hoard).
 
 Same program, same detection, same history. Hoard One keeps every version for good; on your own server you decide how much history to keep.
+
+## Keep in mind: tools change fast
+
+Save-sync tools evolve quickly, and features, supported emulators or limits on this page can go out of date between releases. Check the [latest Hoard releases](https://github.com/rleeon/hoard/releases) for what changed recently. The fastest way to judge whether Hoard fits your setup is to [try it yourself](/download): the app, CLI and server are free and open source (AGPL-3.0), Hoard One Free takes no card, and self-hosting has no quotas.
 
 <!-- faq -->
 

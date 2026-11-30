@@ -1,8 +1,8 @@
 ---
-title: "Ludusavi 替代方案：游戏存档的自动云同步"
+title: "Ludusavi 替代方案：游戏存档自动云同步"
 description: "Ludusavi 擅长本地备份。Hoard 基于同一份存档位置数据库，增加了 PC 与 Steam Deck 之间的自动同步和版本历史。"
 order: 5
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 如果你在寻找备份和同步游戏存档的方法，那你很可能已经找到了 **Ludusavi**——它非常出色。本指南是一份诚实的对比，帮助你选对工具，并说明当你需要跨机器自动云同步时，Hoard 的定位在哪里。
@@ -45,7 +45,7 @@ Hoard 把它变成**托管式云同步**：
 
 - **你只在一台 PC 上玩。** 云同步解决的是你没有的问题。本地备份就够了，而 Ludusavi 的本地备份做得很好。
 - **你已经有一个用着放心的 Rclone 远端。** 如果存储已经配好并正常运行，Hoard 的主要优势正是你已经付出过的那一步。
-- **你想在 Steam Deck 的游戏模式里用。** Ludusavi 有 Decky 插件，不必离开主机界面就能触发备份。
+- **你只想在游戏模式里手动点按备份。** 两款工具在 Steam Deck 上都有 Decky Loader 插件：Ludusavi 用于手动触发本地备份，而 [Hoard 的 Decky 插件](/download#decky)在自动后台同步之外，还提供同步通知和手动上传按钮。
 - **你需要宽松的许可证。** Ludusavi 是 MIT，Hoard 是 AGPL-3.0。如果你打算在其之上做东西且不公开成果，这个差别很关键。
 - **你不想有东西常驻运行。** 自托管 Hoard 意味着要让一个小服务器一直开着，哪怕就在同一台 PC 上。Ludusavi 是你需要时才打开的应用。
 
@@ -58,7 +58,7 @@ Hoard 把它变成**托管式云同步**：
 - **查找存档：**Ludusavi 读取基于 PCGamingWiki 的社区清单，约 2 万款游戏。GameSave Manager 自带数据库。
 - **把存档送上云端：**Ludusavi 通过 Rclone 把备份复制到远程存储。GameSave Manager 的“Sync & Link”会把存档文件夹移进 Dropbox 或 OneDrive 等云盘文件夹，并在原位置留下链接，于是云盘客户端同步的是正在使用的文件夹。
 
-最后这一点值得掂量。由通用云盘客户端同步正在使用的文件夹，正是会把一个写到一半的存档变成所有 PC 上都损坏的存档的那种配置，原因见 [Syncthing 指南](/guides/syncthing-game-saves)。Hoard 站在这条线的另一边：它等游戏关闭后才上传一个版本，并保留旧版本。
+最后这一点值得掂量。由通用云盘客户端同步正在使用的文件夹，正是会把一个写到一半的存档变成所有 PC 上都损坏的存档的那种配置，原因见 [Syncthing 指南](/guides/syncthing-game-saves)。Hoard 站在这条线的另一边：每次游戏写完存档、文件夹静止后它会上传一个版本（退出时再存一次），并保留旧版本。
 
 ## 从 Ludusavi 迁到 Hoard
 
@@ -92,6 +92,10 @@ Hoard 把它变成**托管式云同步**：
 - 如果你想让备份*和*跨 PC 同步都自动生效，拥有带版本的云端历史，同时保留自托管的选项，就选 **Hoard**。
 
 很多人先用 Ludusavi 做本地备份，等到在不止一台机器上玩同样的游戏时再转向 Hoard。如果这就是你，请见[如何在多台 PC 之间同步存档](/guides/sync-game-saves-across-pcs)，或直接[下载 Hoard](/download) 并登录。想看完整的横向对比，可以读[所有存档同步工具的比较](/guides/game-save-sync-comparison)。
+
+## 说明：这些工具迭代很快
+
+存档同步工具更新频繁，本页提到的功能、支持的模拟器或限额可能会随新版本变化而过时。你可以在 [Hoard 最新发布页](https://github.com/rleeon/hoard/releases)查看最新改动。判断 Hoard 是否适合你的设备，最直接的办法是[亲自免费试用](/download)：应用、命令行和服务端全部免费开源（AGPL-3.0），Hoard One 免费版无需信用卡，自托管没有任何配额限制。
 
 <!-- faq -->
 
@@ -127,7 +131,7 @@ Hoard One 提供 2 GB 存储和 3 台设备的免费额度，足够覆盖大多�
 
 ### Ludusavi 能在 Steam Deck 上用吗？
 
-能。有可以在桌面模式下安装的 Linux 版本，还有一个 Decky 插件可以在游戏模式下触发备份。它自己做不到的是让 Deck 和台式机保持同步：你得在一台上备份，再到另一台上恢复。Hoard 通过后台服务自动完成这一步，无需手动触发。
+能。有可以在桌面模式下安装的 Linux 版本，还有一个 Decky 插件可以在游戏模式下触发备份。它自己做不到的是让 Deck 和台式机保持同步：你得在一台上备份，再到另一台上恢复。Hoard 通过后台服务自动完成这一步，无需手动触发。 Hoard 同样提供自己的 [Decky Loader 插件](/download#decky)，可在游戏模式下显示同步通知并手动上传。
 
 ### Ludusavi 能备份到 Google Drive 或其他云盘吗？
 

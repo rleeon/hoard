@@ -4,6 +4,7 @@ description: "A save that won't load isn't always gone. Where to find a working 
 order: 12
 updated: 2026-11-05
 related: restore-a-game-save, back-up-game-saves, where-are-pc-game-saves-stored, onedrive-game-saves
+published: 2026-10-10
 ---
 
 A save that won't load is rarely beyond saving. Most of the time a working copy exists somewhere: a backup the game made itself, the copy in Steam Cloud, a previous version kept by Windows or OneDrive, or the save on another PC. The order you try things in matters, though, because the wrong move can overwrite the good copy with the broken one. Start here.

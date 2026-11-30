@@ -1,8 +1,8 @@
 ---
-title: "游戏存档同步工具对比：Hoard 与 Ludusavi、Syncthing、OpenSave 等"
+title: "游戏存档同步对比：Hoard、Ludusavi、Syncthing 等"
 description: "Hoard、Ludusavi、Syncthing、OpenSave、GameSave Manager、SaveState、EmuSync 等工具对比：各自的长处，附并排对比表。"
 order: 4
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Steam 云存档只覆盖你在 Steam 上买的游戏，而且还得开发者愿意打开这个开关。模拟器、GOG、Epic、itch.io、非 Steam 的游戏、任何装了 MOD 的东西，统统不在其中。如果你在不止一台机器上玩——比如一台台式机加一台 Steam Deck——最后就是手动复制文件夹，然后祈祷自己拿的是最新的那一份。
@@ -109,6 +109,8 @@ EmuSync 是一款 GPL-3.0 的同步工具，面向 PC 游戏和模拟器存档�
 
 在 Deck 本机上，有几款 Decky Loader 插件能在游戏模式里承担一部分工作。Decky Cloud Save 会在游戏关闭后通过 rclone 把文件夹同步到 OneDrive、Google Drive 或 Dropbox；作者已不再维护它，并推荐了两个后继：Decky Ludusavi（一个给游戏模式用的 Ludusavi 前端）和 SDH-GameSync（一个分支版本，会在每款游戏启动时拉取存档、退出时上传）。Steamback 会为使用 Steam 云的游戏在退出时拍下本地快照，并保留最近十个。
 
+Hoard 也提供自己的 [Decky Loader 插件](/download#decky)：即使不装插件，同步引擎也会在后台正常运行，安装后可在游戏模式中显示上传、恢复与失败通知，并提供手动上传按钮。
+
 **适合：** 主要在 Deck 上玩，想要不离开游戏模式就能操作的东西。
 
 **止步之处：** 它们都只能在 Deck 上用，跨设备的那部分要靠别的东西：rclone 加你的云盘、Ludusavi，或者 Steam 云本身。Steamback 的快照留在 Deck 上，而且只覆盖支持 Steam 云的游戏。
@@ -127,7 +129,7 @@ EmuSync 是一款 GPL-3.0 的同步工具，面向 PC 游戏和模拟器存档�
 - **上传和下载都校验 SHA-256。** 损坏会在覆盖好存档之前被发现，而且 Hoard 会为它替换的一切保留一份副本。
 - **免费、开源，也可以用你自己的服务器。** 应用、命令行和服务器都采用 AGPL-3.0。我们推荐给所有人的托管服务器 Hoard One，免费提供 2 GB 和三台设备，什么都不用搭。也可以在 PC、NAS 或树莓派上用 Docker 运行 `hoard-server`，存到本地磁盘或任何兼容 S3 的存储：没有我们这边的账号，没有发给我们的遥测，也没有我们设的配额。
 - **Windows、Linux、macOS 和 SteamOS**，四个平台用同一个桌面应用，另有命令行供服务器和无屏幕的机器使用。
-- **覆盖整个游戏库的检测：** Steam、Epic、GOG、Proton 和 Wine 前缀，借助社区存档数据库支持数千款游戏，还为 19 款模拟器准备了预设，从 PCSX2、Dolphin、RPCS3 到 Ryujinx、Cemu、DuckStation 和 RetroArch。
+- **覆盖整个游戏库的检测：** Steam、Epic、GOG、Proton 和 Wine 前缀，借助社区存档数据库支持数千款游戏，还为 21 款模拟器准备了预设，从 PCSX2、Dolphin、RPCS3 到 Ryujinx、Cemu、DuckStation 和 RetroArch。
 
 ## 决定 Steam Deck ↔ PC 同步成败的那个细节
 
@@ -187,6 +189,10 @@ EmuSync 是一款 GPL-3.0 的同步工具，面向 PC 游戏和模拟器存档�
 - [Hoard 与 GameSave Manager 及其他 Game Save Manager](/guides/game-save-manager-alternative)
 - [OpenCloudSaves 归档之后用什么替代](/guides/opencloudsaves-alternative)
 - [免费的 SaveSync 替代方案](/guides/savesync-alternative)
+
+## 说明：这些工具迭代很快
+
+存档同步工具更新频繁，本页提到的功能、支持的模拟器或限额可能会随新版本变化而过时。你可以在 [Hoard 最新发布页](https://github.com/rleeon/hoard/releases)查看最新改动。判断 Hoard 是否适合你的设备，最直接的办法是[亲自免费试用](/download)：应用、命令行和服务端全部免费开源（AGPL-3.0），Hoard One 免费版无需信用卡，自托管没有任何配额限制。
 
 <!-- faq -->
 

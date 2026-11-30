@@ -1,9 +1,10 @@
 ---
-title: "Game save sync compared: Hoard vs Ludusavi, Syncthing, OpenSave and the rest"
+title: "Game save sync compared: Hoard vs Ludusavi, Syncthing & more"
 description: "Hoard, Ludusavi, Syncthing, OpenSave, GameSave Manager, SaveState, EmuSync and more compared: what each one does best, and a side-by-side table."
 order: 4
-updated: 2026-11-05
+updated: 2026-11-30
 related: ludusavi-alternative, steam-cloud-alternative, syncthing-game-saves, game-save-manager-alternative, opencloudsaves-alternative, savesync-alternative
+published: 2026-08-11
 ---
 
 Steam Cloud only covers games you bought on Steam, and only when the developer bothered to switch it on. Emulators, GOG, Epic, itch.io, non-Steam games, anything modded: none of that is covered. If you play on more than one machine, a desktop and a Steam Deck say, you end up copying folders by hand and hoping you grabbed the newest one.
@@ -110,6 +111,8 @@ The newest name here, in free beta on Windows. Tachyon detects saves for 5,000+ 
 
 On the Deck itself, a few Decky Loader plugins cover part of the job from Game Mode. Decky Cloud Save syncs folders to OneDrive, Google Drive or Dropbox through rclone after a game closes; its author no longer maintains it and points to two successors, Decky Ludusavi (a Game Mode front end for Ludusavi) and SDH-GameSync (a fork that pulls saves when each game launches and pushes them when it closes). Steamback keeps the ten most recent local snapshots of games that use Steam Cloud, taken when you exit.
 
+Hoard also ships its own [Decky Loader plugin](/download#decky): the sync engine still runs in the background without it, and the plugin adds Game Mode notifications (uploads, restores, failures) plus a Manual Upload button.
+
 **Best if:** you play mostly on the Deck and want something you can drive without leaving Game Mode.
 
 **Where it stops:** they're Deck-only, and the cross-device part leans on something else: rclone and your cloud drive, Ludusavi, or Steam Cloud itself. Steamback's snapshots stay on the Deck and only cover Steam Cloud games.
@@ -128,7 +131,7 @@ Hoard backs up every save as soon as the game finishes writing it, and keeps it 
 - **SHA-256 on the way up and on the way down.** Corruption is caught before it can overwrite a good save, and Hoard keeps a copy of anything it replaces.
 - **Free and open source, with your own server if you want one.** The app, the CLI and the server are AGPL-3.0. Hoard One, the managed server we recommend for everyone, is free with 2 GB and three devices, and there's nothing to set up. Or run `hoard-server` with Docker on a PC, a NAS or a Raspberry Pi, on local disk or any S3-compatible storage: no account with us, no telemetry to us, no quota from us.
 - **Windows, Linux, macOS and SteamOS**, with the same desktop app on all four and a CLI for servers and headless boxes.
-- **Detection that covers the whole library:** Steam, Epic, GOG, Proton and Wine prefixes, thousands of games through the community save database, and presets for 19 emulators, from PCSX2, Dolphin and RPCS3 to Ryujinx, Cemu, DuckStation and RetroArch.
+- **Detection that covers the whole library:** Steam, Epic, GOG, Proton and Wine prefixes, thousands of games through the community save database, and presets for 21 emulators, from PCSX2, Dolphin and RPCS3 to Ryujinx, Cemu, DuckStation and RetroArch.
 
 ## The detail that decides Steam Deck ↔ PC sync
 
@@ -188,6 +191,10 @@ Each of these goes deeper than the section above, including where the other tool
 - [Hoard vs GameSave Manager and the other Game Save Managers](/guides/game-save-manager-alternative)
 - [Replacing OpenCloudSaves now that it's archived](/guides/opencloudsaves-alternative)
 - [A free alternative to SaveSync](/guides/savesync-alternative)
+
+## Keep in mind: tools change fast
+
+Save-sync tools evolve quickly, and features, supported emulators or limits on this page can go out of date between releases. Check the [latest Hoard releases](https://github.com/rleeon/hoard/releases) for what changed recently. The fastest way to judge whether Hoard fits your setup is to [try it yourself](/download): the app, CLI and server are free and open source (AGPL-3.0), Hoard One Free takes no card, and self-hosting has no quotas.
 
 <!-- faq -->
 

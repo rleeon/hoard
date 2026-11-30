@@ -1,8 +1,8 @@
 ---
-title: "Alternative à GameSave Manager : sauvegarde et synchro automatiques, Linux compris"
+title: "Alternative à GameSave Manager : synchro auto & Linux"
 description: "Une alternative à GameSave Manager ? Hoard sauvegarde chaque partie tout seul, la synchronise entre vos PC et un Steam Deck, et tourne sous Linux et macOS."
 order: 27
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Trois programmes différents s'appellent Game Save Manager, et tous les trois sauvegardent des parties sur un seul PC Windows. Si vous voulez des sauvegardes qui se font toutes seules et vous suivent sur vos autres PC, un Steam Deck ou Linux, [Hoard](/download) est gratuit, open source et fait exactement pour ça.
@@ -52,6 +52,10 @@ Hoard est gratuit dans les deux cas, et l'application est la même :
 - **Votre propre serveur.** Faites tourner `hoard-server` sur un PC, un NAS ou un Raspberry Pi, et toutes vos machines se synchronisent à travers lui. Pas de compte chez nous, pas de télémétrie vers nous, pas de quota de notre part : rien ne passe par nos serveurs, puisque rien de nous n'est sur le chemin. Voir [comment héberger Hoard vous-même](/guides/self-host-hoard).
 
 Même programme, même détection, même historique. Hoard One garde toutes les versions pour toujours ; sur votre propre serveur, c'est vous qui décidez combien d'historique garder.
+
+## À garder en tête : ces outils évoluent vite
+
+Les outils de synchronisation de sauvegardes changent rapidement : les fonctionnalités, émulateurs pris en charge ou limites de cette page peuvent dater d'une version antérieure. Consultez les [dernières versions de Hoard](https://github.com/rleeon/hoard/releases) pour voir les nouveautés. Le plus fiable pour savoir si Hoard convient à votre configuration reste de [l'essayer vous-même](/download) : l'application, la CLI et le serveur sont gratuits et open source (AGPL-3.0), Hoard One Free ne demande pas de carte et l'auto-hébergement n'a aucun quota.
 
 <!-- faq -->
 

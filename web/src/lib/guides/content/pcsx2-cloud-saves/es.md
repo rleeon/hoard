@@ -1,8 +1,8 @@
 ---
-title: "Partidas en la nube para PCSX2: sincroniza tus tarjetas de memoria entre PC y Steam Deck"
+title: "PCSX2 en la nube: sincroniza tarjetas PS2 (PC y Deck)"
 description: "PCSX2 no tiene partidas en la nube. Sincroniza tus tarjetas de PS2 entre PC y Steam Deck automáticamente, con historial: rutas, tarjetas de carpeta y trampas."
 order: 16
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 PCSX2 no sincroniza las partidas por su cuenta: tu progreso de PS2 vive en ficheros de tarjeta de memoria en una sola máquina, y la otra nunca se entera. Hoard las sincroniza de forma automática. Cuando cierras PCSX2, respalda tus tarjetas de memoria, las baja en tus otros PC y en tu Steam Deck, y guarda todas las versiones para que una mala partida nunca te cueste la aventura.

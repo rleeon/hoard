@@ -1,8 +1,8 @@
 ---
-title: "Onde ficam os saves dos jogos de PC? Todas as localizações"
-description: "Onde os jogos de PC guardam os saves no Windows, Steam Deck, Linux e Mac, que launchers acrescentam pastas próprias e como encontrar os de qualquer jogo."
+title: "Onde ficam os saves dos jogos no PC? Todos os caminhos"
+description: "Onde os jogos de PC guardam os saves no Windows, Steam Deck, Linux e Mac, quais launchers criam pastas próprias e como achar os de qualquer jogo."
 order: 11
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Não há uma só pasta. No Windows, quase todos os jogos guardam num de seis sítios: `Documents`, `Saved Games`, uma das três pastas `AppData`, o `userdata` do Steam ou a própria pasta de instalação. Quem decide é o motor e o programador, não a loja onde o compraste. Esta página lista todas as localizações habituais, os launchers que acrescentam uma camada própria e uma forma rápida de encontrar os saves de qualquer jogo, mesmo de um que ninguém documentou.
@@ -28,12 +28,12 @@ A maioria dos launchers não decide onde ficam os saves; decide o jogo. Há algu
 
 - **O Steam** tem um espaço de saves por jogo em `userdata`. `<UserID>` é um número ligado à tua conta do Steam (há uma pasta por cada conta que iniciou sessão nesse PC) e `<AppID>` é o número no URL do jogo na loja.
 - **O Ubisoft Connect** guarda em `C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\savegames\<ID de utilizador>\<ID do jogo>`, com números em vez de nomes nos dois níveis.
-- **A app Xbox e o PC Game Pass** usam `%LOCALAPPDATA%\Packages\<pacote>\SystemAppData\wgs`, com ficheiros de nomes aleatórios que só a app Xbox entende. Deixa esses aos saves na nuvem da Xbox; copiá-los à mão raramente funciona.
+- **A app Xbox e o PC Game Pass** usam `%LOCALAPPDATA%\Packages\<pacote>\SystemAppData\wgs`, com arquivos de nomes aleatórios que só a app Xbox entende. Deixa esses aos saves na nuvem da Xbox; copiá-los à mão raramente funciona.
 - **A Epic, a GOG e a app da EA** normalmente deixam isso ao jogo, por isso os seus títulos acabam nos sítios habituais acima. Os seus saves na nuvem, quando existem, copiam a partir daí.
 
 ## O registo, raramente
 
-Alguns jogos, sobretudo títulos pequenos em Unity, guardam o progresso no registo do Windows, em `HKEY_CURRENT_USER\Software\<Empresa>\<Jogo>`, e não num ficheiro. Não há nada para copiar numa pasta, e as ferramentas de cópia baseadas em pastas, incluindo o Hoard, não o veem. Se precisares, exporta essa chave com o `regedit`.
+Alguns jogos, sobretudo títulos pequenos em Unity, guardam o progresso no registo do Windows, em `HKEY_CURRENT_USER\Software\<Empresa>\<Jogo>`, e não num arquivo. Não há nada para copiar numa pasta, e as ferramentas de cópia baseadas em pastas, incluindo o Hoard, não o veem. Se precisares, exporta essa chave com o `regedit`.
 
 ## Steam Deck e Linux
 
@@ -56,14 +56,14 @@ A `~/Library` também está oculta. No Finder, abre o menu **Ir** com a tecla Op
 Quando um jogo não está em nenhuma lista, três truques encontram-no em poucos minutos:
 
 1. **Procura-o no PCGamingWiki.** Quase todas as páginas de jogos têm uma secção "Save game data location". É a mesma fonte de onde saem as bases de dados de saves usadas pelo Hoard e pelo Ludusavi.
-2. **Vê o que muda.** Guarda no jogo, sai e procura na tua pasta de utilizador os ficheiros alterados nos últimos minutos. No Windows, procura `datemodified:today` dentro de `C:\Users\<tu>` e ordena por data. Em Linux ou num Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`.
-3. **Pergunta ao Steam.** Num jogo com Steam Cloud, [store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) lista os ficheiros que o Steam guarda de cada jogo, com nome e tamanho. Sabendo como se chama o ficheiro, encontrar a pasta é fácil.
+2. **Vê o que muda.** Guarda no jogo, sai e procura na tua pasta de usuário os arquivos alterados nos últimos minutos. No Windows, procura `datemodified:today` dentro de `C:\Users\<tu>` e ordena por data. Em Linux ou num Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`.
+3. **Pergunta ao Steam.** Num jogo com Steam Cloud, [store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) lista os arquivos que o Steam guarda de cada jogo, com nome e tamanho. Sabendo como se chama o arquivo, encontrar a pasta é fácil.
 
 ## Ou deixa alguém encontrá-los por ti
 
-O Hoard lê essa mesma base de dados comunitária, que cobre milhares de jogos, e verifica cada caminho possível na tua máquina: prefixos do Proton, Heroic e Lutris, a pasta `Documentos` do OneDrive, emuladores, instalações portáteis. O que encontra é guardado automaticamente sempre que o jogo grava, com todas as versões guardadas, e mantido sincronizado entre os teus PCs e a Steam Deck. O que lhe escapar, acrescentas apontando para a pasta uma vez. Vê [como fazer backup automático dos teus saves](/guides/back-up-game-saves), ou procura um jogo na [lista de localizações de centenas de jogos populares](/saves).
+O Hoard lê esse mesmo banco de dados comunitário, que cobre milhares de jogos, e verifica cada caminho possível na tua máquina: prefixos do Proton, Heroic e Lutris, a pasta `Documentos` do OneDrive, emuladores, instalações portáteis. O que encontra é guardado automaticamente sempre que o jogo grava, com todas as versões guardadas, e mantido sincronizado entre os teus PCs e o Steam Deck. O que lhe escapar, acrescentas apontando para a pasta uma vez. Vê [como fazer backup automático dos teus saves](/guides/back-up-game-saves), ou procura um jogo na [lista de localizações de centenas de jogos populares](/saves).
 
-Também há páginas com os caminhos exatos de alguns jogos populares: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location), [Palworld](/guides/palworld-save-location), [Crimson Desert](/guides/crimson-desert-save-location) e [Marvel's Spider-Man 2](/guides/spider-man-2-save-location).
+Também há páginas com os caminhos exatos de alguns jogos populares: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location), [Palworld](/guides/palworld-save-location), [Crimson Desert](/guides/crimson-desert-save-location) [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Elden Ring](/guides/elden-ring-save-location) e [GTA 6](/guides/gta-6-save-location). Para jogos fora do Steam, veja [como sincronizar saves de jogos fora do Steam](/guides/non-steam-game-saves).
 
 <!-- faq -->
 
@@ -83,7 +83,7 @@ Normalmente sim, porque quem decide é o jogo e não a loja. Há exceções: alg
 
 ### Onde estão os saves da app Xbox e do Game Pass?
 
-Em `%LOCALAPPDATA%\Packages\<pacote>\SystemAppData\wgs`, em ficheiros com nomes aleatórios que só a app Xbox entende. São sincronizados pela nuvem da Xbox; copiá-los à mão raramente funciona.
+Em `%LOCALAPPDATA%\Packages\<pacote>\SystemAppData\wgs`, em arquivos com nomes aleatórios que só a app Xbox entende. São sincronizados pela nuvem da Xbox; copiá-los à mão raramente funciona.
 
 ### A minha pasta Documentos está dentro do OneDrive. É um problema?
 

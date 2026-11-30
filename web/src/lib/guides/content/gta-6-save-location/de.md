@@ -1,73 +1,71 @@
 ---
-title: "GTA 6: Speicherort der Spielstände auf PS5, Xbox und PC (was bekannt ist)"
-description: "GTA 6 erscheint am 19. November 2026 für PS5 und Xbox, noch ohne PC-Version. Wo Konsolen-Spielstände liegen, wie du sie sicherst und was auf PC kommt."
+title: "GTA 6 Speicherort & PC-Backup (PS5, Xbox & PC)"
+description: "Wo GTA 6 Spielstände auf PS5 und Xbox liegen, erwartete PC-Pfade und wie du jeden eigenständigen oder eigenen GTA-6-PC-Ordner mit Hoard sicherst."
 order: 25
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-GTA 6 erscheint am **19. November 2026, nur für PS5 und Xbox Series X|S**. Eine PC-Version gibt es noch nicht: Rockstar hat keinen Termin genannt, und der einzige Zeitraum, der kursiert, stammt aus einem unbestätigten Bericht vom Oktober 2026, der Anfang 2027 nennt. Bis dahin liegen GTA-6-Spielstände auf der Konsole und in ihrer Cloud, nicht in einem Ordner, den du öffnen kannst. Hier erfährst du, wie diese Spielstände gespeichert werden, wie du sie schützt und wo die PC-Spielstände sehr wahrscheinlich landen, gemessen an Rockstars letzten PC-Veröffentlichungen. Sobald die PC-Version erscheint, steht hier der echte Pfad.
+GTA 6 ist derzeit **nur für Konsolen (PS5 und Xbox Series X|S)** erschienen; ein offizielles PC-Datum hat Rockstar noch nicht genannt. Auf Konsolen liegen Spielstände im geschlossenen System der Konsole und ihrer Cloud, nicht in einem zugänglichen Ordner. Unten findest du die Konsolen-Speicherorte, die wahrscheinlichen PC-Pfade nach Rockstars bisherigen PC-Spielen und wie du **jeden eigenständigen, noch nicht gelisteten oder eigenen PC-Spielstandordner** automatisch mit [Hoard](/download) sicherst und synchronisierst.
 
-## Wo GTA 6 seine Spielstände auf der Konsole speichert
+## Wo GTA 6 Spielstände auf Konsolen speichert
 
-- **PS5:** auf der Konsole. Mit PlayStation Plus lädt die PS5 Spielstände außerdem automatisch in ihren Cloud-Speicher hoch. Ohne Abo ist die einzige Kopie die auf der Konsole.
-- **Xbox Series X|S:** auf der Konsole, synchronisiert mit der Xbox-Cloud deines Microsoft-Kontos. Das passiert automatisch und braucht kein Abo.
+- **PS5:** auf dem internen Speicher der Konsole. Mit PlayStation Plus lädt die PS5 Spielstände zusätzlich automatisch in die PlayStation-Cloud hoch. Ohne Abo bleibt die einzige Kopie auf der Konsole.
+- **Xbox Series X|S:** auf der Konsole und automatisch über dein Microsoft-Konto in der Xbox-Cloud, kostenlos und ohne Abo.
 
-Bei keiner der beiden ist das ein Ordner, den du am Computer durchsuchen kannst. Die PS5 kann die ganze Konsole samt Spielständen auf ein USB-Laufwerk sichern, aber diese Sicherung lässt sich nur auf einer PS5 wiederherstellen.
+Beide sind vom PC aus nicht als normale Ordner erreichbar. Eine PS5 kann die gesamte Konsole samt Spielständen auf USB sichern, aber dieses Backup lässt sich nur auf einer PS5 wiederherstellen.
 
-## Kann ich GTA-6-Spielstände mit Hoard sichern?
+## Wo PC-Spielstände von GTA 6 voraussichtlich landen
 
-Auf der Konsole nicht. Hoard arbeitet mit Spielständen, die als Dateien auf einem Computer liegen: Windows, macOS, Linux und das Steam Deck. Konsolen-Spielstände verlassen das System der Konsole nie, also kommt keine PC-App an sie heran.
-
-Sobald die PC-Version erscheint, sind GTA-6-Spielstände Dateien wie bei jedem anderen PC-Spiel, und Hoard kann sie sichern und zwischen deinen PCs synchron halten.
-
-## Wo die PC-Spielstände wahrscheinlich liegen werden
-
-Rockstars letzte PC-Veröffentlichungen speichern alle am selben Ort, in einem Ordner pro Spiel unter `Dokumente\Rockstar Games`:
+Rockstars jüngste PC-Spiele nutzen alle dieselbe Struktur unter `Documents\Rockstar Games`:
 
 - **GTA V Legacy:** `%USERPROFILE%\Documents\Rockstar Games\GTA V\Profiles\<Profil-ID>`
 - **GTA V Enhanced:** `%USERPROFILE%\Documents\Rockstar Games\GTAV Enhanced\Profiles\<Profil-ID>`
 - **Red Dead Redemption 2:** `%USERPROFILE%\Documents\Rockstar Games\Red Dead Redemption 2\Profiles\<Profil-ID>`
 
-Der letzte Ordner ist nach deinem Rockstar-Konto benannt, jedes Konto hat also seinen eigenen. Folgt GTA 6 demselben Muster, landen seine Spielstände in `Dokumente\Rockstar Games\<Spielname>\Profiles\<Profil-ID>`. **Das ist eine begründete Vermutung aus dem Präzedenzfall, kein bestätigter Pfad.**
+Jedes Konto erhält einen eigenen Unterordner unter `Profiles\<Profil-ID>`. Nach diesem Muster dürfte eine offizielle PC-Version in `Documents\Rockstar Games\<Spielname>\Profiles\<Profil-ID>` speichern, **bestätigt ist das aber noch nicht**. Sobald die PC-Version erscheint, aktualisieren wir diese Seite.
 
-Leitet dein PC `Dokumente` in OneDrive um, wandert der ganze Ordner `Rockstar Games` mit, nach `%USERPROFILE%\OneDrive\Documents\Rockstar Games`. OneDrive synchronisiert die Spielstände dann eigenständig, während du spielst, und das bringt eigene Probleme mit sich: siehe [Spielstände und OneDrive](/guides/onedrive-game-saves).
+Achtung bei OneDrive: Leitet Windows `Documents` in OneDrive um, wandert `Rockstar Games` nach `%USERPROFILE%\OneDrive\Documents\Rockstar Games`, wo OneDrive aktive Spielstände blockieren oder überschreiben kann. Siehe [OneDrive und Spielstände](/guides/onedrive-game-saves).
 
-## Rockstars eigene Cloud auf dem PC
+## GTA 6 Spielstände am PC sichern und synchronisieren (jeder Ordner)
 
-Auf dem PC synchronisieren GTA V und Red Dead Redemption 2 Spielstände über den Rockstar Games Launcher, nicht über Steam Cloud, auch wenn du sie bei Steam gekauft hast. Cloud-Spielstände werden pro Spiel in den Einstellungen des Launchers eingeschaltet. Wie Steam Cloud hält sie die aktuellen Spielstände zwischen Rechnern gleich; ältere Versionen zum Zurückgehen gibt sie dir nicht.
+Hoard ist weder auf Steam Cloud noch auf den Rockstar Games Launcher oder einen Eintrag in der Community-Datenbank angewiesen. Es arbeitet direkt auf **lokalen Ordnern auf der Festplatte** und schützt daher jede eigenständige, Nicht-Steam- oder benutzerdefinierte PC-Installation sofort.
 
-Rockstar hat nicht gesagt, wie GTA 6 Spielstände auf dem PC behandeln wird. Dieselbe Launcher-Cloud zu nutzen wäre naheliegend, aber bis zu einer Ankündigung ist das eine Annahme.
+So sicherst du einen nicht gelisteten oder eigenen PC-Spielstandordner:
 
-## Mit Hoard auf die PC-Version vorbereitet sein
+1. **Aktiven Speicherordner finden.** Prüfe `Documents\Rockstar Games`, `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games` oder den Installationsordner des Spiels. Am sichersten findest du ihn, indem du im Spiel speicherst, es schließt und im Windows-Explorer unter `C:\Users\<Name>` nach `datemodified:today` suchst (unter Linux/Steam Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`). Siehe [wo PC-Spielstände gespeichert werden](/guides/where-are-pc-game-saves-stored).
+2. **Ordner manuell in Hoard hinzufügen.** [Lade Hoard herunter](/download) (Windows, Linux, macOS oder Steam Deck), melde dich bei Hoard One Free an (2 GB, 3 Geräte, ohne Karte) oder nutze [deinen eigenen Server](/guides/self-host-hoard), öffne die **Bibliothek** und füge den Ordner einmal als eigenes Spiel hinzu.
+3. **Mit automatischem Verlauf spielen.** Bei jedem Speichern und beim Beenden erstellt Hoard einen mit SHA-256 geprüften, deduplierten Snapshot. Beschädigt ein Absturz den Spielstand, stellst du mit einem Klick die vorherige Version wieder her oder synchronisierst den Ordner auf einen zweiten PC oder ein Steam Deck.
 
-[Hoard](/download) sichert einen Spielstand-Ordner bei jedem Speichern und noch einmal beim Beenden und behält jede Version. Ein beschädigter Spielstand oder eine Mission, die du lieber noch einmal spielen willst, ist also nur eine Wiederherstellung entfernt. Außerdem hält es den Ordner zwischen deinen PCs und einem Steam Deck synchron, und mit GTA V und Red Dead Redemption 2 funktioniert es schon heute.
+Weitere Infos zu Installationen ohne Store findest du unter [Nicht-Steam-Spielstände synchronisieren](/guides/non-steam-game-saves).
 
-Wenn GTA 6 auf den PC kommt:
+## Rockstars eigene PC-Cloud
 
-1. Installiere Hoard und melde dich an, oder richte es auf [deinen eigenen Server](/guides/self-host-hoard).
-2. Öffne die **Bibliothek**. Ein brandneues Spiel braucht eine Weile, bis es in der Community-Datenbank für Spielstände steht. Ist GTA 6 noch nicht aufgeführt, füge seinen Ordner unter `Dokumente\Rockstar Games` von Hand hinzu.
-3. Spiele. Beim Beenden erscheint die erste Version im Verlauf.
+Bei GTA V und Red Dead Redemption 2 läuft die Cloud-Synchronisierung am PC über den Rockstar Games Launcher statt über Steam Cloud, auch bei Steam-Versionen. Wie Steam Cloud speichert sie nur den letzten Stand ohne Verlauf. Mit Hoard zusätzlich erhältst du jede ältere Version zum Zurückspringen.
+
+## Kann Hoard Konsolen-Spielstände sichern?
+
+Nicht auf PS5 oder Xbox. Hoard arbeitet mit lokalen Dateien auf Windows, macOS, Linux und Steam Deck.
 
 <!-- faq -->
 
 ## Häufige Fragen
 
-### Erscheint GTA 6 für PC?
+### Ist GTA 6 schon für PC erschienen?
 
-Nicht zum Start. Am 19. November 2026 erscheint es für PS5 und Xbox Series X|S. Rockstar hat keinen PC-Termin genannt; ein Bericht vom Oktober 2026 spricht von Anfang 2027, ohne Bestätigung.
+Offiziell noch nicht. GTA 6 ist zuerst auf PS5 und Xbox Series X|S erschienen, ein offizielles PC-Datum steht noch aus.
 
-### Wo liegen GTA-6-Spielstände auf der PS5?
+### Wo liegen GTA-6-Spielstände auf PS5 und Xbox?
 
-Auf der Konsole und, wenn du PlayStation Plus hast und das automatische Hochladen an ist, im Cloud-Speicher. Es sind keine Dateien, die du am Computer öffnen kannst.
+Auf der PS5 auf der Konsole und bei aktivem PlayStation Plus zusätzlich in der PS-Cloud. Auf Xbox Series X|S lokal und automatisch kostenlos in der Xbox-Cloud.
 
-### Kann ich meinen GTA-6-Spielstand von der Konsole auf den PC mitnehmen?
+### Kann Hoard GTA-6-PC-Spielstände sichern, wenn das Spiel noch nicht in der Datenbank ist oder keinen Launcher nutzt?
 
-Dazu hat Rockstar nichts gesagt. Bei GTA V konnten Spieler ihre Story-Spielstände über Rockstars eigene Cloud auf die neuen Konsolen mitnehmen, aber für GTA 6 ist nichts Vergleichbares angekündigt.
+Ja. Hoard überwacht jeden lokalen Ordner auf der Festplatte ohne Steam- oder Rockstar-Launcher-Anbindung. Füge den Ordner einmal manuell hinzu, und Hoard sichert jeden Spielstand mit Verlauf, schützt gegen defekte Dateien nach Abstürzen und synchronisiert zwischen PCs und Steam Deck.
 
-### Enthält der Spielstand-Ordner den Online-Fortschritt?
+### Was passiert, wenn ein Spiel nur einen Autosave hat und abstürzt?
 
-Bei Rockstars aktuellen Spielen nicht: Der Fortschritt in GTA Online und Red Dead Online liegt auf Rockstars Servern, nicht im Spielstand-Ordner. Auf der Festplatte gibt es dafür nichts zu sichern.
+Hoard speichert jeden Schreibvorgang als eigene, deduplierte Version im Verlauf, auch wenn das Spiel selbst immer dieselbe Datei überschreibt. Nach einem Absturz kannst du jede frühere Version wiederherstellen.
 
-### Wird Hoard GTA 6 unterstützen?
+### Enthält der Speicherordner Online-Fortschritte?
 
-Auf dem PC ja, solange es wie Rockstars andere PC-Spiele in einen Ordner speichert. Konsolen-Spielstände sind für Hoard und jede andere PC-App unerreichbar.
+Bei Rockstars PC-Spielen (GTA Online und Red Dead Online) liegen Online-Daten auf Rockstars Servern, nicht im lokalen Ordner; lokale Backups betreffen daher nur den Story-Modus.

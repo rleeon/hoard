@@ -68,19 +68,26 @@
           name: 'Hoard',
           url: SITE_URL,
           logo: `${SITE_URL}/icon.png`,
-          // Ties the site to the repo as one entity instead of two loose names.
-          sameAs: ['https://github.com/rleeon/hoard'],
+          // Ties the site to external profiles as one entity instead of loose names.
+          sameAs: [
+            'https://github.com/rleeon/hoard',
+            'https://alternativeto.net/software/hoard/',
+            'https://discord.gg/BYpXT8v4rh'
+          ],
           founder: { '@type': 'Person', name: 'Raimundo León Oliva' }
         },
         {
           '@type': 'SoftwareApplication',
           name: 'Hoard',
           applicationCategory: 'UtilitiesApplication',
-          operatingSystem: 'Windows, macOS, Linux',
+          operatingSystem: 'Windows, macOS, Linux, SteamOS',
+          softwareVersion: $version,
           url: SITE_URL,
-          image: `${SITE_URL}/icon.png`,
+          downloadUrl: `${SITE_URL}/download`,
+          image: `${SITE_URL}/og-card.png`,
+          screenshot: [`${SITE_URL}/WEB.webp`, `${SITE_URL}/CLI.webp`],
           // The long form, not the meta description: nothing truncates this one,
-          // and it is where "Hoard the software" and "Hoard Cloud the service"
+          // and it is where "Hoard the software" and "Hoard One the service"
           // get told apart in so many words.
           description: $_('seo.home.desc_long'),
           license: 'https://www.gnu.org/licenses/agpl-3.0.html',

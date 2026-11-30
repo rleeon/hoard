@@ -1,12 +1,12 @@
 ---
 title: "Como auto-hospedar o Hoard com Docker (self-hosted)"
-description: "Corre o teu servidor Hoard com Docker Compose e sincroniza os saves entre todos os teus dispositivos: grátis, código aberto, sem conta connosco e sem quota."
+description: "Corre o teu servidor Hoard com Docker Compose e sincroniza os saves entre todos os teus dispositivos: grátis, código aberto, sem conta conosco e sem quota."
 order: 0
 featured: true
-updated: 2026-10-30
+updated: 2026-11-30
 ---
 
-O Hoard é de código aberto e pode ser auto-hospedado. Em vez de usar o Hoard One, você pode rodar o mesmo `hoard-server` na sua própria máquina e apontar todos os dispositivos para ele — sem conta e sem limite de espaço além do disco que você der a ele. Este guia coloca um servidor no ar com Docker em poucos minutos.
+O Hoard é de código aberto e pode ser auto-hospedado. Em vez de usar o Hoard One, você pode rodar o mesmo `hoard-server` na sua própria máquina e apontar todos os dispositivos para ele — sem conta conosco e sem limite de espaço além do disco que você der a ele. Este guia coloca um servidor no ar com Docker em poucos minutos.
 
 ## Por que auto-hospedar o Hoard
 
@@ -23,9 +23,9 @@ Vale a pena dizê-lo sem rodeios, porque é o ponto em que quase todas as compar
 
 **O Hoard One** é a opção gerida, a que recomendamos a todos: inicias sessão e os teus saves ficam nos nossos servidores, na UE.
 
-**Um Hoard self-hosted é inteiramente teu.** Os teus dispositivos falam com o teu servidor e com mais nada. **Não há conta connosco, nem telemetria para nós, nem quota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Não conseguimos ver um save, o nome de um jogo ou um endereço de email, pela simples razão de que nada disso nos chega. Se o Hoard One fechasse amanhã, a tua instalação continuaria igual.
+**Um Hoard self-hosted é inteiramente teu.** Os teus dispositivos falam com o teu servidor e com mais nada. **Não há conta conosco, nem telemetria para nós, nem quota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Não conseguimos ver um save, o nome de um jogo ou um endereço de email, pela simples razão de que nada disso nos chega. Se o Hoard One fechasse amanhã, a tua instalação continuaria igual.
 
-E, para ser exato numa coisa: o teu servidor tem sim os seus próprios acessos — o utilizador que crias mais abaixo e um token por dispositivo. São teus, na tua máquina, na tua base de dados. O que não existe é uma conta connosco.
+E, para ser exato numa coisa: o teu servidor tem sim os seus próprios acessos — o usuário que crias mais abaixo e um token por dispositivo. São teus, na tua máquina, na tua banco de dados. O que não existe é uma conta conosco.
 
 ## O que você precisa
 
@@ -95,7 +95,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Se parar na primeira, o contêiner antigo continua rodando intacto: `/v1/health` segue informando a versão antiga e a atualização parece ter falhado em silêncio. `git pull` não atualiza nenhum dos dois — o que roda é a imagem publicada, não o seu clone do repositório. Fixe uma versão (`ghcr.io/rleeon/hoard:1.1`) no lugar de `:latest` se preferir escolher quando uma nova chega.
+Se parar na primeira, o contêiner antigo continua rodando intacto: `/v1/health` segue informando a versão antiga e a atualização parece ter falhado em silêncio. `git pull` não atualiza nenhum dos dois — o que roda é a imagem publicada, não o seu clone do repositório. Fixe uma versão (`ghcr.io/rleeon/hoard:1.3`) no lugar de `:latest` se preferir escolher quando uma nova chega.
 
 **Synology (Container Manager).** Faça isto uma vez: no YAML do projeto, troque a linha `image:` por estas duas. É a mesma imagem, espelhada no Docker Hub, e seus dados ficam onde estão.
 
@@ -116,7 +116,7 @@ O Container Manager só mostra *Update available* em imagens `:latest` do Docker
 
 O Hoard One guarda todas as versões. Um servidor self-hosted, tal como vem, vai desbastando as antigas: o histórico recente fica completo e o antigo mais espaçado. Com a predefinição, guarda as 15 versões mais recentes de cada jogo e, depois, a última de cada uma das 19 horas, dos 11 dias e das 6 semanas mais recentes em que jogaste. As versões mais antigas são removidas, exceto as fixadas e a mais recente de cada jogo, e uma versão removida fica 30 dias no lixo do servidor antes de ser apagada de vez.
 
-Para guardar tudo, define `snapshot_pruning = false` na secção `[retention]` do `config.toml` (em `./config/`, ao lado do ficheiro compose) e reinicia o servidor (`docker compose restart` com Docker). Na mesma secção, `data_saving` muda o equilíbrio: `0.0` guarda quase tudo, `1.0` só o essencial.
+Para guardar tudo, define `snapshot_pruning = false` na secção `[retention]` do `config.toml` (em `./config/`, ao lado do arquivo compose) e reinicia o servidor (`docker compose restart` com Docker). Na mesma secção, `data_saving` muda o equilíbrio: `0.0` guarda quase tudo, `1.0` só o essencial.
 
 ## Em produção
 
@@ -132,7 +132,7 @@ Auto-hospedar é ideal se você já tem um servidor e quer controle total sem co
 
 ### Um Hoard self-hosted comunica convosco?
 
-Não. A aplicação de ambiente de trabalho fala com o endereço de servidor que lhe deres. Os teus saves, os teus utilizadores e os teus registos ficam na tua máquina, e nada disso nos chega.
+Não. A aplicação de área de trabalho fala com o endereço de servidor que lhe deres. Os teus saves, os teus usuários e os teus registos ficam na tua máquina, e nada disso nos chega.
 
 ### O servidor self-hosted é o mesmo código do Hoard One?
 
@@ -144,7 +144,7 @@ Por omissão, no volume Docker que deres ao contentor, no teu próprio disco. Se
 
 ### Posso pô-lo a correr num NAS?
 
-Sim, em qualquer NAS que corra Docker. No Synology, segue os passos do Container Manager acima; para o Unraid, o repositório inclui um template. Em ambos os casos a imagem desce para os `PUID`/`PGID` que indicares, para que as pastas montadas fiquem do utilizador certo em vez de root.
+Sim, em qualquer NAS que corra Docker. No Synology, segue os passos do Container Manager acima; para o Unraid, o repositório inclui um template. Em ambos os casos a imagem desce para os `PUID`/`PGID` que indicares, para que as pastas montadas fiquem do usuário certo em vez de root.
 
 ### Preciso de domínio e HTTPS?
 

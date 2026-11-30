@@ -1,8 +1,8 @@
 ---
-title: "Steam-Cloud-Alternative: synchronisiere und sichere die Spielstände, die Steam nicht sichert"
+title: "Steam-Cloud-Alternative: Spielstände automatisch sichern"
 description: "Steam Cloud lässt viele Spiele aus und hat keinen Verlauf. Synchronisiere und sichere jedes Spiel aus jedem Launcher zwischen PCs und Steam Deck, mit Versionen."
 order: 7
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Steam Cloud macht die eng umrissene Aufgabe, die sie hat, wirklich gut, und die meisten stoßen erst an dem Tag an ihre Grenzen, an dem etwas verloren geht. Diese Anleitung zeigt, wo diese Grenzen liegen und was mit den Spielen zu tun ist, die dahinter liegen.
@@ -51,6 +51,10 @@ Wenn der Reiz darin liegt, von keiner Plattform abzuhängen: Hoard läuft komple
 
 Dasselbe Programm, dieselbe Erkennung. Es ändert sich, wem der Speicher gehört, und eine Voreinstellung: Ein selbst gehosteter Server dünnt alte Versionen mit der Zeit aus, solange du das nicht abschaltest.
 
+## Hinweis: Diese Tools ändern sich schnell
+
+Tools für Spielstand-Sync entwickeln sich schnell weiter; Funktionen, unterstützte Emulatoren oder Limits auf dieser Seite können zwischen Releases veralten. Schau in die [aktuellen Hoard-Releases](https://github.com/rleeon/hoard/releases) für die neuesten Änderungen. Der schnellste Weg zu prüfen, ob Hoard zu deinem Setup passt, ist [es selbst auszuprobieren](/download): App, CLI und Server sind kostenlos und Open Source (AGPL-3.0), Hoard One Free braucht keine Karte und Self-Hosting hat keine Kontingente.
+
 <!-- faq -->
 
 ## Häufige Fragen
@@ -77,4 +81,4 @@ Nein. Hoard sichert eine Version, sobald das Spiel fertig geschrieben hat und de
 
 ### Kann ich meine Stände aus beiden Clouds heraushalten?
 
-Ja. Hoste den Server selbst, dann verlassen deine Spielstände nie deine eigene Hardware — ohne Konto und ohne Telemetrie an irgendwen.
+Ja. Hoste den Server selbst, dann verlassen deine Spielstände nie deine eigene Hardware — ohne Konto bei uns und ohne Telemetrie an irgendwen.

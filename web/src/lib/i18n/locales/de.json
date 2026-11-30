@@ -456,7 +456,7 @@
   "homeguides.kicker": "6. Anleitungen",
   "homeguides.title": "Anleitungen für jedes Setup",
   "seo.ai.title": "Hoard für KI-Agenten — opencode, Claude Code, Codex und mehr",
-  "seo.ai.desc": "Hoard führt selbst keine KI aus. Es bringt einen Skill für den Agenten mit, den du schon nutzt, etwa opencode, Claude Code oder Codex: Der Agent liest deine Spielstände über die Hoard-CLI, findet Sync-Probleme und schlägt Lösungen vor, die du freigibst.",
+  "seo.ai.desc": "Hoard führt keine eigene KI aus. Gib deinem Agenten (opencode, Claude Code, Codex) den Hoard-CLI-Skill für Diagnosen und Fixes mit deiner Freigabe.",
   "ai.title_1": "Lass deinen KI-Agenten",
   "ai.title_2": "auf deine Spielstände aufpassen.",
   "ai.subtitle": "Hoard führt selbst keine KI aus. Es bringt einen Skill für den Agenten mit, den du schon nutzt: Er liest deine Spielstände über die Hoard-CLI, findet heraus, was nicht stimmt, und schlägt die Lösung vor. Nichts ändert sich, bevor du Ja sagst.",
@@ -597,5 +597,7 @@
   "press.usage_title": "Nutzung dieses Materials",
   "press.usage_body": "Die Texte, Screenshots und Icons auf dieser Seite dürfen in Artikeln, Videos und Tests über Hoard frei verwendet werden, ohne zu fragen. Wenn du uns verlinkst, dann bitte auf hoard.services.",
   "press.contact_title": "Kontakt",
-  "press.contact_body": "Fragen, ein Interview oder etwas, das auf dieser Seite fehlt: schreib uns."
+  "press.contact_body": "Fragen, ein Interview oder etwas, das auf dieser Seite fehlt: schreib uns.",
+  "footer.saves": "Speicherorte",
+  "press.freshness_note": "Hoard entwickelt sich schnell weiter: Funktionen, unterstützte Emulatoren und Limits können sich zwischen Releases ändern. Prüfe das aktuelle Changelog oder probiere die App kostenlos selbst aus."
 }

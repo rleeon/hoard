@@ -1,8 +1,8 @@
 ---
-title: "Sauvegardes cloud pour Dolphin : synchroniser GameCube et Wii entre PC et Steam Deck"
+title: "Sauvegardes cloud Dolphin : GameCube et Wii (PC & Deck)"
 description: "Dolphin n'a pas de sauvegardes cloud. Synchronisez vos parties GameCube et Wii entre PC et Steam Deck, avec historique : chemins, cartes, pièges."
 order: 17
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 Dolphin ne synchronise pas les sauvegardes entre machines : vos cartes mémoire GameCube et votre Wii émulée vivent dans un dossier sur un seul PC. Hoard les synchronise automatiquement. Quand vous fermez Dolphin, il sauvegarde vos parties GameCube et Wii, les récupère sur vos autres PC et votre Steam Deck, et garde chaque version pour que vous puissiez toujours revenir en arrière.

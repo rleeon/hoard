@@ -4,6 +4,7 @@ description: "Windows handhelds like the ROG Ally, Legion Go and MSI Claw are ju
 order: 19
 updated: 2026-11-05
 related: sync-game-saves-across-pcs, sync-saves-steam-deck-pc, epic-gog-cloud-saves, steam-cloud-alternative
+published: 2026-10-10
 ---
 
 The ROG Ally, the Legion Go and the MSI Claw run Windows, so to a game they're just another PC. That's exactly the problem: your desktop and your handheld each keep their own saves. Steam Cloud covers part of your library and Xbox cloud saves cover Game Pass, but everything else stays on the machine you played it on. Hoard keeps saves in sync between your handheld and your desktop automatically: stop playing on one and your game is waiting on the other, with every earlier version kept.

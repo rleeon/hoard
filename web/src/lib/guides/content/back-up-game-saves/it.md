@@ -2,7 +2,7 @@
 title: "Come fare il backup dei salvataggi automaticamente"
 description: "Backup automatico dei salvataggi PC a ogni salvataggio e sincronizzazione con gli altri PC e lo Steam Deck, con cronologia: non perdi più nulla."
 order: 1
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Perdere un salvataggio significa perdere ore di progressi. Hoard fa il backup dei tuoi salvataggi PC automaticamente, conserva una cronologia completa delle versioni così puoi sempre tornare indietro, e tiene ogni salvataggio sincronizzato tra i tuoi PC e lo Steam Deck, così riprendi da dove avevi lasciato.
@@ -37,7 +37,7 @@ Non esiste un posto solo, ed è esattamente il motivo per cui uno strumento cos�
 
 Da dove arrivi il gioco conta poco: i titoli GOG, Epic e itch finiscono negli stessi pochi posti, perché a decidere sono il motore e lo sviluppatore, non il negozio.
 
-Per alcuni giochi popolari c'è una pagina con i percorsi esatti, cosa c'è nella cartella e le trappole da evitare: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) e [Palworld](/guides/palworld-save-location).
+Per alcuni giochi popolari c'è una pagina con i percorsi esatti, cosa c'è nella cartella e le trappole da evitare: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) [Palworld](/guides/palworld-save-location), [Elden Ring](/guides/elden-ring-save-location) e [GTA 6](/guides/gta-6-save-location), oppure sfoglia [oltre 300 percorsi di salvataggi](/saves).
 
 ## Cosa viene salvato e cosa no
 

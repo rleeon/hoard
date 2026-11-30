@@ -2,7 +2,7 @@
 title: "OpenSave-Alternative: direkt zwischen Geräten oder über einen eigenen Server"
 description: "OpenSave synct Peer-to-Peer, Hoard über einen Server, unseren oder deinen, und behält jede Version. Ein ehrlicher Blick, wann welches Design gewinnt."
 order: 8
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Beide Werkzeuge lösen dasselbe Problem und sind sich über die Architektur uneinig, und genau das ist das Einzige, was einen Vergleich lohnt. Diese Seite legt die zwei Ansätze nebeneinander, samt der Fälle, in denen der andere die bessere Antwort ist.
@@ -51,6 +51,10 @@ Beide Werkzeuge finden Spielstände für einen großen Katalog automatisch. Hoar
 - **Hoard**, wenn du eine Historie zum Zurückrollen willst, eine Maschine eine Woche aus sein darf und eine Kopie beide PCs überleben soll — wahlweise über unsere Cloud oder deinen eigenen Server.
 
 Es gibt einen breiteren [Vergleich aller Sync-Tools](/guides/game-save-sync-comparison) und einen [Ludusavi-Vergleich](/guides/ludusavi-alternative) für die Seite der lokalen Backups.
+
+## Hinweis: Diese Tools ändern sich schnell
+
+Tools für Spielstand-Sync entwickeln sich schnell weiter; Funktionen, unterstützte Emulatoren oder Limits auf dieser Seite können zwischen Releases veralten. Schau in die [aktuellen Hoard-Releases](https://github.com/rleeon/hoard/releases) für die neuesten Änderungen. Der schnellste Weg zu prüfen, ob Hoard zu deinem Setup passt, ist [es selbst auszuprobieren](/download): App, CLI und Server sind kostenlos und Open Source (AGPL-3.0), Hoard One Free braucht keine Karte und Self-Hosting hat keine Kontingente.
 
 <!-- faq -->
 

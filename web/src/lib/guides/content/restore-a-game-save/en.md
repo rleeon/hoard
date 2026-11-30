@@ -4,6 +4,7 @@ description: "Corrupted save, bad mod or a choice you regret? Roll a game save b
 order: 3
 updated: 2026-10-18
 related: back-up-game-saves, steam-cloud-alternative, sync-game-saves-across-pcs, recover-corrupted-game-save
+published: 2026-06-16
 ---
 
 A bad decision in-game, a corrupted file, or a botched mod — sometimes you just need to go back. Because Hoard keeps a full version history of every save, restoring an earlier one takes seconds. And because that history lives on the server and is shared by all your machines, you can go back from any PC or Steam Deck, not only the one where things went wrong.

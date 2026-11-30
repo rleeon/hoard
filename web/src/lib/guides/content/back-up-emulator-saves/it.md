@@ -1,8 +1,8 @@
 ---
-title: "Come fare il backup e sincronizzare i salvataggi degli emulatori (RetroArch, Dolphin, PCSX2)"
+title: "Backup e sync dei salvataggi di emulatori (PC e Deck)"
 description: "Backup e sync dei salvataggi degli emulatori tra PC e Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation e altri, con cronologia e percorsi di ognuno."
 order: 6
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 I salvataggi degli emulatori si perdono facilmente: file di salvataggio e save state vivono in cartelle sparse, e una reinstallazione o un PC nuovo possono cancellare anni di progressi. Hoard ne fa il backup in automatico e li tiene sincronizzati tra le tue macchine, Steam Deck compresa.
@@ -64,13 +64,15 @@ DuckStation tiene le memory card in `memcards/` e, di default, crea una card sep
 - Linux: `~/.local/share/duckstation/memcards`
 - Steam Deck: `~/.var/app/org.duckstation.DuckStation/`, sotto `data/` o `config/`
 
+Guida completa con memory card per gioco e condivise: [DuckStation cloud saves](/guides/duckstation-cloud-saves).
+
 ### Sincronizzare i salvataggi di RetroArch
 
 RetroArch separa `saves/` (i salvataggi dei giochi) da `states/` (i save state). Hoard segue la cartella dei salvataggi; aggiungi `states/` come voce a parte se giochi con gli stati:
 
 - Windows: `%APPDATA%\RetroArch`, oppure accanto a `retroarch.exe` in un'installazione portable
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, oppure `~/Emulation/saves/retroarch` se l'hai configurato con EmuDeck
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, oppure `~/Emulation/saves/retroarch` se l'hai configurato con EmuDeck Per una guida completa su EmuDeck con il plugin Decky di Hoard, vedi [EmuDeck cloud saves](/guides/emudeck-cloud-saves).
 
 RetroArch ha anche un Cloud Sync integrato che parla con un server WebDAV fornito da te. È una scelta sensata se usi solo RetroArch e hai già WebDAV. Hoard non ha bisogno di WebDAV, tiene una cronologia delle versioni da ripristinare e copre anche gli emulatori standalone.
 

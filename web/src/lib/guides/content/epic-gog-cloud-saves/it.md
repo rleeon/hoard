@@ -1,8 +1,8 @@
 ---
-title: "Salvataggi cloud di Epic e GOG: cosa coprono e come sincronizzare il resto"
+title: "Salvataggi cloud Epic e GOG: cosa coprono e come sincronizzarli"
 description: "Il cloud di Epic e GOG funziona solo per alcuni giochi, solo nel loro launcher e senza cronologia. Cosa copre e come sincronizzare il resto in automatico."
 order: 19.5
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Sia Epic sia GOG hanno i salvataggi nel cloud, con gli stessi limiti di Steam: lo sviluppatore deve supportarli gioco per gioco, funzionano solo tramite il launcher del negozio e tengono l'ultima copia invece di una cronologia. Ecco cosa copre ciascuno, dove sono i buchi e come tenere sincronizzati tutti i tuoi giochi tra i PC e uno Steam Deck, ovunque tu li abbia comprati.

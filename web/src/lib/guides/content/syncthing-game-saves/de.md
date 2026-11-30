@@ -2,7 +2,7 @@
 title: "Syncthing für Spielstände: was klappt und was bricht"
 description: "Syncthing ist ein toller Datei-Sync, aber Spielstände brechen drei seiner Annahmen. Was schiefgeht, die Workarounds und wann ein Save-Tool besser passt."
 order: 9
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Syncthing ist die Antwort, zu der viele zuerst greifen, und das aus gutem Grund: kostenlos, quelloffen, peer-to-peer, und es funktioniert. Doch Spielstände brechen drei Annahmen, auf denen ein universeller Datei-Sync aufbaut, und die Fehler sind leise. Diese Anleitung handelt davon, was wirklich schiefgeht, und wann sich ein Werkzeug lohnt, das weiß, was ein Spielstand ist.
@@ -47,6 +47,10 @@ Sie vertragen sich, und das ist ein vernünftiges Setup: der universelle Sync ü
 Wenn ein Teil des Reizes ist, dass nichts die Platte einer Firma berührt: Hoard geht genauso. `hoard-server` auf deinem eigenen PC oder NAS, und deine Stände gehen von deiner Maschine auf deine Platte. Es gibt **kein Konto bei uns, keine Telemetrie zu uns und kein Relay** — nichts läuft über unsere Server, weil nichts von uns im Weg steht. Siehe [wie du Hoard selbst hostest](/guides/self-host-hoard).
 
 Dasselbe Programm, dieselbe Erkennung. Es ändert sich, wem der Speicher gehört, und eine Voreinstellung: Ein selbst gehosteter Server dünnt alte Versionen mit der Zeit aus, solange du das nicht abschaltest. Es gibt außerdem einen vollständigen [Vergleich aller Sync-Tools](/guides/game-save-sync-comparison).
+
+## Hinweis: Diese Tools ändern sich schnell
+
+Tools für Spielstand-Sync entwickeln sich schnell weiter; Funktionen, unterstützte Emulatoren oder Limits auf dieser Seite können zwischen Releases veralten. Schau in die [aktuellen Hoard-Releases](https://github.com/rleeon/hoard/releases) für die neuesten Änderungen. Der schnellste Weg zu prüfen, ob Hoard zu deinem Setup passt, ist [es selbst auszuprobieren](/download): App, CLI und Server sind kostenlos und Open Source (AGPL-3.0), Hoard One Free braucht keine Karte und Self-Hosting hat keine Kontingente.
 
 <!-- faq -->
 

@@ -2,7 +2,7 @@
 title: "Cómo hacer copias de seguridad de tus partidas automáticamente"
 description: "Copia tus partidas de PC automáticamente cada vez que el juego guarda y sincronízalas con tus otros PC y tu Steam Deck, con historial de versiones."
 order: 1
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Perder una partida guardada significa perder horas de progreso. Hoard hace copias de tus partidas de PC automáticamente, guarda un historial completo de versiones para que siempre puedas volver atrás, y mantiene cada partida sincronizada entre tus PC y tu Steam Deck, para que sigas donde lo dejaste.
@@ -37,7 +37,7 @@ No hay un único sitio, y ése es justo el motivo de que exista una herramienta 
 
 De dónde venga el juego importa poco: los de GOG, Epic e itch caen en el mismo puñado de sitios, porque lo deciden el motor y el desarrollador, no la tienda.
 
-Para algunos juegos populares hay una página con las rutas exactas, qué hay en la carpeta y las trampas que evitar: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) y [Palworld](/guides/palworld-save-location).
+Para algunos juegos populares hay una página con las rutas exactas, qué hay en la carpeta y las trampas que evitar: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) [Palworld](/guides/palworld-save-location), [Elden Ring](/guides/elden-ring-save-location) y [GTA 6](/guides/gta-6-save-location), o consulta [más de 300 rutas de partidas](/saves).
 
 ## Qué se copia y qué no
 

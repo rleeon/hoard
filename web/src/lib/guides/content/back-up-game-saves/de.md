@@ -2,7 +2,7 @@
 title: "So sicherst du deine Spielstände automatisch"
 description: "Sichere PC-Spielstände bei jedem Speichern automatisch und synchronisiere sie mit deinen anderen PCs und dem Steam Deck, mit Versionsverlauf."
 order: 1
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Ein verlorener Spielstand bedeutet verlorene Stunden an Fortschritt. Hoard sichert deine PC-Spielstände automatisch, führt eine vollständige Versionshistorie, sodass du immer zurückgehen kannst, und hält jeden Spielstand zwischen deinen PCs und dem Steam Deck synchron, damit du überall dort weitermachst, wo du aufgehört hast.
@@ -37,7 +37,7 @@ Es gibt keinen einzigen Ort, und genau deshalb existiert so ein Werkzeug. In der
 
 Woher das Spiel stammt, spielt kaum eine Rolle: Titel von GOG, Epic und itch landen an derselben Handvoll Orte, denn das entscheiden Engine und Entwickler, nicht der Store.
 
-Für einige beliebte Spiele gibt es eine eigene Seite mit den genauen Pfaden, dem Ordnerinhalt und den Fallen, die man meiden sollte: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) und [Palworld](/guides/palworld-save-location).
+Für einige beliebte Spiele gibt es eine eigene Seite mit den genauen Pfaden, dem Ordnerinhalt und den Fallen, die man meiden sollte: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) [Palworld](/guides/palworld-save-location), [Elden Ring](/guides/elden-ring-save-location) und [GTA 6](/guides/gta-6-save-location) — oder durchsuche [über 300 Speicherorte](/saves).
 
 ## Was gesichert wird und was nicht
 

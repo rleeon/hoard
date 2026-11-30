@@ -456,7 +456,7 @@
   "homeguides.kicker": "6. 指南",
   "homeguides.title": "适合各种场景的指南",
   "seo.ai.title": "面向 AI 智能体的 Hoard — 支持 opencode、Claude Code、Codex 等",
-  "seo.ai.desc": "Hoard 本身不运行任何 AI。它为你已经在用的智能体（如 opencode、Claude Code 或 Codex）提供一个技能：智能体通过 Hoard CLI 读取你的存档、诊断同步问题，并提出由你批准的修复方案。",
+  "seo.ai.desc": "Hoard 本身不运行 AI。为 opencode、Claude Code 或 Codex 提供 CLI 技能，诊断存档同步问题并提出经你批准的修复方案。",
   "ai.title_1": "让你的 AI 智能体",
   "ai.title_2": "照看你的存档。",
   "ai.subtitle": "Hoard 本身不运行任何 AI。它为你已经在用的智能体提供一个技能：智能体通过 Hoard CLI 读取你的存档，找出问题并提出修复方案。在你同意之前，什么都不会改变。",
@@ -597,5 +597,7 @@
   "press.usage_title": "素材使用",
   "press.usage_body": "本页的文字、截图和图标可以在关于 Hoard 的文章、视频和评测中自由使用，无需询问。如需添加链接，请指向 hoard.services。",
   "press.contact_title": "联系",
-  "press.contact_body": "有问题、想做采访，或者本页缺少什么内容：请联系我们。"
+  "press.contact_body": "有问题、想做采访，或者本页缺少什么内容：请联系我们。",
+  "footer.saves": "游戏存档位置",
+  "press.freshness_note": "Hoard 更新很快，功能、支持的模拟器和限额可能随版本变化。建议查看最新更新日志，或直接免费下载试用。"
 }

@@ -4,6 +4,7 @@ description: "Same PC, two systems, two save folders. Keep game saves in sync be
 order: 18
 updated: 2026-11-05
 related: sync-saves-steam-deck-pc, sync-game-saves-across-pcs, where-are-pc-game-saves-stored, steam-cloud-alternative
+published: 2026-10-10
 ---
 
 On a dual-boot PC, the same game keeps two separate saves: one in your Windows user folder, and one inside a Proton prefix on Linux. Steam Cloud bridges the two for games that support it; everything else drifts apart the first time you switch systems. Hoard keeps them in sync automatically. Install it on both systems with the same account, and each game's save follows you whichever one you boot.

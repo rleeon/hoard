@@ -2,7 +2,7 @@
 title: "ゲームのセーブデータを自動でバックアップする方法"
 description: "ゲームがセーブするたびにPCのセーブを自動バックアップし、他のPCやSteam Deckと同期。バージョン履歴付きなので、何が起きても進行を失いません。"
 order: 1
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 セーブデータを失うことは、何時間もの進行を失うことです。Hoard は PC ゲームのセーブデータを自動でバックアップし、完全なバージョン履歴を保持していつでも巻き戻せるようにし、さらにすべてのセーブを PC と Steam Deck の間で同期して、どこでも続きから遊べるようにします。
@@ -37,7 +37,7 @@ Hoard はプレイしているゲームのセーブフォルダーを検出し�
 
 ゲームの入手元はほとんど関係ありません。GOG、Epic、itch のタイトルも同じ数か所に落ち着きます。決めているのはストアではなく、エンジンと開発者だからです。
 
-人気のあるいくつかのゲームについては、正確なパス、フォルダーの中身、避けるべき落とし穴をまとめたページがあります: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [紅の砂漠](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [バルダーズ・ゲート3](/guides/baldurs-gate-3-save-location)、[パルワールド](/guides/palworld-save-location)。
+人気のあるいくつかのゲームについては、正確なパス、フォルダーの中身、避けるべき落とし穴をまとめたページがあります: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [紅の砂漠](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [バルダーズ・ゲート3](/guides/baldurs-gate-3-save-location)、[パルワールド](/guides/palworld-save-location)、[Elden Ring](/guides/elden-ring-save-location)、[GTA 6](/guides/gta-6-save-location)。[300 本以上のセーブデータの場所](/saves)も検索できます。
 
 ## 何がバックアップされ、何がされないか
 

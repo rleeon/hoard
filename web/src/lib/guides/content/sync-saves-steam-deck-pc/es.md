@@ -2,7 +2,7 @@
 title: "Cómo sincronizar partidas entre Steam Deck y PC"
 description: "Sincroniza tus partidas entre Steam Deck y PC de forma automática, también juegos fuera de Steam, emuladores y juegos sin Steam Cloud. Pasos, rutas y trampas."
 order: 10
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 En los juegos de Steam con Steam Cloud, tu Deck y tu PC ya comparten las partidas. Todo lo demás necesita ayuda: juegos en los que el desarrollador nunca activó Steam Cloud, juegos de Epic y GOG que lanzas con Heroic, emuladores y cualquier cosa que hayas añadido como juego ajeno a Steam. Hoard los cubre todos de forma automática. Cuando cierras un juego en una máquina, respalda la partida, y la otra máquina la descarga, con todas las versiones anteriores guardadas por si algo sale mal.
@@ -39,6 +39,7 @@ En tu PC, ese mismo juego escribe en `C:\Users\<tú>\...`. Dos rutas distintas p
 4. Abre la **Biblioteca** y revisa lo que ha encontrado Hoard. Añade lo que falte señalando su carpeta: un prefijo de Heroic, un emulador, un juego que instalaste tú.
 5. Instala Hoard en tu PC con la misma cuenta. Los mismos juegos se emparejan solos.
 6. Vuelve al modo juego. No hace falta volver al escritorio.
+7. Opcional: si usas Decky Loader, instala [el plugin de Decky de Hoard](/download#decky) para ver notificaciones de subida, restauración o error en el modo Juego y tener un botón de subida manual.
 
 Hoard Setup deja la app en tu carpeta personal y el motor de sincronización en un servicio en segundo plano que arranca con el Deck. No escribe nada en el sistema de solo lectura de SteamOS, así que las actualizaciones del sistema no lo tocan.
 
@@ -86,7 +87,7 @@ Si prefieres que las partidas no salgan de casa, levanta `hoard-server` en tu PC
 
 ### ¿Hoard funciona en el modo juego?
 
-Sí. El motor de sincronización es un servicio en segundo plano que arranca con el Deck, así que respalda y restaura sin ninguna ventana abierta. Solo necesitas el modo escritorio para instalarlo y para añadir carpetas a mano.
+Sí. El motor de sincronización es un servicio en segundo plano que arranca con el Deck, así que respalda y restaura sin ninguna ventana abierta. Solo necesitas el modo escritorio para instalarlo y para añadir carpetas a mano. Si además quieres notificaciones de sincronización y un botón de subida manual dentro del modo Juego, instala [el plugin de Decky Loader de Hoard](/download#decky).
 
 ### ¿Una actualización de SteamOS lo borra?
 

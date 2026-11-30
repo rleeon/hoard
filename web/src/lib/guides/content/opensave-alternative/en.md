@@ -2,8 +2,9 @@
 title: "OpenSave alternative: peer-to-peer or a server you own"
 description: "OpenSave syncs saves peer-to-peer; Hoard syncs through a server, ours or yours, and keeps every version. An honest look at when each design wins."
 order: 8
-updated: 2026-11-05
+updated: 2026-11-30
 related: game-save-sync-comparison, self-host-hoard, syncthing-game-saves
+published: 2026-09-01
 ---
 
 Both tools solve the same problem and disagree about the architecture, which is the only thing worth comparing. This page lays the two designs side by side, including the cases where the other one is the better answer.
@@ -52,6 +53,10 @@ Both tools find saves for a large catalogue automatically. Hoard reads the same 
 - **Hoard** if you want a version history you can roll back, a machine that can be off for a week, and a copy that outlives both PCs — with the choice of our cloud or your own server.
 
 There's a wider [comparison of every save sync tool](/guides/game-save-sync-comparison) if you want the whole field, and a [Ludusavi comparison](/guides/ludusavi-alternative) for the local-backup end of it.
+
+## Keep in mind: tools change fast
+
+Save-sync tools evolve quickly, and features, supported emulators or limits on this page can go out of date between releases. Check the [latest Hoard releases](https://github.com/rleeon/hoard/releases) for what changed recently. The fastest way to judge whether Hoard fits your setup is to [try it yourself](/download): the app, CLI and server are free and open source (AGPL-3.0), Hoard One Free takes no card, and self-hosting has no quotas.
 
 <!-- faq -->
 

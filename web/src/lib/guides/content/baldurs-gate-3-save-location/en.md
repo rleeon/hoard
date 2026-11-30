@@ -4,6 +4,7 @@ description: "Where Baldur's Gate 3 keeps its saves on Windows, Steam Deck and M
 order: 23
 updated: 2026-11-05
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
+published: 2026-10-03
 ---
 
 On Windows, Baldur's Gate 3 keeps its saves in `%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles\Public\Savegames\Story`, one folder per save. That's the path Larian gives in its own support FAQ. Below are the Steam Deck and Mac paths, what sits next to the saves, Honour Mode, and how to keep it all backed up and in sync between your PC and Steam Deck.

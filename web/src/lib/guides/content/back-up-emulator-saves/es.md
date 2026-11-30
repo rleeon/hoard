@@ -1,8 +1,8 @@
 ---
-title: "Cómo hacer copia y sincronizar partidas de emuladores (RetroArch, Dolphin, PCSX2)"
+title: "Copia y sincroniza partidas de emuladores (PC y Deck)"
 description: "Copia y sincroniza partidas de emuladores entre PC y Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation y más, con historial y dónde guarda cada uno."
 order: 6
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Las partidas de emulador se pierden con facilidad: los archivos de guardado y los estados guardados viven en carpetas dispersas, y una reinstalación o un PC nuevo pueden borrar años de progreso. Hoard hace la copia automáticamente y los mantiene sincronizados entre equipos, Steam Deck incluida.
@@ -64,13 +64,15 @@ DuckStation guarda las memory cards en `memcards/` y, por defecto, crea una tarj
 - Linux: `~/.local/share/duckstation/memcards`
 - Steam Deck: `~/.var/app/org.duckstation.DuckStation/`, dentro de `data/` o `config/`
 
+Guía completa con tarjetas por juego frente a compartidas: [DuckStation en la nube](/guides/duckstation-cloud-saves).
+
 ### Sincronizar partidas de RetroArch
 
 RetroArch separa `saves/` (las partidas del juego) de `states/` (los estados guardados). Hoard rastrea la carpeta de partidas; añade `states/` como entrada propia si juegas con estados:
 
 - Windows: `%APPDATA%\RetroArch`, o junto a `retroarch.exe` en una instalación portable
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, o `~/Emulation/saves/retroarch` si lo instalaste con EmuDeck
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, o `~/Emulation/saves/retroarch` si lo instalaste con EmuDeck Para una guía completa con EmuDeck y el plugin de Decky de Hoard, ver [EmuDeck en la nube](/guides/emudeck-cloud-saves).
 
 RetroArch tiene además un Cloud Sync integrado que habla con un servidor WebDAV que pones tú. Es una opción razonable si sólo usas RetroArch y ya tienes WebDAV. Hoard no necesita WebDAV, guarda un historial de versiones al que volver y cubre también los emuladores sueltos.
 

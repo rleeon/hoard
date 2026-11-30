@@ -2,7 +2,7 @@
 title: "Synchroniser ses sauvegardes entre Steam Deck et PC"
 description: "Synchronisez automatiquement les sauvegardes du Steam Deck et du PC, jeux hors Steam, émulateurs et jeux sans Steam Cloud compris. Étapes, chemins, pièges."
 order: 10
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Pour les jeux Steam compatibles Steam Cloud, votre Deck et votre PC partagent déjà les sauvegardes. Tout le reste a besoin d'un coup de main : les jeux dont le développeur n'a jamais activé Steam Cloud, les jeux Epic et GOG lancés avec Heroic, les émulateurs et tout ce que vous avez ajouté comme jeu non-Steam. Hoard s'occupe de tout cela automatiquement. Quand vous quittez un jeu sur une machine, il sauvegarde la partie, et l'autre machine la récupère, avec chaque version précédente conservée au cas où quelque chose tourne mal.
@@ -39,6 +39,7 @@ Sur votre PC, le même jeu écrit dans `C:\Users\<vous>\...`. Deux chemins diff�
 4. Ouvrez la **Bibliothèque** et vérifiez ce que Hoard a trouvé. Ajoutez ce qui manque en indiquant son dossier : un préfixe Heroic, un émulateur, un jeu installé vous-même.
 5. Installez Hoard sur votre PC avec le même compte. Les mêmes jeux s'associent tout seuls.
 6. Revenez en mode Jeu. Inutile de repasser en mode Bureau.
+7. Optionnel : si vous utilisez Decky Loader, installez [le plugin Decky de Hoard](/download#decky) pour afficher les notifications d'envoi, de restauration et d'erreur en mode Jeu, plus un bouton d'envoi manuel.
 
 Hoard Setup place l'application dans votre dossier personnel et le moteur de synchronisation dans un service d'arrière-plan qui démarre avec le Deck. Rien n'est écrit dans le système en lecture seule de SteamOS, donc les mises à jour du système n'y touchent pas.
 
@@ -86,7 +87,7 @@ Si vous préférez garder vos sauvegardes chez vous, lancez `hoard-server` sur v
 
 ### Hoard fonctionne-t-il en mode Jeu ?
 
-Oui. Le moteur de synchronisation est un service d'arrière-plan qui démarre avec le Deck, il sauvegarde et restaure donc sans aucune fenêtre ouverte. Le mode Bureau ne sert qu'à l'installer et à ajouter des dossiers à la main.
+Oui. Le moteur de synchronisation est un service d'arrière-plan qui démarre avec le Deck, il sauvegarde et restaure donc sans aucune fenêtre ouverte. Le mode Bureau ne sert qu'à l'installer et à ajouter des dossiers à la main. Si vous voulez aussi des notifications de synchro et un bouton d'envoi manuel en mode Jeu, installez [le plugin Decky Loader de Hoard](/download#decky).
 
 ### Une mise à jour de SteamOS va-t-elle le supprimer ?
 

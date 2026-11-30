@@ -197,9 +197,16 @@
             target="_blank"
             rel="noopener noreferrer">GitHub</a
           >
+          <a
+            class="link-underline text-ink ring-focus hover:text-white"
+            href="/llms.txt">llms.txt</a
+          >
         </dd>
       </div>
     </dl>
+    <p class="mx-auto mt-4 max-w-3xl text-center text-xs leading-relaxed text-ink-faint">
+      {$_('press.freshness_note')}
+    </p>
   </div>
 
   <!-- Every other file in the kit -->

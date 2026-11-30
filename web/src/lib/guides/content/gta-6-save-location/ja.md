@@ -1,73 +1,71 @@
 ---
-title: "GTA 6 のセーブデータの場所：PS5・Xbox・PC（現時点でわかっていること）"
-description: "GTA 6 は 2026 年 11 月 19 日に PS5 と Xbox で発売、PC 版はまだありません。コンソールのセーブの場所、守り方、PC 版で予想されることを解説。"
+title: "GTA 6 セーブデータの場所と PC バックアップ（PS5・Xbox・PC）"
+description: "GTA 6 の PS5・Xbox でのセーブ保存先、PC 版で予想されるパス、そして非 Steam や独自フォルダーの PC セーブを Hoard で自動バックアップ・同期する方法。"
 order: 25
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-GTA 6 は **2026 年 11 月 19 日、PS5 と Xbox Series X|S のみ**で発売されます。PC 版はまだありません。Rockstar は日付を発表しておらず、出回っている時期は 2026 年 10 月の未確認の報道が示す 2027 年初頭だけです。それまで GTA 6 のセーブデータはコンソール本体とそのクラウドにあり、開けるフォルダーにはありません。以下では、セーブの保存のされ方、守り方、そして Rockstar の最近の PC 作品から見て PC 版のセーブがおそらく置かれる場所を説明します。PC 版が出たら、このページに実際のパスを載せます。
+GTA 6 は現在 **PS5 と Xbox Series X|S のコンソール版のみ**で、Rockstar から公式の PC 版発売日は発表されていません。コンソール版のセーブは本体のクローズドな領域とコンソール側のクラウドに保管され、PC からフォルダーとして開くことはできません。以下ではコンソールでの保存先、過去の Rockstar PC 作品から予想されるパス、そして **一覧にない PC インストールや独自フォルダーのセーブを [Hoard](/download) で自動バックアップ・同期する方法**をまとめます。
 
-## コンソールでの GTA 6 のセーブの場所
+## コンソールでの GTA 6 セーブデータの場所
 
-- **PS5:** コンソール本体です。PlayStation Plus に加入していれば、PS5 はセーブをオンラインストレージにも自動でアップロードします。未加入なら、コピーは本体にあるものだけです。
-- **Xbox Series X|S:** コンソール本体にあり、Microsoft アカウントの Xbox クラウドと同期されます。自動で、サブスクリプションは不要です。
+- **PS5：** 本体ストレージに保存されます。PlayStation Plus に加入していれば自動でクラウドにもアップロードされますが、未加入の場合は本体内の 1 コピーのみです。
+- **Xbox Series X|S：** 本体に保存され、Microsoft アカウントの Xbox クラウドへ無料・自動で同期されます。
 
-どちらもパソコンから開けるフォルダーではありません。PS5 はセーブを含む本体全体を USB ドライブにバックアップできますが、そのコピーを復元できるのは PS5 だけです。
+どちらも PC から通常のフォルダーとして参照はできません。PS5 の USB バックアップ機能は本体丸ごとの退避用で、PS5 以外では復元できません。
 
-## Hoard で GTA 6 のセーブをバックアップできますか？
+## PC 版 GTA 6 のセーブ保存先（予想）
 
-コンソールではできません。Hoard が扱うのは、パソコン上のファイルとして存在するセーブです（Windows、macOS、Linux、Steam Deck）。コンソールのセーブはコンソール自身のシステムから出ないので、PC アプリからは届きません。
+最近の Rockstar PC 作品はすべて `Documents\Rockstar Games` 配下の同じ構成を使っています。
 
-PC 版が出れば、GTA 6 のセーブも他の PC ゲームと同じくファイルになり、Hoard でバックアップして PC 間で同期できます。
+- **GTA V Legacy：** `%USERPROFILE%\Documents\Rockstar Games\GTA V\Profiles\<プロフィールID>`
+- **GTA V Enhanced：** `%USERPROFILE%\Documents\Rockstar Games\GTAV Enhanced\Profiles\<プロフィールID>`
+- **Red Dead Redemption 2：** `%USERPROFILE%\Documents\Rockstar Games\Red Dead Redemption 2\Profiles\<プロフィールID>`
 
-## PC 版のセーブがありそうな場所
+アカウントごとに `Profiles\<プロフィールID>` のフォルダーが作られます。前例からすると公式 PC 版も `Documents\Rockstar Games\<ゲーム名>\Profiles\<プロフィールID>` になる可能性が高いですが、**まだ公式発表ではありません**。PC 版が出次第このページを実パスへ更新します。
 
-Rockstar の最近の PC 作品は、どれも同じ場所に保存しています。`ドキュメント\Rockstar Games` の下にゲームごとのフォルダーがあります。
+Windows で `Documents` が OneDrive に同期されている場合は `%USERPROFILE%\OneDrive\Documents\Rockstar Games` に移動し、プレイ中の競合原因になります。[OneDrive とセーブデータ](/guides/onedrive-game-saves)も参照してください。
 
-- **GTA V Legacy:** `%USERPROFILE%\Documents\Rockstar Games\GTA V\Profiles\<プロフィール ID>`
-- **GTA V Enhanced:** `%USERPROFILE%\Documents\Rockstar Games\GTAV Enhanced\Profiles\<プロフィール ID>`
-- **Red Dead Redemption 2:** `%USERPROFILE%\Documents\Rockstar Games\Red Dead Redemption 2\Profiles\<プロフィール ID>`
+## PC の GTA 6 セーブをバックアップ・同期する方法（任意フォルダー対応）
 
-最後のフォルダーは Rockstar アカウントにちなんだ名前で、アカウントごとに別のフォルダーになります。GTA 6 が同じパターンに従うなら、セーブは `ドキュメント\Rockstar Games\<ゲーム名>\Profiles\<プロフィール ID>` に置かれるはずです。**これは前例からの推測で、確認されたパスではありません。**
+Hoard は Steam クラウドや Rockstar Games Launcher、コミュニティデータベースへの登録に依存しません。**ディスク上のローカルフォルダーを直接監視**するため、非 Steam・スタンドアロン・独自パスの PC インストールでもすぐにバックアップと同期ができます。
 
-PC が `ドキュメント` を OneDrive にリダイレクトしている場合、`Rockstar Games` フォルダーごと `%USERPROFILE%\OneDrive\Documents\Rockstar Games` に移ります。すると OneDrive がプレイ中に勝手にセーブを同期し、それ自体が問題を起こします。[ゲームのセーブと OneDrive](/guides/onedrive-game-saves) を参照してください。
+データベース未登録や独自フォルダーを保護する手順：
 
-## PC での Rockstar 自身のクラウドセーブ
+1. **実際のセーブフォルダーを特定する。** `Documents\Rockstar Games`、`%APPDATA%`、`%LOCALAPPDATA%`、`%USERPROFILE%\Saved Games`、またはゲーム本体のインストールフォルダー内を確認します。確実に見つけるには、ゲーム内でセーブして終了した直後にエクスプローラーで `C:\Users\<ユーザー名>` 内を `datemodified:today` で検索します（Linux・Steam Deck なら `find ~ -type f -mmin -5 -not -path '*/.cache/*'`）。詳しくは[PC ゲームのセーブデータの場所](/guides/where-are-pc-game-saves-stored)を参照してください。
+2. **Hoard にフォルダーを手動登録する。** [Hoard をダウンロード](/download)（Windows・Linux・macOS・Steam Deck 対応）し、Hoard One Free（2 GB・3 台まで無料、カード不要）へサインインするか[自分のサーバー](/guides/self-host-hoard)を接続します。**ライブラリ**からそのフォルダーをカスタムゲームとして一度指定するだけです。
+3. **履歴付きで自動保護・同期する。** ゲームがセーブするたび、そして終了時にもう一度、Hoard が SHA-256 検証・重複排除付きのスナップショットを残します。クラッシュでセーブが破損しても履歴から 1 クリックで前の状態へ戻せ、別の PC や Steam Deck とも同期できます。
 
-PC では、GTA V と Red Dead Redemption 2 は Steam で買った場合でも、Steam Cloud ではなく Rockstar Games Launcher でセーブを同期します。クラウドセーブはランチャーの設定でゲームごとにオンにします。Steam Cloud と同じく、現在のセーブをマシン間でそろえるだけで、戻れる古いバージョンは残りません。
+その他の非 Steam タイトルについては[非 Steam ゲームのセーブ同期](/guides/non-steam-game-saves)をご覧ください。
 
-GTA 6 が PC でセーブをどう扱うかは、Rockstar はまだ明らかにしていません。同じランチャーのクラウドを使うのが自然ですが、発表があるまでは推測です。
+## PC 版における Rockstar 独自のクラウドセーブ
 
-## Hoard で PC 版に備える
+GTA V や Red Dead Redemption 2 の PC 版では、Steam 購入版でも Steam クラウドではなく Rockstar Games Launcher 経由で同期します。最新状態のみを保持し履歴はないため、破損したセーブが同期されると正常なデータも上書きされます。Hoard を併用すれば全世代の履歴が残ります。
 
-[Hoard](/download) はゲームがセーブするたびと終了時にセーブフォルダーをバックアップし、すべてのバージョンを保持します。壊れたセーブも、もう一度やり直したいミッションも、復元一回で戻れます。さらにフォルダーを PC と Steam Deck の間で同期し、GTA V と Red Dead Redemption 2 にはすでに対応しています。
+## コンソール版のセーブは Hoard でバックアップできますか？
 
-GTA 6 が PC に来たら:
-
-1. Hoard をインストールしてサインインするか、[自分のサーバー](/guides/self-host-hoard)を指定します。
-2. **ライブラリ** を開きます。発売直後のゲームはコミュニティのセーブデータベースに載るまで時間がかかることがあります。GTA 6 がまだ一覧にない場合は、`ドキュメント\Rockstar Games` 内のフォルダーを手動で追加してください。
-3. プレイします。終了すると、最初のバージョンが履歴に表示されます。
+PS5・Xbox では使えません。Hoard は Windows・macOS・Linux・Steam Deck のローカルファイル専用です。
 
 <!-- faq -->
 
 ## よくある質問
 
-### GTA 6 は PC で出ますか？
+### GTA 6 の PC 版は出ていますか？
 
-発売時には出ません。2026 年 11 月 19 日に PS5 と Xbox Series X|S で発売されます。Rockstar は PC 版の日付を発表しておらず、2026 年 10 月の報道が 2027 年初頭としていますが、確認はされていません。
+公式にはまだ出ていません。PS5 と Xbox Series X|S が先行しており、Rockstar から PC 版の公式発売日は未発表です。
 
-### PS5 での GTA 6 のセーブはどこにありますか？
+### PS5・Xbox の GTA 6 セーブはどこにありますか？
 
-コンソール本体と、PlayStation Plus に加入していて自動アップロードがオンならオンラインストレージにあります。パソコンで開けるファイルではありません。
+PS5 は本体と（自動アップロード有効時の）PlayStation Plus クラウド、Xbox Series X|S は本体と無料の Xbox クラウドにあります。
 
-### GTA 6 のセーブをコンソールから PC に移せますか？
+### データベース未登録やランチャーなしの GTA 6 PC セーブも Hoard でバックアップできますか？
 
-Rockstar は明らかにしていません。GTA V では自社のクラウド経由でストーリーモードのセーブを新しいコンソールに引き継げましたが、GTA 6 で同様の仕組みは発表されていません。
+はい。Hoard は Steam や Rockstar Launcher を使わずローカルフォルダー単位で監視できます。カスタムゲームとしてフォルダーを一度指定すれば、毎回のセーブを履歴付きで自動バックアップし、クラッシュによる破損時も 1 クリックで復元できます。
 
-### セーブフォルダーにオンラインの進行状況は含まれますか？
+### オートセーブが 1 枠しかなく上書き・破損した場合は？
 
-Rockstar の現行作品では含まれません。GTA Online と Red Dead Online の進行状況は Rockstar のサーバーに保存され、セーブフォルダーにはありません。ディスク上にバックアップするものはありません。
+ゲーム側が 1 つのオートセーブファイルを上書きしていても、Hoard は書き込みごとに重複排除された別バージョンとして履歴に保存します。破損しても過去の任意時点へ戻せます。
 
-### Hoard は GTA 6 に対応しますか？
+### オンラインの進行データもセーブフォルダーに入りますか？
 
-PC では対応します。Rockstar の他の PC ゲームと同じようにフォルダーに保存する限りです。コンソールのセーブは、Hoard からも他のどの PC アプリからも扱えません。
+Rockstar の PC タイトル（GTA オンライン等）ではオンライン進行は Rockstar のサーバー側に保存されるため、ローカルバックアップの対象はストーリーモードのみです。

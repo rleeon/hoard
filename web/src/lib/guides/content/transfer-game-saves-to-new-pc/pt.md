@@ -1,8 +1,8 @@
 ---
 title: "Como transferir saves de jogos para um PC novo"
-description: "PC novo ou vais reinstalar o Windows? Leva todos os saves contigo: o que o Steam Cloud cobre, como fazer à mão, como fazer automaticamente e as armadilhas."
+description: "PC novo ou vai reinstalar o Windows? Leve todos os seus saves: o que o Steam Cloud cobre, como copiar à mão, como sincronizar sozinho e as armadilhas."
 order: 13
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 Os jogos com Steam Cloud voltam sozinhos quando inicias sessão no PC novo. Tudo o resto é uma pasta que tens de levar tu: jogos sem saves na nuvem, emuladores, qualquer coisa fora do Steam. Podes copiar essas pastas à mão, ou deixar o Hoard fazer backup delas no PC antigo e pôr cada uma no sítio certo no novo. Aqui estão as duas formas, e as armadilhas que custam os saves a muita gente.
@@ -34,18 +34,18 @@ Funciona. O problema é que é uma cópia de uma só vez: tens de te lembrar de 
 
 O Hoard transforma a mudança naquilo que faz todos os dias: backup numa máquina, restauro noutra.
 
-1. **No PC antigo**, instala o Hoard e inicia sessão. Abre a **Biblioteca**: o Hoard lista os saves que encontrou para os teus jogos, com a mesma base de dados comunitária do Ludusavi. Acrescenta o que faltar apontando para a pasta.
+1. **No PC antigo**, instala o Hoard e inicia sessão. Abre a **Biblioteca**: o Hoard lista os saves que encontrou para os teus jogos, com o mesmo banco de dados comunitário do Ludusavi. Acrescenta o que faltar apontando para a pasta.
 2. **Confirma que cada jogo tem uma versão** no seu **Histórico**. É a tua rede de segurança antes de apagares o disco antigo.
-3. **No PC novo**, instala o Hoard, inicia sessão com a mesma conta e instala os teus jogos. O Hoard associa-os aos seus backups jogo a jogo e restaura a última versão na pasta que esta máquina espera, mesmo que o caminho seja outro (outro disco, outro nome de utilizador, um prefixo do Proton num Deck).
+3. **No PC novo**, instala o Hoard, inicia sessão com a mesma conta e instala os teus jogos. O Hoard associa-os aos seus backups jogo a jogo e restaura a última versão na pasta que esta máquina espera, mesmo que o caminho seja outro (outro disco, outro nome de usuário, um prefixo do Proton num Deck).
 4. **Antes de começares um jogo novo**, deixa o Hoard acabar de repor os teus saves. A app mostra o estado de cada jogo.
 
-Dois pormenores tornam isto mais seguro do que uma cópia. Os ficheiros de definições como `graphics.ini` entram no backup mas não são escritos por cima dos do PC novo, por isso o hardware novo arranca com definições que lhe servem (podes trazê-las ao restaurar, se as duas máquinas forem parecidas). E nada é definitivo: todas as versões ficam no histórico, por isso um restauro errado desfaz-se restaurando o anterior.
+Dois pormenores tornam isto mais seguro do que uma cópia. Os arquivos de definições como `graphics.ini` entram no backup mas não são escritos por cima dos do PC novo, por isso o hardware novo arranca com definições que lhe servem (podes trazê-las ao restaurar, se as duas máquinas forem parecidas). E nada é definitivo: todas as versões ficam no histórico, por isso um restauro errado desfaz-se restaurando o anterior.
 
 Se o PC antigo continuar em uso, simplesmente continua a sincronizar com o novo. Se for de vez, tira-o dos teus dispositivos. O plano gratuito inclui três.
 
 ## Sem os nossos servidores
 
-Podes fazer tudo isto contra o teu próprio servidor: corre o `hoard-server` num PC ou num NAS, aponta as duas máquinas para ele e os saves nunca saem de casa. Sem conta connosco, sem telemetria para nós. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
+Podes fazer tudo isto contra o teu próprio servidor: corre o `hoard-server` num PC ou num NAS, aponta as duas máquinas para ele e os saves nunca saem de casa. Sem conta conosco, sem telemetria para nós. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
 
 <!-- faq -->
 
@@ -55,13 +55,13 @@ Podes fazer tudo isto contra o teu próprio servidor: corre o `hoard-server` num
 
 Só os dos jogos com Steam Cloud. Inicia sessão no PC novo, instala o jogo e o save é descarregado. Os jogos sem Steam Cloud precisam que copies a pasta, ou de uma ferramenta que o faça por ti.
 
-### Posso simplesmente copiar a minha pasta de utilizador inteira?
+### Posso simplesmente copiar a minha pasta de usuário inteira?
 
 Funciona para a maioria dos saves, mas também arrasta gigabytes de caches, definições pensadas para o hardware antigo e dados de aplicações que podem dar problemas numa instalação nova. Copiar só as pastas de saves é mais limpo.
 
-### Os meus saves funcionam se o meu utilizador do Windows tiver outro nome?
+### Os meus saves funcionam se o meu usuário do Windows tiver outro nome?
 
-Sim, quase sempre. Os saves ficam dentro da tua pasta de utilizador, por isso o nome no caminho não interessa. O Hoard trata disso sozinho.
+Sim, quase sempre. Os saves ficam dentro da tua pasta de usuário, por isso o nome no caminho não interessa. O Hoard trata disso sozinho.
 
 ### Posso passar saves do Windows para um Steam Deck?
 

@@ -1,9 +1,10 @@
 ---
-title: "GameSave Manager alternative: automatic backup and sync, Linux included"
+title: "GameSave Manager alternative: auto sync on Windows & Linux"
 description: "Looking for a GameSave Manager alternative? Hoard backs up every save on its own, syncs it between PCs and a Steam Deck, and runs on Linux and macOS."
 order: 27
-updated: 2026-11-05
+updated: 2026-11-30
 related: game-save-sync-comparison, ludusavi-alternative, back-up-game-saves, transfer-game-saves-to-new-pc, sync-game-saves-across-pcs
+published: 2026-11-05
 ---
 
 Three different programs go by the name Game Save Manager, and all three back up saves on one Windows PC. If you want backups that happen on their own and follow you to your other PCs, a Steam Deck or Linux, [Hoard](/download) is free, open source and built for exactly that.
@@ -53,6 +54,10 @@ Hoard is free either way, and the app is the same on both:
 - **Your own server.** Run `hoard-server` on a PC, a NAS or a Raspberry Pi and every machine syncs through it. There's no account with us, no telemetry to us and no quota from us: nothing passes through our servers, because there's nothing of ours in the path. See [how to self-host Hoard](/guides/self-host-hoard).
 
 Same program, same detection, same history. Hoard One keeps every version for good; on your own server you decide how much history to keep.
+
+## Keep in mind: tools change fast
+
+Save-sync tools evolve quickly, and features, supported emulators or limits on this page can go out of date between releases. Check the [latest Hoard releases](https://github.com/rleeon/hoard/releases) for what changed recently. The fastest way to judge whether Hoard fits your setup is to [try it yourself](/download): the app, CLI and server are free and open source (AGPL-3.0), Hoard One Free takes no card, and self-hosting has no quotas.
 
 <!-- faq -->
 

@@ -456,7 +456,7 @@
   "homeguides.kicker": "6. Guías",
   "homeguides.title": "Guías para cada caso",
   "seo.ai.title": "Hoard para agentes de IA — opencode, Claude Code, Codex y más",
-  "seo.ai.desc": "Hoard no ejecuta ninguna IA propia. Incluye una skill para el agente que ya usas, como opencode, Claude Code o Codex: el agente lee tus partidas con la CLI de Hoard, diagnostica los problemas de sincronización y te propone arreglos que tú apruebas.",
+  "seo.ai.desc": "Hoard no ejecuta ninguna IA propia. Da a tu agente (opencode, Claude Code, Codex) la skill de la CLI para revisar partidas y proponer arreglos.",
   "ai.title_1": "Deja que tu agente de IA",
   "ai.title_2": "cuide de tus partidas.",
   "ai.subtitle": "Hoard no ejecuta ninguna IA propia. Incluye una skill para el agente que ya usas: el agente lee tus partidas con la CLI de Hoard, encuentra lo que falla y te propone el arreglo. No cambia nada hasta que tú digas que sí.",
@@ -597,5 +597,7 @@
   "press.usage_title": "Uso de este material",
   "press.usage_body": "Los textos, capturas e iconos de esta página se pueden usar libremente en artículos, vídeos y reseñas sobre Hoard, sin pedir permiso. Si nos enlazas, enlaza a hoard.services.",
   "press.contact_title": "Contacto",
-  "press.contact_body": "Preguntas, una entrevista o algo que falte en esta página: escríbenos."
+  "press.contact_body": "Preguntas, una entrevista o algo que falte en esta página: escríbenos.",
+  "footer.saves": "Rutas de partidas",
+  "press.freshness_note": "Hoard evoluciona rápido: funciones, emuladores compatibles y límites pueden cambiar entre versiones. Consulta el último changelog o prueba la app gratis."
 }

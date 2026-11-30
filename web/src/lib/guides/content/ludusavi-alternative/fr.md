@@ -1,8 +1,8 @@
 ---
-title: "Alternative à Ludusavi : synchronisation cloud automatique de vos parties"
+title: "Alternative à Ludusavi : synchro cloud automatique"
 description: "Ludusavi excelle en sauvegarde locale. Hoard ajoute la synchro automatique entre PC et Steam Deck avec historique, sur la même base de données."
 order: 5
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Si vous cherchez un moyen de sauvegarder et synchroniser vos parties, vous avez sans doute trouvé **Ludusavi** — et il est excellent. Ce guide est une comparaison honnête pour vous aider à choisir le bon outil, et explique où Hoard s'inscrit si vous voulez une synchro cloud automatique entre machines.
@@ -35,7 +35,7 @@ Hoard transforme cela en **synchro cloud gérée** :
 | L'autre PC peut être éteint | Seulement avec un distant Rclone | Oui, la sauvegarde attend sur le serveur |
 | Historique des versions | Sauvegardes locales que vous élaguez vous-même | Toutes les versions dans le cloud, dédupliquées par empreinte de contenu |
 | Émulateurs | Oui | Oui |
-| Interfaces | Application de bureau et CLI | Application de bureau, CLI et surcouche en jeu |
+| Interfaces | Application de bureau et CLI | Application de bureau, CLI, plugin Decky pour Steam Deck et surcouche en jeu |
 | Prix | Gratuit | Offre gratuite de 2 Go et 3 appareils, Pro au-delà, sans quota en auto-hébergement |
 | Licence | MIT | AGPL-3.0 |
 
@@ -45,7 +45,7 @@ C'est la partie que presque aucune page de comparaison n'inclut. Ludusavi est le
 
 - **Vous ne jouez que sur un seul PC.** La synchro cloud résout alors un problème que vous n'avez pas. Une sauvegarde locale suffit, et Ludusavi les fait très bien.
 - **Vous avez déjà un distant Rclone en qui vous avez confiance.** Si votre stockage est configuré et fonctionne, l'avantage principal de Hoard est une étape que vous avez déjà payée.
-- **Vous voulez l'utiliser depuis le mode Jeu d'un Steam Deck.** Ludusavi a un plugin Decky : vous pouvez lancer une sauvegarde sans quitter l'interface console.
+- **Vous voulez uniquement des sauvegardes manuelles en mode Jeu.** Les deux outils ont un plugin Decky Loader sur Steam Deck : celui de Ludusavi déclenche des sauvegardes locales à la demande, tandis que [le plugin Decky de Hoard](/download#decky) affiche les notifications de synchro et un bouton d'envoi manuel en plus de la synchro automatique en arrière-plan.
 - **Vous voulez une licence permissive.** Ludusavi est en MIT, Hoard en AGPL-3.0. Si vous comptez bâtir quelque chose par-dessus sans publier le résultat, cette différence compte.
 - **Vous ne voulez rien qui tourne en fond.** Auto-héberger Hoard veut dire garder un petit serveur allumé quelque part, même sur le même PC. Ludusavi est une application que vous ouvrez au besoin.
 
@@ -58,7 +58,7 @@ L'autre nom qui revient à côté de Ludusavi est **GameSave Manager**, un outil
 - **Trouver les sauvegardes.** Ludusavi lit le manifeste communautaire issu de PCGamingWiki, environ 20 000 jeux. GameSave Manager embarque sa propre base de données.
 - **Envoyer les sauvegardes dans le cloud.** Ludusavi copie ses sauvegardes vers un remote via Rclone. Le « Sync & Link » de GameSave Manager déplace un dossier de sauvegarde dans un dossier cloud comme Dropbox ou OneDrive et laisse un lien à sa place, si bien que le client cloud synchronise le dossier actif.
 
-C'est ce dernier point qu'il faut peser. Un dossier actif synchronisé par un client cloud généraliste est précisément la configuration qui transforme une sauvegarde à moitié écrite en sauvegarde cassée sur tous vos PC ; le [guide Syncthing](/guides/syncthing-game-saves) explique pourquoi. Hoard se place de l'autre côté de cette ligne : il attend que le jeu soit fermé, envoie une version et garde les anciennes.
+C'est ce dernier point qu'il faut peser. Un dossier actif synchronisé par un client cloud généraliste est précisément la configuration qui transforme une sauvegarde à moitié écrite en sauvegarde cassée sur tous vos PC ; le [guide Syncthing](/guides/syncthing-game-saves) explique pourquoi. Hoard se place de l'autre côté de cette ligne : il attend que le dossier cesse de bouger après chaque sauvegarde (et reprend une copie à la fermeture), envoie une version et garde les anciennes.
 
 ## Passer de Ludusavi à Hoard
 
@@ -92,6 +92,10 @@ Le même programme, la même détection. Ce qui change, c'est à qui appartient 
 - Choisissez **Hoard** si vous voulez que la sauvegarde *et* la synchro entre PC fonctionnent toutes seules, avec un historique cloud versionné, tout en gardant l'option de l'auto-hébergement.
 
 Beaucoup commencent avec Ludusavi pour les sauvegardes locales et passent à Hoard dès qu'ils jouent aux mêmes jeux sur plus d'une machine. Si c'est votre cas, voir [comment synchroniser vos parties entre PC](/guides/sync-game-saves-across-pcs) ou simplement [téléchargez Hoard](/download) et connectez-vous. Pour l'ensemble du paysage, il y a une [comparaison de tous les outils de synchro](/guides/game-save-sync-comparison).
+
+## À garder en tête : ces outils évoluent vite
+
+Les outils de synchronisation de sauvegardes changent rapidement : les fonctionnalités, émulateurs pris en charge ou limites de cette page peuvent dater d'une version antérieure. Consultez les [dernières versions de Hoard](https://github.com/rleeon/hoard/releases) pour voir les nouveautés. Le plus fiable pour savoir si Hoard convient à votre configuration reste de [l'essayer vous-même](/download) : l'application, la CLI et le serveur sont gratuits et open source (AGPL-3.0), Hoard One Free ne demande pas de carte et l'auto-hébergement n'a aucun quota.
 
 <!-- faq -->
 
@@ -127,7 +131,7 @@ Oui. Il est open source, largement utilisé, et se contente de copier les fichie
 
 ### Ludusavi fonctionne-t-il sur Steam Deck ?
 
-Oui. Il existe une version Linux à installer en mode Bureau, et un plugin Decky pour lancer des sauvegardes depuis le mode Jeu. Ce qu'il ne fait pas seul, c'est garder le Deck et le PC fixe au même niveau : vous sauvegardez sur l'un et restaurez sur l'autre. Hoard s'en charge automatiquement, depuis un service en arrière-plan, sans rien à déclencher.
+Oui. Il existe une version Linux à installer en mode Bureau, et un plugin Decky pour lancer des sauvegardes depuis le mode Jeu. Ce qu'il ne fait pas seul, c'est garder le Deck et le PC fixe au même niveau : vous sauvegardez sur l'un et restaurez sur l'autre. Hoard s'en charge automatiquement, depuis un service en arrière-plan, sans rien à déclencher. Hoard propose aussi son propre [plugin Decky Loader](/download#decky) pour les notifications en mode Jeu et l'envoi manuel.
 
 ### Ludusavi peut-il sauvegarder vers Google Drive ou un autre cloud ?
 

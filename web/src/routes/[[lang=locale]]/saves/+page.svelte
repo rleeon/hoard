@@ -1,15 +1,39 @@
 <script lang="ts">
-  import { _ } from 'svelte-i18n';
+  import { _, locale } from 'svelte-i18n';
   import Seo from '$lib/components/Seo.svelte';
   import { localeHref } from '$lib/i18n/href';
   import { reveal } from '$lib/actions/reveal';
-  import { GAMES, gameSlug } from '$lib/saves';
+  import { DEFAULT_LOCALE, HREFLANG, isLocale, SITE_URL, withLocale, type Locale } from '$lib/i18n/locales';
+  import { EDITORIAL_GAMES, GAMES, gameSlug } from '$lib/saves';
   import { Search } from 'lucide-svelte';
 
-  // Every game is in the prerendered HTML, so a crawler reaches all of them from
-  // this one page; the search box only hides rows in the browser.
-  const games = [...GAMES].sort((a, b) => a.n.localeCompare(b.n));
+  // Every game (generated and hand-written) is in the prerendered HTML so a
+  // crawler reaches all of them from this page; the search box only filters in
+  // the browser.
+  const games = [...GAMES, ...EDITORIAL_GAMES].sort((a, b) => a.n.localeCompare(b.n));
   const count = games.length;
+
+  const active = $derived<Locale>(isLocale($locale) ? ($locale as Locale) : DEFAULT_LOCALE);
+  const collectionLd = $derived(
+    `<script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: $_('seo.saves.title'),
+      description: $_('seo.saves.desc'),
+      inLanguage: HREFLANG[active],
+      url: SITE_URL + withLocale('/saves', active),
+      mainEntity: {
+        '@type': 'ItemList',
+        numberOfItems: games.length,
+        itemListElement: games.map((g, i) => ({
+          '@type': 'ListItem',
+          position: i + 1,
+          name: g.n,
+          url: SITE_URL + withLocale(`/guides/${gameSlug(g)}`, active)
+        }))
+      }
+    }).replace(/</g, '\\u003c')}<\/script>`
+  );
 
   let query = $state('');
   const fold = (s: string) =>
@@ -21,6 +45,9 @@
 </script>
 
 <Seo path="/saves" key="saves" />
+<svelte:head>
+  {@html collectionLd}
+</svelte:head>
 
 <section class="mx-auto max-w-3xl px-4 pb-16 pt-16 sm:px-6 sm:pb-24 sm:pt-24 2xl:pt-12">
   <header use:reveal class="reveal">

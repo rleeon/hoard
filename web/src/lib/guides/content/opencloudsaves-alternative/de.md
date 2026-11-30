@@ -1,8 +1,8 @@
 ---
-title: "Alternative zu OpenCloudSaves: archiviert, das kannst du stattdessen nutzen"
+title: "OpenCloudSaves-Alternative: gepflegter Open-Source-Sync"
 description: "OpenCloudSaves ist seit Januar 2025 archiviert. Hoard ist ein gepflegter Open-Source-Ersatz, der von selbst synchronisiert und jede Version behält."
 order: 28
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 OpenCloudSaves wurde am 20. Januar 2025 archiviert. Der Code und die letzte Version sind noch da, aber das Projekt nimmt keine Änderungen mehr an, also repariert es niemand für neue Spiele, neue Launcher oder Systemupdates. Hat es deine Spielstände über einen Cloud-Speicher synchronisiert, ist [Hoard](/download) ein kostenloser Open-Source-Ersatz, der aktiv gepflegt wird, deine Spielstände selbst findet und sie bei jedem Speichern synchronisiert.
@@ -25,7 +25,7 @@ OpenCloudSaves wurde am 20. Januar 2025 archiviert. Der Code und die letzte Vers
 | | OpenCloudSaves | Hoard |
 |---|---|---|
 | Gepflegt | Seit Januar 2025 archiviert | Ja, Open Source (AGPL-3.0) |
-| Spielstände finden | Spielstand-Definitionen, dazu Ordner, die du hinzufügst | Automatisch: Community-Datenbank, Steam, Epic, GOG, Proton- und Wine-Präfixe, 19 Emulatoren |
+| Spielstände finden | Spielstand-Definitionen, dazu Ordner, die du hinzufügst | Automatisch: Community-Datenbank, Steam, Epic, GOG, Proton- und Wine-Präfixe, 21 Emulatoren |
 | Wann synchronisiert wird | Wenn ein Sync läuft, nach einem Probelauf | Bei jedem Speichern und noch einmal beim Beenden |
 | Wo die Spielstände liegen | Dein Cloud-Speicher | Hoard One oder dein eigener Server auf lokaler Platte oder beliebigem S3-kompatiblem Speicher |
 | Historie | Was der Cloud-Speicher behält | Jede Version, dedupliziert |
@@ -50,6 +50,10 @@ Hoard ist so oder so kostenlos, und die App ist bei beiden dieselbe:
 - **Dein eigener Server.** Lass `hoard-server` auf einem PC, einem NAS oder einem Raspberry Pi laufen, und alle deine Rechner synchronisieren darüber. Kein Konto bei uns, keine Telemetrie an uns und kein Kontingent von uns: Nichts läuft über unsere Server, weil nichts von uns dazwischen ist. Siehe [Hoard selbst hosten](/guides/self-host-hoard).
 
 Dasselbe Programm, dieselbe Erkennung, derselbe Verlauf. Hoard One behält jede Version für immer; auf deinem eigenen Server entscheidest du, wie viel Verlauf du behältst.
+
+## Hinweis: Diese Tools ändern sich schnell
+
+Tools für Spielstand-Sync entwickeln sich schnell weiter; Funktionen, unterstützte Emulatoren oder Limits auf dieser Seite können zwischen Releases veralten. Schau in die [aktuellen Hoard-Releases](https://github.com/rleeon/hoard/releases) für die neuesten Änderungen. Der schnellste Weg zu prüfen, ob Hoard zu deinem Setup passt, ist [es selbst auszuprobieren](/download): App, CLI und Server sind kostenlos und Open Source (AGPL-3.0), Hoard One Free braucht keine Karte und Self-Hosting hat keine Kontingente.
 
 <!-- faq -->
 

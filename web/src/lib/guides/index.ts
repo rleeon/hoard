@@ -1,6 +1,13 @@
 import { marked, type Tokens } from 'marked';
 import { LOCALES, DEFAULT_LOCALE, type Locale } from '$lib/i18n/locales';
-import { GAMES_UPDATED, GAME_RELATED, gameBySlug, gameMarkdown, gameSlugs } from '$lib/saves';
+import {
+  GAMES_PUBLISHED,
+  GAMES_UPDATED,
+  GAME_RELATED,
+  gameBySlug,
+  gameMarkdown,
+  gameSlugs
+} from '$lib/saves';
 
 /**
  * File-based guide content. Each guide is a folder under `content/<slug>/` with
@@ -19,6 +26,8 @@ export type GuideMeta = {
   order: number;
   /** Highlighted with an "important" badge in the index. */
   featured: boolean;
+  /** ISO date of first publication (read from `en.md`); feeds JSON-LD datePublished. */
+  published: string;
   /** ISO date of the last meaningful edit; feeds JSON-LD + sitemap. */
   updated: string;
   /** Hand-picked slugs shown under "Related guides" (read from `en.md`). */
@@ -28,9 +37,32 @@ export type GuideMeta = {
 /** One question/answer pair lifted out of a guide body, for FAQPage JSON-LD. */
 export type Faq = { question: string; answer: string };
 
-export type Guide = GuideMeta & { html: string; faq: Faq[] };
+export type Guide = GuideMeta & { html: string; faq: Faq[]; markdown: string };
 
 marked.setOptions({ gfm: true, breaks: false });
+
+// Per-render map so duplicate headings in one guide get `-2`, `-3` suffixes
+// while separate guides stay independent.
+let headingCounts = new Map<string, number>();
+
+function slugifyHeading(text: string): string {
+  const base = text
+    .replace(/<[^>]*>/g, '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '');
+  const key = base || 'section';
+  const n = (headingCounts.get(key) ?? 0) + 1;
+  headingCounts.set(key, n);
+  return n === 1 ? key : `${key}-${n}`;
+}
+
+function renderMarkdown(src: string): string {
+  headingCounts = new Map();
+  return marked.parse(src) as string;
+}
 
 // XSS hardening for the guide HTML that ends up in `{@html}`. Guides are
 // authored in-repo, but a content PR (or an external contributor) could smuggle
@@ -54,6 +86,16 @@ marked.use({
     } else if (token.type === 'link' || token.type === 'image') {
       const t = token as Tokens.Link | Tokens.Image;
       if (!t.href || !SAFE_URL.test(t.href.trim())) t.href = '#';
+    }
+  },
+  renderer: {
+    heading({ tokens, depth }) {
+      const inner = this.parser.parseInline(tokens);
+      if (depth === 2 || depth === 3) {
+        const id = slugifyHeading(inner);
+        return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
+      }
+      return `<h${depth}>${inner}</h${depth}>\n`;
     }
   }
 });
@@ -126,12 +168,14 @@ for (const [path, src] of Object.entries(raw)) {
   const [, slug, lang] = m;
   if (!(LOCALES as readonly string[]).includes(lang)) continue;
   const { meta, body } = split(src);
+  const trimmed = body.trim();
   (registry[slug] ??= {})[lang as Locale] = {
     slug,
     title: meta.title ?? slug,
     description: meta.description ?? '',
     order: Number(meta.order ?? 999),
     featured: meta.featured === 'true',
+    published: meta.published ?? '',
     updated: meta.updated ?? '',
     related: (meta.related ?? '')
       .split(',')
@@ -139,9 +183,20 @@ for (const [path, src] of Object.entries(raw)) {
       .filter(Boolean),
     // Hardened by the `walkTokens` hook above (raw HTML dropped, unsafe URL
     // schemes neutralized) before it reaches `{@html}`.
-    html: marked.parse(body.trim()) as string,
-    faq: extractFaq(body)
+    html: renderMarkdown(trimmed),
+    faq: extractFaq(body),
+    markdown: trimmed
   };
+}
+
+// `published` lives once in `en.md`, the same way `related` does, so localized
+// files inherit the original publish date without repeating it eight times.
+for (const byLang of Object.values(registry)) {
+  const pub = byLang[DEFAULT_LOCALE]?.published ?? '';
+  if (!pub) continue;
+  for (const g of Object.values(byLang)) {
+    if (g && !g.published) g.published = pub;
+  }
 }
 
 // The generated per-game pages live outside `registry` on purpose: there are
@@ -164,10 +219,12 @@ function gameGuide(slug: string, locale: Locale): Guide | null {
       description,
       order: 1000,
       featured: false,
+      published: GAMES_PUBLISHED,
       updated: GAMES_UPDATED,
       related: GAME_RELATED,
-      html: marked.parse(body) as string,
-      faq: extractFaq(body)
+      html: renderMarkdown(body),
+      faq: extractFaq(body),
+      markdown: body
     };
     generated.set(key, guide);
   }

@@ -4,6 +4,7 @@ description: "Moving to a new PC or reinstalling Windows? Bring every game save 
 order: 13
 updated: 2026-10-09
 related: where-are-pc-game-saves-stored, sync-game-saves-across-pcs, back-up-game-saves, sync-saves-steam-deck-pc
+published: 2026-10-09
 ---
 
 Steam Cloud games come back on their own when you sign in on the new PC. Everything else is a folder you have to bring across yourself: games without cloud saves, emulators, anything outside Steam. You can copy those folders by hand, or let Hoard back them up on the old PC and put each one back in the right place on the new one. Both ways are below, along with the traps that cost people their saves.

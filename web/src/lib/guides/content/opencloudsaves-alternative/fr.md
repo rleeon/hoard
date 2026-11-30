@@ -1,8 +1,8 @@
 ---
-title: "Alternative à OpenCloudSaves : il est archivé, voici quoi utiliser à la place"
+title: "Alternative à OpenCloudSaves : remplaçant open source actif"
 description: "OpenCloudSaves est archivé depuis janvier 2025. Hoard est un remplaçant maintenu et open source qui synchronise tout seul et garde chaque version."
 order: 28
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 OpenCloudSaves a été archivé le 20 janvier 2025. Le code et la dernière version sont toujours là, mais le projet n'accepte plus de changements, donc rien ne le corrigera pour les nouveaux jeux, les nouveaux launchers ou les mises à jour du système. S'il synchronisait vos sauvegardes via un cloud, [Hoard](/download) est un remplaçant gratuit et open source, activement maintenu, qui trouve vos sauvegardes tout seul et les synchronise chaque fois que le jeu en écrit une.
@@ -25,7 +25,7 @@ OpenCloudSaves a été archivé le 20 janvier 2025. Le code et la dernière vers
 | | OpenCloudSaves | Hoard |
 |---|---|---|
 | Maintenu | Archivé depuis janvier 2025 | Oui, open source (AGPL-3.0) |
-| Trouver les sauvegardes | Définitions de sauvegardes, plus les dossiers que vous ajoutez | Automatique : base communautaire, Steam, Epic, GOG, préfixes Proton et Wine, 19 émulateurs |
+| Trouver les sauvegardes | Définitions de sauvegardes, plus les dossiers que vous ajoutez | Automatique : base communautaire, Steam, Epic, GOG, préfixes Proton et Wine, 21 émulateurs |
 | Quand il synchronise | Quand une synchro est lancée, après un essai à blanc | À chaque sauvegarde du jeu, et une fois de plus quand vous quittez |
 | Où vivent les sauvegardes | Votre cloud | Hoard One, ou votre propre serveur sur disque local ou n'importe quel stockage compatible S3 |
 | Historique | Ce que garde le cloud | Toutes les versions, dédupliquées |
@@ -50,6 +50,10 @@ Hoard est gratuit dans les deux cas, et l'application est la même :
 - **Votre propre serveur.** Faites tourner `hoard-server` sur un PC, un NAS ou un Raspberry Pi, et toutes vos machines se synchronisent à travers lui. Pas de compte chez nous, pas de télémétrie vers nous, pas de quota de notre part : rien ne passe par nos serveurs, puisque rien de nous n'est sur le chemin. Voir [comment héberger Hoard vous-même](/guides/self-host-hoard).
 
 Même programme, même détection, même historique. Hoard One garde toutes les versions pour toujours ; sur votre propre serveur, c'est vous qui décidez combien d'historique garder.
+
+## À garder en tête : ces outils évoluent vite
+
+Les outils de synchronisation de sauvegardes changent rapidement : les fonctionnalités, émulateurs pris en charge ou limites de cette page peuvent dater d'une version antérieure. Consultez les [dernières versions de Hoard](https://github.com/rleeon/hoard/releases) pour voir les nouveautés. Le plus fiable pour savoir si Hoard convient à votre configuration reste de [l'essayer vous-même](/download) : l'application, la CLI et le serveur sont gratuits et open source (AGPL-3.0), Hoard One Free ne demande pas de carte et l'auto-hébergement n'a aucun quota.
 
 <!-- faq -->
 

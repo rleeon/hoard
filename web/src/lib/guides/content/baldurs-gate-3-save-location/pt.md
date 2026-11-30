@@ -2,10 +2,10 @@
 title: "Onde ficam os saves de Baldur's Gate 3 (PC e Steam Deck)"
 description: "Onde o Baldur's Gate 3 guarda os saves no Windows, Steam Deck e Mac, o que é save e o que são mods ou definições, o modo Honra, backup e sincronização."
 order: 23
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-No Windows, o Baldur's Gate 3 guarda os saves em `%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles\Public\Savegames\Story`, uma pasta por save. É o caminho que a Larian indica no seu FAQ de suporte. Abaixo tens os caminhos na Steam Deck e no Mac, o que está ao lado dos saves, o modo Honra e como manter tudo com backup e sincronizado entre o PC e a Steam Deck.
+No Windows, o Baldur's Gate 3 guarda os saves em `%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles\Public\Savegames\Story`, uma pasta por save. É o caminho que a Larian indica no seu FAQ de suporte. Abaixo tens os caminhos no Steam Deck e no Mac, o que está ao lado dos saves, o modo Honra e como manter tudo com backup e sincronizado entre o PC e o Steam Deck.
 
 ## Onde o Baldur's Gate 3 guarda os saves
 
@@ -14,15 +14,15 @@ No Windows, o Baldur's Gate 3 guarda os saves em `%LOCALAPPDATA%\Larian Studios\
 - **Steam Deck com Proton, e outros PCs com Linux:** `~/.local/share/Steam/steamapps/compatdata/1086940/pfx/drive_c/users/steamuser/AppData/Local/Larian Studios/Baldur's Gate 3/PlayerProfiles/Public/Savegames/Story`
 - **Mac:** `~/Documents/Larian Studios/Baldur's Gate 3/PlayerProfiles/Public/Savegames/Story`
 
-Desde o Hotfix 34, em setembro de 2025, a Steam Deck corre uma versão nativa do jogo que guarda fora do Proton, na primeira pasta acima. A Larian só suporta essa versão na Steam Deck: os outros PCs com Linux continuam a correr a versão de Windows com o Proton, com os saves dentro do prefixo do Proton que o Steam mantém para ele; `1086940` é o ID do jogo no Steam. Os saves de antes da mudança ficam nesse prefixo. Com o Steam Cloud ligado, os mais recentes chegam sozinhos à pasta nova; sem ele, copia a pasta `Savegames` uma vez no modo de ambiente de trabalho. Se o jogo estiver instalado no cartão microSD, a pasta `compatdata` desse prefixo está no cartão.
+Desde o Hotfix 34, em setembro de 2025, o Steam Deck corre uma versão nativa do jogo que guarda fora do Proton, na primeira pasta acima. A Larian só suporta essa versão no Steam Deck: os outros PCs com Linux continuam a correr a versão de Windows com o Proton, com os saves dentro do prefixo do Proton que o Steam mantém para ele; `1086940` é o ID do jogo no Steam. Os saves de antes da mudança ficam nesse prefixo. Com o Steam Cloud ligado, os mais recentes chegam sozinhos à pasta nova; sem ele, copia a pasta `Savegames` uma vez no modo de área de trabalho. Se o jogo estiver instalado no cartão microSD, a pasta `compatdata` desse prefixo está no cartão.
 
 ## O que é save e o que não é
 
-Cada save é **uma pasta** dentro de `Story`, com um ficheiro `.lsv` e uma miniatura. O que está à volta é outra coisa:
+Cada save é **uma pasta** dentro de `Story`, com um arquivo `.lsv` e uma miniatura. O que está à volta é outra coisa:
 
-- **`Mods`** (dentro de `Baldur's Gate 3`) guarda os ficheiros dos mods.
+- **`Mods`** (dentro de `Baldur's Gate 3`) guarda os arquivos dos mods.
 - **`modsettings.lsx`** (dentro de `PlayerProfiles\Public`) é a lista de mods ativos e a sua ordem de carregamento.
-- **As definições**, como gráficos e controlos, são ficheiros de configuração junto ao perfil, não fazem parte de um save.
+- **As definições**, como gráficos e controlos, são arquivos de configuração junto ao perfil, não fazem parte de um save.
 
 A armadilha são os mods. Um save feito com mods espera os mesmos mods ativos ao carregar. Se levares um save com mods para outro PC, leva também a lista de mods, ou o jogo avisa que faltam mods e o save pode não carregar como esperas.
 
@@ -42,10 +42,10 @@ Sim. No Steam usa o Steam Cloud, que mantém em dia os últimos saves entre máq
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões, por isso um save estragado pela atualização de um mod ou por um patch está a um restauro de distância. Também mantém a pasta sincronizada entre os teus PCs e uma Steam Deck.
+O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões, por isso um save estragado pela atualização de um mod ou por um patch está a um restauro de distância. Também mantém a pasta sincronizada entre os teus PCs e um Steam Deck.
 
 1. Instala o Hoard e inicia sessão, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
-2. Abre a **Biblioteca**. O Baldur's Gate 3 é detetado a partir da tua biblioteca Steam e da base de dados comunitária de saves.
+2. Abre a **Biblioteca**. O Baldur's Gate 3 é detectado a partir da tua biblioteca Steam e do banco de dados comunitário de saves.
 3. Joga. Ao sair, a primeira versão aparece no histórico.
 
 Cada backup junta uma versão com todos os saves lá dentro. Para voltar atrás, abre o histórico e [restaura uma versão anterior](/guides/restore-a-game-save); o que tens agora no PC é copiado antes, por isso experimentar uma antiga nunca é uma viagem sem volta.
@@ -54,13 +54,13 @@ Cada backup junta uma versão com todos os saves lá dentro. Para voltar atrás,
 
 ## Perguntas frequentes
 
-### Onde ficam os saves de Baldur's Gate 3 na Steam Deck?
+### Onde ficam os saves de Baldur's Gate 3 no Steam Deck?
 
 Com a versão nativa, a predefinida desde setembro de 2025: `~/.local/share/Larian Studios/Baldur's Gate 3/PlayerProfiles/Public/Savegames/Story`. Se forçaste o Proton nas propriedades do jogo, estão dentro do prefixo dele: `~/.local/share/Steam/steamapps/compatdata/1086940/pfx/drive_c/users/steamuser/AppData/Local/Larian Studios/Baldur's Gate 3/PlayerProfiles/Public/Savegames/Story`.
 
 ### Posso levar um save com mods para outro PC?
 
-Sim, desde que o outro PC tenha os mesmos mods instalados e ativos pela mesma ordem. Copia o `modsettings.lsx` junto com o save e instala os mesmos ficheiros de mods.
+Sim, desde que o outro PC tenha os mesmos mods instalados e ativos pela mesma ordem. Copia o `modsettings.lsx` junto com o save e instala os mesmos arquivos de mods.
 
 ### Posso fazer backup de um save do modo Honra?
 

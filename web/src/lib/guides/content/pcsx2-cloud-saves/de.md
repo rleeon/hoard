@@ -1,8 +1,8 @@
 ---
-title: "PCSX2-Cloud-Speicherstände: PS2-Memory-Cards zwischen PC und Steam Deck synchronisieren"
+title: "PCSX2 Cloud-Saves: PS2-Memory-Cards (PC & Steam Deck)"
 description: "PCSX2 hat keine Cloud-Spielstände. Synchronisiere deine PS2-Memory-Cards automatisch zwischen PCs und Steam Deck, mit Verlauf: Pfade, Ordnerkarten, Fallen."
 order: 16
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 PCSX2 synchronisiert Spielstände nicht von selbst: Dein PS2-Fortschritt liegt in Memory-Card-Dateien auf einem einzigen Rechner, und der andere erfährt nie davon. Hoard synchronisiert sie automatisch. Wenn du PCSX2 schließt, sichert es deine Memory Cards, holt sie auf deine anderen PCs und dein Steam Deck und behält jede Version, damit ein schlechter Spielstand dich nie einen ganzen Durchgang kostet.

@@ -37,8 +37,14 @@
       '@type': 'TechArticle',
       headline: guide.title,
       description: guide.description,
+      image: `${SITE_URL}/og-card.png`,
       inLanguage: HREFLANG[active],
-      ...(guide.updated ? { datePublished: guide.updated, dateModified: guide.updated } : {}),
+      ...(guide.published || guide.updated
+        ? {
+            datePublished: guide.published || guide.updated,
+            dateModified: guide.updated || guide.published
+          }
+        : {}),
       mainEntityOfPage: url,
       author: { '@type': 'Organization', name: 'Hoard', url: SITE_URL },
       publisher: {
@@ -48,6 +54,41 @@
       }
     })
   );
+
+  // Per-game save-location pages sit under /saves in the site hierarchy; every
+  // other guide sits under /guides.
+  const isSavePage = $derived(guide.slug.endsWith('-save-location'));
+  const breadcrumbLd = $derived(
+    ld({
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        {
+          '@type': 'ListItem',
+          position: 1,
+          name: 'Hoard',
+          item: SITE_URL + withLocale('/', active)
+        },
+        {
+          '@type': 'ListItem',
+          position: 2,
+          name: isSavePage ? $_('saves.heading') : $_('nav.guides'),
+          item: SITE_URL + withLocale(isSavePage ? '/saves' : '/guides', active)
+        },
+        {
+          '@type': 'ListItem',
+          position: 3,
+          name: guide.title,
+          item: url
+        }
+      ]
+    })
+  );
+
+  // Rewrite root-relative links inside FAQ answers to absolute localized URLs
+  // so the JSON-LD carries valid links in every language.
+  const absolutizeFaq = (html: string) =>
+    html.replace(/href="\/(?!\/)/g, `href="${SITE_URL}${localePrefix(active)}/`);
 
   // A guide that carries an FAQ section also answers as a FAQPage: the pairs
   // reach a model already split into question and answer, which is the form it
@@ -61,7 +102,7 @@
           mainEntity: guide.faq.map((f) => ({
             '@type': 'Question',
             name: f.question,
-            acceptedAnswer: { '@type': 'Answer', text: f.answer }
+            acceptedAnswer: { '@type': 'Answer', text: absolutizeFaq(f.answer) }
           }))
         })
       : ''
@@ -76,6 +117,7 @@
 />
 <svelte:head>
   {@html articleLd}
+  {@html breadcrumbLd}
   {@html faqLd}
 </svelte:head>
 
@@ -162,6 +204,7 @@
     letter-spacing: -0.01em;
     margin-top: 2.5rem;
     margin-bottom: 0.75rem;
+    scroll-margin-top: 6rem;
   }
   .prose :global(h3) {
     color: var(--color-ink);
@@ -170,6 +213,7 @@
     font-size: 1.15rem;
     margin-top: 2rem;
     margin-bottom: 0.5rem;
+    scroll-margin-top: 6rem;
   }
   .prose :global(p) {
     margin: 1rem 0;

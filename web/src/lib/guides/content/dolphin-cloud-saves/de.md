@@ -1,8 +1,8 @@
 ---
-title: "Dolphin-Cloud-Speicherstände: GameCube und Wii zwischen PC und Steam Deck synchronisieren"
+title: "Dolphin Cloud-Saves: GameCube & Wii (PC & Steam Deck)"
 description: "Dolphin hat keine Cloud-Spielstände. Synchronisiere GameCube und Wii automatisch zwischen PCs und Steam Deck, mit Verlauf: Pfade, Kartentypen, Fallen."
 order: 17
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 Dolphin synchronisiert Spielstände nicht zwischen Geräten: Deine GameCube-Memory-Cards und deine emulierte Wii liegen in einem Ordner auf einem einzigen PC. Hoard synchronisiert sie automatisch. Wenn du Dolphin schließt, sichert es deine GameCube- und Wii-Spielstände, holt sie auf deine anderen PCs und dein Steam Deck und behält jede Version, damit du immer zurückkannst.

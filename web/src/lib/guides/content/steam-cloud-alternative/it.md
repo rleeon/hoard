@@ -1,8 +1,8 @@
 ---
-title: "Alternativa a Steam Cloud: sincronizza e salva i salvataggi che Steam non copre"
+title: "Alternativa a Steam Cloud: sincronizza ogni gioco PC"
 description: "Steam Cloud salta molti giochi e non tiene la cronologia. Sincronizza e fai il backup di ogni gioco, da qualsiasi launcher, tra PC e Steam Deck, con versioni."
 order: 7
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Steam Cloud fa molto bene il compito ristretto che ha, e quasi tutti ne scoprono i limiti proprio il giorno in cui perdono qualcosa. Questa guida spiega dove sono quei limiti e cosa fare con i giochi che restano fuori.
@@ -51,6 +51,10 @@ Se quello che ti attira è non dipendere da nessuna piattaforma, Hoard può gira
 
 Stesso programma, stesso rilevamento. Cambia di chi è lo spazio di archiviazione, più un'impostazione predefinita: un server self-hosted sfoltisce le versioni vecchie col tempo, a meno che tu non lo disattivi.
 
+## Nota: questi strumenti cambiano in fretta
+
+Gli strumenti per sincronizzare i salvataggi evolvono rapidamente: funzioni, emulatori supportati o limiti in questa pagina possono invecchiare tra una versione e l'altra. Controlla le [ultime versioni di Hoard](https://github.com/rleeon/hoard/releases) per vedere cosa è cambiato. Il modo più affidabile per capire se Hoard fa per te è [provarlo di persona](/download): app, CLI e server sono gratuiti e open source (AGPL-3.0), Hoard One Free non richiede carta e il self-hosting non ha limiti di quota.
+
 <!-- faq -->
 
 ## Domande frequenti
@@ -77,4 +81,4 @@ No. Hoard cattura una versione quando il gioco ha finito di scrivere e la cartel
 
 ### Posso tenere i salvataggi fuori da entrambi i cloud?
 
-Sì. Ospita il server da solo: i salvataggi non lasciano mai hardware tuo, senza account e senza telemetria verso nessuno.
+Sì. Ospita il server da solo: i salvataggi non lasciano mai hardware tuo, senza account da noi e senza telemetria verso nessuno.

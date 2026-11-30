@@ -4,6 +4,7 @@ description: "OneDrive moved your Documents and now saves fail, vanish or show u
 order: 15
 updated: 2026-11-05
 related: where-are-pc-game-saves-stored, recover-corrupted-game-save, syncthing-game-saves, sync-game-saves-across-pcs
+published: 2026-10-10
 ---
 
 On many Windows PCs, OneDrive backs up the `Documents` folder, often switched on during setup without anyone noticing. Games that save in `Documents`, which is most of `My Games`, follow it into OneDrive. Then the trouble starts: saves that fail to write, saves that need a download before they load, and copies with your PC's name stuck on them that the game never reads. Here's why it happens and how to fix it.

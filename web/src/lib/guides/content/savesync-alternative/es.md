@@ -1,8 +1,8 @@
 ---
-title: "Alternativa a SaveSync: sincronización de partidas gratis y de código abierto"
+title: "Alternativa a SaveSync: sync de partidas gratis y libre"
 description: "¿Buscas una alternativa gratis a SaveSync? Hoard copia y sincroniza las partidas de todos tus juegos, no solo de cooperativo, en PC, Linux, macOS y Deck."
 order: 29
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 SaveSync es una app de pago en Steam, en acceso anticipado, pensada para el cooperativo: mantiene un mundo compartido disponible para el grupo mediante entradas privadas de Steam Workshop, incluso cuando el anfitrión no está conectado. Si lo que quieres es sincronizar gratis tus propias partidas, de todos los juegos a los que juegas y en todas tus máquinas, [Hoard](/download) hace eso, y es de código abierto.
@@ -18,7 +18,7 @@ SaveSync es una app de pago en Steam, en acceso anticipado, pensada para el coop
 | | SaveSync | Hoard |
 |---|---|---|
 | Precio | De pago, en Steam | Gratis y de código abierto (AGPL-3.0) |
-| Juegos | Un conjunto de juegos de cooperativo compatibles | Todos los juegos de la base de datos comunitaria, 19 emuladores y cualquier carpeta que añadas |
+| Juegos | Un conjunto de juegos de cooperativo compatibles | Todos los juegos de la base de datos comunitaria, 21 emuladores y cualquier carpeta que añadas |
 | Almacenamiento | 500 MB incluidos, más a la venta dentro de la app | Hoard One gratis con 2 GB y tres dispositivos, o tu propio servidor sin cupo nuestro |
 | Historial | Según la app | Todas las versiones, deduplicadas |
 | Plataformas | Windows | Windows, Linux, macOS y SteamOS |
@@ -40,6 +40,10 @@ Hoard es gratis de las dos maneras, y la aplicación es la misma en ambas:
 - **Tu propio servidor.** Montas `hoard-server` en un PC, un NAS o una Raspberry Pi y todas tus máquinas sincronizan a través de él. Sin cuenta con nosotros, sin telemetría hacia nosotros y sin cupo nuestro: nada pasa por nuestros servidores, porque no hay nada nuestro en el camino. Mira [cómo montar tu propio servidor de Hoard](/guides/self-host-hoard).
 
 El mismo programa, la misma detección, el mismo historial. Hoard One guarda todas las versiones para siempre; en tu propio servidor decides tú cuánto historial guardar.
+
+## Ten en cuenta que estas herramientas cambian rápido
+
+Las herramientas de sincronización de partidas evolucionan rápido, así que las funciones, emuladores compatibles o límites de esta página pueden quedar desactualizados entre versiones. Consulta las [últimas versiones de Hoard](https://github.com/rleeon/hoard/releases) para ver qué ha cambiado. La forma más fiable de comprobar si Hoard encaja con tu equipo es [probarlo tú mismo](/download): la app, la CLI y el servidor son gratis y de código abierto (AGPL-3.0), Hoard One Free no pide tarjeta y el self-hosting no tiene cuotas.
 
 <!-- faq -->
 

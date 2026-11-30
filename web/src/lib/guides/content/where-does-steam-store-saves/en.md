@@ -4,6 +4,7 @@ description: "Steam has a userdata folder for saves, but most games save in AppD
 order: 30
 updated: 2026-11-05
 related: where-are-pc-game-saves-stored, sync-saves-steam-deck-pc, steam-cloud-alternative, transfer-game-saves-to-new-pc, back-up-game-saves
+published: 2026-11-05
 ---
 
 Steam has one folder of its own for saves, `userdata\<account-id>\<AppID>\remote` inside the Steam folder, but most games never use it. In the community save database, which knows the Windows save path of 10,937 Steam games, only about **1 in 10** keeps its saves there. The rest write to AppData, Documents or their own install folder, and Steam Cloud, when the game has it, picks the files up from wherever they are.

@@ -1,8 +1,8 @@
 ---
-title: "Partidas en la nube para Dolphin: sincroniza GameCube y Wii entre PC y Steam Deck"
+title: "Dolphin en la nube: sincroniza GameCube y Wii (PC y Deck)"
 description: "Dolphin no tiene partidas en la nube. Sincroniza GameCube y Wii entre PC y Steam Deck automáticamente, con historial: rutas, tarjetas y trampas."
 order: 17
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 Dolphin no sincroniza las partidas entre máquinas: tus tarjetas de memoria de GameCube y tu Wii emulada viven en una carpeta de un solo PC. Hoard las sincroniza de forma automática. Cuando cierras Dolphin, respalda tus partidas de GameCube y Wii, las baja en tus otros PC y en tu Steam Deck, y guarda todas las versiones para que siempre puedas volver atrás.

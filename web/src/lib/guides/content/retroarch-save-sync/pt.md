@@ -2,10 +2,10 @@
 title: "Sincronizar saves do RetroArch entre PC e Steam Deck"
 description: "Sincroniza saves e estados do RetroArch entre PC, Steam Deck e portátil: onde ficam os .srm, Cloud Sync integrado ou sincronização automática, e as armadilhas."
 order: 14
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
-O RetroArch guarda os saves do jogo como ficheiros `.srm` numa pasta `saves` e os estados numa pasta `states`. Para os sincronizar entre dispositivos podes usar o Cloud Sync que vem no RetroArch, com um servidor WebDAV que forneças tu, ou uma ferramenta que vigie as duas pastas. O Hoard faz a segunda coisa automaticamente: faz backup das duas pastas quando sais do RetroArch, descarrega-as nas outras máquinas, guarda todas as versões e percebe as instalações do EmuDeck.
+O RetroArch guarda os saves do jogo como arquivos `.srm` numa pasta `saves` e os estados numa pasta `states`. Para os sincronizar entre dispositivos podes usar o Cloud Sync que vem no RetroArch, com um servidor WebDAV que forneças tu, ou uma ferramenta que vigie as duas pastas. O Hoard faz a segunda coisa automaticamente: faz backup das duas pastas quando sais do RetroArch, descarrega-as nas outras máquinas, guarda todas as versões e percebe as instalações do EmuDeck.
 
 ## Onde o RetroArch guarda os saves
 
@@ -23,9 +23,9 @@ Define um intervalo de gravação automática de poucos segundos. E antes de mud
 
 ## Configura todos os dispositivos da mesma forma
 
-- **Opções de ordenação.** **Settings → Saving** pode separar saves e estados em subpastas por nome do núcleo ou por pasta de conteúdo. Se um dispositivo ordena e o outro não, o ficheiro sincronizado cai numa pasta onde o RetroArch não procura. Usa as mesmas definições em todos.
+- **Opções de ordenação.** **Settings → Saving** pode separar saves e estados em subpastas por nome do núcleo ou por pasta de conteúdo. Se um dispositivo ordena e o outro não, o arquivo sincronizado cai numa pasta onde o RetroArch não procura. Usa as mesmas definições em todos.
 - **Nomes das ROMs.** O `.srm` tem o nome da ROM: `Super Metroid (USA).sfc` guarda em `Super Metroid (USA).srm`. Uma ROM com outro nome no outro dispositivo não o encontra.
-- **O mesmo núcleo.** Dois núcleos da mesma consola nem sempre leem os saves um do outro. Escolhe um por sistema e usa-o em todo o lado.
+- **O mesmo núcleo.** Dois núcleos do mesmo console nem sempre leem os saves um do outro. Escolhe um por sistema e usa-o em todo o lado.
 - **Versões do núcleo, para os estados.** Um estado é uma fotografia da memória do núcleo e muitas vezes não carrega noutra versão. Os saves normais não têm esse problema.
 
 Outra armadilha com os estados: um estado inclui a memória do jogo, save incluído. Carrega um estado antigo e a escrita seguinte do `.srm` traz de volta esse save antigo. Se usas **Auto Load State**, sincroniza também os estados, para que seja o mais recente a viajar.
@@ -34,8 +34,8 @@ Outra armadilha com os estados: um estado inclui a memória do jogo, save inclu�
 
 Sendo justo com os dois:
 
-- **O Cloud Sync do RetroArch** vem integrado e sincroniza saves e estados com um servidor WebDAV que geres ou alugas. Funciona também em Android e iOS, o que o Hoard hoje não faz. Se já usas o Nextcloud, que guarda versões dos ficheiros por conta própria, encaixa bem, e é a melhor escolha se o telemóvel faz parte da tua configuração.
-- **O Hoard** não precisa de servidor WebDAV. Faz backup e sincroniza automaticamente, guarda um histórico de versões para onde voltar e cobre também os teus emuladores autónomos e os jogos de PC. Trata a pasta `saves` inteira como um só elemento, por isso voltar atrás restaura todos os jogos lá dentro tal como estavam nesse momento. Antes de confirmares, mostra o que vai mudar, e os teus ficheiros atuais são guardados primeiro.
+- **O Cloud Sync do RetroArch** vem integrado e sincroniza saves e estados com um servidor WebDAV que geres ou alugas. Funciona também em Android e iOS, o que o Hoard hoje não faz. Se já usas o Nextcloud, que guarda versões dos arquivos por conta própria, encaixa bem, e é a melhor escolha se o telemóvel faz parte da tua configuração.
+- **O Hoard** não precisa de servidor WebDAV. Faz backup e sincroniza automaticamente, guarda um histórico de versões para onde voltar e cobre também os teus emuladores autónomos e os jogos de PC. Trata a pasta `saves` inteira como um só elemento, por isso voltar atrás restaura todos os jogos lá dentro tal como estavam nesse momento. Antes de confirmares, mostra o que vai mudar, e os teus arquivos atuais são guardados primeiro.
 
 Escolhe um por pasta. Duas ferramentas a escrever os mesmos saves é a receita para conflitos.
 
@@ -46,7 +46,7 @@ Escolhe um por pasta. Duas ferramentas a escrever os mesmos saves é a receita p
 3. Iguala as definições acima em todos os dispositivos.
 4. Joga, sai do RetroArch e continua no outro dispositivo.
 
-Preferes que fique em casa? Corre o `hoard-server` no teu PC ou NAS: sem conta connosco, sem telemetria para nós, nada a passar pelos nossos servidores. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
+Preferes que fique em casa? Corre o `hoard-server` no teu PC ou NAS: sem conta conosco, sem telemetria para nós, nada a passar pelos nossos servidores. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
 
 <!-- faq -->
 

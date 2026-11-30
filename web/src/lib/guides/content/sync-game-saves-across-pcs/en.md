@@ -4,6 +4,7 @@ description: "Play on your desktop, laptop and Steam Deck without losing progres
 order: 2
 updated: 2026-11-05
 related: steam-cloud-alternative, back-up-emulator-saves, self-host-hoard, sync-saves-steam-deck-pc, transfer-game-saves-to-new-pc, dual-boot-game-saves, rog-ally-legion-go-save-sync
+published: 2026-06-16
 ---
 
 If you play on more than one computer — a desktop at home and a laptop on the go — Hoard keeps your saves in sync so you always pick up where you left off.

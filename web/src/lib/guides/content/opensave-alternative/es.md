@@ -2,7 +2,7 @@
 title: "Alternativa a OpenSave: entre equipos o con un servidor tuyo"
 description: "OpenSave sincroniza de igual a igual; Hoard lo hace a través de un servidor, el nuestro o el tuyo, y guarda cada versión. Cuándo gana cada diseño."
 order: 8
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Las dos herramientas resuelven el mismo problema y discrepan en la arquitectura, que es lo único que merece compararse. Esta página pone los dos diseños uno al lado del otro, incluidos los casos en los que el otro es mejor respuesta.
@@ -51,6 +51,10 @@ Las dos herramientas encuentran partidas de un catálogo grande de forma automá
 - **Hoard** si quieres un historial al que volver, una máquina que pueda estar apagada una semana y una copia que sobreviva a los dos PC, con la opción de usar nuestra nube o tu propio servidor.
 
 Hay una [comparativa de todas las herramientas de sincronización](/guides/game-save-sync-comparison) si quieres el panorama completo, y una [comparativa con Ludusavi](/guides/ludusavi-alternative) para la parte de copias locales.
+
+## Ten en cuenta que estas herramientas cambian rápido
+
+Las herramientas de sincronización de partidas evolucionan rápido, así que las funciones, emuladores compatibles o límites de esta página pueden quedar desactualizados entre versiones. Consulta las [últimas versiones de Hoard](https://github.com/rleeon/hoard/releases) para ver qué ha cambiado. La forma más fiable de comprobar si Hoard encaja con tu equipo es [probarlo tú mismo](/download): la app, la CLI y el servidor son gratis y de código abierto (AGPL-3.0), Hoard One Free no pide tarjeta y el self-hosting no tiene cuotas.
 
 <!-- faq -->
 

@@ -1,8 +1,8 @@
 ---
-title: "Comparatif de synchronisation des sauvegardes : Hoard face à Ludusavi, Syncthing, OpenSave et les autres"
+title: "Comparatif sync de sauvegardes : Hoard, Ludusavi, Syncthing"
 description: "Hoard, Ludusavi, Syncthing, OpenSave, GameSave Manager, SaveState, EmuSync et d'autres comparés : les points forts de chacun et un tableau."
 order: 4
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Steam Cloud ne couvre que les jeux achetés sur Steam, et seulement quand le développeur a pris la peine de l'activer. Émulateurs, GOG, Epic, itch.io, jeux hors Steam, tout ce qui est moddé : rien de tout ça n'est couvert. Si vous jouez sur plusieurs machines, un fixe et un Steam Deck par exemple, vous finissez par copier des dossiers à la main en espérant avoir pris le plus récent.
@@ -109,6 +109,8 @@ Le nom le plus récent de la liste, en bêta gratuite sous Windows. Tachyon dét
 
 Sur le Deck lui-même, quelques plugins Decky Loader couvrent une partie du travail depuis le mode Jeu. Decky Cloud Save synchronise des dossiers avec OneDrive, Google Drive ou Dropbox via rclone après la fermeture d'un jeu ; son auteur ne le maintient plus et renvoie vers deux successeurs, Decky Ludusavi (une interface Ludusavi pour le mode Jeu) et SDH-GameSync (un fork qui récupère les sauvegardes au lancement de chaque jeu et les envoie à sa fermeture). Steamback garde en local les dix instantanés les plus récents des jeux qui utilisent Steam Cloud, pris quand vous quittez.
 
+Hoard propose aussi son propre [plugin Decky Loader](/download#decky) : le moteur de synchro tourne déjà en arrière-plan sans lui, et le plugin ajoute les notifications en mode Jeu (envois, restaurations, erreurs) ainsi qu'un bouton d'envoi manuel.
+
 **Le meilleur si :** vous jouez surtout sur le Deck et voulez quelque chose que l'on pilote sans quitter le mode Jeu.
 
 **Là où il s'arrête :** ils ne tournent que sur le Deck, et la partie entre appareils repose sur autre chose : rclone et votre cloud, Ludusavi ou Steam Cloud lui-même. Les instantanés de Steamback restent sur le Deck et ne couvrent que les jeux Steam Cloud.
@@ -127,7 +129,7 @@ Hoard sauvegarde chaque partie dès que le jeu a fini de l'écrire et la garde s
 - **SHA-256 à l'envoi et au retour.** La corruption est détectée avant de pouvoir écraser une bonne sauvegarde, et Hoard garde une copie de tout ce qu'il remplace.
 - **Gratuit et open source, avec votre propre serveur si vous le voulez.** L'application, la CLI et le serveur sont sous AGPL-3.0. Hoard One, le serveur géré que nous recommandons à tout le monde, est gratuit avec 2 Go et trois appareils, sans rien à installer. Ou lancez `hoard-server` avec Docker sur un PC, un NAS ou un Raspberry Pi, sur disque local ou n'importe quel stockage compatible S3 : aucun compte chez nous, aucune télémétrie vers nous, aucun quota de notre part.
 - **Windows, Linux, macOS et SteamOS**, avec la même application de bureau sur les quatre et une CLI pour les serveurs et les machines sans écran.
-- **Une détection qui couvre toute la bibliothèque :** Steam, Epic, GOG, préfixes Proton et Wine, des milliers de jeux grâce à la base communautaire des sauvegardes, et des préréglages pour 19 émulateurs, de PCSX2, Dolphin et RPCS3 à Ryujinx, Cemu, DuckStation et RetroArch.
+- **Une détection qui couvre toute la bibliothèque :** Steam, Epic, GOG, préfixes Proton et Wine, des milliers de jeux grâce à la base communautaire des sauvegardes, et des préréglages pour 21 émulateurs, de PCSX2, Dolphin et RPCS3 à Ryujinx, Cemu, DuckStation et RetroArch.
 
 ## Le détail qui décide de la synchro Steam Deck ↔ PC
 
@@ -187,6 +189,10 @@ Chacune va plus loin que la section ci-dessus, y compris sur les points où l'au
 - [Hoard face à GameSave Manager et aux autres Game Save Manager](/guides/game-save-manager-alternative)
 - [Remplacer OpenCloudSaves maintenant qu'il est archivé](/guides/opencloudsaves-alternative)
 - [Une alternative gratuite à SaveSync](/guides/savesync-alternative)
+
+## À garder en tête : ces outils évoluent vite
+
+Les outils de synchronisation de sauvegardes changent rapidement : les fonctionnalités, émulateurs pris en charge ou limites de cette page peuvent dater d'une version antérieure. Consultez les [dernières versions de Hoard](https://github.com/rleeon/hoard/releases) pour voir les nouveautés. Le plus fiable pour savoir si Hoard convient à votre configuration reste de [l'essayer vous-même](/download) : l'application, la CLI et le serveur sont gratuits et open source (AGPL-3.0), Hoard One Free ne demande pas de carte et l'auto-hébergement n'a aucun quota.
 
 <!-- faq -->
 

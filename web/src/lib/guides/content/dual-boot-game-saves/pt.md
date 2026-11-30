@@ -2,10 +2,10 @@
 title: "Sincronizar saves entre Windows e Linux num PC com dual boot"
 description: "Um PC, dois sistemas, duas pastas de saves. Sincroniza os saves entre Windows e Linux automaticamente, e porque é que partilhar uma pasta NTFS falha."
 order: 18
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-Num PC com dual boot, o mesmo jogo tem dois saves separados: um na tua pasta de utilizador do Windows e outro dentro de um prefixo do Proton no Linux. O Steam Cloud liga os dois nos jogos que o suportam; tudo o resto separa-se da primeira vez que mudas de sistema. O Hoard mantém-nos sincronizados automaticamente. Instala-o nos dois sistemas com a mesma conta, e o save de cada jogo segue-te seja qual for o sistema que arrancas.
+Num PC com dual boot, o mesmo jogo tem dois saves separados: um na tua pasta de usuário do Windows e outro dentro de um prefixo do Proton no Linux. O Steam Cloud liga os dois nos jogos que o suportam; tudo o resto separa-se da primeira vez que mudas de sistema. O Hoard mantém-nos sincronizados automaticamente. Instala-o nos dois sistemas com a mesma conta, e o save de cada jogo segue-te seja qual for o sistema que arrancas.
 
 ## Porque é que um jogo tem dois saves
 
@@ -25,7 +25,7 @@ Nos jogos do Steam com Steam Cloud, o Steam sincroniza sozinho o save entre a tu
 É a primeira ideia de quase toda a gente: apontar o Linux para os saves da partição do Windows e pronto. Costuma falhar de três maneiras:
 
 - **Arranque rápido e hibernação.** Quando o Windows se desliga com o arranque rápido ativo, deixa a partição meio hibernada, e o Linux monta-a só de leitura ou recusa-se. O teu jogo não consegue escrever o save.
-- **NTFS com o Proton.** Usar prefixos do Proton ou bibliotecas do Steam a partir de um disco NTFS é uma fonte conhecida de problemas de permissões e de nomes de ficheiros. Os jogos no Linux dão-se melhor num sistema de ficheiros do Linux.
+- **NTFS com o Proton.** Usar prefixos do Proton ou bibliotecas do Steam a partir de um disco NTFS é uma fonte conhecida de problemas de permissões e de nomes de arquivos. Os jogos no Linux dão-se melhor num sistema de arquivos do Linux.
 - **As ligações são substituídas.** Ligar a pasta de saves de um sistema dentro do outro funciona até um jogo, uma atualização ou uma reinstalação trocar a ligação por uma pasta a sério, sem avisar.
 
 Deixar cada sistema guardar os saves onde o jogo os espera, e sincronizá-los entre eles, evita os três.
@@ -47,15 +47,15 @@ Portanto: sai do jogo, dá um momento ao Hoard, confirma na app que o save está
 
 ## Versões nativas de Linux
 
-Alguns jogos têm versão nativa de Linux além da de Windows. As duas nem sempre usam o mesmo formato de save, e algumas guardam-nos em sítios completamente diferentes. Se queres o mesmo save nos dois sistemas, o mais seguro é correr também no Linux a versão de Windows com o Proton: no Steam, **Propriedades → Compatibilidade** e força uma versão do Proton. Assim os dois sistemas correm o mesmo jogo e escrevem os mesmos ficheiros.
+Alguns jogos têm versão nativa de Linux além da de Windows. As duas nem sempre usam o mesmo formato de save, e algumas guardam-nos em sítios completamente diferentes. Se queres o mesmo save nos dois sistemas, o mais seguro é correr também no Linux a versão de Windows com o Proton: no Steam, **Propriedades → Compatibilidade** e força uma versão do Proton. Assim os dois sistemas correm o mesmo jogo e escrevem os mesmos arquivos.
 
 ## Definições e dispositivos
 
-As definições gráficas podem ser diferentes entre os dois sistemas, por isso o Hoard faz backup dos ficheiros de definições como `graphics.ini` mas não os escreve por cima dos do outro sistema. Se mesmo assim os quiseres copiar, há uma opção para isso ao restaurar.
+As definições gráficas podem ser diferentes entre os dois sistemas, por isso o Hoard faz backup dos arquivos de definições como `graphics.ini` mas não os escreve por cima dos do outro sistema. Se mesmo assim os quiseres copiar, há uma opção para isso ao restaurar.
 
 Cada sistema operativo conta como um dispositivo próprio, por isso um PC com dual boot usa dois dos três do plano gratuito. O Pro e os servidores alojados por ti não têm limite de dispositivos.
 
-Preferes que os saves fiquem em casa? Corre o `hoard-server` num NAS ou noutra máquina e aponta os dois sistemas para ele. Sem conta connosco, sem telemetria para nós, nada a passar pelos nossos servidores. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
+Preferes que os saves fiquem em casa? Corre o `hoard-server` num NAS ou noutra máquina e aponta os dois sistemas para ele. Sem conta conosco, sem telemetria para nós, nada a passar pelos nossos servidores. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
 
 <!-- faq -->
 

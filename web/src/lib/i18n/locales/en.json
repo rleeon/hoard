@@ -456,7 +456,7 @@
   "homeguides.kicker": "6. Guides",
   "homeguides.title": "Guides for every setup",
   "seo.ai.title": "Hoard for AI agents — opencode, Claude Code, Codex and more",
-  "seo.ai.desc": "Hoard runs no AI of its own. It ships a skill for the agent you already use, like opencode, Claude Code or Codex: the agent reads your saves through the Hoard CLI, diagnoses sync problems and proposes fixes you approve.",
+  "seo.ai.desc": "Hoard runs no AI of its own. Give your coding agent (opencode, Claude Code, Codex) the Hoard CLI skill to inspect saves and suggest fixes you approve.",
   "ai.title_1": "Let your AI agent",
   "ai.title_2": "look after your saves.",
   "ai.subtitle": "Hoard runs no AI of its own. It ships a skill for the agent you already use: the agent reads your saves through the Hoard CLI, finds what is wrong and proposes the fix. Nothing changes until you say yes.",
@@ -597,5 +597,7 @@
   "press.usage_title": "Using this material",
   "press.usage_body": "The texts, screenshots and icons on this page are free to use in articles, videos and reviews about Hoard, with no need to ask. If you link to us, link to hoard.services.",
   "press.contact_title": "Contact",
-  "press.contact_body": "Questions, an interview or something this page is missing: write to us."
+  "press.contact_body": "Questions, an interview or something this page is missing: write to us.",
+  "footer.saves": "Save locations",
+  "press.freshness_note": "Hoard evolves quickly: features, supported emulators and limits may change between releases. Check the latest changelog or try the app yourself for free."
 }

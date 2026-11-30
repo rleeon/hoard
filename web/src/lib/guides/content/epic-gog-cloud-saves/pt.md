@@ -1,17 +1,17 @@
 ---
-title: "Saves na nuvem da Epic e da GOG: o que cobrem e como sincronizar o resto"
+title: "Saves na nuvem da Epic e GOG: o que cobrem e como sincronizar"
 description: "A nuvem da Epic e da GOG só funciona para alguns jogos, só no seu launcher e sem histórico. O que cobre e como sincronizar o resto automaticamente."
 order: 19.5
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-Tanto a Epic como a GOG têm saves na nuvem, com as mesmas limitações do Steam: o programador tem de os suportar jogo a jogo, só funcionam através do launcher da própria loja e guardam a última cópia em vez de um histórico. Aqui tens o que cada uma cobre, onde estão as falhas e como manter todos os teus jogos sincronizados entre os teus PCs e uma Steam Deck, comprados onde forem.
+Tanto a Epic como a GOG têm saves na nuvem, com as mesmas limitações do Steam: o programador tem de os suportar jogo a jogo, só funcionam através do launcher da própria loja e guardam a última cópia em vez de um histórico. Aqui tens o que cada uma cobre, onde estão as falhas e como manter todos os teus jogos sincronizados entre os teus PCs e um Steam Deck, comprados onde forem.
 
 ## Epic Games Store
 
 O launcher da Epic tem um interruptor de saves na nuvem nas definições, e os jogos que os suportam sincronizam-se através dele quando jogas noutro PC. O suporte é jogo a jogo: o programador tem de o implementar, e muitos jogos da loja nunca o fizeram.
 
-No Linux e na Steam Deck não há launcher oficial da Epic. O Heroic consegue sincronizar a nuvem da Epic nos jogos que a suportam, mas tens de a ativar jogo a jogo.
+No Linux e no Steam Deck não há launcher oficial da Epic. O Heroic consegue sincronizar a nuvem da Epic nos jogos que a suportam, mas tens de a ativar jogo a jogo.
 
 ## GOG
 
@@ -20,7 +20,7 @@ O GOG Galaxy sincroniza os saves na nuvem dos jogos que incluem «Cloud saves» 
 - **Só através do Galaxy.** Os instaladores offline da GOG, a parte sem DRM que é o grande atrativo, não têm nuvem nenhuma. Joga com o instalador e os teus saves ficam nesse PC.
 - **Jogo a jogo e plataforma a plataforma.** Um jogo só se sincroniza entre as plataformas para as quais o programador o preparou.
 
-Tal como na Epic, o Heroic consegue sincronizar a nuvem da GOG no Linux e na Steam Deck se a ativares jogo a jogo.
+Tal como na Epic, o Heroic consegue sincronizar a nuvem da GOG no Linux e no Steam Deck se a ativares jogo a jogo.
 
 ## Ubisoft, EA e as restantes
 
@@ -35,7 +35,7 @@ O Ubisoft Connect e a app da EA têm saves na nuvem para muitos dos seus própri
 
 ## Sincronizar o resto
 
-O Hoard trabalha por jogo, não por loja. Encontra a pasta de saves de cada jogo com uma base de dados comunitária que cobre milhares de títulos, venha o jogo de onde vier, faz backup dela automaticamente sempre que o jogo grava e sincroniza-a com os teus outros PCs e a tua Steam Deck, guardando todas as versões.
+O Hoard trabalha por jogo, não por loja. Encontra a pasta de saves de cada jogo com um banco de dados comunitário que cobre milhares de títulos, venha o jogo de onde vier, faz backup dela automaticamente sempre que o jogo grava e sincroniza-a com os teus outros PCs e a tua Steam Deck, guardando todas as versões.
 
 Isso cobre as falhas acima:
 
@@ -45,7 +45,7 @@ Isso cobre as falhas acima:
 
 Onde a nuvem de um launcher já sincroniza um jogo, deixa-a continuar. O Hoard acrescenta o histórico e sincroniza tudo o resto.
 
-Se preferes não usar a nuvem de ninguém, corre o `hoard-server` no teu PC ou NAS. Sem conta connosco, sem telemetria para nós, nada a passar pelos nossos servidores. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
+Se preferes não usar a nuvem de ninguém, corre o `hoard-server` no teu PC ou NAS. Sem conta conosco, sem telemetria para nós, nada a passar pelos nossos servidores. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
 
 <!-- faq -->
 

@@ -1,9 +1,10 @@
 ---
-title: "Ludusavi alternative: automatic cloud sync for your game saves"
+title: "Ludusavi alternative: automatic cloud save sync"
 description: "Ludusavi is great for local backups. Hoard adds automatic sync between PCs and Steam Deck with version history, built on the same save database."
 order: 5
-updated: 2026-11-05
-related: game-save-sync-comparison, sync-game-saves-across-pcs, back-up-emulator-saves
+updated: 2026-11-30
+related: game-save-sync-comparison, sync-game-saves-across-pcs, back-up-emulator-saves, sync-saves-steam-deck-pc
+published: 2026-06-28
 ---
 
 If you're looking for a way to back up and sync your game saves, you've probably found **Ludusavi** — and it's excellent. This guide is an honest comparison so you can pick the right tool, and it explains where Hoard fits if you want automatic cloud sync across machines.
@@ -36,7 +37,7 @@ Hoard turns that into **managed cloud sync**:
 | Other PC can be off | Only with an Rclone remote | Yes, the save waits on the server |
 | Version history | Local backups you prune yourself | Every version kept in the cloud, deduplicated by content hash |
 | Emulators | Yes | Yes |
-| Interfaces | Desktop app and CLI | Desktop app, CLI, and an in-game overlay |
+| Interfaces | Desktop app and CLI | Desktop app, CLI, Steam Deck Decky plugin, and an in-game overlay |
 | Price | Free | Free tier of 2 GB and 3 devices, Pro above that, no quota at all if you self-host |
 | Licence | MIT | AGPL-3.0 |
 
@@ -46,7 +47,7 @@ This is the part most comparison pages skip. Ludusavi is the better tool when:
 
 - **You only play on one PC.** Cloud sync solves a problem you don't have. A local backup is enough, and Ludusavi does local backups very well.
 - **You already have an Rclone remote you trust.** If your storage is wired up and working, Hoard's main advantage is a setup step you've already paid for.
-- **You want to run it from Game Mode on a Steam Deck.** Ludusavi has a Decky plugin, so you can trigger a backup without leaving the console interface.
+- **You want manual, one-button backups inside Game Mode.** Both tools have a Decky Loader plugin on Steam Deck: Ludusavi's triggers local backups on demand, while [Hoard's Decky plugin](/download#decky) shows live sync status, notifications and a Manual Upload button on top of automatic background sync.
 - **You want a permissive licence.** Ludusavi is MIT, Hoard is AGPL-3.0. If you intend to build something on top and not publish the result, that difference matters.
 - **You don't want anything running.** Self-hosting Hoard means keeping a small server up somewhere, even if it's the same PC. Ludusavi is an app you open when you want it.
 
@@ -59,7 +60,7 @@ The other name that comes up next to Ludusavi is **GameSave Manager**, a long-st
 - **Finding saves.** Ludusavi reads the community manifest built from PCGamingWiki, around 20,000 games. GameSave Manager ships its own database.
 - **Getting saves to the cloud.** Ludusavi copies its backups to a remote through Rclone. GameSave Manager's "Sync & Link" moves a save folder into a cloud folder such as Dropbox or OneDrive and leaves a link in its place, so the cloud client syncs the live folder.
 
-That last point is the one to weigh. A live folder synced by a general-purpose cloud client is the setup that turns a half-written save into a broken save on every PC, and the [Syncthing guide](/guides/syncthing-game-saves) goes through why. Hoard sits on the other side of that line: it waits until the game has closed, uploads a version, and keeps the old ones.
+That last point is the one to weigh. A live folder synced by a general-purpose cloud client is the setup that turns a half-written save into a broken save on every PC, and the [Syncthing guide](/guides/syncthing-game-saves) goes through why. Hoard sits on the other side of that line: it waits until the folder goes quiet after each save (and captures once more when you quit), uploads a version, and keeps the old ones.
 
 ## Moving from Ludusavi to Hoard
 
@@ -93,6 +94,10 @@ Same program, same detection. What changes is who owns the storage, plus one def
 - Choose **Hoard** if you want backups *and* automatic sync across PCs to just work, with a versioned cloud history, while keeping the option to self-host.
 
 Many people start with Ludusavi for local backups and move to Hoard once they're playing the same games on more than one machine. If that's you, see [how to sync game saves across PCs](/guides/sync-game-saves-across-pcs) or just [download Hoard](/download) and sign in. For the wider field, there's a [comparison of every save sync tool](/guides/game-save-sync-comparison).
+
+## Keep in mind: tools change fast
+
+Save-sync tools evolve quickly, and features, supported emulators or limits on this page can go out of date between releases. Check the [latest Hoard releases](https://github.com/rleeon/hoard/releases) for what changed recently. The fastest way to judge whether Hoard fits your setup is to [try it yourself](/download): the app, CLI and server are free and open source (AGPL-3.0), Hoard One Free takes no card, and self-hosting has no quotas.
 
 <!-- faq -->
 
@@ -128,7 +133,7 @@ Yes. It's open source, widely used, and all it does is copy save files to a back
 
 ### Does Ludusavi work on Steam Deck?
 
-Yes. There's a Linux build you can install in Desktop Mode, and a Decky plugin to trigger backups from Game Mode. What it doesn't do on its own is keep the Deck and your desktop in step: you back up on one and restore on the other. Hoard does that part automatically, from a background service, so there's nothing to trigger.
+Yes. There's a Linux build you can install in Desktop Mode, and a Decky plugin to trigger backups from Game Mode. What it doesn't do on its own is keep the Deck and your desktop in step: you back up on one and restore on the other. Hoard does that part automatically, from a background service, so there's nothing to trigger. Hoard also ships its own [Decky Loader plugin](/download#decky) for Game Mode notifications and manual uploads.
 
 ### Can Ludusavi back up to Google Drive or another cloud?
 

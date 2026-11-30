@@ -1,9 +1,10 @@
 ---
-title: "PCSX2 cloud saves: sync PS2 memory cards between PC and Steam Deck"
+title: "PCSX2 cloud saves: sync PS2 memory cards (PC & Deck)"
 description: "PCSX2 has no cloud saves. Sync your PS2 memory cards automatically between PCs and Steam Deck, with version history: paths, folder cards and traps."
 order: 16
-updated: 2026-10-09
-related: back-up-emulator-saves, dolphin-cloud-saves, retroarch-save-sync, sync-saves-steam-deck-pc
+updated: 2026-11-30
+related: back-up-emulator-saves, dolphin-cloud-saves, retroarch-save-sync, sync-saves-steam-deck-pc, duckstation-cloud-saves, emudeck-cloud-saves
+published: 2026-10-10
 ---
 
 PCSX2 doesn't sync saves on its own: your PS2 progress lives in memory card files on one machine, and the other machine never hears about it. Hoard syncs them automatically. When you close PCSX2 it backs up your memory cards, brings them down on your other PCs and your Steam Deck, and keeps every version so a bad save never costs you a run.

@@ -1,9 +1,10 @@
 ---
-title: "SaveSync alternative: free, open-source save sync for every game"
+title: "SaveSync alternative: free, open-source game save sync"
 description: "Want a free SaveSync alternative? Hoard syncs and backs up saves for every game, not only co-op ones, on Windows, Linux, macOS and Steam Deck."
 order: 29
-updated: 2026-11-05
+updated: 2026-11-30
 related: game-save-sync-comparison, sync-game-saves-across-pcs, steam-cloud-alternative, sync-saves-steam-deck-pc, self-host-hoard
+published: 2026-11-05
 ---
 
 SaveSync is a paid app on Steam, in Early Access, built around co-op: it keeps a shared world available to the group through private Steam Workshop entries, even when the host is offline. If what you want is free sync of your own saves, for every game you play and across every machine you own, [Hoard](/download) does that, and it's open source.
@@ -19,7 +20,7 @@ SaveSync is a paid app on Steam, in Early Access, built around co-op: it keeps a
 | | SaveSync | Hoard |
 |---|---|---|
 | Price | Paid, on Steam | Free and open source (AGPL-3.0) |
-| Games | A set of supported co-op games | Every game in the community save database, 19 emulators and any folder you add |
+| Games | A set of supported co-op games | Every game in the community save database, 21 emulators and any folder you add |
 | Storage | 500 MB included, more sold in the app | Hoard One free with 2 GB and three devices, or your own server with no quota from us |
 | History | Per the app | Every version, deduplicated |
 | Platforms | Windows | Windows, Linux, macOS and SteamOS |
@@ -41,6 +42,10 @@ Hoard is free either way, and the app is the same on both:
 - **Your own server.** Run `hoard-server` on a PC, a NAS or a Raspberry Pi and every machine syncs through it. There's no account with us, no telemetry to us and no quota from us: nothing passes through our servers, because there's nothing of ours in the path. See [how to self-host Hoard](/guides/self-host-hoard).
 
 Same program, same detection, same history. Hoard One keeps every version for good; on your own server you decide how much history to keep.
+
+## Keep in mind: tools change fast
+
+Save-sync tools evolve quickly, and features, supported emulators or limits on this page can go out of date between releases. Check the [latest Hoard releases](https://github.com/rleeon/hoard/releases) for what changed recently. The fastest way to judge whether Hoard fits your setup is to [try it yourself](/download): the app, CLI and server are free and open source (AGPL-3.0), Hoard One Free takes no card, and self-hosting has no quotas.
 
 <!-- faq -->
 

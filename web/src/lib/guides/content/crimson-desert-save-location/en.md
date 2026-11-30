@@ -4,6 +4,7 @@ description: "Where Crimson Desert keeps its saves on Windows, Steam Deck and Ma
 order: 21
 updated: 2026-11-05
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
+published: 2026-10-03
 ---
 
 On Windows, Crimson Desert keeps its saves in `%LOCALAPPDATA%\Pearl Abyss\CD\save`. That's the folder Pearl Abyss points to in its own FAQ. Below are the Steam Deck and Mac paths, what's inside, and how to keep it backed up and in sync between your PC and Steam Deck.

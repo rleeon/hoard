@@ -3,7 +3,8 @@ title: "RetroArch save sync: cloud saves across PC and Steam Deck"
 description: "Sync RetroArch saves and states between PC, Steam Deck and laptop: where .srm files live, built-in Cloud Sync vs automatic sync, and the traps."
 order: 14
 updated: 2026-10-09
-related: back-up-emulator-saves, sync-saves-steam-deck-pc, sync-game-saves-across-pcs, pcsx2-cloud-saves, dolphin-cloud-saves
+related: back-up-emulator-saves, sync-saves-steam-deck-pc, sync-game-saves-across-pcs, pcsx2-cloud-saves, dolphin-cloud-saves, emudeck-cloud-saves, duckstation-cloud-saves
+published: 2026-10-09
 ---
 
 RetroArch keeps in-game saves as `.srm` files in a `saves` folder and save states in a `states` folder. To sync them between devices you can use RetroArch's built-in Cloud Sync with a WebDAV server you provide, or a tool that watches both folders. Hoard does the second automatically: it backs up both folders when you quit RetroArch, brings them down on your other machines, keeps every version, and understands EmuDeck setups.

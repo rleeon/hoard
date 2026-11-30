@@ -61,6 +61,9 @@
         <li>
           <a class="link-underline hover:text-ink" href={$localeHref('/guides')}>{$_('footer.guides')}</a>
         </li>
+        <li>
+          <a class="link-underline hover:text-ink" href={$localeHref('/saves')}>{$_('footer.saves')}</a>
+        </li>
         <li><a class="link-underline hover:text-ink" href={$localeHref('/help')}>{$_('footer.status')}</a></li>
       </ul>
     </div>

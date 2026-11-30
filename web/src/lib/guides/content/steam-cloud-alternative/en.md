@@ -1,9 +1,10 @@
 ---
-title: "Steam Cloud alternative: sync and back up the saves Steam doesn't"
+title: "Steam Cloud alternative: sync & back up every PC game"
 description: "Steam Cloud skips many games and keeps no history. Sync and back up every game from any launcher between PCs and Steam Deck, with versions to roll back."
 order: 7
-updated: 2026-11-05
+updated: 2026-11-30
 related: sync-game-saves-across-pcs, restore-a-game-save, game-save-sync-comparison, sync-saves-steam-deck-pc, epic-gog-cloud-saves, where-does-steam-store-saves
+published: 2026-09-01
 ---
 
 Steam Cloud is genuinely good at the narrow job it does, and most people only find its edges the day they lose something. This guide explains exactly where those edges are, and what to do about the games that fall outside them.
@@ -52,6 +53,10 @@ If the appeal is not depending on a platform at all, Hoard can be run entirely o
 
 Same program, same detection. What changes is who owns the storage, plus one default: a self-hosted server thins out old versions over time unless you switch that off.
 
+## Keep in mind: tools change fast
+
+Save-sync tools evolve quickly, and features, supported emulators or limits on this page can go out of date between releases. Check the [latest Hoard releases](https://github.com/rleeon/hoard/releases) for what changed recently. The fastest way to judge whether Hoard fits your setup is to [try it yourself](/download): the app, CLI and server are free and open source (AGPL-3.0), Hoard One Free takes no card, and self-hosting has no quotas.
+
 <!-- faq -->
 
 ## Frequently asked questions
@@ -78,4 +83,4 @@ No. Hoard captures a version once the game has finished writing and the folder g
 
 ### Can I keep my saves off both clouds?
 
-Yes. Self-host the server and your saves never leave hardware you own, with no account and no telemetry going anywhere.
+Yes. Self-host the server and your saves never leave hardware you own, with no account with us and no telemetry going anywhere.

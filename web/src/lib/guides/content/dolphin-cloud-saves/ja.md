@@ -1,8 +1,8 @@
 ---
-title: "Dolphin のクラウドセーブ：ゲームキューブと Wii のセーブを PC と Steam Deck で同期する"
+title: "Dolphin クラウドセーブ：GC・Wii を PC と Deck で同期"
 description: "Dolphin にはクラウドセーブがありません。ゲームキューブと Wii のセーブを PC と Steam Deck の間で自動同期し、履歴も残す方法。保存場所、カードの種類、落とし穴。"
 order: 17
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 Dolphin はマシン間でセーブを同期しません。ゲームキューブのメモリーカードもエミュレートされた Wii も、一台の PC のフォルダーにあります。Hoard はそれを自動で同期します。Dolphin を閉じるとゲームキューブと Wii のセーブをバックアップし、他の PC や Steam Deck に取り込み、すべてのバージョンを残すので、いつでも巻き戻せます。

@@ -456,7 +456,7 @@
   "homeguides.kicker": "6. Guides",
   "homeguides.title": "Des guides pour chaque configuration",
   "seo.ai.title": "Hoard pour les agents IA — opencode, Claude Code, Codex et plus",
-  "seo.ai.desc": "Hoard n'exécute aucune IA. Il fournit un skill pour l'agent que tu utilises déjà, comme opencode, Claude Code ou Codex : l'agent lit tes sauvegardes via la CLI de Hoard, diagnostique les problèmes de synchronisation et propose des correctifs que tu valides.",
+  "seo.ai.desc": "Hoard n'exécute aucune IA. Donne à ton agent (opencode, Claude Code, Codex) le skill CLI de Hoard pour diagnostiquer tes sauvegardes avec ton accord.",
   "ai.title_1": "Confie tes sauvegardes",
   "ai.title_2": "à ton agent IA.",
   "ai.subtitle": "Hoard n'exécute aucune IA. Il fournit un skill pour l'agent que tu utilises déjà : il lit tes sauvegardes via la CLI de Hoard, trouve ce qui ne va pas et propose le correctif. Rien ne change tant que tu n'as pas dit oui.",
@@ -597,5 +597,7 @@
   "press.usage_title": "Utiliser ce matériel",
   "press.usage_body": "Les textes, captures et icônes de cette page sont libres d'utilisation dans les articles, vidéos et tests consacrés à Hoard, sans demander. Si tu mets un lien, fais-le pointer vers hoard.services.",
   "press.contact_title": "Contact",
-  "press.contact_body": "Questions, interview ou quelque chose qui manque sur cette page : écris-nous."
+  "press.contact_body": "Questions, interview ou quelque chose qui manque sur cette page : écris-nous.",
+  "footer.saves": "Emplacements des sauvegardes",
+  "press.freshness_note": "Hoard évolue vite : les fonctionnalités, émulateurs pris en charge et limites peuvent changer d'une version à l'autre. Consultez le dernier changelog ou essayez l'application gratuitement."
 }

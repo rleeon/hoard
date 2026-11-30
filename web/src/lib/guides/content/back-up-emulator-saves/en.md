@@ -1,9 +1,10 @@
 ---
-title: "How to back up and sync emulator saves (RetroArch, Dolphin, PCSX2)"
+title: "Back up & sync emulator saves (RetroArch, Dolphin, PCSX2)"
 description: "Back up and sync emulator saves between PCs and Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation and more, with version history and where each one saves."
 order: 6
-updated: 2026-11-05
-related: sync-game-saves-across-pcs, back-up-game-saves, ludusavi-alternative, retroarch-save-sync, pcsx2-cloud-saves, dolphin-cloud-saves
+updated: 2026-11-30
+related: sync-game-saves-across-pcs, back-up-game-saves, ludusavi-alternative, retroarch-save-sync, pcsx2-cloud-saves, dolphin-cloud-saves, duckstation-cloud-saves, emudeck-cloud-saves
+published: 2026-06-28
 ---
 
 Emulator saves are easy to lose: save files and save states live in scattered folders, and a reinstall or a new PC can wipe years of progress. Hoard backs them up automatically and keeps them in sync across machines, including a Steam Deck.
@@ -65,13 +66,15 @@ DuckStation keeps memory cards in `memcards/`, and by default it makes a separat
 - Linux: `~/.local/share/duckstation/memcards`
 - Steam Deck: `~/.var/app/org.duckstation.DuckStation/` under `data/` or `config/`
 
+Full walkthrough, including per-game vs shared memory cards: [DuckStation cloud saves](/guides/duckstation-cloud-saves).
+
 ### RetroArch save sync
 
 RetroArch splits `saves/` (the in-game saves) from `states/` (save states). Hoard tracks the saves folder; add `states/` as its own entry if you play with states:
 
 - Windows: `%APPDATA%\RetroArch`, or next to `retroarch.exe` on a portable install
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, or `~/Emulation/saves/retroarch` if you set it up with EmuDeck
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, or `~/Emulation/saves/retroarch` if you set it up with EmuDeck For a full EmuDeck walkthrough including Hoard's Decky plugin, see [EmuDeck cloud saves](/guides/emudeck-cloud-saves).
 
 RetroArch also has a built-in Cloud Sync that talks to a WebDAV server you provide. It's a reasonable choice if you only use RetroArch and already run WebDAV. Hoard needs no WebDAV, keeps a version history you can roll back, and covers the standalone emulators too.
 

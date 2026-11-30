@@ -1,15 +1,15 @@
 ---
-title: "Como fazer backup e sincronizar saves de emuladores (RetroArch, Dolphin, PCSX2)"
+title: "Backup e sync de saves de emuladores (RetroArch, Dolphin, PCSX2)"
 description: "Backup e sincronização de saves de emuladores entre PC e Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation e mais, com histórico e onde cada um grava."
 order: 6
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-Os saves de emulador perdem-se com facilidade: ficheiros de save e save states vivem em pastas espalhadas, e uma reinstalação ou um PC novo podem apagar anos de progresso. O Hoard faz backup deles automaticamente e mantém-nos sincronizados entre as tuas máquinas, Steam Deck incluída.
+Os saves de emulador perdem-se com facilidade: arquivos de save e save states vivem em pastas espalhadas, e uma reinstalação ou um PC novo podem apagar anos de progresso. O Hoard faz backup deles automaticamente e mantém-nos sincronizados entre as tuas máquinas, Steam Deck incluída.
 
 ## Emuladores com que o Hoard funciona
 
-O Hoard trata os ficheiros de save habituais dos emuladores (`.srm`, `.sav`, memory cards, pastas de save por jogo) e os save states. Sabe de origem onde estes emuladores guardam:
+O Hoard trata os arquivos de save habituais dos emuladores (`.srm`, `.sav`, memory cards, pastas de save por jogo) e os save states. Sabe de origem onde estes emuladores guardam:
 
 - **Sony:** PCSX2 (PS2), DuckStation (PS1), PPSSPP (PSP), RPCS3 (PS3), shadPS4 (PS4), Vita3K (PS Vita)
 - **Nintendo:** Dolphin (GameCube / Wii), Cemu (Wii U), Ryujinx, yuzu, Eden, Suyu, Citron e Sudachi (Switch), Citra / Azahar (3DS), Project64 (N64)
@@ -17,7 +17,7 @@ O Hoard trata os ficheiros de save habituais dos emuladores (`.srm`, `.sav`, mem
 
 O mGBA (GBA) e o melonDS (DS) também são reconhecidos, mas guardam os saves ao lado da ROM, por isso essa pasta adicionas tu uma vez.
 
-Como o Hoard encontra as pastas de save com a mesma base de dados comunitária que o Ludusavi usa, muitos caminhos são detetados automaticamente. Para qualquer caminho personalizado, podes apontar o Hoard para uma pasta à mão.
+Como o Hoard encontra as pastas de save com o mesmo banco de dados comunitário que o Ludusavi usa, muitos caminhos são detectados automaticamente. Para qualquer caminho personalizado, podes apontar o Hoard para uma pasta à mão.
 
 ## Configurar backups de saves de emulador
 
@@ -32,11 +32,11 @@ O Ludusavi também consegue fazer backup local de saves de emulador, e é uma ó
 
 ## Saves na nuvem para cada emulador
 
-Nenhum dos emuladores independentes abaixo sincroniza saves entre máquinas por conta própria: os saves são ficheiros normais no teu disco. Isso é uma boa notícia, porque qualquer ferramenta que vigie a pasta certa consegue levá-los. Eis onde cada um os guarda. «Steam Deck» refere-se à versão Flatpak instalada a partir da loja Discover.
+Nenhum dos emuladores independentes abaixo sincroniza saves entre máquinas por conta própria: os saves são arquivos normais no teu disco. Isso é uma boa notícia, porque qualquer ferramenta que vigie a pasta certa consegue levá-los. Eis onde cada um os guarda. «Steam Deck» refere-se à versão Flatpak instalada a partir da loja Discover.
 
 ### Saves na nuvem do PCSX2 (PS2)
 
-O PCSX2 escreve as memory cards (ficheiros `.ps2`) em `memcards/`:
+O PCSX2 escreve as memory cards (arquivos `.ps2`) em `memcards/`:
 
 - Windows: `Documentos\PCSX2\memcards`
 - Linux: `~/.config/PCSX2/memcards`
@@ -44,7 +44,7 @@ O PCSX2 escreve as memory cards (ficheiros `.ps2`) em `memcards/`:
 
 Uma memory card guarda os saves de todos os jogos que jogaste nela, por isso viaja como uma peça única: restaurar uma versão anterior recua a card inteira, não um jogo só.
 
-O guia completo, com cartões de ficheiro e de pasta: [saves na nuvem para o PCSX2](/guides/pcsx2-cloud-saves).
+O guia completo, com cartões de arquivo e de pasta: [saves na nuvem para o PCSX2](/guides/pcsx2-cloud-saves).
 
 ### Saves na nuvem do Dolphin (GameCube e Wii)
 
@@ -64,13 +64,15 @@ O DuckStation guarda as memory cards em `memcards/` e, por predefinição, cria 
 - Linux: `~/.local/share/duckstation/memcards`
 - Steam Deck: `~/.var/app/org.duckstation.DuckStation/`, em `data/` ou `config/`
 
+Guia completo com memory card por jogo vs compartilhado: [DuckStation na nuvem](/guides/duckstation-cloud-saves).
+
 ### Sincronizar saves do RetroArch
 
 O RetroArch separa `saves/` (os saves dos jogos) de `states/` (os save states). O Hoard acompanha a pasta de saves; adiciona `states/` como entrada própria se jogas com estados:
 
 - Windows: `%APPDATA%\RetroArch`, ou junto a `retroarch.exe` numa instalação portátil
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, ou `~/Emulation/saves/retroarch` se o configuraste com o EmuDeck
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, ou `~/Emulation/saves/retroarch` se o configuraste com o EmuDeck Para um guia completo de EmuDeck com o plugin Decky do Hoard, veja [EmuDeck na nuvem](/guides/emudeck-cloud-saves).
 
 O RetroArch tem ainda um Cloud Sync integrado que fala com um servidor WebDAV fornecido por ti. É uma escolha razoável se só usas o RetroArch e já tens WebDAV. O Hoard não precisa de WebDAV, guarda um histórico de versões para recuperar e cobre também os emuladores independentes.
 
@@ -84,7 +86,7 @@ Os saves vão para `PSP/SAVEDATA` e os estados para `PSP/PPSSPP_STATE`:
 
 ### RPCS3 (PS3)
 
-Os saves vivem em `dev_hdd0/home/00000001/savedata`, dentro da pasta do RPCS3 no Windows e em `~/.config/rpcs3/` no Linux e na Steam Deck.
+Os saves vivem em `dev_hdd0/home/00000001/savedata`, dentro da pasta do RPCS3 no Windows e em `~/.config/rpcs3/` no Linux e no Steam Deck.
 
 ### Emuladores de Switch: Ryujinx, yuzu, Eden, Suyu, Citron, Sudachi
 
@@ -94,7 +96,7 @@ Há aqui uma armadilha. A árvore ao estilo yuzu é `save/<conta>/<perfil>/<id-d
 
 ### Citra e Azahar (3DS)
 
-Os saves estão bem fundo em `sdmc/Nintendo 3DS/<id0>/<id1>/title/…`, e `id0`/`id1` vêm das chaves da consola emulada, por isso também mudam em cada instalação. O Hoard trata-os como a árvore da Switch: uma entrada por jogo, emparelhada entre máquinas.
+Os saves estão bem fundo em `sdmc/Nintendo 3DS/<id0>/<id1>/title/…`, e `id0`/`id1` vêm das chaves do console emulada, por isso também mudam em cada instalação. O Hoard trata-os como a árvore da Switch: uma entrada por jogo, emparelhada entre máquinas.
 
 ### O resto
 
@@ -103,9 +105,9 @@ Os saves estão bem fundo em `sdmc/Nintendo 3DS/<id0>/<id1>/title/…`, e `id0`/
 - **Vita3K (PS Vita):** `ux0/user/00/savedata` dentro da sua pasta de dados.
 - **mGBA, melonDS e a maioria dos emuladores da era dos cartuchos:** um `.sav` junto à ROM, salvo se lhes disseste outra coisa. Adiciona à mão os saves da pasta das ROMs.
 
-## Saves de emulador na Steam Deck
+## Saves de emulador no Steam Deck
 
-Na Steam Deck os emuladores costumam vir em Flatpak, por isso as pastas ficam em `~/.var/app/<id>/` em vez dos habituais `~/.config` ou `~/.local/share`. O EmuDeck junta tudo em `~/Emulation/saves/`, uma pasta por emulador. Seja como for, adicionas a pasta uma vez e o Hoard vigia-a.
+No Steam Deck os emuladores costumam vir em Flatpak, por isso as pastas ficam em `~/.var/app/<id>/` em vez dos habituais `~/.config` ou `~/.local/share`. O EmuDeck junta tudo em `~/Emulation/saves/`, uma pasta por emulador. Seja como for, adicionas a pasta uma vez e o Hoard vigia-a.
 
 O que conta numa portátil: o motor do Hoard corre como um serviço em segundo plano, por isso faz o backup no modo Jogo, enquanto jogas e quando sais, sem nenhuma janela aberta. Pegas na Deck depois de uma sessão no PC e o save já lá está.
 
@@ -113,7 +115,7 @@ O que conta numa portátil: o motor do Hoard corre como um serviço em segundo p
 
 Vale a pena separá-los, porque comportam-se de forma diferente quando viajam:
 
-- Um **save** (`.srm`, uma memory card, uma pasta `SAVEDATA`) é o save do próprio jogo, escrito pela consola emulada. Passa entre máquinas e versões do emulador sem problemas.
+- Um **save** (`.srm`, uma memory card, uma pasta `SAVEDATA`) é o save do próprio jogo, escrito pelo console emulada. Passa entre máquinas e versões do emulador sem problemas.
 - Um **save state** é uma cópia da memória do emulador. Está preso à build do emulador, muitas vezes ao core exato, por isso um estado criado numa versão pode recusar-se a carregar noutra.
 
 O Hoard faz backup dos dois. Só não te surpreendas se um estado de uma máquina atualizada não abrir numa que ficou para trás: mantém os emuladores na mesma versão e confia nos saves para o que importa.
@@ -124,7 +126,7 @@ Um emulador é um único processo que aloja dezenas de títulos, e é isso que t
 
 ## Saves de emulador sem passar pelos nossos servidores
 
-Tudo isto funciona da mesma forma com o teu próprio servidor: arranca o `hoard-server`, aponta a aplicação para lá, e os teus saves vão da tua máquina para o teu disco. Sem conta connosco, sem telemetria para nós, nada passa pelos nossos servidores. Vê [como fazer self-host do Hoard](/guides/self-host-hoard).
+Tudo isto funciona da mesma forma com o teu próprio servidor: arranca o `hoard-server`, aponta a aplicação para lá, e os teus saves vão da tua máquina para o teu disco. Sem conta conosco, sem telemetria para nós, nada passa pelos nossos servidores. Vê [como fazer self-host do Hoard](/guides/self-host-hoard).
 
 ## Dica
 
@@ -136,7 +138,7 @@ Os save states dependem de uma versão concreta do emulador. Mantém os emulador
 
 ### O Hoard também faz backup das minhas ROMs?
 
-Não. Acompanha pastas de saves, não ficheiros de jogo. As ROMs são grandes, não mudam e já as tens: não há nada para versionar.
+Não. Acompanha pastas de saves, não arquivos de jogo. As ROMs são grandes, não mudam e já as tens: não há nada para versionar.
 
 ### O PCSX2, o Dolphin ou o DuckStation têm saves na nuvem integrados?
 
@@ -152,7 +154,7 @@ Sim. O motor corre como um serviço em segundo plano, por isso os saves são cop
 
 ### O meu emulador é portátil. Funciona?
 
-Sim. Adiciona à mão a pasta junto ao executável e o Hoard acompanha-a como qualquer outra localização de saves. É a configuração habitual nas consolas portáteis.
+Sim. Adiciona à mão a pasta junto ao executável e o Hoard acompanha-a como qualquer outra localização de saves. É a configuração habitual nas consoles portáteis.
 
 ### Posso sincronizar save states entre dois PCs?
 
@@ -160,8 +162,8 @@ Podes, e o Hoard fá-lo. Se um estado carrega depende de os emuladores estarem n
 
 ### Funciona com um emulador que não está na lista?
 
-Quase de certeza. A deteção cobre os habituais automaticamente, e qualquer outro adicionas apontando o Hoard para a sua pasta de saves.
+Quase de certeza. A detecção cobre os habituais automaticamente, e qualquer outro adicionas apontando o Hoard para a sua pasta de saves.
 
 ### O self-host muda alguma coisa para os emuladores?
 
-Não. A mesma deteção e a mesma sincronização que para qualquer outro jogo. A única predefinição diferente, um servidor self-hosted ir desbastando as versões antigas com o tempo, aplica-se a todos os jogos por igual e pode ser desligada.
+Não. A mesma detecção e a mesma sincronização que para qualquer outro jogo. A única predefinição diferente, um servidor self-hosted ir desbastando as versões antigas com o tempo, aplica-se a todos os jogos por igual e pode ser desligada.

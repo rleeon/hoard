@@ -1,8 +1,8 @@
 ---
-title: "PCSX2 云存档：在 PC 和 Steam Deck 之间同步 PS2 记忆卡"
+title: "PCSX2 云存档：在 PC 和 Steam Deck 同步 PS2 记忆卡"
 description: "PCSX2 没有云存档。在 PC 和 Steam Deck 之间自动同步 PS2 记忆卡，并保留版本历史：存档路径、文件夹记忆卡和常见陷阱。"
 order: 16
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 PCSX2 不会自己同步存档：你的 PS2 进度存在一台机器上的记忆卡文件里，另一台机器对此一无所知。Hoard 会自动同步它们。你关闭 PCSX2 时，它会备份记忆卡，把它们带到你的其他 PC 和 Steam Deck 上，并保留每个版本，一个坏存档永远不会让你白玩一整轮。

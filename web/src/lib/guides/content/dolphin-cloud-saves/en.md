@@ -1,9 +1,10 @@
 ---
-title: "Dolphin cloud saves: sync GameCube and Wii saves between PC and Steam Deck"
+title: "Dolphin cloud saves: sync GameCube & Wii (PC & Deck)"
 description: "Dolphin has no cloud saves. Sync GameCube and Wii saves automatically between PCs and Steam Deck, with version history: paths, card types and traps."
 order: 17
-updated: 2026-10-09
-related: back-up-emulator-saves, pcsx2-cloud-saves, retroarch-save-sync, sync-saves-steam-deck-pc
+updated: 2026-11-30
+related: back-up-emulator-saves, pcsx2-cloud-saves, retroarch-save-sync, sync-saves-steam-deck-pc, duckstation-cloud-saves, emudeck-cloud-saves
+published: 2026-10-10
 ---
 
 Dolphin doesn't sync saves between machines: your GameCube memory cards and your emulated Wii live in a folder on one PC. Hoard syncs them automatically. When you close Dolphin it backs up your GameCube and Wii saves, brings them down on your other PCs and your Steam Deck, and keeps every version so you can always go back.

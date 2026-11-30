@@ -1,11 +1,11 @@
 ---
-title: "Onde ficam os saves da Steam? Todas as localizações no PC e na Steam Deck"
-description: "O Steam tem uma pasta userdata, mas a maioria dos jogos grava em AppData, Documentos ou na própria pasta. Onde procurar no Windows, na Steam Deck e no Mac."
+title: "Onde ficam os saves da Steam? Todas as localizações no PC e no Steam Deck"
+description: "O Steam tem uma pasta userdata, mas a maioria dos jogos grava em AppData, Documentos ou na própria pasta. Onde procurar no Windows, no Steam Deck e no Mac."
 order: 30
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-O Steam tem uma pasta própria para saves, `userdata\<account-id>\<AppID>\remote` dentro da pasta do Steam, mas a maioria dos jogos nunca a usa. Na base de dados comunitária de saves, que conhece o caminho do Windows de 10 937 jogos do Steam, só **1 em cada 10** grava lá. Os restantes escrevem em AppData, em Documentos ou na própria pasta de instalação, e o Steam Cloud, quando o jogo o tem, vai buscar os ficheiros onde quer que estejam.
+O Steam tem uma pasta própria para saves, `userdata\<account-id>\<AppID>\remote` dentro da pasta do Steam, mas a maioria dos jogos nunca a usa. No banco de dados comunitário de saves, que conhece o caminho do Windows de 10 937 jogos do Steam, só **1 em cada 10** grava lá. Os restantes escrevem em AppData, em Documentos ou na própria pasta de instalação, e o Steam Cloud, quando o jogo o tem, vai buscar os arquivos onde quer que estejam.
 
 ## A pasta do Steam: userdata
 
@@ -19,7 +19,7 @@ A pasta acima de `remote`, a do `<AppID>` sozinho, guarda também `remotecache.v
 
 ## Onde a maioria dos jogos grava de facto
 
-Contado nessa mesma base de dados a 5 de novembro de 2026, a percentagem de jogos do Steam que usa cada sítio (alguns usam mais do que um):
+Contado nesse mesmo banco de dados a 5 de novembro de 2026, a percentagem de jogos do Steam que usa cada sítio (alguns usam mais do que um):
 
 - **`AppData\LocalLow`**, 23 %, sobretudo jogos feitos com Unity: `%USERPROFILE%\AppData\LocalLow\<programador>\<jogo>`
 - **A pasta de instalação do jogo**, 22 %: `C:\Program Files (x86)\Steam\steamapps\common\<jogo>`
@@ -29,7 +29,7 @@ Contado nessa mesma base de dados a 5 de novembro de 2026, a percentagem de jogo
 - **A pasta `userdata` do Steam**, 10 %: vê acima
 - **`Jogos Guardados`**, 3 %: `%USERPROFILE%\Saved Games\<programador>\<jogo>`
 
-## Na Steam Deck: o prefixo do Proton
+## No Steam Deck: o prefixo do Proton
 
 Os jogos de Windows correm na Deck através do Proton, e cada um tem o seu pequeno Windows dentro de `~/.local/share/Steam/steamapps/compatdata/<AppID>/pfx/drive_c/users/steamuser/`. AppData, Documentos e Jogos Guardados vivem todos lá dentro, por isso `%APPDATA%\Jogo` num PC passa a ser `compatdata/<AppID>/pfx/drive_c/users/steamuser/AppData/Roaming/Jogo` na Deck. O prefixo aparece da primeira vez que o jogo arranca.
 
@@ -43,16 +43,16 @@ Os jogos com versão nativa para Linux saltam o prefixo e costumam gravar em `~/
 
 ## O que o Steam Cloud guarda
 
-O Steam Cloud guarda o save mais recente na tua conta Steam, nos jogos cujo programador o ativou. A [página de armazenamento remoto](https://store.steampowered.com/account/remotestorage) do Steam lista todos os jogos com ficheiros no teu Steam Cloud e deixa-te descarregá-los.
+O Steam Cloud guarda o save mais recente na tua conta Steam, nos jogos cujo programador o ativou. A [página de armazenamento remoto](https://store.steampowered.com/account/remotestorage) do Steam lista todos os jogos com arquivos no teu Steam Cloud e deixa-te descarregá-los.
 
 Guarda o último estado, não um histórico, por isso um save corrompido sincroniza tão fielmente como um bom, e só cobre jogos do Steam: nada da GOG, da Epic, de um emulador ou de um atalho fora do Steam. Há mais no [guia da alternativa ao Steam Cloud](/guides/steam-cloud-alternative).
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) é gratuito e de código aberto. Encontra os saves de cada jogo onde o jogo os pôs, userdata, AppData, Documentos, a pasta de instalação ou um prefixo do Proton na Deck, faz backup deles sempre que o jogo grava e outra vez quando sais, guarda um histórico para onde podes voltar e sincroniza-os entre os teus PCs e uma Steam Deck. Na pasta do Steam segue `<AppID>/remote/` e deixa `remotecache.vdf` em paz, para que o teu PC e a tua Deck nunca pareçam estar em desacordo.
+O [Hoard](/download) é gratuito e de código aberto. Encontra os saves de cada jogo onde o jogo os pôs, userdata, AppData, Documentos, a pasta de instalação ou um prefixo do Proton na Deck, faz backup deles sempre que o jogo grava e outra vez quando sais, guarda um histórico para onde podes voltar e sincroniza-os entre os teus PCs e um Steam Deck. Na pasta do Steam segue `<AppID>/remote/` e deixa `remotecache.vdf` em paz, para que o teu PC e a tua Deck nunca pareçam estar em desacordo.
 
 1. Instala o Hoard e inicia sessão no Hoard One, recomendado para todos, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
-2. Abre a **Biblioteca**. Os teus jogos do Steam são detetados a partir da tua biblioteca Steam e da base de dados comunitária de saves.
+2. Abre a **Biblioteca**. Os teus jogos do Steam são detectados a partir da tua biblioteca Steam e do banco de dados comunitário de saves.
 3. Joga. Ao sair, a primeira versão aparece no histórico.
 
 ## Hoard One, ou o teu próprio servidor
@@ -60,9 +60,9 @@ O [Hoard](/download) é gratuito e de código aberto. Encontra os saves de cada 
 O Hoard é gratuito das duas maneiras, e a aplicação é a mesma em ambas:
 
 - **Hoard One**, recomendado para todos. Nada para configurar nem para manter a correr: um servidor gerido na UE, gratuito com 2 GB e três dispositivos, sem cartão. O [Pro](/pricing) só acrescenta espaço, 100 GB e dispositivos ilimitados, para quando os teus saves já não couberem.
-- **O teu próprio servidor.** Corres o `hoard-server` num PC, num NAS ou num Raspberry Pi e todas as tuas máquinas sincronizam através dele. Sem conta connosco, sem telemetria para nós e sem quota nossa: nada passa pelos nossos servidores, porque não há nada nosso no caminho. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
+- **O teu próprio servidor.** Corres o `hoard-server` num PC, num NAS ou num Raspberry Pi e todas as tuas máquinas sincronizam através dele. Sem conta conosco, sem telemetria para nós e sem quota nossa: nada passa pelos nossos servidores, porque não há nada nosso no caminho. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
 
-O mesmo programa, a mesma deteção, o mesmo histórico. O Hoard One guarda todas as versões para sempre; no teu próprio servidor decides tu quanto histórico guardar.
+O mesmo programa, a mesma detecção, o mesmo histórico. O Hoard One guarda todas as versões para sempre; no teu próprio servidor decides tu quanto histórico guardar.
 
 <!-- faq -->
 
@@ -86,4 +86,4 @@ Sim. A aplicação, a linha de comandos e o servidor são gratuitos e de código
 
 ### O self-hosting envia alguma coisa ao Hoard?
 
-Não. No teu próprio servidor não há conta connosco nem telemetria para nós: os teus saves, os teus utilizadores e os teus logs ficam na tua máquina e nunca tocam nos nossos.
+Não. No teu próprio servidor não há conta conosco nem telemetria para nós: os teus saves, os teus usuários e os teus logs ficam na tua máquina e nunca tocam nos nossos.

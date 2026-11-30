@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { _ } from 'svelte-i18n';
+  import { _, locale } from 'svelte-i18n';
   import Button from '$lib/components/Button.svelte';
   import Seo from '$lib/components/Seo.svelte';
   import { reveal } from '$lib/actions/reveal';
-  import { slide } from 'svelte/transition';
-  import { cubicOut } from 'svelte/easing';
+  import { DEFAULT_LOCALE, HREFLANG, isLocale, type Locale } from '$lib/i18n/locales';
   import { ChevronDown, Mail, Github, Search } from 'lucide-svelte';
+
+  const active = $derived<Locale>(isLocale($locale) ? ($locale as Locale) : DEFAULT_LOCALE);
 
   type Faq = { q: string; a: string; group: 'billing' | 'privacy' | 'selfhost' | 'limits' };
 
@@ -28,6 +29,7 @@
     `<script type="application/ld+json">${JSON.stringify({
       '@context': 'https://schema.org',
       '@type': 'FAQPage',
+      inLanguage: HREFLANG[active],
       mainEntity: faqs.map((f) => ({
         '@type': 'Question',
         name: $_(f.q),
@@ -100,15 +102,20 @@
       </h2>
       <div class="mt-4 space-y-2">
         {#each g.items as f, i (f.q)}
-          <div
+          <!-- Native <details> keeps every answer in the prerendered HTML so
+               search engines and non-JS crawlers read all FAQ entries, matching
+               the FAQPage JSON-LD above. -->
+          <details
+            open={openKey === f.q}
             class="reveal overflow-hidden rounded-2xl border border-white/[0.08] bg-black transition-colors hover:border-white/20"
             use:reveal={{ delay: i * 40 }}
           >
-            <button
-              class="glow anim-host ring-focus flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-bg"
-              onclick={() => (openKey = openKey === f.q ? null : f.q)}
-              aria-expanded={openKey === f.q}
-              aria-controls={`faq-${f.q}`}
+            <summary
+              class="glow anim-host ring-focus flex w-full cursor-pointer list-none items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-bg [&::-webkit-details-marker]:hidden"
+              onclick={(e) => {
+                e.preventDefault();
+                openKey = openKey === f.q ? null : f.q;
+              }}
             >
               <span class="font-medium text-ink">{$_(f.q)}</span>
               <!-- The pop is off once this row is open: the animation drives
@@ -120,17 +127,14 @@
                   ? 'rotate-180 text-ink'
                   : ''}"
               />
-            </button>
-            {#if openKey === f.q}
-              <div
-                id={`faq-${f.q}`}
-                class="border-t border-line px-5 py-4 text-sm leading-relaxed text-ink-soft"
-                transition:slide={{ duration: 220, easing: cubicOut }}
-              >
-                {$_(f.a)}
-              </div>
-            {/if}
-          </div>
+            </summary>
+            <div
+              id={`faq-${f.q}`}
+              class="border-t border-line px-5 py-4 text-sm leading-relaxed text-ink-soft"
+            >
+              {$_(f.a)}
+            </div>
+          </details>
         {/each}
       </div>
     {/each}

@@ -1,18 +1,18 @@
 ---
 title: "Onde ficam os saves de Marvel's Spider-Man 2 (PC e Steam Deck)"
-description: "Onde o Marvel's Spider-Man 2 guarda os saves no PC, a pasta do número longo, a armadilha do OneDrive, o caminho na Steam Deck, backup e sincronização."
+description: "Onde o Marvel's Spider-Man 2 guarda os saves no PC, a pasta do número longo, a armadilha do OneDrive, o caminho no Steam Deck, backup e sincronização."
 order: 22
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-No PC, o Marvel's Spider-Man 2 guarda os saves em `Documentos\Marvel's Spider-Man 2\`, dentro de uma subpasta com um número longo. No Steam, esse número é o teu ID do Steam. Abaixo tens o que isso significa na prática, a armadilha do OneDrive, o caminho na Steam Deck e como manter os saves com backup e sincronizados entre o PC e a Steam Deck.
+No PC, o Marvel's Spider-Man 2 guarda os saves em `Documentos\Marvel's Spider-Man 2\`, dentro de uma subpasta com um número longo. No Steam, esse número é o teu ID do Steam. Abaixo tens o que isso significa na prática, a armadilha do OneDrive, o caminho no Steam Deck e como manter os saves com backup e sincronizados entre o PC e o Steam Deck.
 
 ## Onde o Marvel's Spider-Man 2 guarda os saves
 
 - **Windows:** `%USERPROFILE%\Documents\Marvel's Spider-Man 2\<número longo>`
 - **Steam Deck e Linux** (Proton): `~/.local/share/Steam/steamapps/compatdata/2651280/pfx/drive_c/users/steamuser/Documents/Marvel's Spider-Man 2/<número longo>`
 
-A versão de PC é só para Windows, por isso na Steam Deck corre com o Proton e os saves estão dentro do prefixo do Proton que o Steam mantém para o jogo; `2651280` é o seu ID no Steam. Se estiver instalado no cartão microSD, a pasta `compatdata` está no cartão.
+A versão de PC é só para Windows, por isso no Steam Deck corre com o Proton e os saves estão dentro do prefixo do Proton que o Steam mantém para o jogo; `2651280` é o seu ID no Steam. Se estiver instalado no cartão microSD, a pasta `compatdata` está no cartão.
 
 A Nixxes, o estúdio responsável pela versão de PC, descreve a pasta de saves como «uma subpasta com um número longo ou uma combinação de letras e números» dentro de `Documentos\Marvel's Spider-Man 2\`.
 
@@ -41,7 +41,7 @@ Sim, Steam Cloud, que mantém em dia os últimos saves entre máquinas com a mes
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões. Também a sincroniza entre os teus PCs e uma Steam Deck, para que o jogo continue onde o deixaste em qualquer um deles.
+O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões. Também a sincroniza entre os teus PCs e um Steam Deck, para que o jogo continue onde o deixaste em qualquer um deles.
 
 1. Instala o Hoard e inicia sessão, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
 2. Abre a **Biblioteca** e confirma que a pasta mostrada para o Spider-Man 2 é a de `Documentos` (ou `OneDrive\Documents`). Se apontar para outro sítio, muda-a para essa pasta.
@@ -57,7 +57,7 @@ Se mais tarde um save se estragar, [restaurar uma versão anterior](/guides/rest
 
 No Steam, o teu ID do Steam de 64 bits; na Epic, o ID da tua conta. Cada conta tem a sua pasta, e o jogo só lê a da conta com sessão iniciada.
 
-### Onde ficam os saves de Spider-Man 2 na Steam Deck?
+### Onde ficam os saves de Spider-Man 2 no Steam Deck?
 
 Dentro do prefixo do Proton: `~/.local/share/Steam/steamapps/compatdata/2651280/pfx/drive_c/users/steamuser/Documents/Marvel's Spider-Man 2/`, na pasta do número longo.
 
@@ -67,4 +67,4 @@ Procura em `OneDrive\Documents\Marvel's Spider-Man 2`. Na maioria das instalaç�
 
 ### Posso copiar os meus saves para o PC de um amigo?
 
-Os ficheiros copiam-se, mas vão para a pasta com o ID do Steam da conta desse PC. Se o jogo aceita saves feitos noutra conta depende do jogo, por isso guarda uma cópia do original antes de experimentar.
+Os arquivos copiam-se, mas vão para a pasta com o ID do Steam da conta desse PC. Se o jogo aceita saves feitos noutra conta depende do jogo, por isso guarda uma cópia do original antes de experimentar.

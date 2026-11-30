@@ -2,8 +2,9 @@
 title: "How to back up your game saves automatically"
 description: "Back up PC game saves automatically each time the game writes one, and sync them to your other PCs and Steam Deck with full version history."
 order: 1
-updated: 2026-11-05
+updated: 2026-11-30
 related: restore-a-game-save, sync-game-saves-across-pcs, steam-cloud-alternative, where-are-pc-game-saves-stored, recover-corrupted-game-save
+published: 2026-06-16
 ---
 
 Losing a save file means losing hours of progress. Hoard backs up your PC game saves automatically, keeps a full version history so you can always go back, and keeps every save in sync across your PCs and Steam Deck, so you pick up wherever you left off.
@@ -38,7 +39,7 @@ There is no single place, which is the whole reason a tool like this exists. In 
 
 Where the game came from barely matters: GOG, Epic and itch titles land in the same handful of places, because it's the engine and the developer that decide, not the launcher.
 
-For a few popular games there's a page with the exact paths, what's in the folder and the traps to avoid: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) and [Palworld](/guides/palworld-save-location).
+For a few popular games there's a page with the exact paths, what's in the folder and the traps to avoid: [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) [Palworld](/guides/palworld-save-location), [Elden Ring](/guides/elden-ring-save-location) and [GTA 6](/guides/gta-6-save-location) — or browse [300+ game save locations](/saves).
 
 ## What gets backed up, and what doesn't
 

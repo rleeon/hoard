@@ -1,11 +1,11 @@
 ---
-title: "Sincronização de saves comparada: Hoard frente a Ludusavi, Syncthing, OpenSave e as outras"
+title: "Sync de saves comparado: Hoard, Ludusavi, Syncthing e mais"
 description: "Hoard, Ludusavi, Syncthing, OpenSave, GameSave Manager, SaveState, EmuSync e mais, comparados: os pontos fortes de cada um e uma tabela."
 order: 4
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-A Steam Cloud só cobre jogos comprados na Steam, e apenas quando o programador se deu ao trabalho de a ligar. Emuladores, GOG, Epic, itch.io, jogos fora da Steam, qualquer coisa com mods: nada disso entra. Se jogas em mais do que uma máquina, um desktop e uma Steam Deck por exemplo, acabas a copiar pastas à mão na esperança de teres apanhado a mais recente.
+A Steam Cloud só cobre jogos comprados na Steam, e apenas quando o programador se deu ao trabalho de a ligar. Emuladores, GOG, Epic, itch.io, jogos fora da Steam, qualquer coisa com mods: nada disso entra. Se jogas em mais do que uma máquina, um desktop e um Steam Deck por exemplo, acabas a copiar pastas à mão na esperança de teres apanhado a mais recente.
 
 Há várias ferramentas que resolvem isto, e não fazem todas o mesmo. Umas fazem cópias locais, outras espelham pastas entre dispositivos, outras enviam para uma nuvem. Esta página passa por elas e diz em que é que cada uma é genuinamente boa. O Hoard é o meu projeto, por isso fica para o fim, com o que não faz, e com uma tabela que podes ler sem acreditar numa única linha do texto.
 
@@ -21,9 +21,9 @@ O mais conhecido, e com razão. O Ludusavi (de mtkennerly) é uma ferramenta de 
 
 Não é sequer uma ferramenta de jogos: é um espelho de pastas peer-to-peer de uso geral, e muito bom. Apontas-lhe uma pasta de saves e ela aparece nos teus outros dispositivos.
 
-**Melhor se:** já o tens a correr e queres os ficheiros em dois sítios sem nuvem pelo meio.
+**Melhor se:** já o tens a correr e queres os arquivos em dois sítios sem nuvem pelo meio.
 
-**Onde para:** espelha, não fotografa. Um save corrompido chega a todos os dispositivos em segundos, exatamente à mesma velocidade de um bom. O versionamento é por ficheiro, sem ideia nenhuma do que é uma sessão de jogo, por isso «voltar a como estava na terça à noite» é algo que reconstróis à mão. Duas máquinas que jogaram offline dão-te ficheiros de conflito, não uma fusão.
+**Onde para:** espelha, não fotografa. Um save corrompido chega a todos os dispositivos em segundos, exatamente à mesma velocidade de um bom. O versionamento é por arquivo, sem ideia nenhuma do que é uma sessão de jogo, por isso «voltar a como estava na terça à noite» é algo que reconstróis à mão. Duas máquinas que jogaram offline dão-te arquivos de conflito, não uma fusão.
 
 ## OpenSave
 
@@ -37,9 +37,9 @@ Sincronização peer-to-peer feita de propósito para saves, em Go, com licença
 
 Uma interface multiplataforma que sincroniza as tuas pastas de saves para uma nuvem que já pagas — OneDrive, Google Drive, Dropbox, Nextcloud — com o Rclone por baixo.
 
-**Melhor se:** queres os saves numa conta de armazenamento que já tens, com interface em vez de ficheiros de configuração do Rclone.
+**Melhor se:** queres os saves numa conta de armazenamento que já tens, com interface em vez de arquivos de configuração do Rclone.
 
-**Onde para:** o projeto foi arquivado em janeiro de 2025 e já não tem manutenção, por isso não vai receber correções para jogos novos nem para atualizações do sistema. Além disso, não há desduplicação ao nível do conteúdo. Dez cópias de um save de 2 GB são 20 GB da tua quota do Drive, e as nuvens de ficheiros sincronizam ficheiros, não sessões de jogo, por isso o que recuperas é como a pasta estava naquele momento.
+**Onde para:** o projeto foi arquivado em janeiro de 2025 e já não tem manutenção, por isso não vai receber correções para jogos novos nem para atualizações do sistema. Além disso, não há desduplicação ao nível do conteúdo. Dez cópias de um save de 2 GB são 20 GB da tua quota do Drive, e as nuvens de arquivos sincronizam arquivos, não sessões de jogo, por isso o que recuperas é como a pasta estava naquele momento.
 
 ## Game Backup Monitor
 
@@ -47,11 +47,11 @@ Windows primeiro, e o original de todo este género. O GBM vigia o processo do j
 
 **Melhor se:** estás num único PC com Windows e queres um arquivo local comprimido sem pensar nisso.
 
-**Onde para:** é uma ferramenta de backup, não de sincronização. Levar o arquivo para uma segunda máquina é problema teu, e a Steam Deck / SteamOS não é o seu terreno.
+**Onde para:** é uma ferramenta de backup, não de sincronização. Levar o arquivo para uma segunda máquina é problema teu, e o Steam Deck / SteamOS não é o seu terreno.
 
 ## GameSave Manager
 
-Uma ferramenta gratuita e veterana para Windows, de código fechado, com a sua própria base de dados de jogos. Faz backup e restauro, e a sua função mais conhecida, **Sync & Link**, move a pasta de saves para uma pasta na nuvem como o Dropbox ou o OneDrive e deixa um link no lugar, para que o cliente da nuvem a mantenha sincronizada.
+Uma ferramenta gratuita e veterana para Windows, de código fechado, com a seu próprio banco de dados de jogos. Faz backup e restauro, e a sua função mais conhecida, **Sync & Link**, move a pasta de saves para uma pasta na nuvem como o Dropbox ou o OneDrive e deixa um link no lugar, para que o cliente da nuvem a mantenha sincronizada.
 
 **Melhor se:** estás no Windows, já vives no Dropbox ou no OneDrive e queres simplesmente que o save esteja lá.
 
@@ -59,7 +59,7 @@ Uma ferramenta gratuita e veterana para Windows, de código fechado, com a sua p
 
 ## Game Save Manager (GSM)
 
-Apesar do nome, não é o mesmo programa que o de cima. O GSM, de dyang886, é uma aplicação para Windows com licença GPL-3.0 que encontra os jogos instalados no Steam, Epic, Battle.net e outros launchers com a base de dados da PCGamingWiki, guarda para cada jogo uma série de backups locais em rotação até ao limite que definires, e leva todo o histórico para um PC novo num arquivo `.gsmr` exportado. Há até um terceiro homónimo: o game-save-manager de mcthesw, popular em comunidades chinesas, que faz backup agendado das pastas que adicionas à mão, com WebDAV para uma cópia fora da máquina.
+Apesar do nome, não é o mesmo programa que o de cima. O GSM, de dyang886, é uma aplicação para Windows com licença GPL-3.0 que encontra os jogos instalados no Steam, Epic, Battle.net e outros launchers com o banco de dados da PCGamingWiki, guarda para cada jogo uma série de backups locais em rotação até ao limite que definires, e leva todo o histórico para um PC novo num arquivo `.gsmr` exportado. Há até um terceiro homónimo: o game-save-manager de mcthesw, popular em comunidades chinesas, que faz backup agendado das pastas que adicionas à mão, com WebDAV para uma cópia fora da máquina.
 
 **Melhor se:** jogas num só PC com Windows e queres backups locais com versões quase sem configuração, mais uma mudança fácil para uma máquina nova.
 
@@ -75,7 +75,7 @@ O SaveState, de Matteo842, é um gestor de backups com licença GPL-3.0 para Win
 
 ## EmuSync
 
-O EmuSync é uma ferramenta de sincronização com licença GPL-3.0 para saves de PC e de emuladores, pensada primeiro para um PC com Windows e uma Steam Deck. Associas a localização dos saves de cada jogo, em cada dispositivo, a um único ponto de sincronização no teu próprio Google Drive, Dropbox ou OneDrive, ou numa pasta partilhada, e ele sincroniza sozinho ou quando pedes. Um plugin do Decky mostra o estado no modo Jogo.
+O EmuSync é uma ferramenta de sincronização com licença GPL-3.0 para saves de PC e de emuladores, pensada primeiro para um PC com Windows e um Steam Deck. Associas a localização dos saves de cada jogo, em cada dispositivo, a um único ponto de sincronização no teu próprio Google Drive, Dropbox ou OneDrive, ou numa pasta partilhada, e ele sincroniza sozinho ou quando pedes. Um plugin do Decky mostra o estado no modo Jogo.
 
 **Melhor se:** jogas entre um PC com Windows e uma Deck e queres os saves numa nuvem que já tens.
 
@@ -99,7 +99,7 @@ O comercial, vendido na Steam como compra única, virado para Windows. O truque 
 
 ## Tachyon
 
-O nome mais recente da lista, em beta gratuita para Windows. O Tachyon deteta os saves de mais de 5 000 jogos de PC, sincroniza-os através da sua própria nuvem e guarda um histórico de versões com várias «linhas temporais».
+O nome mais recente da lista, em beta gratuita para Windows. O Tachyon detecta os saves de mais de 5 000 jogos de PC, sincroniza-os através da sua própria nuvem e guarda um histórico de versões com várias «linhas temporais».
 
 **Melhor se:** estás no Windows, queres algo que funcione logo à primeira e não te importas que seja uma beta.
 
@@ -109,25 +109,27 @@ O nome mais recente da lista, em beta gratuita para Windows. O Tachyon deteta os
 
 Na própria Deck, alguns plugins do Decky Loader tratam de parte do trabalho a partir do modo Jogo. O Decky Cloud Save sincroniza pastas com o OneDrive, Google Drive ou Dropbox através do rclone depois de um jogo fechar; o autor já não o mantém e aponta para dois sucessores, o Decky Ludusavi (uma interface do Ludusavi para o modo Jogo) e o SDH-GameSync (um fork que descarrega os saves ao abrir cada jogo e os envia ao fechá-lo). O Steamback guarda localmente os dez snapshots mais recentes dos jogos que usam o Steam Cloud, tirados quando sais.
 
+O Hoard também tem seu próprio [plugin para Decky Loader](/download#decky): o motor de sincronização já roda em segundo plano sem ele, e o plugin adiciona notificações no Modo Jogo (envios, restaurações e falhas) além de um botão de envio manual.
+
 **Melhor se:** jogas sobretudo na Deck e queres algo que se use sem sair do modo Jogo.
 
 **Onde para:** só funcionam na Deck, e a parte entre dispositivos depende de outra coisa: o rclone e a tua nuvem, o Ludusavi ou o próprio Steam Cloud. Os snapshots do Steamback ficam na Deck e só cobrem jogos com Steam Cloud.
 
 ## Uma nota sobre o EmuDeck
 
-O EmuDeck aparece nestas conversas e não é um concorrente no sentido normal: é um instalador e configurador de emuladores para a Steam Deck, e a sincronização que oferece é uma comodidade acoplada a esse trabalho (Rclone contra uma nuvem de ficheiros, só para saves de emulador). Sobrepõe-se às ferramentas acima sem ser a mesma coisa: o EmuDeck deixa-te os emuladores montados, e as daqui tomam conta dos saves da biblioteca toda. Há quem use o EmuDeck ao lado de uma destas, e é uma montagem sensata, não redundante.
+O EmuDeck aparece nestas conversas e não é um concorrente no sentido normal: é um instalador e configurador de emuladores para o Steam Deck, e a sincronização que oferece é uma comodidade acoplada a esse trabalho (Rclone contra uma nuvem de arquivos, só para saves de emulador). Sobrepõe-se às ferramentas acima sem ser a mesma coisa: o EmuDeck deixa-te os emuladores montados, e as daqui tomam conta dos saves da biblioteca toda. Há quem use o EmuDeck ao lado de uma destas, e é uma montagem sensata, não redundante.
 
 ## Hoard
 
-O Hoard faz backup de cada save assim que o jogo acaba de o escrever e mantém-no sincronizado em todas as máquinas onde jogas. O motor corre como serviço em segundo plano, `hoardd`, sem janela, por isso continua a funcionar no modo Jogo do SteamOS. Espera que a pasta fique quieta uns segundos, por isso nunca envia um ficheiro escrito a meio; faz mais uma cópia quando sais; e nunca troca o save de um jogo aberto: o que chega de outra máquina espera que feches o jogo.
+O Hoard faz backup de cada save assim que o jogo acaba de o escrever e mantém-no sincronizado em todas as máquinas onde jogas. O motor corre como serviço em segundo plano, `hoardd`, sem janela, por isso continua a funcionar no modo Jogo do SteamOS. Espera que a pasta fique quieta uns segundos, por isso nunca envia um arquivo escrito a meio; faz mais uma cópia quando sais; e nunca troca o save de um jogo aberto: o que chega de outra máquina espera que feches o jogo.
 
 - **A outra máquina pode estar desligada.** O save mais recente espera no servidor, por isso a Deck em que pegas na próxima semana recebe-o sem o PC estar ligado. As ferramentas ponto a ponto precisam dos dois dispositivos acordados ao mesmo tempo.
 - **Todas as versões, guardadas.** Cada save é uma versão à qual podes voltar na aplicação ou com `hoard restore`, também depois de uma falha de disco ou de uma instalação limpa. O Hoard One guarda todas as versões para sempre; no teu próprio servidor decides tu quanto histórico guardar.
-- **Só viaja o que muda.** Os envios mandam só os ficheiros alterados, comprimidos com zstd, e as versões partilham tudo o que não muda: dez versões de um save de 2 GB que muda pouco ocupam cerca de 2 GB, não 20.
-- **SHA-256 à ida e à volta.** A corrupção é detetada antes de poder escrever por cima de um save bom, e o Hoard guarda uma cópia de tudo o que substitui.
-- **Gratuito e open source, com o teu próprio servidor se quiseres.** A aplicação, a CLI e o servidor são AGPL-3.0. O Hoard One, o servidor gerido que recomendamos a toda a gente, é gratuito com 2 GB e três dispositivos, e não há nada para montar. Ou corres o `hoard-server` com Docker num PC, num NAS ou num Raspberry Pi, em disco local ou em qualquer armazenamento compatível com S3: sem conta connosco, sem telemetria para nós e sem quota nossa.
-- **Windows, Linux, macOS e SteamOS**, com a mesma aplicação de ambiente de trabalho nos quatro e uma CLI para servidores e máquinas sem ecrã.
-- **Uma deteção que cobre a biblioteca inteira:** Steam, Epic, GOG, prefixos do Proton e do Wine, milhares de jogos graças à base de dados comunitária de saves, e predefinições para 19 emuladores, do PCSX2, Dolphin e RPCS3 ao Ryujinx, Cemu, DuckStation e RetroArch.
+- **Só viaja o que muda.** Os envios mandam só os arquivos alterados, comprimidos com zstd, e as versões partilham tudo o que não muda: dez versões de um save de 2 GB que muda pouco ocupam cerca de 2 GB, não 20.
+- **SHA-256 à ida e à volta.** A corrupção é detectada antes de poder escrever por cima de um save bom, e o Hoard guarda uma cópia de tudo o que substitui.
+- **Gratuito e open source, com o teu próprio servidor se quiseres.** A aplicação, a CLI e o servidor são AGPL-3.0. O Hoard One, o servidor gerido que recomendamos a toda a gente, é gratuito com 2 GB e três dispositivos, e não há nada para montar. Ou corres o `hoard-server` com Docker num PC, num NAS ou num Raspberry Pi, em disco local ou em qualquer armazenamento compatível com S3: sem conta conosco, sem telemetria para nós e sem quota nossa.
+- **Windows, Linux, macOS e SteamOS**, com a mesma aplicação de área de trabalho nos quatro e uma CLI para servidores e máquinas sem tela.
+- **Uma detecção que cobre a biblioteca inteira:** Steam, Epic, GOG, prefixos do Proton e do Wine, milhares de jogos graças ao banco de dados comunitário de saves, e predefinições para 21 emuladores, do PCSX2, Dolphin e RPCS3 ao Ryujinx, Cemu, DuckStation e RetroArch.
 
 ## O detalhe que decide a sincronização Steam Deck ↔ PC
 
@@ -146,9 +148,9 @@ Sincroniza a pasta-mãe e ficas com um conflito permanente entre duas máquinas 
 As comparações sobre o Hoard quase sempre fundem os dois num só, e o resultado sai errado. Por isso, de forma clara:
 
 - **O Hoard One** é a opção gerida, a que recomendamos a todos: inicias sessão e os teus saves ficam nos nossos servidores, na UE.
-- **Um Hoard self-hosted é inteiramente teu.** Corres o `hoard-server` no teu PC ou NAS e os saves vão da tua máquina para o teu disco. **Não há conta connosco, nem telemetria para nós, nem quota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Não vemos um save, o nome de um jogo ou um email, porque nada disso nos chega. Se o Hoard One fechasse amanhã, uma instalação self-hosted continuaria igual.
+- **Um Hoard self-hosted é inteiramente teu.** Corres o `hoard-server` no teu PC ou NAS e os saves vão da tua máquina para o teu disco. **Não há conta conosco, nem telemetria para nós, nem quota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Não vemos um save, o nome de um jogo ou um email, porque nada disso nos chega. Se o Hoard One fechasse amanhã, uma instalação self-hosted continuaria igual.
 
-O mesmo código, a mesma deteção. O que muda é de quem é o armazenamento, e uma predefinição: um servidor self-hosted vai desbastando as versões antigas com o tempo, a não ser que o desligues. E, para ser exato num detalhe: o teu servidor tem sim os seus próprios acessos — um utilizador e um token por dispositivo — mas vivem na tua base de dados, não na nossa.
+O mesmo código, a mesma detecção. O que muda é de quem é o armazenamento, e uma predefinição: um servidor self-hosted vai desbastando as versões antigas com o tempo, a não ser que o desligues. E, para ser exato num detalhe: o teu servidor tem sim os seus próprios acessos — um usuário e um token por dispositivo — mas vivem na tua banco de dados, não na nossa.
 
 ## A tabela
 
@@ -156,7 +158,7 @@ O mesmo código, a mesma deteção. O que muda é de quem é o armazenamento, e 
 |---|---|---|---|---|---|---|
 | **Hoard** | Sim, sempre que o jogo grava | Sim | Hoard One ou servidor teu (disco ou compatível com S3) | Todas as versões, desduplicadas | Win · Linux · macOS · Deck | AGPL-3.0, gratuito |
 | **Ludusavi** | Manual, ou Rclone que ligas tu | Só com um remoto Rclone | Local, mais o teu remoto Rclone | Backups locais versionados | Win · Linux · macOS | MIT, gratuito |
-| **Syncthing** | Sim, espelho contínuo | Não, os dois têm de estar ligados | Só nos teus dispositivos | Versões por ficheiro | Tudo | MPL-2.0, gratuito |
+| **Syncthing** | Sim, espelho contínuo | Não, os dois têm de estar ligados | Só nos teus dispositivos | Versões por arquivo | Tudo | MPL-2.0, gratuito |
 | **OpenSave** | Sim, ponto a ponto | Não, a não ser que configures um espelho na nuvem | Os teus dispositivos, espelho na nuvem opcional | Snapshots e ramos | Win · Linux · macOS · Deck | MIT, gratuito |
 | **OpenCloudSaves** | Através da tua nuvem | Sim, através da nuvem | OneDrive / Drive / Dropbox / Nextcloud | O que a nuvem guardar | Win · Linux · macOS | Open source, arquivado |
 | **Game Backup Monitor** | Não | Não sincroniza | Arquivos 7-Zip locais | Backups numerados | Windows · Linux | GPL-3.0, gratuito |
@@ -170,7 +172,7 @@ O mesmo código, a mesma deteção. O que muda é de quem é o armazenamento, e 
 
 ## Então qual
 
-Se queres que os backups e a sincronização aconteçam sozinhos, entre PCs e uma Steam Deck, com todas as versões guardadas, a outra máquina livre para estar desligada e a opção de tudo ser teu, isso é o Hoard. [Descarrega-o](/download), entra no Hoard One, ou lê primeiro [como o alojar com Docker](/guides/self-host-hoard). É gratuito das duas maneiras.
+Se queres que os backups e a sincronização aconteçam sozinhos, entre PCs e um Steam Deck, com todas as versões guardadas, a outra máquina livre para estar desligada e a opção de tudo ser teu, isso é o Hoard. [Descarrega-o](/download), entra no Hoard One, ou lê primeiro [como o alojar com Docker](/guides/self-host-hoard). É gratuito das duas maneiras.
 
 Para tarefas mais estreitas: um só PC com Windows e arquivos locais, Game Backup Monitor ou GSM. Backups locais com controlo total e sem servidor em lado nenhum, Ludusavi. Sem conta em caso nenhum, com dispositivos que costumam estar ligados ao mesmo tempo, OpenSave ou Syncthing. Saves que têm de viver numa pasta do Drive que já pagas, Ludusavi com um remoto Rclone, ou EmuSync; o OpenCloudSaves fazia isso, mas está arquivado. Partilhar um mundo de cooperativo com amigos, SaveSync.
 
@@ -188,6 +190,10 @@ Cada uma vai mais fundo do que o bloco acima, incluindo onde a outra ferramenta 
 - [Substituir o OpenCloudSaves agora que está arquivado](/guides/opencloudsaves-alternative)
 - [Uma alternativa gratuita ao SaveSync](/guides/savesync-alternative)
 
+## Vale lembrar: essas ferramentas mudam rápido
+
+Ferramentas de sincronização de saves evoluem depressa, então recursos, emuladores compatíveis ou limites nesta página podem ficar desatualizados entre versões. Confira as [últimas versões do Hoard](https://github.com/rleeon/hoard/releases) para ver o que mudou. O jeito mais confiável de saber se o Hoard serve para o seu setup é [testar por conta própria](/download): o app, a CLI e o servidor são gratuitos e open source (AGPL-3.0), o Hoard One Free não pede cartão e o self-hosting não tem cotas.
+
 <!-- faq -->
 
 ## Perguntas frequentes
@@ -198,7 +204,7 @@ O Hoard conserva cada save como uma versão à qual podes voltar, em todas as tu
 
 ### Qual funciona sem servidor nem conta?
 
-O Ludusavi com cópias locais, e qualquer ferramenta ponto a ponto. O Hoard também entra se fizeres self-hosting: sem conta connosco e sem nada a passar pelos nossos servidores.
+O Ludusavi com cópias locais, e qualquer ferramenta ponto a ponto. O Hoard também entra se fizeres self-hosting: sem conta conosco e sem nada a passar pelos nossos servidores.
 
 ### Qual sincroniza com o meu outro dispositivo desligado?
 
@@ -206,7 +212,7 @@ Qualquer ferramenta que guarde o save num sítio que não sejam os teus disposit
 
 ### Qual cobre jogos que não estão na Steam?
 
-Todos os gestores de saves aqui listados, porque localizam os ficheiros pela mesma base de dados comunitária e não através de uma loja. A exceção é a Steam Cloud: só cobre jogos da Steam cujo programador a ativou.
+Todos os gestores de saves aqui listados, porque localizam os arquivos pela mesmo banco de dados comunitário e não através de uma loja. A exceção é a Steam Cloud: só cobre jogos da Steam cujo programador a ativou.
 
 ### Tenho de escolher só uma?
 
@@ -214,4 +220,4 @@ Não, e muita gente não escolhe. Uma ferramenta de cópia local e uma de sincro
 
 ### Qual é o detalhe que parte a maioria das montagens caseiras?
 
-Sincronizar a pasta acima de `<AppID>/remote/` no `userdata` da Steam. A de cima guarda `remotecache.vdf` e ficheiros de proezas e tempo de jogo que devem ser diferentes em cada máquina, por isso cada arranque parece um conflito mesmo sem nenhum save se ter mexido.
+Sincronizar a pasta acima de `<AppID>/remote/` no `userdata` da Steam. A de cima guarda `remotecache.vdf` e arquivos de proezas e tempo de jogo que devem ser diferentes em cada máquina, por isso cada arranque parece um conflito mesmo sem nenhum save se ter mexido.

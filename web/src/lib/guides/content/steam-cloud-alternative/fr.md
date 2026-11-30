@@ -1,8 +1,8 @@
 ---
-title: "Alternative à Steam Cloud : synchronisez et sauvegardez les parties que Steam ignore"
+title: "Alternative à Steam Cloud : synchro de tous vos jeux PC"
 description: "Steam Cloud ignore beaucoup de jeux et ne garde aucun historique. Synchronisez et sauvegardez tous vos jeux, de tout launcher, entre PC et Steam Deck."
 order: 7
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Steam Cloud fait très bien le travail précis qu'il fait, et la plupart des gens en découvrent les limites le jour où ils perdent quelque chose. Ce guide explique où sont ces limites, et quoi faire des jeux qui restent en dehors.
@@ -50,6 +50,10 @@ Disons-le franchement : si tous vos jeux sont des jeux Steam avec support cloud,
 Si l'attrait est de ne dépendre d'aucune plateforme, Hoard tourne entièrement sur votre matériel : `hoard-server` sur un PC ou un NAS, et vos sauvegardes vont de votre machine à votre disque. **Aucun compte chez nous, aucune télémétrie vers nous, aucun relais** : rien ne passe par nos serveurs, puisque rien de chez nous n'est sur le chemin. Voir [comment auto-héberger Hoard](/guides/self-host-hoard).
 
 Le même programme, la même détection. Ce qui change, c'est à qui appartient le stockage, plus un réglage par défaut : un serveur auto-hébergé élague les anciennes versions avec le temps, sauf si vous le désactivez.
+
+## À garder en tête : ces outils évoluent vite
+
+Les outils de synchronisation de sauvegardes changent rapidement : les fonctionnalités, émulateurs pris en charge ou limites de cette page peuvent dater d'une version antérieure. Consultez les [dernières versions de Hoard](https://github.com/rleeon/hoard/releases) pour voir les nouveautés. Le plus fiable pour savoir si Hoard convient à votre configuration reste de [l'essayer vous-même](/download) : l'application, la CLI et le serveur sont gratuits et open source (AGPL-3.0), Hoard One Free ne demande pas de carte et l'auto-hébergement n'a aucun quota.
 
 <!-- faq -->
 

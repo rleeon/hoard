@@ -1,8 +1,8 @@
 ---
-title: "Salvataggi cloud per Dolphin: sincronizzare GameCube e Wii tra PC e Steam Deck"
+title: "Dolphin cloud saves: sincronizza GameCube e Wii (PC e Deck)"
 description: "Dolphin non ha salvataggi cloud. Sincronizza i salvataggi GameCube e Wii tra PC e Steam Deck in automatico, con cronologia: percorsi, tipi di card e trappole."
 order: 17
-updated: 2026-10-09
+updated: 2026-11-30
 ---
 
 Dolphin non sincronizza i salvataggi tra macchine: le tue memory card GameCube e la tua Wii emulata vivono in una cartella su un solo PC. Hoard li sincronizza in automatico. Quando chiudi Dolphin, salva i tuoi salvataggi GameCube e Wii, li scarica sugli altri PC e sullo Steam Deck e conserva ogni versione, così puoi sempre tornare indietro.

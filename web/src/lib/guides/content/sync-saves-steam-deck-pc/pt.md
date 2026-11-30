@@ -1,8 +1,8 @@
 ---
 title: "Como sincronizar saves entre Steam Deck e PC"
-description: "Sincroniza automaticamente os saves do Steam Deck e do PC, incluindo jogos fora do Steam, emuladores e jogos sem Steam Cloud. Passos, caminhos e armadilhas."
+description: "Sincronize automaticamente os saves entre Steam Deck e PC, incluindo jogos fora do Steam, emuladores e títulos sem Steam Cloud. Passos, caminhos e dicas."
 order: 10
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Nos jogos do Steam com Steam Cloud, o teu Deck e o teu PC já partilham os saves. Tudo o resto precisa de ajuda: jogos em que o programador nunca ativou o Steam Cloud, jogos da Epic e da GOG que abres com o Heroic, emuladores e qualquer coisa que tenhas adicionado como jogo fora do Steam. O Hoard trata de todos automaticamente. Quando fechas um jogo numa máquina, faz backup do save, e a outra máquina descarrega-o, com todas as versões anteriores guardadas para o caso de algo correr mal.
@@ -33,12 +33,13 @@ No teu PC, o mesmo jogo escreve em `C:\Users\<tu>\...`. Dois caminhos diferentes
 
 ## Configurar
 
-1. No Deck, muda para o modo de ambiente de trabalho: **botão Steam → Energia → Mudar para o ambiente de trabalho**.
-2. Abre um navegador, vai à [página de transferência](/download) e descarrega o **Hoard Setup** para Linux. No gestor de ficheiros, abre as propriedades do ficheiro, permite que corra como programa e abre-o.
+1. No Deck, muda para o modo de área de trabalho: **botão Steam → Energia → Mudar para o área de trabalho**.
+2. Abre um navegador, vai à [página de transferência](/download) e descarrega o **Hoard Setup** para Linux. No gestor de arquivos, abre as propriedades do arquivo, permite que corra como programa e abre-o.
 3. Inicia sessão com a mesma conta que usas no PC, ou aponta a app para o teu próprio servidor.
 4. Abre a **Biblioteca** e vê o que o Hoard encontrou. Acrescenta o que faltar apontando para a pasta: um prefixo do Heroic, um emulador, um jogo que instalaste tu.
 5. Instala o Hoard no PC com a mesma conta. Os mesmos jogos associam-se sozinhos.
-6. Volta ao modo de jogo. Não precisas de voltar ao ambiente de trabalho.
+6. Volta ao modo de jogo. Não precisas de voltar ao área de trabalho.
+7. Opcional: se você usa o Decky Loader, instale [o plugin Decky do Hoard](/download#decky) para receber notificações de envio, restauração e erro no Modo Jogo, além de um botão de envio manual.
 
 O Hoard Setup põe a app na tua pasta pessoal e o motor de sincronização num serviço em segundo plano que arranca com o Deck. Nada é escrito no sistema só de leitura do SteamOS, por isso as atualizações do sistema não lhe tocam.
 
@@ -66,11 +67,11 @@ Se um jogo está no cartão e o cartão não está inserido, o Hoard não descar
 
 ### As definições ficam em cada máquina
 
-O Deck corre a 1280×800 numa GPU de consola portátil. O teu desktop, provavelmente não. O Hoard faz backup dos ficheiros de definições como `graphics.ini` junto com o save, mas não os escreve por cima dos da outra máquina, por isso o Deck mantém os seus. Se mesmo assim os quiseres copiar, há uma opção para isso ao restaurar. Mais em [sincronizar saves entre PCs](/guides/sync-game-saves-across-pcs).
+O Deck corre a 1280×800 numa GPU de console portátil. O teu desktop, provavelmente não. O Hoard faz backup dos arquivos de definições como `graphics.ini` junto com o save, mas não os escreve por cima dos da outra máquina, por isso o Deck mantém os seus. Se mesmo assim os quiseres copiar, há uma opção para isso ao restaurar. Mais em [sincronizar saves entre PCs](/guides/sync-game-saves-across-pcs).
 
 ### A pasta `remote` do Steam
 
-Nos jogos do Steam, o save fica em `userdata/<UserID>/<AppID>/remote/`. A pasta acima também guarda `remotecache.vdf` e ficheiros de tempo de jogo e conquistas que devem ser diferentes no Deck e no PC. Sincroniza a pasta de cima à mão e cada arranque parece um conflito. O Hoard segue só `remote/`.
+Nos jogos do Steam, o save fica em `userdata/<UserID>/<AppID>/remote/`. A pasta acima também guarda `remotecache.vdf` e arquivos de tempo de jogo e conquistas que devem ser diferentes no Deck e no PC. Sincroniza a pasta de cima à mão e cada arranque parece um conflito. O Hoard segue só `remote/`.
 
 ## Steam Cloud e Hoard ao mesmo tempo
 
@@ -78,7 +79,7 @@ Não se atrapalham. Num jogo com Steam Cloud, deixa o Steam continuar a sincroni
 
 ## Sem os nossos servidores
 
-Se preferes que os saves não saiam de casa, corre o `hoard-server` no teu PC ou num NAS e aponta para ele tanto o Deck como o PC. Sem conta connosco, sem telemetria para nós, nada a passar pelos nossos servidores. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
+Se preferes que os saves não saiam de casa, corre o `hoard-server` no teu PC ou num NAS e aponta para ele tanto o Deck como o PC. Sem conta conosco, sem telemetria para nós, nada a passar pelos nossos servidores. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
 
 <!-- faq -->
 
@@ -86,7 +87,7 @@ Se preferes que os saves não saiam de casa, corre o `hoard-server` no teu PC ou
 
 ### O Hoard funciona no modo de jogo?
 
-Sim. O motor de sincronização é um serviço em segundo plano que arranca com o Deck, por isso faz backup e restaura sem nenhuma janela aberta. Só precisas do ambiente de trabalho para o instalar e para acrescentar pastas à mão.
+Sim. O motor de sincronização é um serviço em segundo plano que arranca com o Deck, por isso faz backup e restaura sem nenhuma janela aberta. Só precisas do área de trabalho para o instalar e para acrescentar pastas à mão. Se você também quiser notificações de sincronização e um botão de envio manual no Modo Jogo, instale [o plugin do Hoard para Decky Loader](/download#decky).
 
 ### Uma atualização do SteamOS remove-o?
 
@@ -94,7 +95,7 @@ Não. Tudo o que o Hoard instala fica na tua pasta pessoal, e as atualizações 
 
 ### Sincroniza jogos do Heroic, Lutris ou EmuDeck?
 
-Sim. O Hoard procura dentro dos prefixos do Heroic, Lutris e Bottles e nas pastas do EmuDeck. Se um jogo não for detetado, aponta uma vez para a pasta de saves e fica seguido como qualquer outro.
+Sim. O Hoard procura dentro dos prefixos do Heroic, Lutris e Bottles e nas pastas do EmuDeck. Se um jogo não for detectado, aponta uma vez para a pasta de saves e fica seguido como qualquer outro.
 
 ### E se joguei nos dois sem sincronizar?
 
@@ -106,4 +107,4 @@ Sim. O plano gratuito inclui três dispositivos, por isso cabem um PC, um portá
 
 ### Posso usar a versão de linha de comandos no Deck?
 
-Sim. O comando `hoard` corre o mesmo motor sem janela, e há quem o prefira numa consola portátil. Vê [a página da CLI](/cli).
+Sim. O comando `hoard` corre o mesmo motor sem janela, e há quem o prefira numa console portátil. Vê [a página da CLI](/cli).

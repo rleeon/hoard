@@ -1,73 +1,71 @@
 ---
-title: "GTA 6 存档位置：PS5、Xbox 与 PC（目前已知的信息）"
-description: "GTA 6 将于 2026 年 11 月 19 日登陆 PS5 和 Xbox，暂无 PC 版。主机存档在哪里、如何保护，以及 PC 版可以期待什么。"
+title: "GTA 6 存档位置与 PC 备份同步（PS5、Xbox 与 PC）"
+description: "GTA 6 在 PS5 和 Xbox 的存档位置、PC 版预计路径，以及如何用 Hoard 自动备份并同步任意独立或自定义 PC 存档文件夹。"
 order: 25
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-GTA 6 将于 **2026 年 11 月 19 日发售，仅限 PS5 和 Xbox Series X|S**。目前还没有 PC 版：Rockstar 没有公布日期，唯一流传的时间来自 2026 年 10 月一份未经证实的报道，称是 2027 年初。在那之前，GTA 6 的存档保存在主机和主机的云端，而不是一个你能打开的文件夹里。下面介绍这些存档如何保存、如何保护，以及参照 Rockstar 最近的 PC 作品，PC 版存档最可能放在哪里。PC 版一推出，这一页就会写上真实路径。
+GTA 6 目前**仅登陆主机平台（PS5 与 Xbox Series X|S）**，Rockstar 尚未公布官方 PC 版发售日。在主机上，存档保存在主机系统与主机云端，无法像电脑文件夹一样直接打开。下文列出主机存档位置、按 Rockstar 历代 PC 版推算的预计路径，以及如何用 [Hoard](/download) 自动备份并同步**任意独立、未收录或自定义路径的 PC 存档文件夹**，防止崩溃或坏档毁掉进度。
 
-## GTA 6 在主机上的存档位置
+## GTA 6 主机存档在哪里
 
-- **PS5：**在主机上。订阅 PlayStation Plus 后，PS5 还会自动把存档上传到云存储。没有订阅的话，唯一的一份就在主机上。
-- **Xbox Series X|S：**在主机上，并与你 Microsoft 账户的 Xbox 云同步。这是自动的，不需要订阅。
+- **PS5：** 保存在主机内置存储中。订阅 PlayStation Plus 后会自动上传到 PlayStation 云存档；未订阅则只有本机一份副本。
+- **Xbox Series X|S：** 保存在主机中，并免费自动同步到你的微软账号 Xbox 云存档，无需订阅。
 
-两者都不是能在电脑上浏览的文件夹。PS5 可以把整台主机（包括存档）备份到 USB 驱动器，但这份备份只能在 PS5 上恢复。
+主机存档都无法直接从电脑作为普通文件夹浏览。PS5 支持整机备份到 U 盘（含存档），但只能在 PS5 上恢复。
 
-## 能用 Hoard 备份 GTA 6 的存档吗？
+## GTA 6 PC 版预计存档路径
 
-主机上不能。Hoard 处理的是以文件形式存在于电脑上的存档：Windows、macOS、Linux 和 Steam Deck。主机存档从不离开主机自己的系统，所以任何 PC 应用都碰不到它们。
+Rockstar 近年来的 PC 作品全部采用 `Documents\Rockstar Games` 下的同一结构：
 
-PC 版推出后，GTA 6 的存档就会像其他 PC 游戏一样是文件，Hoard 可以备份它们，并在你的多台 PC 之间保持同步。
+- **GTA V Legacy：** `%USERPROFILE%\Documents\Rockstar Games\GTA V\Profiles\<账号ID>`
+- **GTA V Enhanced：** `%USERPROFILE%\Documents\Rockstar Games\GTAV Enhanced\Profiles\<账号ID>`
+- **荒野大镖客 2：** `%USERPROFILE%\Documents\Rockstar Games\Red Dead Redemption 2\Profiles\<账号ID>`
 
-## PC 版存档可能的位置
+每个账号在 `Profiles\<账号ID>` 下各自独立。按此惯例，官方 PC 版大概率会使用 `Documents\Rockstar Games\<游戏名>\Profiles\<账号ID>`，但**目前尚未官方确认**，PC 版发布后本页会第一时间更新。
 
-Rockstar 最近的 PC 作品都存在同一个地方，即 `文档\Rockstar Games` 下每个游戏一个文件夹：
+注意 OneDrive：如果 Windows 把“文档”同步到了 OneDrive，`Rockstar Games` 会位于 `%USERPROFILE%\OneDrive\Documents\Rockstar Games`，游戏运行时容易被 OneDrive 锁文件或覆盖。参见 [OneDrive 与游戏存档](/guides/onedrive-game-saves)。
 
-- **GTA V Legacy：**`%USERPROFILE%\Documents\Rockstar Games\GTA V\Profiles\<档案 ID>`
-- **GTA V Enhanced：**`%USERPROFILE%\Documents\Rockstar Games\GTAV Enhanced\Profiles\<档案 ID>`
-- **Red Dead Redemption 2：**`%USERPROFILE%\Documents\Rockstar Games\Red Dead Redemption 2\Profiles\<档案 ID>`
+## 如何在 PC 上备份与同步 GTA 6 存档（任意版本或自定义文件夹）
 
-最后一层文件夹以你的 Rockstar 账户命名，所以每个账户都有自己的文件夹。如果 GTA 6 沿用同样的模式，它的存档会放在 `文档\Rockstar Games\<游戏名>\Profiles\<档案 ID>`。**这是根据先例的推测，不是已确认的路径。**
+Hoard 不依赖 Steam 云、Rockstar Games Launcher，也不要求游戏必须先被社区存档库收录。它直接基于**硬盘上的本地存档文件夹**工作，因此可以立刻为任意独立版、非 Steam 版或自定义路径的 PC 安装提供自动备份与同步。
 
-如果你的电脑把 `文档` 重定向到了 OneDrive，整个 `Rockstar Games` 文件夹也会跟着搬到 `%USERPROFILE%\OneDrive\Documents\Rockstar Games`。这时 OneDrive 会在你游戏时自行同步存档，这本身就会带来问题：参见[游戏存档与 OneDrive](/guides/onedrive-game-saves)。
+保护未收录或自定义 PC 存档文件夹只需三步：
 
-## Rockstar 自己在 PC 上的云存档
+1. **找到实际存档目录。** 检查 `Documents\Rockstar Games`、`%APPDATA%`、`%LOCALAPPDATA%`、`%USERPROFILE%\Saved Games` 或游戏安装目录内部。最稳妥的办法是在游戏里存档后退出，在 Windows 资源管理器的 `C:\Users\<用户名>` 下搜索 `datemodified:today`（Linux 与 Steam Deck 可运行 `find ~ -type f -mmin -5 -not -path '*/.cache/*'`）。参见 [PC 游戏存档位置汇总](/guides/where-are-pc-game-saves-stored)。
+2. **在 Hoard 中手动添加该文件夹。** [下载 Hoard](/download)（支持 Windows、Linux、macOS 与 Steam Deck），登录免费的 Hoard One（2 GB、3 台设备、无需信用卡）或连接[自托管服务器](/guides/self-host-hoard)，在**游戏库**中把该文件夹作为自定义游戏添加一次即可。
+3. **自动保留每次存档的历史版本。** 游戏每次写入存档以及退出时，Hoard 都会生成经过 SHA-256 校验与去重的快照。如果版本不稳定导致崩溃坏档，一键即可回退到上一个正常版本，并自动同步到另一台 PC 或 Steam Deck。
 
-在 PC 上，GTA V 和 Red Dead Redemption 2 通过 Rockstar Games Launcher 同步存档，而不是 Steam Cloud，即使你是在 Steam 上买的。云存档要在启动器设置里逐个游戏开启。和 Steam Cloud 一样，它只让各台机器上的当前存档保持一致，不提供可以退回的旧版本。
+其他启动器与独立安装的用法，见[同步非 Steam 游戏存档](/guides/non-steam-game-saves)。
 
-Rockstar 还没说 GTA 6 在 PC 上会如何处理存档。沿用同一个启动器的云端是最自然的做法，但在官方公布之前，这只是推测。
+## Rockstar 在 PC 上的自带云存档
 
-## 用 Hoard 为 PC 版做好准备
+在 GTA V 和荒野大镖客 2 的 PC 版中，云同步走的是 Rockstar Games Launcher 而非 Steam 云（即使在 Steam 购买也一样）。它只保留最新一份存档、没有历史版本，一旦上传坏档就会覆盖好档。配合 Hoard 可以补上完整历史记录。
 
-[Hoard](/download) 会在游戏每次存档时以及你退出时备份存档文件夹，并保留每一个版本，所以存档损坏了，或者想重打某个任务，恢复一次就能回去。它还会在你的 PC 和 Steam Deck 之间保持文件夹同步，而且已经支持 GTA V 和 Red Dead Redemption 2。
+## Hoard 能备份主机版存档吗？
 
-GTA 6 登陆 PC 时：
-
-1. 安装 Hoard 并登录，或把它指向[你自己的服务器](/guides/self-host-hoard)。
-2. 打开**库**。刚发售的游戏可能要过一段时间才会进入社区存档数据库，所以如果 GTA 6 还没有列出来，就手动添加它在 `文档\Rockstar Games` 下的文件夹。
-3. 开始游戏。退出后，第一个版本就会出现在历史记录里。
+不能用于 PS5 或 Xbox。Hoard 仅支持 Windows、macOS、Linux 和 Steam Deck 上的本地文件。
 
 <!-- faq -->
 
 ## 常见问题
 
-### GTA 6 会出 PC 版吗？
+### GTA 6 出 PC 版了吗？
 
-首发没有。2026 年 11 月 19 日，它在 PS5 和 Xbox Series X|S 上发售。Rockstar 没有公布 PC 版日期；2026 年 10 月的一份报道称是 2027 年初，但未经证实。
+官方尚未发布。GTA 6 首发于 PS5 和 Xbox Series X|S，Rockstar 还未公布官方 PC 版日期。
 
-### PS5 上的 GTA 6 存档在哪里？
+### GTA 6 在 PS5 和 Xbox 上的存档在哪里？
 
-在主机上；如果你订阅了 PlayStation Plus 并开启了自动上传，云存储里也有一份。它们不是能在电脑上打开的文件。
+PS5 存于主机本地及开启自动上传后的 PlayStation Plus 云端；Xbox Series X|S 存于主机本地并免费自动同步到 Xbox 云端。
 
-### 能把 GTA 6 存档从主机转到 PC 吗？
+### 如果 GTA 6 PC 版不在存档库里或没有启动器云，Hoard 能备份吗？
 
-Rockstar 还没说。GTA V 曾允许玩家通过 Rockstar 自己的云把故事模式存档转到新主机上，但 GTA 6 还没有公布类似的功能。
+可以。Hoard 直接监控硬盘上的任何本地文件夹，不依赖 Steam 或 Rockstar 启动器。手动添加一次文件夹后，它会在每次存档时自动保留快照，崩溃坏档时一键回滚，并可在多台 PC 与 Steam Deck 之间同步。
 
-### 存档文件夹里包含线上进度吗？
+### 如果游戏只有一个自动存档位、崩溃把存档写坏了怎么办？
 
-在 Rockstar 现有的游戏里不包含：GTA Online 和 Red Dead Online 的进度保存在 Rockstar 的服务器上，不在存档文件夹里。磁盘上没有需要为它备份的东西。
+即使游戏本身反复覆盖同一个自动存档文件，Hoard 也会把每次写入保存为独立且去重的历史版本。坏档后随时可以恢复到之前的任意时间点。
 
-### Hoard 会支持 GTA 6 吗？
+### 存档文件夹包含线上模式进度吗？
 
-在 PC 上会，只要它像 Rockstar 其他 PC 游戏一样把存档存在文件夹里。主机存档无论是 Hoard 还是其他任何 PC 应用都无法触及。
+在 Rockstar 现有 PC 游戏（GTA Online、Red Dead Online）中，线上进度保存在 Rockstar 服务器而非本地文件，本地备份只覆盖单人故事模式。

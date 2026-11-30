@@ -2,7 +2,7 @@
 title: "Spielstände zwischen Steam Deck und PC synchronisieren"
 description: "Steam-Deck- und PC-Spielstände automatisch synchron halten, auch Nicht-Steam-Spiele, Emulatoren und Spiele ohne Steam Cloud. Einrichtung, Pfade, Fallen."
 order: 10
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Bei Steam-Spielen mit Steam Cloud teilen sich dein Deck und dein PC die Spielstände bereits. Alles andere braucht Hilfe: Spiele, bei denen der Entwickler Steam Cloud nie eingeschaltet hat, Epic- und GOG-Spiele über Heroic, Emulatoren und alles, was du als Nicht-Steam-Spiel hinzugefügt hast. Hoard deckt all das automatisch ab. Beendest du ein Spiel auf einem Gerät, sichert Hoard den Spielstand, und das andere Gerät holt ihn sich, wobei jede frühere Version erhalten bleibt, falls etwas schiefgeht.
@@ -39,6 +39,7 @@ Auf deinem PC schreibt dasselbe Spiel nach `C:\Users\<du>\...`. Zwei verschieden
 4. Öffne die **Bibliothek** und prüfe, was Hoard gefunden hat. Ergänze Fehlendes, indem du auf den Ordner zeigst: ein Heroic-Präfix, einen Emulator, ein selbst installiertes Spiel.
 5. Installiere Hoard auf deinem PC mit demselben Konto. Dieselben Spiele finden von selbst zueinander.
 6. Wechsle zurück in den Spielmodus. In den Desktop-Modus musst du nicht wieder.
+7. Optional: Wenn du Decky Loader nutzt, installiere [Hoards Decky-Plugin](/download#decky), damit der Spielmodus Upload-, Wiederherstellungs- und Fehlermeldungen anzeigt und einen manuellen Upload-Button bietet.
 
 Hoard Setup legt die App in deinem Home-Ordner ab und den Sync-Motor in einen Hintergrunddienst, der mit dem Deck startet. Ins schreibgeschützte System von SteamOS wird nichts geschrieben, also lassen Systemupdates es in Ruhe.
 
@@ -86,7 +87,7 @@ Sollen die Spielstände zu Hause bleiben, starte `hoard-server` auf deinem PC od
 
 ### Funktioniert Hoard im Spielmodus?
 
-Ja. Der Sync-Motor läuft als Hintergrunddienst, der mit dem Deck startet, und sichert und stellt wieder her, ohne dass ein Fenster offen ist. Den Desktop-Modus brauchst du nur zum Installieren und um Ordner von Hand hinzuzufügen.
+Ja. Der Sync-Motor läuft als Hintergrunddienst, der mit dem Deck startet, und sichert und stellt wieder her, ohne dass ein Fenster offen ist. Den Desktop-Modus brauchst du nur zum Installieren und um Ordner von Hand hinzuzufügen. Wenn du im Spielmodus zusätzlich Sync-Benachrichtigungen und einen manuellen Upload-Button möchtest, installiere [Hoards Decky-Loader-Plugin](/download#decky).
 
 ### Entfernt ein SteamOS-Update Hoard?
 

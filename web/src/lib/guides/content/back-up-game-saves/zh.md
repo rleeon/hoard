@@ -2,7 +2,7 @@
 title: "如何自动备份游戏存档"
 description: "游戏每次存档时自动备份 PC 游戏存档，并同步到你的其他 PC 和 Steam Deck，附带版本历史，进度再也不会丢。"
 order: 1
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 丢失一个存档就意味着丢失数小时的进度。Hoard 会自动备份你的 PC 游戏存档，保留完整的版本历史让你随时都能回退，并在你的 PC 和 Steam Deck 之间同步每个存档，让你在哪台设备上都能接着玩。
@@ -37,7 +37,7 @@ Hoard 会检测你所玩游戏的存档文件夹，并把它们复制到你自�
 
 游戏从哪儿买的几乎无关紧要：GOG、Epic 和 itch 的游戏同样落在这几个位置，因为决定权在引擎和开发者手里，不在商店。
 
-对于几款热门游戏，另有专门页面介绍确切路径、文件夹内容以及要避开的坑：[Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [红色沙漠](/guides/crimson-desert-save-location), [漫威蜘蛛侠 2](/guides/spider-man-2-save-location), [博德之门 3](/guides/baldurs-gate-3-save-location) 和 [幻兽帕鲁](/guides/palworld-save-location)。
+对于几款热门游戏，另有专门页面介绍确切路径、文件夹内容以及要避开的坑：[Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [红色沙漠](/guides/crimson-desert-save-location), [漫威蜘蛛侠 2](/guides/spider-man-2-save-location), [博德之门 3](/guides/baldurs-gate-3-save-location) 、[幻兽帕鲁](/guides/palworld-save-location)、[艾尔登法环](/guides/elden-ring-save-location) 和 [GTA 6](/guides/gta-6-save-location)，也可查看 [300+ 款游戏存档位置](/saves)。
 
 ## 什么会被备份，什么不会
 

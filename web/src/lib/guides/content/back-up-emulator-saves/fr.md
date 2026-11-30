@@ -1,8 +1,8 @@
 ---
-title: "Comment sauvegarder et synchroniser les sauvegardes d'émulateur (RetroArch, Dolphin, PCSX2)"
+title: "Sauvegarder et synchroniser ses émulateurs (PC & Deck)"
 description: "Sauvegardez et synchronisez vos sauvegardes d'émulateur entre PC et Steam Deck : RetroArch, Dolphin, PCSX2, DuckStation, avec historique et emplacements."
 order: 6
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Les sauvegardes d'émulateur se perdent facilement : fichiers de sauvegarde et save states vivent dans des dossiers éparpillés, et une réinstallation ou un nouveau PC peut effacer des années de progression. Hoard les sauvegarde automatiquement et les garde synchronisés entre vos machines, Steam Deck compris.
@@ -64,13 +64,15 @@ DuckStation range les cartes mémoire dans `memcards/` et crée par défaut une 
 - Linux : `~/.local/share/duckstation/memcards`
 - Steam Deck : `~/.var/app/org.duckstation.DuckStation/`, sous `data/` ou `config/`
 
+Guide complet, cartes par jeu ou partagées incluses : [sauvegardes cloud DuckStation](/guides/duckstation-cloud-saves).
+
 ### Synchroniser les sauvegardes RetroArch
 
 RetroArch sépare `saves/` (les sauvegardes du jeu) de `states/` (les save states). Hoard suit le dossier des sauvegardes ; ajoutez `states/` comme entrée à part si vous jouez avec des états :
 
 - Windows : `%APPDATA%\RetroArch`, ou à côté de `retroarch.exe` pour une installation portable
 - Linux : `~/.config/retroarch`
-- Steam Deck : `~/.var/app/org.libretro.RetroArch/config/retroarch`, ou `~/Emulation/saves/retroarch` si vous l'avez installé avec EmuDeck
+- Steam Deck : `~/.var/app/org.libretro.RetroArch/config/retroarch`, ou `~/Emulation/saves/retroarch` si vous l'avez installé avec EmuDeck Pour un guide complet avec EmuDeck et le plugin Decky de Hoard, voir [sauvegardes cloud EmuDeck](/guides/emudeck-cloud-saves).
 
 RetroArch possède aussi un Cloud Sync intégré qui dialogue avec un serveur WebDAV que vous fournissez. C'est un choix raisonnable si vous n'utilisez que RetroArch et avez déjà un WebDAV. Hoard n'a pas besoin de WebDAV, garde un historique de versions à restaurer et couvre aussi les émulateurs autonomes.
 

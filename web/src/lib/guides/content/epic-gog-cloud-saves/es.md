@@ -1,8 +1,8 @@
 ---
-title: "Partidas en la nube de Epic y GOG: qué cubren y cómo sincronizar el resto"
+title: "Nube de Epic y GOG: qué cubre y cómo sincronizar el resto"
 description: "La nube de Epic y GOG solo sirve para algunos juegos, solo dentro de su launcher y sin historial. Qué cubre y cómo sincronizar el resto de forma automática."
 order: 19.5
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Tanto Epic como GOG tienen partidas en la nube, con las mismas pegas que Steam: el desarrollador tiene que admitirlas juego a juego, solo funcionan a través del launcher de la propia tienda y guardan la última copia en lugar de un historial. Aquí tienes qué cubre cada una, dónde están los huecos y cómo tener todos tus juegos sincronizados entre tus PC y una Steam Deck, los compraras donde los compraras.

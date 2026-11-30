@@ -2,8 +2,9 @@
 title: "Syncthing for game saves: what works and what breaks"
 description: "Syncthing is a great file syncer, but game saves break three of its assumptions. What goes wrong, the workarounds, and when a save-aware tool fits better."
 order: 9
-updated: 2026-11-05
+updated: 2026-11-30
 related: game-save-sync-comparison, sync-game-saves-across-pcs, opensave-alternative, onedrive-game-saves
+published: 2026-09-02
 ---
 
 Syncthing is the answer a lot of people reach for first, and for good reason: it's free, open source, peer-to-peer, and it works. But game saves break three of the assumptions a general-purpose file syncer is built on, and the failures are quiet ones. This guide is about what actually goes wrong, and when it's worth using something that knows what a save is.
@@ -48,6 +49,10 @@ They coexist without a fight, and it's a reasonable setup: let the general synce
 If part of the appeal is that nothing touches a company's disk, Hoard can be run the same way: `hoard-server` on your own PC or NAS, and your saves go from your machine to your disk. There is **no account with us, no telemetry to us and no relay** — nothing passes through our servers, because there is nothing of ours in the path. See [how to self-host Hoard](/guides/self-host-hoard).
 
 Same program, same detection. What changes is who owns the storage, plus one default: a self-hosted server thins out old versions over time unless you switch that off. There's also a full [comparison of every save sync tool](/guides/game-save-sync-comparison).
+
+## Keep in mind: tools change fast
+
+Save-sync tools evolve quickly, and features, supported emulators or limits on this page can go out of date between releases. Check the [latest Hoard releases](https://github.com/rleeon/hoard/releases) for what changed recently. The fastest way to judge whether Hoard fits your setup is to [try it yourself](/download): the app, CLI and server are free and open source (AGPL-3.0), Hoard One Free takes no card, and self-hosting has no quotas.
 
 <!-- faq -->
 

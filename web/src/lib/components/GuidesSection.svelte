@@ -10,7 +10,7 @@
   // ones Search Console shows people already land on, so the home passes its
   // weight to them; titles and blurbs come from each guide's own frontmatter,
   // which keeps this in step with the guide in every language.
-  const PICKS = ['sync-game-saves-across-pcs', 'steam-cloud-alternative', 'back-up-emulator-saves'];
+  const PICKS = ['game-save-sync-comparison', 'steam-cloud-alternative', 'back-up-emulator-saves'];
 
   const active = $derived<Locale>(isLocale($locale) ? ($locale as Locale) : DEFAULT_LOCALE);
   const guides = $derived(

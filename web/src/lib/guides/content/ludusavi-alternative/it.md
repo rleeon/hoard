@@ -1,8 +1,8 @@
 ---
-title: "Alternativa a Ludusavi: sincronizzazione cloud automatica dei salvataggi"
+title: "Alternativa a Ludusavi: sync cloud automatico dei salvataggi"
 description: "Ludusavi è ottimo per i backup locali. Hoard aggiunge il sync automatico tra PC e Steam Deck con cronologia, sullo stesso database dei salvataggi."
 order: 5
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Se cerchi un modo per fare backup e sincronizzare i tuoi salvataggi, probabilmente hai trovato **Ludusavi** — ed è eccellente. Questa guida è un confronto onesto per aiutarti a scegliere lo strumento giusto, e spiega dove si inserisce Hoard se vuoi sincronizzazione cloud automatica tra macchine.
@@ -35,7 +35,7 @@ Hoard la trasforma in **sincronizzazione cloud gestita**:
 | L'altro PC può essere spento | Solo con un remoto Rclone | Sì, il salvataggio aspetta sul server |
 | Cronologia versioni | Backup locali che poti tu | Ogni versione nel cloud, deduplicata per hash del contenuto |
 | Emulatori | Sì | Sì |
-| Interfacce | App desktop e CLI | App desktop, CLI e overlay in gioco |
+| Interfacce | App desktop e CLI | App desktop, CLI, plugin Decky per Steam Deck e overlay in gioco |
 | Prezzo | Gratuito | Piano gratis da 2 GB e 3 dispositivi, Pro oltre, nessuna quota in self-hosting |
 | Licenza | MIT | AGPL-3.0 |
 
@@ -45,7 +45,7 @@ Hoard la trasforma in **sincronizzazione cloud gestita**:
 
 - **Giochi su un solo PC.** La sincronizzazione cloud risolve un problema che non hai. Basta un backup locale, e Ludusavi li fa molto bene.
 - **Hai già un remoto Rclone di cui ti fidi.** Se il tuo spazio è configurato e funziona, il vantaggio principale di Hoard è un passaggio che hai già pagato.
-- **Vuoi usarlo dalla modalità gioco di uno Steam Deck.** Ludusavi ha un plugin Decky, quindi puoi lanciare un backup senza uscire dall'interfaccia console.
+- **Vuoi solo backup manuali a richiesta in modalità gioco.** Entrambi gli strumenti hanno un plugin Decky Loader su Steam Deck: quello di Ludusavi avvia backup locali a mano, mentre [il plugin Decky di Hoard](/download#decky) mostra le notifiche di sincronizzazione e un pulsante di caricamento manuale sopra la sincronizzazione automatica in background.
 - **Vuoi una licenza permissiva.** Ludusavi è MIT, Hoard è AGPL-3.0. Se hai in mente di costruirci sopra qualcosa senza pubblicare il risultato, quella differenza pesa.
 - **Non vuoi niente che giri in sottofondo.** Ospitare Hoard da soli significa tenere in piedi un piccolo server da qualche parte, anche sullo stesso PC. Ludusavi è un'app che apri quando ti serve.
 
@@ -58,7 +58,7 @@ L'altro nome che salta fuori accanto a Ludusavi è **GameSave Manager**, uno str
 - **Trovare i salvataggi.** Ludusavi legge il manifest comunitario ricavato da PCGamingWiki, circa 20.000 giochi. GameSave Manager ha un database proprio.
 - **Portare i salvataggi nel cloud.** Ludusavi copia i suoi backup su un remote tramite Rclone. Il "Sync & Link" di GameSave Manager sposta una cartella di salvataggio in una cartella cloud come Dropbox o OneDrive e lascia un collegamento al suo posto, così il client cloud sincronizza la cartella attiva.
 
-È quest'ultimo punto quello da valutare. Una cartella attiva sincronizzata da un client cloud generico è proprio la configurazione che trasforma un salvataggio scritto a metà in un salvataggio rotto su ogni PC; la [guida a Syncthing](/guides/syncthing-game-saves) spiega perché. Hoard sta dall'altra parte di quella linea: aspetta che il gioco sia chiuso, carica una versione e tiene le precedenti.
+È quest'ultimo punto quello da valutare. Una cartella attiva sincronizzata da un client cloud generico è proprio la configurazione che trasforma un salvataggio scritto a metà in un salvataggio rotto su ogni PC; la [guida a Syncthing](/guides/syncthing-game-saves) spiega perché. Hoard sta dall'altra parte di quella linea: aspetta che la cartella si fermi dopo ogni salvataggio (e fa un'altra copia all'uscita), carica una versione e tiene le precedenti.
 
 ## Passare da Ludusavi a Hoard
 
@@ -92,6 +92,10 @@ Stesso programma, stesso rilevamento. Cambia di chi è lo spazio di archiviazion
 - Scegli **Hoard** se vuoi che backup *e* sincronizzazione tra PC funzionino da soli, con una cronologia cloud versionata, mantenendo l'opzione del self-hosting.
 
 Molti iniziano con Ludusavi per i backup locali e passano a Hoard quando giocano agli stessi giochi su più di una macchina. Se è il tuo caso, vedi [come sincronizzare i salvataggi tra PC](/guides/sync-game-saves-across-pcs) o semplicemente [scarica Hoard](/download) e accedi. Per il quadro completo c'è un [confronto di tutti gli strumenti di sincronizzazione](/guides/game-save-sync-comparison).
+
+## Nota: questi strumenti cambiano in fretta
+
+Gli strumenti per sincronizzare i salvataggi evolvono rapidamente: funzioni, emulatori supportati o limiti in questa pagina possono invecchiare tra una versione e l'altra. Controlla le [ultime versioni di Hoard](https://github.com/rleeon/hoard/releases) per vedere cosa è cambiato. Il modo più affidabile per capire se Hoard fa per te è [provarlo di persona](/download): app, CLI e server sono gratuiti e open source (AGPL-3.0), Hoard One Free non richiede carta e il self-hosting non ha limiti di quota.
 
 <!-- faq -->
 
@@ -127,7 +131,7 @@ Sì. È open source, molto usato, e non fa altro che copiare i file di salvatagg
 
 ### Ludusavi funziona su Steam Deck?
 
-Sì. C'è una versione Linux da installare in modalità Desktop e un plugin Decky per avviare i backup dalla modalità Gioco. Quello che non fa da solo è tenere allineati la Deck e il fisso: fai il backup su uno e ripristini sull'altro. Hoard se ne occupa in automatico, da un servizio in background, senza nulla da avviare.
+Sì. C'è una versione Linux da installare in modalità Desktop e un plugin Decky per avviare i backup dalla modalità Gioco. Quello che non fa da solo è tenere allineati la Deck e il fisso: fai il backup su uno e ripristini sull'altro. Hoard se ne occupa in automatico, da un servizio in background, senza nulla da avviare. Hoard include anche il proprio [plugin Decky Loader](/download#decky) per notifiche in modalità Gioco e caricamento manuale.
 
 ### Ludusavi può fare il backup su Google Drive o un altro cloud?
 

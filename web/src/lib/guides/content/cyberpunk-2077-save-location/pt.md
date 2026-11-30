@@ -1,11 +1,11 @@
 ---
 title: "Onde ficam os saves de Cyberpunk 2077 (PC e Steam Deck)"
-description: "Onde o Cyberpunk 2077 guarda os saves no Windows, Steam Deck e Mac, o que há em cada pasta e como fazer backup e sincronizá-los entre PCs."
+description: "Onde o Cyberpunk 2077 guarda os saves no Windows, Steam Deck e Mac, o que tem em cada pasta e como fazer backup e sincronizar entre PCs."
 order: 20
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
-No Windows, o Cyberpunk 2077 guarda os saves em `%USERPROFILE%\Saved Games\CD Projekt Red\Cyberpunk 2077`, uma pasta por save. Essa é a resposta curta. O resto da página cobre os caminhos na Steam Deck e no Mac, o que há realmente na pasta e como mantê-la com backup e sincronizada entre o PC e a Steam Deck.
+No Windows, o Cyberpunk 2077 guarda os saves em `%USERPROFILE%\Saved Games\CD Projekt Red\Cyberpunk 2077`, uma pasta por save. Essa é a resposta curta. O resto da página cobre os caminhos no Steam Deck e no Mac, o que há realmente na pasta e como mantê-la com backup e sincronizada entre o PC e o Steam Deck.
 
 ## Onde o Cyberpunk 2077 guarda os saves
 
@@ -13,11 +13,11 @@ No Windows, o Cyberpunk 2077 guarda os saves em `%USERPROFILE%\Saved Games\CD Pr
 - **Steam Deck e Linux** (Proton): `~/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/Saved Games/CD Projekt Red/Cyberpunk 2077`
 - **Mac:** `~/Library/Application Support/CD Projekt Red/Cyberpunk 2077/Saves`
 
-Os caminhos do Windows e do Mac são os que a CD Projekt Red indica nas suas páginas de suporte. Na Steam Deck, o jogo corre dentro de um prefixo do Proton, uma pequena árvore de pastas do Windows que o Steam mantém para cada jogo; `1091500` é o ID do Cyberpunk no Steam. Se o jogo estiver instalado no cartão microSD, procura `steamapps/compatdata/1091500` no cartão.
+Os caminhos do Windows e do Mac são os que a CD Projekt Red indica nas suas páginas de suporte. No Steam Deck, o jogo corre dentro de um prefixo do Proton, uma pequena árvore de pastas do Windows que o Steam mantém para cada jogo; `1091500` é o ID do Cyberpunk no Steam. Se o jogo estiver instalado no cartão microSD, procura `steamapps/compatdata/1091500` no cartão.
 
 ## O que há na pasta
 
-O Cyberpunk não escreve um único ficheiro de save. Escreve **uma pasta por save**: `AutoSave-0`, `AutoSave-1` e seguintes, `ManualSave-0`, `ManualSave-1` e `QuickSave-0`. Cada uma guarda o save em si (`sav.dat`) e a captura e os metadados que o menu de carregamento mostra.
+O Cyberpunk não escreve um único arquivo de save. Escreve **uma pasta por save**: `AutoSave-0`, `AutoSave-1` e seguintes, `ManualSave-0`, `ManualSave-1` e `QuickSave-0`. Cada uma guarda o save em si (`sav.dat`) e a captura e os metadados que o menu de carregamento mostra.
 
 Daqui saem duas coisas:
 
@@ -45,10 +45,10 @@ Funciona, mas só com a frequência com que te lembrares, e só tens a cópia da
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões, por isso um save corrompido ou um autosave que já rodou estão a um clique. Também sincroniza a pasta entre os teus PCs e uma Steam Deck.
+O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões, por isso um save corrompido ou um autosave que já rodou estão a um clique. Também sincroniza a pasta entre os teus PCs e um Steam Deck.
 
 1. Instala o Hoard e inicia sessão, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
-2. Abre a **Biblioteca**. O Cyberpunk é detetado a partir da tua biblioteca Steam e da base de dados comunitária de saves.
+2. Abre a **Biblioteca**. O Cyberpunk é detectado a partir da tua biblioteca Steam e do banco de dados comunitário de saves.
 3. Confirma que a pasta mostrada é a de `Saved Games\CD Projekt Red\Cyberpunk 2077`. Se aparecer a de `AppData\Local`, muda-a: essa só tem definições.
 4. Joga. Ao sair, a primeira versão aparece no histórico.
 
@@ -58,7 +58,7 @@ O Hoard acompanha a pasta inteira, por isso cada `AutoSave`, `ManualSave` e `Qui
 
 ## Perguntas frequentes
 
-### Onde ficam os saves de Cyberpunk 2077 na Steam Deck?
+### Onde ficam os saves de Cyberpunk 2077 no Steam Deck?
 
 Dentro do prefixo do Proton do jogo: `~/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/Saved Games/CD Projekt Red/Cyberpunk 2077`. Se o jogo estiver no cartão microSD, a pasta `compatdata` está no cartão.
 

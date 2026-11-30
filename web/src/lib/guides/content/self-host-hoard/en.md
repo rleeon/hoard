@@ -3,11 +3,12 @@ title: "How to self-host Hoard with Docker"
 description: "Run your own Hoard server with Docker Compose and sync saves between all your devices through it: free, open source, no account with us and no quota."
 order: 0
 featured: true
-updated: 2026-10-30
+updated: 2026-11-30
 related: sync-game-saves-across-pcs, opensave-alternative, back-up-game-saves
+published: 2026-06-29
 ---
 
-Hoard is open source and self-hostable. Instead of using Hoard One, you can run the same `hoard-server` on your own machine and point every device at it — no account, no storage quota beyond the disk you give it. This guide gets a server running with Docker in a few minutes.
+Hoard is open source and self-hostable. Instead of using Hoard One, you can run the same `hoard-server` on your own machine and point every device at it — no account with us, no storage quota beyond the disk you give it. This guide gets a server running with Docker in a few minutes.
 
 ## Why self-host Hoard
 
@@ -96,7 +97,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Stop after the first and the old container keeps running untouched: `/v1/health` goes on reporting the old version and the update looks as if it silently failed. `git pull` updates neither — what runs is the published image, not your checkout. Pin a version (`ghcr.io/rleeon/hoard:1.1`) instead of `:latest` if you would rather choose when a new one lands.
+Stop after the first and the old container keeps running untouched: `/v1/health` goes on reporting the old version and the update looks as if it silently failed. `git pull` updates neither — what runs is the published image, not your checkout. Pin a version (`ghcr.io/rleeon/hoard:1.3`) instead of `:latest` if you would rather choose when a new one lands.
 
 **Synology (Container Manager).** Do this once: in the project's YAML, replace the `image:` line with these two. It is the same image, mirrored on Docker Hub, and your data stays where it is.
 

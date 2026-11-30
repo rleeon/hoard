@@ -2,8 +2,9 @@
 title: "How to sync saves between Steam Deck and PC"
 description: "Keep Steam Deck and PC saves in sync automatically, including non-Steam games, emulators and games without Steam Cloud. Setup, paths and traps."
 order: 10
-updated: 2026-11-05
-related: sync-game-saves-across-pcs, retroarch-save-sync, steam-cloud-alternative, where-are-pc-game-saves-stored, rog-ally-legion-go-save-sync, dual-boot-game-saves, where-does-steam-store-saves
+updated: 2026-11-30
+related: sync-game-saves-across-pcs, retroarch-save-sync, steam-cloud-alternative, where-are-pc-game-saves-stored, rog-ally-legion-go-save-sync, dual-boot-game-saves, where-does-steam-store-saves, emudeck-cloud-saves, non-steam-game-saves
+published: 2026-10-10
 ---
 
 For Steam games with Steam Cloud, your Deck and your PC already share saves. Everything else needs help: games where the developer never turned Steam Cloud on, Epic and GOG games running through Heroic, emulators, and anything you added as a non-Steam game. Hoard covers all of them automatically. When you quit a game on one machine it backs up the save, and the other machine pulls it down, with every earlier version kept in case something goes wrong.
@@ -40,6 +41,7 @@ On your PC, the same game writes to `C:\Users\<you>\...`. Two different paths fo
 4. Open the **Library** and check what Hoard found. Add anything missing by pointing at its folder: a Heroic prefix, an emulator, a game you installed yourself.
 5. Install Hoard on your PC with the same account. The same games match up on their own.
 6. Go back to Game Mode. You don't need to come back to Desktop Mode again.
+7. Optional: if you use Decky Loader, install [Hoard's Decky plugin](/download#decky) so Game Mode shows upload, restore and error notifications and adds a Manual Upload button.
 
 Hoard Setup puts the app in your home folder and the sync engine in a background service that starts with the Deck. Nothing is written to SteamOS's read-only system, so system updates leave it alone.
 
@@ -87,7 +89,7 @@ If you'd rather keep saves at home, run `hoard-server` on your PC or a NAS and p
 
 ### Does Hoard work in Game Mode?
 
-Yes. The sync engine runs as a background service that starts with the Deck, so it backs up and restores with no window open. You only need Desktop Mode to install it and to add folders by hand.
+Yes. The sync engine runs as a background service that starts with the Deck, so it backs up and restores with no window open. You only need Desktop Mode to install it and to add folders by hand. If you also want sync notifications and a Manual Upload button inside Game Mode, install [Hoard's Decky Loader plugin](/download#decky).
 
 ### Will a SteamOS update remove it?
 

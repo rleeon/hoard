@@ -2,7 +2,7 @@
 title: "Comment sauvegarder vos parties automatiquement"
 description: "Sauvegardez vos parties PC automatiquement à chaque sauvegarde du jeu et synchronisez-les avec vos autres PC et votre Steam Deck, avec historique des versions."
 order: 1
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Perdre une sauvegarde, c'est perdre des heures de progression. Hoard sauvegarde vos parties PC automatiquement, conserve un historique complet des versions pour que vous puissiez toujours revenir en arrière, et garde chaque sauvegarde synchronisée entre vos PC et votre Steam Deck, pour reprendre là où vous vous êtes arrêté.
@@ -37,7 +37,7 @@ Il n'y a pas d'endroit unique, et c'est précisément pour ça qu'un outil comme
 
 La provenance du jeu ne change presque rien : les titres GOG, Epic et itch atterrissent dans la même poignée d'endroits, car ce sont le moteur et le développeur qui décident, pas la boutique.
 
-Pour quelques jeux populaires, une page détaille les chemins exacts, le contenu du dossier et les pièges à éviter : [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) et [Palworld](/guides/palworld-save-location).
+Pour quelques jeux populaires, une page détaille les chemins exacts, le contenu du dossier et les pièges à éviter : [Cyberpunk 2077](/guides/cyberpunk-2077-save-location), [Crimson Desert](/guides/crimson-desert-save-location), [Marvel's Spider-Man 2](/guides/spider-man-2-save-location), [Baldur's Gate 3](/guides/baldurs-gate-3-save-location) [Palworld](/guides/palworld-save-location), [Elden Ring](/guides/elden-ring-save-location) et [GTA 6](/guides/gta-6-save-location), ou parcourez [plus de 300 emplacements de sauvegardes](/saves).
 
 ## Ce qui est sauvegardé, et ce qui ne l'est pas
 

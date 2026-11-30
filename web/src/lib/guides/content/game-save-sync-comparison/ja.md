@@ -1,8 +1,8 @@
 ---
-title: "セーブデータ同期ツール比較：Hoard と Ludusavi・Syncthing・OpenSave ほか"
+title: "セーブ同期ツール比較：Hoard・Ludusavi・Syncthing ほか"
 description: "Hoard、Ludusavi、Syncthing、OpenSave、GameSave Manager、SaveState、EmuSyncなどを比較。それぞれの強みと、並べて見られる比較表付き。"
 order: 4
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Steam クラウドが守ってくれるのは Steam で買ったゲームだけ、しかも開発者が対応をオンにした場合に限られます。エミュレーター、GOG、Epic、itch.io、Steam 以外のゲーム、MOD を入れたもの——どれも対象外です。デスクトップと Steam Deck のように複数の環境で遊んでいると、結局フォルダーを手でコピーして、新しいほうを掴んだと信じるしかなくなります。
@@ -109,6 +109,8 @@ EmuSync は PC とエミュレーターのセーブ向けの GPL-3.0 の同期�
 
 Deck 本体では、いくつかの Decky Loader プラグインがゲームモードから作業の一部を担います。Decky Cloud Save はゲームを閉じたあとに rclone でフォルダーを OneDrive、Google Drive、Dropbox と同期しますが、作者はもうメンテナンスしておらず、2 つの後継を案内しています。Decky Ludusavi（ゲームモード用の Ludusavi フロントエンド）と、SDH-GameSync（各ゲームの起動時にセーブを取得し、終了時にアップロードするフォーク）です。Steamback は Steam クラウドを使うゲームについて、終了時に取ったローカルのスナップショットを直近 10 個保持します。
 
+Hoard にも専用の [Decky Loader プラグイン](/download#decky)があります。同期エンジン自体はプラグインなしでもバックグラウンドで動作し、プラグインを入れるとゲームモードでの通知（アップロード・復元・エラー）と手動アップロードボタンが追加されます。
+
 **向いているのは：** 主に Deck で遊び、ゲームモードから離れずに操作できるものが欲しい人。
 
 **足りないところ：** どれも Deck 専用で、端末間の部分は別のものに頼っています。rclone とクラウドドライブ、Ludusavi、あるいは Steam クラウドそのものです。Steamback のスナップショットは Deck に残り、Steam クラウド対応ゲームしか対象になりません。
@@ -127,7 +129,7 @@ Hoard は、ゲームがセーブを書き終えた時点でそれをバック�
 - **行きも帰りも SHA-256。** 破損は正常なセーブを上書きする前に検出され、Hoard は置き換えるものすべてのコピーを残します。
 - **無料でオープンソース。自分のサーバーも選べます。** アプリ、CLI、サーバーはすべて AGPL-3.0 です。誰にでもおすすめしているマネージドサーバー Hoard One は 2 GB・3 台まで無料で、準備は何もいりません。あるいは PC、NAS、Raspberry Pi で Docker を使って `hoard-server` を動かし、ローカルディスクか S3 互換ストレージに保存することもできます。当方のアカウントも、当方へのテレメトリーも、当方の容量制限もありません。
 - **Windows、Linux、macOS、SteamOS** の 4 つで同じデスクトップアプリが動き、サーバーや画面のないマシン向けに CLI もあります。
-- **ライブラリ全体をカバーする検出：** Steam、Epic、GOG、Proton と Wine のプレフィックス、コミュニティのセーブデータベースによる数千本のゲーム、そして PCSX2、Dolphin、RPCS3 から Ryujinx、Cemu、DuckStation、RetroArch まで 19 種類のエミュレーターのプリセット。
+- **ライブラリ全体をカバーする検出：** Steam、Epic、GOG、Proton と Wine のプレフィックス、コミュニティのセーブデータベースによる数千本のゲーム、そして PCSX2、Dolphin、RPCS3 から Ryujinx、Cemu、DuckStation、RetroArch まで 21 種類のエミュレーターのプリセット。
 
 ## Steam Deck ↔ PC の同期を左右する細部
 
@@ -187,6 +189,10 @@ OpenCloudSaves から来た人で、欲しかったのが Drive そのもので�
 - [Hoard と GameSave Manager、ほかの Game Save Manager](/guides/game-save-manager-alternative)
 - [アーカイブされた OpenCloudSaves の代わり](/guides/opencloudsaves-alternative)
 - [SaveSync の無料の代わり](/guides/savesync-alternative)
+
+## 補足：ツールは頻繁に更新されます
+
+セーブ同期ツールは更新が速いため、このページの機能・対応エミュレーター・上限は最新バージョンと異なる場合があります。最新の変更は [Hoard のリリース一覧](https://github.com/rleeon/hoard/releases)で確認できます。自分の環境に合うかを確かめる一番確実な方法は、[実際に自分で試してみること](/download)です。アプリ・CLI・サーバーは無料のオープンソース（AGPL-3.0）で、Hoard One Free はカード不要、セルフホストに容量制限はありません。
 
 <!-- faq -->
 

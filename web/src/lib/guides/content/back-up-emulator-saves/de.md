@@ -1,8 +1,8 @@
 ---
-title: "So sicherst und synchronisierst du Emulator-Spielstände (RetroArch, Dolphin, PCSX2)"
+title: "Emulator-Spielstände sichern & synchronisieren (PC & Deck)"
 description: "Emulator-Spielstände zwischen PCs und Steam Deck sichern und syncen: RetroArch, Dolphin, PCSX2, DuckStation und mehr, mit Verlauf und allen Speicherorten."
 order: 6
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Emulator-Spielstände gehen leicht verloren: Speicherdateien und Savestates liegen in verstreuten Ordnern, und eine Neuinstallation oder ein neuer PC kann Jahre an Fortschritt löschen. Hoard sichert sie automatisch und hält sie zwischen deinen Rechnern synchron, Steam Deck eingeschlossen.
@@ -64,13 +64,15 @@ DuckStation legt Memory Cards in `memcards/` ab und erstellt standardmäßig fü
 - Linux: `~/.local/share/duckstation/memcards`
 - Steam Deck: `~/.var/app/org.duckstation.DuckStation/`, unter `data/` oder `config/`
 
+Ausführliche Anleitung inklusive Karte pro Spiel vs. geteilte Karte: [DuckStation Cloud-Saves](/guides/duckstation-cloud-saves).
+
 ### RetroArch Save-Sync
 
 RetroArch trennt `saves/` (die Spielstände) von `states/` (Savestates). Hoard verfolgt den Spielstand-Ordner; füge `states/` als eigenen Eintrag hinzu, wenn du mit Savestates spielst:
 
 - Windows: `%APPDATA%\RetroArch`, oder neben `retroarch.exe` bei einer portablen Installation
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, oder `~/Emulation/saves/retroarch`, wenn du es mit EmuDeck eingerichtet hast
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, oder `~/Emulation/saves/retroarch`, wenn du es mit EmuDeck eingerichtet hast Eine ausführliche Anleitung für EmuDeck samt Hoards Decky-Plugin findest du unter [EmuDeck Cloud-Saves](/guides/emudeck-cloud-saves).
 
 RetroArch hat außerdem ein eingebautes Cloud Sync, das mit einem WebDAV-Server spricht, den du bereitstellst. Das ist eine vernünftige Wahl, wenn du nur RetroArch nutzt und schon WebDAV betreibst. Hoard braucht kein WebDAV, führt einen Versionsverlauf zum Zurücksetzen und deckt auch die eigenständigen Emulatoren ab.
 

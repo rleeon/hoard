@@ -1,9 +1,10 @@
 ---
-title: "Epic and GOG cloud saves: what they cover and how to sync the rest"
+title: "Epic & GOG cloud saves: what's covered & how to sync"
 description: "Epic and GOG cloud saves work only for some games, only in their launchers, and keep no history. What they cover, and how to sync the rest automatically."
 order: 19.5
-updated: 2026-11-05
-related: steam-cloud-alternative, sync-game-saves-across-pcs, rog-ally-legion-go-save-sync, where-are-pc-game-saves-stored
+updated: 2026-11-30
+related: steam-cloud-alternative, sync-game-saves-across-pcs, rog-ally-legion-go-save-sync, where-are-pc-game-saves-stored, non-steam-game-saves
+published: 2026-10-10
 ---
 
 Both Epic and GOG have cloud saves, with the same catches as Steam: the developer has to support them game by game, they only work through the store's own launcher, and they keep the latest copy instead of a history. Here's what each one covers, where the gaps are, and how to keep every game in sync between your PCs and a Steam Deck regardless of where you bought it.

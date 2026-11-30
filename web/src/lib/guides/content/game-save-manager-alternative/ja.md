@@ -1,8 +1,8 @@
 ---
-title: "GameSave Manager の代わり：自動バックアップと同期、Linux にも対応"
+title: "GameSave Manager の代替：自動同期・Linux にも対応"
 description: "GameSave Manager の代わりを探しているなら。Hoard はセーブを自動でバックアップし、PC と Steam Deck の間で同期し、Linux と macOS でも動きます。"
 order: 27
-updated: 2026-11-05
+updated: 2026-11-30
 ---
 
 Game Save Manager という名前のプログラムは 3 つあり、どれも Windows PC 1 台でセーブをバックアップするものです。自動でバックアップされ、ほかの PC や Steam Deck、Linux にもついてくるものが欲しいなら、[Hoard](/download) は無料のオープンソースで、まさにそのために作られています。
@@ -52,6 +52,10 @@ Windows PC 1 台だけで遊び、ボタンを押すのが苦にならないな�
 - **自分のサーバー。** PC、NAS、Raspberry Pi で `hoard-server` を動かせば、すべてのマシンがそこを通して同期します。当方のアカウントは不要で、当方へのテレメトリーも当方による容量制限もありません。経路上に当方のものが何もないので、当方のサーバーを通るものは何もありません。[Hoard をセルフホストする方法](/guides/self-host-hoard) を参照してください。
 
 同じプログラム、同じ検出、同じ履歴です。Hoard One はすべてのバージョンをずっと保持し、自分のサーバーではどれだけ履歴を残すかを自分で決められます。
+
+## 補足：ツールは頻繁に更新されます
+
+セーブ同期ツールは更新が速いため、このページの機能・対応エミュレーター・上限は最新バージョンと異なる場合があります。最新の変更は [Hoard のリリース一覧](https://github.com/rleeon/hoard/releases)で確認できます。自分の環境に合うかを確かめる一番確実な方法は、[実際に自分で試してみること](/download)です。アプリ・CLI・サーバーは無料のオープンソース（AGPL-3.0）で、Hoard One Free はカード不要、セルフホストに容量制限はありません。
 
 <!-- faq -->
 

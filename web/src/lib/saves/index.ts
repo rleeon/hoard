@@ -28,17 +28,31 @@ export type Game = {
 };
 
 export const GAMES = data as Game[];
-export const GAMES_UPDATED = '2026-11-05';
+export const GAMES_PUBLISHED = '2026-11-05';
+export const GAMES_UPDATED = '2026-11-30';
 export const GAME_RELATED = [
   'where-does-steam-store-saves',
   'where-are-pc-game-saves-stored',
   'sync-saves-steam-deck-pc'
 ];
 
+// Hand-written per-game guides live under `guides/content/<slug>/` rather than
+// `games.json`, so `/saves` merges them in here for search and listing while
+// keeping `bySlug` limited to the generated entries.
+export const EDITORIAL_GAMES: readonly { n: string; s: string }[] = [
+  { n: "Baldur's Gate 3", s: 'baldurs-gate-3' },
+  { n: 'Crimson Desert', s: 'crimson-desert' },
+  { n: 'Cyberpunk 2077', s: 'cyberpunk-2077' },
+  { n: 'Elden Ring', s: 'elden-ring' },
+  { n: 'GTA 6', s: 'gta-6' },
+  { n: "Marvel's Spider-Man 2", s: 'spider-man-2' },
+  { n: 'Palworld', s: 'palworld' }
+];
+
 const SUFFIX = '-save-location';
 const bySlug = new Map(GAMES.map((g) => [g.s + SUFFIX, g]));
 
-export const gameSlug = (g: Game) => g.s + SUFFIX;
+export const gameSlug = (g: Pick<Game, 's'>) => g.s + SUFFIX;
 export const gameSlugs = () => [...bySlug.keys()];
 export const gameBySlug = (slug: string) => bySlug.get(slug) ?? null;
 
@@ -62,6 +76,7 @@ type Template = {
   user: string;
   steamDir: string;
   source: (c: Ctx) => string;
+  tip: (c: Ctx) => string;
   cfgTitle: string;
   cfg: (n: string, k: string) => string;
   hoard: (n: string) => string;
@@ -97,6 +112,10 @@ const T: Record<Locale, Template> = {
     steamDir: 'Paths under `C:\\Program Files (x86)\\Steam` assume Steam is in its default folder.',
     source: (c) =>
       `These locations come from PCGamingWiki, through the community save database Hoard uses for detection.${c.prefix ? ` The Steam Deck paths are the Windows paths inside the game's Proton prefix, \`compatdata/${c.g.a}\`, which appears after the game's first launch.` : ''}`,
+    tip: (c) =>
+      c.cloud.length
+        ? `> **No version history in store clouds:** ${c.n}'s store cloud keeps only the latest save. [Try Hoard free](/download) to keep every version and sync automatically between PC and Steam Deck.`
+        : `> **Protect this folder automatically:** without cloud saves, the only copy of ${c.n} lives on this disk. [Try Hoard free](/download) for automatic versioned backups and PC / Steam Deck sync.`,
     cfgTitle: '## Settings files',
     cfg: (n, k) => `${n} keeps settings such as graphics and controls apart from the saves, in ${code(k)}.`,
     hoard: (n) => `## Keep it backed up and in sync with Hoard
@@ -142,6 +161,10 @@ No. On your own server there's no account with us and no telemetry to us: your s
     steamDir: 'Las rutas bajo `C:\\Program Files (x86)\\Steam` suponen que Steam está en su carpeta por defecto.',
     source: (c) =>
       `Estas ubicaciones salen de PCGamingWiki, a través de la base de datos comunitaria de partidas que Hoard usa para detectarlas.${c.prefix ? ` Las rutas de la Steam Deck son las de Windows dentro del prefijo de Proton del juego, \`compatdata/${c.g.a}\`, que aparece tras abrir el juego por primera vez.` : ''}`,
+    tip: (c) =>
+      c.cloud.length
+        ? `> **Sin historial en la nube de la tienda:** la nube de ${c.n} solo guarda el último estado. [Prueba Hoard gratis](/download) para conservar todas las versiones y sincronizar PC y Steam Deck.`
+        : `> **Protege esta carpeta automáticamente:** sin nube, la única copia de ${c.n} está en este disco. [Prueba Hoard gratis](/download) para copias con historial y sync entre PC y Steam Deck.`,
     cfgTitle: '## Ficheros de ajustes',
     cfg: (n, k) => `${n} guarda los ajustes, como gráficos y controles, aparte de las partidas, en ${code(k)}.`,
     hoard: (n) => `## Mantenlo copiado y sincronizado con Hoard
@@ -187,6 +210,10 @@ No. En tu propio servidor no hay cuenta con nosotros ni telemetría hacia nosotr
     steamDir: 'Pfade unter `C:\\Program Files (x86)\\Steam` gehen davon aus, dass Steam im Standardordner liegt.',
     source: (c) =>
       `Diese Speicherorte stammen von PCGamingWiki, über die Community-Datenbank für Spielstände, mit der Hoard sie erkennt.${c.prefix ? ` Die Steam-Deck-Pfade sind die Windows-Pfade im Proton-Präfix des Spiels, \`compatdata/${c.g.a}\`, das nach dem ersten Start entsteht.` : ''}`,
+    tip: (c) =>
+      c.cloud.length
+        ? `> **Kein Verlauf in Store-Clouds:** Die Cloud von ${c.n} hält nur den neuesten Stand. [Hoard kostenlos testen](/download) für jede Version und automatischen PC- und Steam-Deck-Sync.`
+        : `> **Ordner automatisch schützen:** Ohne Cloud-Saves liegt die einzige Kopie von ${c.n} auf dieser Platte. [Hoard kostenlos testen](/download) für automatische Backups mit Verlauf und Sync.`,
     cfgTitle: '## Einstellungsdateien',
     cfg: (n, k) => `${n} legt Einstellungen wie Grafik und Steuerung getrennt von den Spielständen ab, in ${code(k)}.`,
     hoard: (n) => `## Automatisch sichern und synchronisieren mit Hoard
@@ -232,6 +259,10 @@ Nein. Auf deinem eigenen Server gibt es kein Konto bei uns und keine Telemetrie 
     steamDir: 'Les chemins sous `C:\\Program Files (x86)\\Steam` supposent que Steam est dans son dossier par défaut.',
     source: (c) =>
       `Ces emplacements viennent de PCGamingWiki, via la base communautaire des sauvegardes que Hoard utilise pour la détection.${c.prefix ? ` Les chemins du Steam Deck sont les chemins Windows à l'intérieur du préfixe Proton du jeu, \`compatdata/${c.g.a}\`, qui apparaît après le premier lancement.` : ''}`,
+    tip: (c) =>
+      c.cloud.length
+        ? `> **Pas d'historique dans le cloud boutique :** le cloud ${frDe(c.n)} ne garde que la dernière sauvegarde. [Essayez Hoard gratuitement](/download) pour conserver chaque version entre PC et Steam Deck.`
+        : `> **Protégez ce dossier automatiquement :** sans cloud, la seule copie ${frDe(c.n)} est sur ce disque. [Essayez Hoard gratuitement](/download) pour des sauvegardes versionnées entre PC et Steam Deck.`,
     cfgTitle: '## Fichiers de réglages',
     cfg: (n, k) => `${n} range les réglages, comme les graphismes et les commandes, à part des sauvegardes, dans ${code(k)}.`,
     hoard: (n) => `## Sauvegarde et synchro automatiques avec Hoard
@@ -277,6 +308,10 @@ Non. Sur votre propre serveur, il n'y a ni compte chez nous ni télémétrie ver
     steamDir: 'I percorsi sotto `C:\\Program Files (x86)\\Steam` presumono che Steam sia nella sua cartella predefinita.',
     source: (c) =>
       `Queste posizioni vengono da PCGamingWiki, tramite il database comunitario dei salvataggi che Hoard usa per il rilevamento.${c.prefix ? ` I percorsi dello Steam Deck sono quelli di Windows dentro il prefisso Proton del gioco, \`compatdata/${c.g.a}\`, che compare dopo il primo avvio.` : ''}`,
+    tip: (c) =>
+      c.cloud.length
+        ? `> **Nessuna cronologia nei cloud degli store:** il cloud di ${c.n} tiene solo l'ultimo salvataggio. [Prova Hoard gratis](/download) per salvare ogni versione tra PC e Steam Deck.`
+        : `> **Proteggi questa cartella in automatico:** senza cloud, l'unica copia di ${c.n} è su questo disco. [Prova Hoard gratis](/download) per backup con cronologia e sync tra PC e Steam Deck.`,
     cfgTitle: '## File di impostazioni',
     cfg: (n, k) => `${n} tiene le impostazioni, come grafica e comandi, separate dai salvataggi, in ${code(k)}.`,
     hoard: (n) => `## Backup e sync automatici con Hoard
@@ -322,6 +357,10 @@ No. Sul tuo server non c'è nessun account da noi e nessuna telemetria verso di 
     steamDir: '`C:\\Program Files (x86)\\Steam` から始まるパスは、Steam が既定のフォルダーにある場合です。',
     source: (c) =>
       `これらの場所は PCGamingWiki の情報で、Hoard が検出に使うコミュニティのセーブデータベースから取得しています。${c.prefix ? `Steam Deck のパスは、ゲームの Proton プレフィックス \`compatdata/${c.g.a}\` の中にある Windows のパスで、初回起動後に作られます。` : ''}`,
+    tip: (c) =>
+      c.cloud.length
+        ? `> **ストアのクラウドには履歴がありません：** ${c.n} のクラウドは最新状態のみを保持します。[Hoard を無料で試す](/download)と全世代の履歴を残しつつ PC と Steam Deck を自動同期できます。`
+        : `> **このフォルダーを自動保護：** クラウド非対応の場合、${c.n} のセーブはこのディスクにしかありません。[Hoard を無料で試す](/download)と履歴付き自動バックアップと PC・Steam Deck 同期が使えます。`,
     cfgTitle: '## 設定ファイル',
     cfg: (n, k) => `${n} はグラフィックや操作などの設定をセーブとは別に ${code(k)} に保存します。`,
     hoard: (n) => `## Hoard で自動バックアップと同期
@@ -355,46 +394,50 @@ No. Sul tuo server non c'è nessun account da noi e nessuna telemetria verso di 
   pt: {
     title: (n) => `Onde ficam os saves de ${n} (PC e Steam Deck)`,
     desc: (n) =>
-      `Onde o ${n} guarda os saves no PC e na Steam Deck, se tem saves na nuvem e como fazer backup e sincronizá-los sozinhos.`,
+      `Onde ${n} guarda os saves no PC e no Steam Deck, se tem saves na nuvem e como fazer backup e sincronizar automaticamente.`,
     lead: (c) =>
-      `O ${c.n} guarda os saves em ${code(c.g.w[0])} no Windows.${c.g.c.steam ? ' É compatível com o Steam Cloud, que guarda o save mais recente na tua conta Steam.' : ''} O [Hoard](/download) encontra essa pasta sozinho, faz backup dela sempre que o jogo grava e mantém-na sincronizada entre os teus PCs e uma Steam Deck.`,
-    where: (n) => `## Onde o ${n} guarda os saves`,
+      `${c.n} salva os jogos em ${code(c.g.w[0])} no Windows.${c.g.c.steam ? ' Ele tem suporte ao Steam Cloud, que guarda o save mais recente na sua conta Steam.' : ''} O [Hoard](/download) encontra essa pasta sozinho, faz backup sempre que o jogo salva e mantém tudo sincronizado entre seus PCs e o Steam Deck.`,
+    where: (n) => `## Onde ${n} guarda os saves`,
     win: '**Windows**',
     deck: '**Steam Deck e Linux (Proton)**',
     linux: '**Versão nativa para Linux**',
     mac: '**macOS**',
-    user: '`<user-id>` é uma pasta com o número da tua conta; há uma por cada conta que jogou nessa máquina.',
-    steamDir: 'Os caminhos em `C:\\Program Files (x86)\\Steam` assumem que o Steam está na pasta predefinida.',
+    user: '`<user-id>` é uma pasta com o número da sua conta; existe uma para cada conta que jogou nessa máquina.',
+    steamDir: 'Os caminhos em `C:\\Program Files (x86)\\Steam` assumem que o Steam está na pasta padrão.',
     source: (c) =>
-      `Estas localizações vêm da PCGamingWiki, através da base de dados comunitária de saves que o Hoard usa para os detetar.${c.prefix ? ` Os caminhos da Steam Deck são os caminhos do Windows dentro do prefixo do Proton do jogo, \`compatdata/${c.g.a}\`, que aparece depois do primeiro arranque.` : ''}`,
-    cfgTitle: '## Ficheiros de definições',
-    cfg: (n, k) => `O ${n} guarda as definições, como gráficos e controlos, à parte dos saves, em ${code(k)}.`,
+      `Esses caminhos vêm da PCGamingWiki, pelo banco de dados comunitário de saves que o Hoard usa para detecção.${c.prefix ? ` Os caminhos do Steam Deck são os caminhos do Windows dentro do prefixo Proton do jogo, \`compatdata/${c.g.a}\`, que só aparece depois da primeira vez que você abre o jogo.` : ''}`,
+    tip: (c) =>
+      c.cloud.length
+        ? `> **Sem histórico na nuvem da loja:** a nuvem de ${c.n} guarda só o save mais recente. [Teste o Hoard grátis](/download) para manter todas as versões e sincronizar PC e Steam Deck automaticamente.`
+        : `> **Proteja essa pasta automaticamente:** sem nuvem, a única cópia de ${c.n} fica nesse disco. [Teste o Hoard grátis](/download) para backups automáticos com histórico e sync entre PC e Steam Deck.`,
+    cfgTitle: '## Arquivos de configuração',
+    cfg: (n, k) => `${n} guarda configurações como gráficos e controles à parte dos saves, em ${code(k)}.`,
     hoard: (n) => `## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) é gratuito e de código aberto. Faz backup dos teus saves de ${n} sempre que o jogo grava um e outra vez quando sais, guarda um histórico para onde podes voltar e sincroniza a pasta entre os teus PCs e uma Steam Deck. Só viajam os ficheiros que mudaram, comprimidos, e cada ficheiro é verificado com o seu hash SHA-256 quando regressa.
+O [Hoard](/download) é gratuito e open source. Ele faz backup dos seus saves de ${n} sempre que o jogo grava um e de novo quando você fecha, mantém um histórico para voltar atrás quando precisar e sincroniza a pasta entre seus PCs e o Steam Deck. Só os arquivos modificados são enviados, compactados, e cada arquivo é conferido pelo hash SHA-256 na volta.
 
-1. Instala o Hoard e inicia sessão no Hoard One, recomendado para todos, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
-2. Abre a **Biblioteca**. O ${n} é detetado a partir da tua biblioteca Steam e da base de dados comunitária de saves.
-3. Joga. Ao sair, a primeira versão aparece no histórico.`,
+1. Instale o Hoard e entre no Hoard One, recomendado para a maioria das pessoas, ou aponte para [seu próprio servidor](/guides/self-host-hoard).
+2. Abra a **Biblioteca**. ${n} é detectado automaticamente pela sua biblioteca Steam e pelo banco de dados comunitário de saves.
+3. Jogue. Quando você sair, a primeira versão já aparece no histórico.`,
     faqTitle: '## Perguntas frequentes',
-    qCloud: (n) => `### O ${n} tem saves na nuvem?`,
+    qCloud: (n) => `### ${n} tem saves na nuvem?`,
     aCloud: (c, s) =>
       c.cloud.length
-        ? `Sim, segundo a base de dados de saves: ${s}. Mas a nuvem de uma loja só guarda o save mais recente dessa conta, sem versões para onde voltar. O Hoard guarda ainda todas as versões, no Hoard One ou no teu próprio servidor.`
+        ? `Sim, segundo o banco de dados de saves: ${s}. Mas a nuvem da loja guarda só o save mais recente da conta, sem versões anteriores para restaurar. O Hoard guarda todas as versões além disso, no Hoard One ou no seu próprio servidor.`
         : c.g.c.steam === false
-          ? 'Não no Steam, segundo a base de dados de saves. Sem nuvem, a única cópia do save está nesse PC, a não ser que faças outra; o Hoard faz isso por ti, com todas as versões.'
-          : `A base de dados de saves não o indica para o ${c.n}, por isso confirma na página da loja. Em qualquer caso, o Hoard guarda a sua própria cópia com todas as versões, no Hoard One ou no teu próprio servidor.`,
-    qDeck: (n) => `### Onde ficam os saves de ${n} na Steam Deck?`,
+          ? 'Não no Steam, segundo o banco de dados de saves. Sem nuvem, a única cópia do save fica nesse PC se você não fizer backup; o Hoard faz isso por você, com histórico de versões.'
+          : `O banco de dados de saves não informa isso para ${c.n}, então vale conferir a página na loja. De qualquer forma, o Hoard mantém sua própria cópia com todas as versões, no Hoard One ou no seu próprio servidor.`,
+    qDeck: (n) => `### Onde ficam os saves de ${n} no Steam Deck?`,
     aDeck: (c) =>
-      `Em ${code(c.g.d[0])}.${c.prefix ? ' Essa pasta fica dentro do prefixo do Proton do jogo, por isso só existe depois de o jogo arrancar pelo menos uma vez.' : ''}${c.linux ? ` Se jogas a versão nativa para Linux, vê em ${code(c.linux)}.` : ''}`,
+      `Em ${code(c.g.d[0])}.${c.prefix ? ' Essa pasta fica dentro do prefixo Proton do jogo, então só existe depois que o jogo for aberto pelo menos uma vez.' : ''}${c.linux ? ` Se você joga a versão nativa para Linux, procure em ${code(c.linux)}.` : ''}`,
     fixed: `### O Hoard é gratuito?
 
-Sim. A aplicação, a linha de comandos e o servidor são gratuitos e de código aberto (AGPL-3.0), e correr o teu próprio servidor não custa mais do que a máquina. O Hoard One, o servidor gerido que recomendamos a todos, também é gratuito com 2 GB e três dispositivos; o Pro acrescenta espaço por 1,99 € por mês.
+Sim. O aplicativo, a linha de comando e o servidor são gratuitos e open source (AGPL-3.0), e rodar seu próprio servidor custa apenas a máquina. O Hoard One, servidor gerenciado recomendado para todo mundo, também é grátis com 2 GB e três dispositivos; o Pro adiciona espaço por € 1,99 por mês.
 
-### O self-hosting envia alguma coisa ao Hoard?
+### O self-hosting envia alguma coisa para o Hoard?
 
-Não. No teu próprio servidor não há conta connosco nem telemetria para nós: os teus saves, os teus utilizadores e os teus logs ficam na tua máquina e nunca tocam nos nossos.`,
-    stores: { steam: 'o Steam Cloud', epic: 'a Epic Games Store', gog: 'o GOG Galaxy' },
+Não. No seu próprio servidor não existe conta conosco nem telemetria para nós: seus saves, seus usuários e seus logs ficam na sua máquina e nunca passam pelas nossas.`,
+    stores: { steam: 'Steam Cloud', epic: 'Epic Games Store', gog: 'GOG Galaxy' },
     join: joinWith(' e ')
   },
   zh: {
@@ -411,6 +454,10 @@ Não. No teu próprio servidor não há conta connosco nem telemetria para nós:
     steamDir: '以 `C:\\Program Files (x86)\\Steam` 开头的路径假定 Steam 装在默认文件夹。',
     source: (c) =>
       `这些位置来自 PCGamingWiki，经由 Hoard 用于检测的社区存档数据库获得。${c.prefix ? `Steam Deck 路径是游戏 Proton 前缀 \`compatdata/${c.g.a}\` 里的 Windows 路径，首次启动游戏后才会出现。` : ''}`,
+    tip: (c) =>
+      c.cloud.length
+        ? `> **商店云不保留历史版本：** ${c.n} 的商店云只存最新一份存档。[免费试用 Hoard](/download) 可保留每次存档快照，并在 PC 与 Steam Deck 之间自动同步。`
+        : `> **自动保护此文件夹：** 没有云存档时，${c.n} 的唯一副本只在这块硬盘上。[免费试用 Hoard](/download) 可自动留存历史版本并同步到另一台 PC 或 Steam Deck。`,
     cfgTitle: '## 设置文件',
     cfg: (n, k) => `${n} 把画面、操作等设置与存档分开保存，位置是 ${code(k)}。`,
     hoard: (n) => `## 用 Hoard 自动备份和同步
@@ -462,6 +509,7 @@ export function gameMarkdown(g: Game, locale: Locale) {
     all.some((p) => p.includes('<user-id>')) ? t.user : '',
     all.some((p) => p.includes('Program Files (x86)\\Steam')) ? t.steamDir : '',
     t.source(c),
+    t.tip(c),
     g.k.length ? `${t.cfgTitle}\n\n${t.cfg(n, g.k[0])}` : '',
     t.hoard(n),
     '<!-- faq -->',
