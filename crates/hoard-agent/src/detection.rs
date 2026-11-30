@@ -3466,6 +3466,124 @@ impl NamedDirs {
     }
 }
 
+/// Folders Chromium makes in a user-data directory. Any one of them next to a
+/// `Local State` file says the folder is one.
+const CHROMIUM_PROFILE_DIRS: &[&str] = &[
+    "Default",
+    "GPUCache",
+    "Local Storage",
+    "Session Storage",
+    "Code Cache",
+    "Crashpad",
+    "blob_storage",
+    "Network",
+    "DawnCache",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+    "GraphiteDawnCache",
+    "GrShaderCache",
+];
+
+/// Is this folder the browser profile of an Electron or NW.js game?
+///
+/// The runtime names it after the game and puts it in the very roots the name
+/// lookups search (`%LOCALAPPDATA%\Alabaster Dawn`, `~/.config/Alabaster Dawn`).
+/// From the first launch, before the game has saved anything, it passes for a
+/// save folder: `Local Storage/leveldb/000003.log` is player data on purpose
+/// (NW.js games keep their saves there) and `Cookies` has no extension. In
+/// oct-2026 a Deck tracked one whole that way; the game's own `Saves/` showed up
+/// inside it later, too late for a folder already tracked, and 63 backups in two
+/// hours failed racing the running game over its caches.
+fn is_chromium_profile(dir: &Path) -> bool {
+    dir.join("Local State").is_file() && CHROMIUM_PROFILE_DIRS.iter().any(|d| dir.join(d).is_dir())
+}
+
+/// The rest of what Chromium keeps at the top of a user-data directory,
+/// lowercased. `-journal`, `-wal` and `-shm` siblings go with their database.
+const CHROMIUM_PROFILE_ENTRIES: &[&str] = &[
+    "local state",
+    "cookies",
+    "preferences",
+    "secure preferences",
+    "network persistent state",
+    "transportsecurity",
+    "trust tokens",
+    "visited links",
+    "history",
+    "favicons",
+    "top sites",
+    "web data",
+    "login data",
+    "shortcuts",
+    "dips",
+    "sharedstorage",
+    "first_party_sets.db",
+    "lockfile",
+    "last version",
+    "last browser",
+    "first run",
+    "variations",
+    "singletonlock",
+    "singletoncookie",
+    "singletonsocket",
+    "indexeddb",
+    "databases",
+    "service worker",
+    "webstorage",
+    "shared dictionary",
+    "videodecodestats",
+    "shared_proto_db",
+    "dictionaries",
+    "partitions",
+    "extensions",
+    "local extension settings",
+    "sessions",
+    "shadercache",
+];
+
+/// A browser profile with nothing of the game's in it, only Chromium's: the
+/// shape to offer at `Low`, never whole at `High`.
+///
+/// A game that writes its `save.json` straight into the profile is the other
+/// shape, and the usual one for Electron, whose `userData` folder is this one.
+/// Chromium's entries are skipped by name. One the list does not know counts as
+/// the game's, which errs towards offering the profile as before.
+fn is_bare_chromium_profile(dir: &Path, shields: &[String]) -> bool {
+    if !is_chromium_profile(dir) {
+        return false;
+    }
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for entry in read.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let lower = name.to_ascii_lowercase();
+        let base = ["-journal", "-wal", "-shm"]
+            .iter()
+            .find_map(|s| lower.strip_suffix(s))
+            .unwrap_or(&lower);
+        if CHROMIUM_PROFILE_ENTRIES.contains(&base)
+            || CHROMIUM_PROFILE_DIRS.iter().any(|d| d.eq_ignore_ascii_case(base))
+        {
+            continue;
+        }
+        let Ok(ft) = entry.file_type() else { continue };
+        let of_the_game = if ft.is_dir() {
+            matches!(
+                inspect_folder(&entry.path(), shields),
+                FolderContents::SaveData | FolderContents::Unknown
+            )
+        } else {
+            fileclass::classify(name, shields) == fileclass::FileClass::SaveData
+        };
+        if of_the_game {
+            return false;
+        }
+    }
+    true
+}
+
 /// Look for a game's save folder **by name** among the directories of the roots
 /// where save folders actually live, before resorting to walking its install
 /// directory.
@@ -3485,6 +3603,13 @@ impl NamedDirs {
 ///
 /// Every hit must pass [`holds_player_data`], so a folder that only holds engine
 /// logs is not offered, which is precisely what a name-only match gets wrong.
+///
+/// A folder that is the game's browser profile ([`is_chromium_profile`]) is not
+/// offered whole while it holds a save folder: that folder is. Without one, and
+/// with nothing of the game's beside Chromium's files, it is offered at `Low`,
+/// so automatic tracking waits for the game to make one. It stays on offer at
+/// all because some NW.js games really do keep their only save in the
+/// profile's `Local Storage`.
 pub fn discover_by_name(
     index: &NamedDirs,
     display_name: &str,
@@ -3505,16 +3630,50 @@ pub fn discover_by_name(
         return Vec::new();
     }
 
-    index
-        .paths_for(&wanted)
-        .into_iter()
-        .filter(|p| holds_player_data(p, shields))
-        .map(|path| DiscoveredSavePath {
-            path,
-            confidence: Confidence::High,
-            reason: "folder named after the game in a standard save root".to_string(),
-        })
-        .collect()
+    let mut out: Vec<DiscoveredSavePath> = Vec::new();
+    for path in index.paths_for(&wanted) {
+        if !holds_player_data(&path, shields) {
+            continue;
+        }
+        if !is_chromium_profile(&path) {
+            out.push(DiscoveredSavePath {
+                path,
+                confidence: Confidence::High,
+                reason: "folder named after the game in a standard save root".to_string(),
+            });
+            continue;
+        }
+        let inside: Vec<PathBuf> = find_save_subdirs(&path)
+            .into_iter()
+            .filter(|d| holds_player_data(d, shields))
+            .collect();
+        if inside.is_empty() {
+            let (confidence, reason) = if is_bare_chromium_profile(&path, shields) {
+                (
+                    Confidence::Low,
+                    "the game's Electron/NW.js profile, with no save folder in it yet",
+                )
+            } else {
+                (
+                    Confidence::High,
+                    "folder named after the game in a standard save root",
+                )
+            };
+            out.push(DiscoveredSavePath {
+                path,
+                confidence,
+                reason: reason.to_string(),
+            });
+        }
+        for dir in inside {
+            out.push(DiscoveredSavePath {
+                path: dir,
+                confidence: Confidence::High,
+                reason: "save folder in the game's Electron/NW.js profile".to_string(),
+            });
+        }
+    }
+    out
 }
 
 /// The Steam Cloud folder for one appid under one Steam account, if there is
@@ -3600,6 +3759,11 @@ fn discover_by_install_dir_name(
             continue;
         }
         let refined = refine_save_dir(slug, vec![candidate.clone()]);
+        // The browser profile of an Electron or NW.js game with no save folder
+        // in it yet: offered at `Low`, as `discover_by_name` does. Refining can
+        // also hand it back whole, so a refined list of just the candidate counts.
+        let bare_profile = refined.iter().all(|hit| *hit == candidate)
+            && is_bare_chromium_profile(&candidate, shields);
         let hits = if refined.is_empty() {
             vec![candidate]
         } else {
@@ -3611,10 +3775,21 @@ fn discover_by_install_dir_name(
             {
                 continue;
             }
+            let (confidence, reason) = if bare_profile {
+                (
+                    Confidence::Low,
+                    format!("the game's Electron/NW.js profile ({name}), with no save folder in it yet"),
+                )
+            } else {
+                (
+                    Confidence::High,
+                    format!("folder named after the game's install dir ({name})"),
+                )
+            };
             out.push(DiscoveredSavePath {
                 path: hit,
-                confidence: Confidence::High,
-                reason: format!("folder named after the game's install dir ({name})"),
+                confidence,
+                reason,
             });
         }
     }
@@ -5946,6 +6121,117 @@ mod tests {
                 &[]
             )
             .is_empty());
+        });
+    }
+
+    /// What Alabaster Dawn's runtime leaves in `~/.config/Alabaster Dawn` on the
+    /// first launch, before the game has saved anything.
+    fn electron_profile(dir: &Path) {
+        for sub in ["GPUCache", "Local Storage/leveldb", "Session Storage"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        std::fs::write(dir.join("Local State"), "{}").unwrap();
+        std::fs::write(dir.join("Cookies"), "x").unwrap();
+        std::fs::write(dir.join("Cookies-journal"), "").unwrap();
+        std::fs::write(dir.join("Preferences"), "{}").unwrap();
+        std::fs::write(dir.join("GPUCache/index"), "x").unwrap();
+        std::fs::write(dir.join("Local Storage/leveldb/000003.log"), "x").unwrap();
+    }
+
+    /// Played once and never saved: the profile is all there is, and it passes
+    /// for a save folder. Offered, since an NW.js game may keep its only save in
+    /// `Local Storage`, but at `Low`, where automatic tracking leaves it.
+    #[test]
+    fn a_game_profile_with_no_save_folder_is_only_offered_low() {
+        with_isolated_home(|home| {
+            let profile = home.join("xdg-config/Alabaster Dawn");
+            electron_profile(&profile);
+            let install = PathBuf::from("/lib/steamapps/common/Alabaster Dawn");
+
+            let found =
+                discover_by_install_dir_name(Os::Linux, "alabaster-dawn", Some(&install), None, &[]);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].path, profile);
+            assert_eq!(found[0].confidence, Confidence::Low);
+
+            let index = NamedDirs::scan(&roots::user_save_roots(Os::Linux));
+            let found = discover_by_name(&index, "Alabaster Dawn", &[], &[]);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].path, profile);
+            assert_eq!(found[0].confidence, Confidence::Low);
+        });
+    }
+
+    /// Once the game has saved, its own folder inside the profile is the answer,
+    /// at `High`, and the profile is not offered beside it.
+    #[test]
+    fn a_game_profile_offers_the_save_folder_inside_it() {
+        with_isolated_home(|home| {
+            let profile = home.join("xdg-config/Alabaster Dawn");
+            electron_profile(&profile);
+            let saves = profile.join("Saves");
+            std::fs::create_dir_all(saves.join("Default")).unwrap();
+            std::fs::write(saves.join("Default/file1.rpgsave"), "x").unwrap();
+            let install = PathBuf::from("/lib/steamapps/common/Alabaster Dawn");
+
+            let found =
+                discover_by_install_dir_name(Os::Linux, "alabaster-dawn", Some(&install), None, &[]);
+            let paths: Vec<&PathBuf> = found.iter().map(|d| &d.path).collect();
+            assert_eq!(paths, vec![&saves]);
+            assert_eq!(found[0].confidence, Confidence::High);
+
+            let index = NamedDirs::scan(&roots::user_save_roots(Os::Linux));
+            let found = discover_by_name(&index, "Alabaster Dawn", &[], &[]);
+            let paths: Vec<&PathBuf> = found.iter().map(|d| &d.path).collect();
+            assert_eq!(paths, vec![&saves]);
+            assert_eq!(found[0].confidence, Confidence::High);
+        });
+    }
+
+    /// Electron's `userData` is the profile, and plenty of games write their save
+    /// right there. That one is the game's folder and keeps `High`.
+    #[test]
+    fn a_game_that_saves_into_its_profile_keeps_it() {
+        with_isolated_home(|home| {
+            let profile = home.join("xdg-config/Alabaster Dawn");
+            electron_profile(&profile);
+            std::fs::write(profile.join("save.json"), "{}").unwrap();
+            let install = PathBuf::from("/lib/steamapps/common/Alabaster Dawn");
+
+            let found =
+                discover_by_install_dir_name(Os::Linux, "alabaster-dawn", Some(&install), None, &[]);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].path, profile);
+            assert_eq!(found[0].confidence, Confidence::High);
+
+            let index = NamedDirs::scan(&roots::user_save_roots(Os::Linux));
+            let found = discover_by_name(&index, "Alabaster Dawn", &[], &[]);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].confidence, Confidence::High);
+        });
+    }
+
+    /// `Local State` alone, or Chromium-looking folders alone, is not a profile:
+    /// a game that saves straight into its folder keeps `High`.
+    #[test]
+    fn half_a_profile_is_still_a_save_folder() {
+        with_isolated_home(|home| {
+            let config = home.join("xdg-config");
+            let state_only = config.join("Hollow Pines");
+            std::fs::create_dir_all(&state_only).unwrap();
+            std::fs::write(state_only.join("Local State"), "x").unwrap();
+            std::fs::write(state_only.join("slot1.sav"), "x").unwrap();
+            let dirs_only = config.join("Ember Row");
+            std::fs::create_dir_all(dirs_only.join("Default")).unwrap();
+            std::fs::write(dirs_only.join("Default/slot1.sav"), "x").unwrap();
+
+            let index = NamedDirs::scan(&roots::user_save_roots(Os::Linux));
+            for (name, dir) in [("Hollow Pines", &state_only), ("Ember Row", &dirs_only)] {
+                let found = discover_by_name(&index, name, &[], &[]);
+                assert_eq!(found.len(), 1, "{name}: {found:?}");
+                assert_eq!(&found[0].path, dir);
+                assert_eq!(found[0].confidence, Confidence::High, "{name}");
+            }
         });
     }
 

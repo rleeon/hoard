@@ -94,6 +94,18 @@ const JUNK_NAMES: &[&str] = &[
     // (sharing violation, os error 32), which used to abort the whole backup
     // halfway through the walk.
     "session.lock",
+    // Chromium's housekeeping in an Electron or NW.js profile: network state
+    // the running game rewrites, nothing it stores. `Cookies`, `History` and
+    // `Preferences` stay, since a game could name a save that.
+    "local state",
+    "network persistent state",
+    "transportsecurity",
+    "trust tokens",
+    "visited links",
+    "reporting and nel",
+    "network action predictor",
+    "sharedstorage",
+    "sharedstorage-wal",
 ];
 
 /// Extensions that are never save data.
@@ -130,6 +142,10 @@ const JUNK_SEGMENTS: &[&str] = &[
     "code cache",
     "cache_data",
     "crashpad",
+    "shared dictionary",
+    // What only lives as long as the game is open.
+    "session storage",
+    "blob_storage",
 ];
 
 /// Config extensions. Unshielded, a file with one of these uploads but never
@@ -231,6 +247,12 @@ pub fn classify(rel_path: &str, shields: &[String]) -> FileClass {
 
     // 2. Unambiguous litter, the only thing that stops being uploaded.
     if JUNK_NAMES.contains(&name) {
+        return FileClass::Junk;
+    }
+    // SQLite's rollback journal (`Cookies-journal`, `save.db-journal`): empty or
+    // gone between writes, and full only while one is under way, which is the
+    // moment a backup should not be copying it. Chromium keeps one per database.
+    if name.ends_with("-journal") {
         return FileClass::Junk;
     }
     // The AppleDouble `._foo` files macOS scatters on non-HFS volumes.
@@ -469,6 +491,14 @@ mod tests {
             "Default/Code Cache/js/index",
             "Default/Cache/Cache_Data/data_0",
             "Crashpad/settings.dat",
+            "Local State",
+            "Network Persistent State",
+            "Default/TransportSecurity",
+            "Default/Trust Tokens",
+            "Default/Cookies-journal",
+            "History-journal",
+            "Default/Session Storage/000003.log",
+            "blob_storage/6f1c/0",
         ] {
             assert_eq!(c(p), FileClass::Junk, "{p}");
         }
@@ -476,6 +506,10 @@ mod tests {
             "Saves/Default/file1.rpgsave",
             "Default/Local Storage/leveldb/000003.log",
             "Default/IndexedDB/file__0.indexeddb.leveldb/CURRENT",
+            // A game could call its save any of these.
+            "Cookies",
+            "History",
+            "Saves/state.db-wal",
         ] {
             assert_ne!(c(p), FileClass::Junk, "{p}");
         }
