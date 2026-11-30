@@ -22,14 +22,19 @@
    *   clearly doesn't. That's the poster case: Rust now prefers Steam's 2:3
    *   `library_600x900`, yet games with no vertical art still fall back to the
    *   460×215 header, and cropping that to a poster throws ~70% of it away.
+   *
+   * Off screen the frame is an empty box (`actions/nearView.ts`): nothing is
+   * fetched for it, and once it scrolls away its images are dropped.
    */
   import { _ } from "svelte-i18n";
   import { Pencil, RotateCcw } from "@lucide/svelte";
   import StandBy from "./StandBy.svelte";
   import { boxSize } from "../actions/boxSize";
+  import { nearView } from "../actions/nearView";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import {
     FULL,
+    coverBackdropUrl,
     coverFits,
     coverKey,
     coverSize,
@@ -92,6 +97,8 @@
   // "still loading", not "no art": the outline only appears for the second,
   // so a cover that is about to arrive doesn't flash a letter first.
   let settled = $state(false);
+  let near = $state(false);
+  let washUrl = $state<string | null>(null);
 
   // Natural size of the loaded image + measured size of the frame. Both are
   // needed to tell "portrait art in a portrait frame" (fill it) from "landscape
@@ -154,6 +161,7 @@
       shownKey = key;
       shownSize = null;
       url = null;
+      washUrl = null;
       imgRatio = null;
       isCustom = false;
       settled = key == null;
@@ -165,7 +173,7 @@
     }
     // Growing past the art fetches a sharper copy; shrinking keeps what's there,
     // so dragging a card's corner doesn't reload its cover on every step.
-    if (key == null || size == null) return;
+    if (key == null || size == null || !near) return;
     if (shownSize != null && coverFits(shownSize, size)) return;
     let alive = true;
     coverUrl(key, size).then((u) => {
@@ -180,9 +188,24 @@
     };
   });
 
+  // The wash behind a letterboxed poster, asked for only once the art turns
+  // out not to fit its frame.
+  $effect(() => {
+    const key = coverKey(appId, slug);
+    if (!letterbox || !near || key == null) return;
+    let alive = true;
+    coverBackdropUrl(key).then((u) => {
+      if (alive) washUrl = u;
+    });
+    return () => {
+      alive = false;
+    };
+  });
+
   async function reload(key: string) {
     const size = wanted ?? FULL;
     url = null;
+    washUrl = null;
     imgRatio = null;
     url = await coverUrl(key, size);
     shownSize = size;
@@ -234,30 +257,36 @@
           : "border border-white/[0.08] bg-black"
   } ${klass}`}
   use:boxSize={px == null ? measured : null}
+  use:nearView={(v) => (near = v)}
   onmouseenter={() => (hovered = true)}
   onmouseleave={() => (hovered = false)}
 >
   {#if url}
-    {#if letterbox}
-      <!-- Fill the dead space with a blurred blow-up of the same art instead
-           of a flat bar: the frame stays a solid block of colour and the real
-           image sits on top, whole. -->
+    {#if near}
+      {#if letterbox}
+        <!-- Fill the dead space with a blurred blow-up of the same art instead
+             of a flat bar: the frame stays a solid block of colour and the real
+             image sits on top, whole. Rust blurs it, see `coverBackdropUrl`. -->
+        {#if washUrl}
+          <img
+            src={washUrl}
+            alt=""
+            aria-hidden="true"
+            data-cover-wash
+            class="absolute inset-0 h-full w-full object-cover"
+            draggable="false"
+          />
+        {/if}
+        <div class="absolute inset-0 bg-layer-2" aria-hidden="true"></div>
+      {/if}
       <img
         src={url}
-        alt=""
-        aria-hidden="true"
-        class="absolute inset-0 h-full w-full scale-110 object-cover blur-xl saturate-150"
+        alt={name}
+        onload={onImgLoad}
+        class={`relative h-full w-full ${letterbox ? "object-contain" : "object-cover"}`}
         draggable="false"
       />
-      <div class="absolute inset-0 bg-layer-2" aria-hidden="true"></div>
     {/if}
-    <img
-      src={url}
-      alt={name}
-      onload={onImgLoad}
-      class={`relative h-full w-full ${letterbox ? "object-contain" : "object-cover"}`}
-      draggable="false"
-    />
   {:else if fallback === "standby"}
     {#if settled}
       <StandBy />

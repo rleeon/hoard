@@ -1369,7 +1369,7 @@
             data-nav-frame
             data-nav-layer
             tabindex="-1"
-            class="panel group relative flex flex-col overflow-hidden transition-[background-color,border-color,box-shadow] duration-150 hover:bg-[var(--surface-2)] {isTracked
+            class="panel group relative flex flex-col overflow-hidden transition-[background-color,border-color] duration-150 hover:bg-[var(--surface-2)] {isTracked
               ? 'border-emerald-500/25 hover:border-emerald-500/40'
               : 'hover:border-[var(--edge-strong)]'}"
           >
@@ -1837,7 +1837,7 @@
             data-nav-frame
             data-nav-layer
             tabindex="-1"
-            class="group relative flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-layer-2 p-3 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)] transition-[background-color,border-color,box-shadow] duration-150 hover:border-white/[0.14] hover:bg-layer-hover"
+            class="group relative flex flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-layer-2 p-3 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)] transition-[background-color,border-color] duration-150 hover:border-white/[0.14] hover:bg-layer-hover"
           >
             <CardResizeHandle section="orphans" />
             <div class="flex items-start gap-2.5">
@@ -1933,7 +1933,7 @@
             data-nav-frame
             data-nav-layer
             tabindex="-1"
-            class="group relative flex items-center justify-between gap-2 rounded-2xl border p-3 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)] transition-[background-color,border-color,box-shadow] duration-150 {game.excluded
+            class="group relative flex items-center justify-between gap-2 rounded-2xl border p-3 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)] transition-[background-color,border-color] duration-150 {game.excluded
               ? 'border-white/[0.08] bg-layer-2 opacity-50'
               : 'border-amber-500/40 bg-amber-500/10 hover:border-amber-500/60'}"
           >

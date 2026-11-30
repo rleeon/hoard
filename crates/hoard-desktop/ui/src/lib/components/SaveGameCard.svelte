@@ -373,7 +373,10 @@
 </script>
 
 <!-- One layer for the arrows (`spatialNav.ts`): from the grid it is a single
-     stop, and Enter goes in among its buttons. -->
+     stop, and Enter goes in among its buttons. The shadow changes with no
+     transition, here and on the Library's cards: an animated shadow repaints
+     the whole card on every frame of it, where the border and the fill only
+     recolour. -->
 <div
   bind:this={cardEl}
   data-card
@@ -382,7 +385,7 @@
   tabindex="-1"
   onfocusin={onCardFocusIn}
   onfocusout={onCardFocusOut}
-  class="panel group relative flex flex-col overflow-hidden transition-[background-color,border-color,box-shadow] duration-200 hover:border-[var(--edge-strong)] hover:shadow-[var(--edge-top),var(--shadow-raised)]"
+  class="panel group relative flex flex-col overflow-hidden transition-[background-color,border-color] duration-200 hover:border-[var(--edge-strong)] hover:shadow-[var(--edge-top),var(--shadow-raised)]"
 >
   <!-- Esquina de arrastre, la misma de la biblioteca: a lo ancho manda el
        tamaño de la tarjeta, a lo alto la forma de la carátula. Sustituye al

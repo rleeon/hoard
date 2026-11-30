@@ -80,7 +80,17 @@ export function coverFits(have: number, want: number): boolean {
  *  there's no cover to show. Safe to call repeatedly, memoised +
  *  de-duplicated per size. */
 export function coverUrl(key: string, size: number = FULL): Promise<string | null> {
-  const id = `${key}@${size}`;
+  return load(`${key}@${size}`, { key, size: size || null });
+}
+
+/** The blurred wash a letterboxed poster sits on, made once in Rust
+ *  (`make_backdrop`) so the webview draws a plain image instead of running a
+ *  `blur()` filter on every repaint. `null` when there is none to be had. */
+export function coverBackdropUrl(key: string): Promise<string | null> {
+  return load(`${key}@backdrop`, { key, backdrop: true });
+}
+
+function load(id: string, args: Record<string, unknown>): Promise<string | null> {
   const hit = cache.get(id);
   if (hit !== undefined) return Promise.resolve(hit);
   const pending = inflight.get(id);
@@ -88,7 +98,7 @@ export function coverUrl(key: string, size: number = FULL): Promise<string | nul
 
   const p = (async () => {
     try {
-      const buf = await invoke<ArrayBuffer>("cover_bytes", { key, size: size || null });
+      const buf = await invoke<ArrayBuffer>("cover_bytes", args);
       const url = URL.createObjectURL(new Blob([buf], { type: mimeOf(buf) }));
       cache.set(id, url);
       return url;
@@ -103,7 +113,8 @@ export function coverUrl(key: string, size: number = FULL): Promise<string | nul
   return p;
 }
 
-/** Drop every size of one game's art, so the next `coverUrl()` reloads it. */
+/** Drop every size of one game's art and its wash, so the next `coverUrl()`
+ *  reloads it. */
 function forget(key: string): void {
   const prefix = `${key}@`;
   for (const id of [...cache.keys()]) if (id.startsWith(prefix)) cache.delete(id);

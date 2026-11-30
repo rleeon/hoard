@@ -42,7 +42,7 @@ const ALL = (cls: string) =>
 
 const CSS = `
 html.perf-no-grain body::before { display: none !important; }
-html.perf-no-coverblur img.blur-xl { display: none !important; }
+html.perf-no-coverblur img[data-cover-wash] { display: none !important; }
 html.perf-no-covers [data-cover] img { display: none !important; }
 ${ALL("perf-no-shadows")} { box-shadow: none !important; text-shadow: none !important; }
 ${ALL("perf-no-filters")} { filter: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }

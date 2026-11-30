@@ -161,11 +161,15 @@ fn find_custom_cover(dir: &std::path::Path, stems: &[String]) -> Option<PathBuf>
 /// decoded at its own resolution, not the frame's: a 600×900 cover costs 2.2 MB
 /// of memory whether it is drawn as a poster or as a 36 px square. With a size,
 /// the answer is a copy scaled to the first of [`SIZES`] that covers the frame.
+///
+/// `backdrop` asks for the blurred wash a letterboxed poster sits on instead
+/// (see [`make_backdrop`]), and fails when the art can't be read for one.
 #[tauri::command]
 pub async fn cover_bytes(
     app: tauri::AppHandle,
     key: String,
     size: Option<u32>,
+    backdrop: Option<bool>,
 ) -> Result<Response, String> {
     let cover = CoverKey::parse(&key).ok_or_else(|| format!("cover: bad key {key:?}"))?;
     let dir = app
@@ -175,27 +179,34 @@ pub async fn cover_bytes(
         .join("covers");
 
     let bytes = source_bytes(&app, &cover, &dir).await?;
-    let Some(side) = size.and_then(thumb_side) else {
-        return Ok(Response::new(bytes));
+    let variant = if backdrop == Some(true) {
+        Variant::Backdrop
+    } else {
+        match size.and_then(thumb_side) {
+            Some(side) => Variant::Sized(side),
+            None => return Ok(Response::new(bytes)),
+        }
     };
     let stem = cover.stem();
     let cached =
-        tokio::task::spawn_blocking(move || match cached_copy(&dir, &stem, side, &bytes) {
+        tokio::task::spawn_blocking(move || match cached_copy(&dir, &stem, variant, &bytes) {
             Some(hit) => Ok(hit),
             None => Err((dir, stem, bytes)),
         })
         .await
         .map_err(|e| e.to_string())?;
     let served = match cached {
-        Ok(hit) => hit,
+        Ok(hit) => Some(hit),
         Err((dir, stem, bytes)) => {
             let _slot = THUMB_SLOTS.acquire().await.map_err(|e| e.to_string())?;
-            tokio::task::spawn_blocking(move || sized_copy(&dir, &stem, side, bytes))
+            tokio::task::spawn_blocking(move || copy_of(&dir, &stem, variant, bytes))
                 .await
                 .map_err(|e| e.to_string())?
         }
     };
-    Ok(Response::new(served))
+    served
+        .map(Response::new)
+        .ok_or_else(|| format!("cover: no backdrop for {key:?}"))
 }
 
 /// How many covers are scaled at once. A shelf asks for every cover on it in the
@@ -427,32 +438,59 @@ fn thumb_side(size: u32) -> Option<u32> {
     SIZES.iter().copied().find(|&s| s >= size)
 }
 
-/// `bytes` scaled for a frame whose longer side is `side` px, read from disk
-/// when this exact art was scaled before. The file name carries a fingerprint
-/// of the source, so a new custom cover or a better download can never have an
-/// old copy served in its place, and there is nothing to invalidate by hand.
-///
-/// Returns `bytes` untouched when they are already about that small or can't
-/// be decoded: the frame shows what it always showed, only heavier.
-fn sized_copy(dir: &Path, stem: &str, side: u32, bytes: Vec<u8>) -> Vec<u8> {
-    if let Some(cached) = cached_copy(dir, stem, side, &bytes) {
-        return cached;
+/// What a copy of the art is made for.
+#[derive(Clone, Copy)]
+enum Variant {
+    /// A frame whose longer side is this many px.
+    Sized(u32),
+    /// The wash behind a letterboxed poster.
+    Backdrop,
+}
+
+impl Variant {
+    fn tag(self) -> String {
+        match self {
+            Variant::Sized(side) => format!("s{side}"),
+            Variant::Backdrop => "bd".to_owned(),
+        }
     }
-    let prefix = format!("{stem}_s{side}_");
+
+    fn make(self, bytes: &[u8]) -> Option<(Vec<u8>, &'static str)> {
+        match self {
+            Variant::Sized(side) => make_thumb(bytes, side),
+            Variant::Backdrop => make_backdrop(bytes),
+        }
+    }
+}
+
+/// `bytes` made into `variant`, read from disk when this exact art was made
+/// into it before. The file name carries a fingerprint of the source, so a new
+/// custom cover or a better download can never have an old copy served in its
+/// place, and there is nothing to invalidate by hand.
+///
+/// A sized copy falls back to `bytes` untouched when they are already about
+/// that small or can't be decoded: the frame shows what it always showed, only
+/// heavier. A backdrop has nothing to fall back to, the art unblurred behind
+/// itself is worse than no wash, so that one is `None`.
+fn copy_of(dir: &Path, stem: &str, variant: Variant, bytes: Vec<u8>) -> Option<Vec<u8>> {
+    if let Some(cached) = cached_copy(dir, stem, variant, &bytes) {
+        return Some(cached);
+    }
+    let prefix = format!("{stem}_{}_", variant.tag());
     let name = format!("{prefix}{:016x}", fingerprint(&bytes));
-    let Some((small, ext)) = make_thumb(&bytes, side) else {
-        return bytes;
+    let Some((made, ext)) = variant.make(&bytes) else {
+        return matches!(variant, Variant::Sized(_)).then_some(bytes);
     };
     drop_stale_copies(dir, &prefix);
     // Best effort, like every other write in here: a copy that didn't land is
     // made again next time.
-    let _ = hoard_agent::atomic_write::write_atomic(&dir.join(format!("{name}.{ext}")), &small);
-    small
+    let _ = hoard_agent::atomic_write::write_atomic(&dir.join(format!("{name}.{ext}")), &made);
+    Some(made)
 }
 
-/// The copy [`sized_copy`] made of these exact `bytes` at this size, if it is on disk.
-fn cached_copy(dir: &Path, stem: &str, side: u32, bytes: &[u8]) -> Option<Vec<u8>> {
-    let name = format!("{stem}_s{side}_{:016x}", fingerprint(bytes));
+/// The copy [`copy_of`] made of these exact `bytes`, if it is on disk.
+fn cached_copy(dir: &Path, stem: &str, variant: Variant, bytes: &[u8]) -> Option<Vec<u8>> {
+    let name = format!("{stem}_{}_{:016x}", variant.tag(), fingerprint(bytes));
     ["jpg", "png"].into_iter().find_map(|ext| {
         std::fs::read(dir.join(format!("{name}.{ext}")))
             .ok()
@@ -482,35 +520,82 @@ fn drop_stale_copies(dir: &Path, prefix: &str) {
 /// Decode, scale and re-encode. `None` means "serve the source": already small
 /// enough for the frame, too big to be worth decoding, or not an image we read.
 fn make_thumb(bytes: &[u8], side: u32) -> Option<(Vec<u8>, &'static str)> {
-    let reader = || {
-        let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-            .with_guessed_format()
-            .ok()?;
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(MAX_DECODE_SIDE);
-        limits.max_image_height = Some(MAX_DECODE_SIDE);
-        limits.max_alloc = Some(MAX_DECODE_BYTES);
-        reader.limits(limits);
-        Some(reader)
-    };
     // The header alone says whether there is anything to gain.
-    let (w, h) = reader()?.into_dimensions().ok()?;
+    let (w, h) = limited_reader(bytes)?.into_dimensions().ok()?;
     let (tw, th) = thumb_dims(w, h, side)?;
-    let small =
-        reader()?
-            .decode()
-            .ok()?
-            .resize_exact(tw, th, image::imageops::FilterType::CatmullRom);
+    let small = limited_reader(bytes)?.decode().ok()?.resize_exact(
+        tw,
+        th,
+        image::imageops::FilterType::CatmullRom,
+    );
+    encode(&small)
+}
 
+/// Short side of the wash. The webview stretches it over the whole frame, and
+/// a picture this soft loses nothing to the stretch.
+const BACKDROP_SIDE: u32 = 64;
+/// About what `blur-xl` (24 px) did over a dashboard poster, at that size.
+const BACKDROP_SIGMA: f32 = 5.0;
+/// `saturate-150`: the blur greys the colours out and this brings them back.
+const BACKDROP_SATURATE: f32 = 1.5;
+
+/// The blurred, saturated wash a letterboxed poster sits on. The webview used
+/// to blur a second copy of the full art itself (`blur-xl saturate-150`), and
+/// WebKit redoes a filter like that every time the card repaints: hovering it,
+/// its badges changing, the page scrolling. Done once here, the card draws a
+/// plain image.
+fn make_backdrop(bytes: &[u8]) -> Option<(Vec<u8>, &'static str)> {
+    let art = limited_reader(bytes)?.decode().ok()?;
+    let (tw, th) =
+        thumb_dims(art.width(), art.height(), BACKDROP_SIDE).unwrap_or((art.width(), art.height()));
+    let mut wash = art
+        .resize_exact(tw, th, image::imageops::FilterType::Triangle)
+        .blur(BACKDROP_SIGMA)
+        .into_rgba8();
+    for px in wash.pixels_mut() {
+        saturate(&mut px.0, BACKDROP_SATURATE);
+    }
+    let wash = image::DynamicImage::ImageRgba8(wash);
+    if art.color().has_alpha() {
+        encode(&wash)
+    } else {
+        encode(&image::DynamicImage::ImageRgb8(wash.to_rgb8()))
+    }
+}
+
+/// CSS `saturate()`: each channel pushed away from the pixel's luminance.
+fn saturate(px: &mut [u8; 4], amount: f32) {
+    let [r, g, b, _] = px.map(f32::from);
+    let luma = 0.213 * r + 0.715 * g + 0.072 * b;
+    for c in &mut px[..3] {
+        *c = (luma + (f32::from(*c) - luma) * amount)
+            .round()
+            .clamp(0.0, 255.0) as u8;
+    }
+}
+
+fn limited_reader(bytes: &[u8]) -> Option<image::ImageReader<std::io::Cursor<&[u8]>>> {
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_SIDE);
+    limits.max_image_height = Some(MAX_DECODE_SIDE);
+    limits.max_alloc = Some(MAX_DECODE_BYTES);
+    reader.limits(limits);
+    Some(reader)
+}
+
+/// JPEG, or PNG when there is transparency to keep.
+fn encode(img: &image::DynamicImage) -> Option<(Vec<u8>, &'static str)> {
     let mut out = Vec::new();
-    if small.color().has_alpha() {
-        small
-            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+    if img.color().has_alpha() {
+        img.write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
             .ok()?;
         Some((out, "png"))
     } else {
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, THUMB_QUALITY)
-            .encode_image(&small.to_rgb8())
+            .encode_image(&img.to_rgb8())
             .ok()?;
         Some((out, "jpg"))
     }
@@ -1041,7 +1126,9 @@ async fn steam_store_search_app_id(term: &str) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{assets_of, capsule_paths, marker_still_stands, CoverKey, LOOKUP_STRATEGY};
+    use super::{
+        assets_of, capsule_paths, marker_still_stands, CoverKey, Variant, LOOKUP_STRATEGY,
+    };
 
     #[test]
     fn a_numeric_key_is_a_steam_app_id() {
@@ -1309,6 +1396,46 @@ mod tests {
     }
 
     #[test]
+    fn the_backdrop_is_a_small_soft_copy_even_of_small_art() {
+        // The 460x215 header is the art that gets letterboxed, and it is
+        // already too small for any sized copy to bother with.
+        let header = encoded(
+            image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(460, 215, |x, _| {
+                if x < 230 {
+                    image::Rgb([200, 40, 40])
+                } else {
+                    image::Rgb([40, 40, 200])
+                }
+            })),
+            image::ImageFormat::Jpeg,
+        );
+        let (wash, ext) = super::make_backdrop(&header).unwrap();
+        assert_eq!((ext, dims(&wash)), ("jpg", (137, 64)));
+        // The hard edge down the middle is gone.
+        let wash = image::load_from_memory(&wash).unwrap().to_rgb8();
+        let mid = wash.get_pixel(68, 32).0;
+        assert!(mid[0] > 70 && mid[2] > 70, "{mid:?}");
+
+        let dir = tempfile::tempdir().unwrap();
+        assert!(
+            super::copy_of(dir.path(), "slug-x", Variant::Backdrop, b"nope".to_vec()).is_none()
+        );
+        assert!(
+            super::copy_of(dir.path(), "slug-x", Variant::Sized(96), b"nope".to_vec()).is_some()
+        );
+    }
+
+    #[test]
+    fn saturate_matches_css() {
+        let mut grey = [128, 128, 128, 255];
+        super::saturate(&mut grey, 1.5);
+        assert_eq!(grey, [128, 128, 128, 255]);
+        let mut red = [200, 100, 100, 7];
+        super::saturate(&mut red, 1.5);
+        assert_eq!(red, [239, 89, 89, 7]);
+    }
+
+    #[test]
     fn a_copy_is_reused_until_the_art_changes() {
         let dir = tempfile::tempdir().unwrap();
         let names = || {
@@ -1323,7 +1450,7 @@ mod tests {
             image::DynamicImage::new_rgb8(600, 900),
             image::ImageFormat::Jpeg,
         );
-        let copy = super::sized_copy(dir.path(), "slug-x", 96, first.clone());
+        let copy = super::copy_of(dir.path(), "slug-x", Variant::Sized(96), first.clone()).unwrap();
         assert_eq!(dims(&copy), (96, 144));
         let made = names();
         assert_eq!(made.len(), 1);
@@ -1331,7 +1458,7 @@ mod tests {
         // Served from disk, not scaled again.
         std::fs::write(dir.path().join(&made[0]), b"from disk").unwrap();
         assert_eq!(
-            super::sized_copy(dir.path(), "slug-x", 96, first),
+            super::copy_of(dir.path(), "slug-x", Variant::Sized(96), first).unwrap(),
             b"from disk"
         );
 
@@ -1344,7 +1471,7 @@ mod tests {
             image::DynamicImage::new_rgb8(900, 1350),
             image::ImageFormat::Jpeg,
         );
-        super::sized_copy(dir.path(), "slug-x", 96, second);
+        super::copy_of(dir.path(), "slug-x", Variant::Sized(96), second);
         let now = names();
         assert_eq!(now.len(), 2);
         assert!(now.contains(&neighbour));

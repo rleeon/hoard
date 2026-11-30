@@ -1107,7 +1107,7 @@
                 data-nav-frame
                 data-nav-layer
                 tabindex="-1"
-                class="group rounded-2xl border border-white/[0.08] bg-layer-2 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)] transition-[border-color,box-shadow] duration-150 hover:border-white/[0.14]
+                class="group rounded-2xl border border-white/[0.08] bg-layer-2 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)] transition-[border-color] duration-150 hover:border-white/[0.14]
                   {isDeleted ? 'opacity-60' : ''}"
               >
                 <div class="flex items-center gap-3 px-4 py-3">
