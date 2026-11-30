@@ -771,7 +771,8 @@
 
 <!-- In layers for the arrows (`spatialNav.ts`): the game's buttons, the list's
      own, and the versions, each version a layer of its own inside them. With no
-     entry of its own in the sidebar, Escape at the top goes to the way back. -->
+     entry of its own in the sidebar, Escape at the top leaves it, back to the
+     page and the game it was opened from. -->
 <div data-nav-page class="mx-auto max-w-4xl px-8 py-8">
   <button
     type="button"

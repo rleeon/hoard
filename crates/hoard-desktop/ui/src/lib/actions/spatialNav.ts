@@ -98,6 +98,13 @@ let keys = false;
 let movedAt = 0;
 /** The route `lastEl` was on: when it changed, the old place is gone. */
 let lastRoute = "";
+/** The page this one was opened from (`to`), and the card the focus was in
+ *  there, by its `data-nav-key`. */
+let cameFrom: { route: string; to: string; key: string | null } | null = null;
+/** The card under the pointer's last press, and the route it was on. A click
+ *  need not focus what it pressed, and the focus can still be on another card
+ *  the arrows left it on. */
+let pressed: { route: string; key: string | null } | null = null;
 /** What each layer last held the focus on, one level down. */
 const remembered = new WeakMap<Element, HTMLElement>();
 /** Where the arrows last were on each page in layers, at its own level. */
@@ -409,10 +416,11 @@ function move(el: HTMLElement, scroll = true): void {
 }
 
 /**
- * Enter on a sidebar entry leaves the focus on the sidebar, which for a page in
- * layers meant no way in but sideways. Once the page has come up (lazy routes
- * take a moment) the focus goes onto its top layer, as a console menu does,
- * unless the user has moved on by then.
+ * The bumpers change page from inside one, and leaving the focus on the sidebar
+ * would cost an Enter on every change. Once the page has come up (lazy routes
+ * take a moment) the focus goes onto its top layer, as a console's tabs do,
+ * unless the user has moved on by then. Enter on an entry does not come here:
+ * whoever is on the sidebar went there on purpose.
  */
 function followInto(entry: HTMLElement): void {
   const before = currentPage();
@@ -430,6 +438,43 @@ function followInto(entry: HTMLElement): void {
     if (++ticks < 30) setTimeout(check, 100);
   };
   setTimeout(check, 100);
+}
+
+/**
+ * Escape out of a page with no sidebar entry of its own (a game's history),
+ * back to the page it was opened from and onto the card it was opened from, so
+ * the user is where they left. Opened some other way (the app starting on it),
+ * its own way back.
+ */
+function leavePage(page: Element): boolean {
+  const back = page.querySelector<HTMLElement>("[data-nav-back]");
+  if (!back || sidebarEntry()) return false;
+  const here = location.hash;
+  const from = cameFrom && cameFrom.to === here && cameFrom.route !== here ? cameFrom : null;
+  if (from) location.hash = from.route;
+  else back.click();
+  const key = from?.key ?? null;
+  let ticks = 0;
+  const check = () => {
+    const now = document.activeElement;
+    if (!keys || (now && now !== document.body && !page.contains(now))) return;
+    const next = currentPage();
+    if (next && next !== page) {
+      const card = key ? next.querySelector<HTMLElement>(`[data-nav-key="${CSS.escape(key)}"]`) : null;
+      // The cards can come in seconds after the page does (the Panel took
+      // over 5 s once, 18-11): its start only when they are in and this one
+      // is not among them, or when it never comes.
+      const settled = !key || next.querySelector("[data-nav-key]") !== null || ticks >= 80;
+      const target = card ?? (settled ? startOf(next, candidates(document, null)) : null);
+      if (target) {
+        move(target);
+        return;
+      }
+    }
+    if (++ticks < 100) setTimeout(check, 100);
+  };
+  setTimeout(check, 0);
+  return true;
 }
 
 function atPoint(r: DOMRect): HTMLElement | null {
@@ -456,6 +501,7 @@ function atPoint(r: DOMRect): HTMLElement | null {
 function keepPlace(el: HTMLElement): void {
   const rect = rectOf(el);
   const inDialog = el.closest(IN_DIALOG) !== null;
+  const entry = el.matches("aside [data-nav-entry]");
   const route = location.hash;
   let ticks = 0;
   let current = el;
@@ -467,8 +513,15 @@ function keepPlace(el: HTMLElement): void {
       // It opened another page (a cover, its game's history): that page's
       // start once it is up, not whatever now sits where the control was. A
       // page not in layers is given a moment to come up before the sidebar.
+      // A sidebar entry opened its page without going in, so back onto it.
       const page = currentPage();
-      const start = page ? startOf(page, candidates(document, null)) : ticks >= 10 ? begin(document) : null;
+      const start = entry
+        ? sidebarEntry()
+        : page
+          ? startOf(page, candidates(document, null))
+          : ticks >= 10
+            ? begin(document)
+            : null;
       if (start) {
         current = start;
         move(start);
@@ -528,6 +581,11 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key === "Escape") {
     const root = scope();
     const up = active && layerOf(active, root);
+    const page = currentPage();
+    if (!up && root === document && page && (!active || page.contains(active)) && leavePage(page)) {
+      e.preventDefault();
+      return;
+    }
     // Above a page's layers there is one more level: its entry in the sidebar.
     const back = up ?? (root === document && active?.closest("[data-nav-page]") ? pageBack() : null);
     if (!(back instanceof HTMLElement)) return;
@@ -554,7 +612,8 @@ function onKeydown(e: KeyboardEvent): void {
         if (start) move(start);
         return;
       }
-      followInto(active);
+      // Another page's entry only opens it: the focus stays on the entry,
+      // and the next Enter goes in.
     }
     // Nor does it send a form for one (the server address, the access key).
     if (!e.isTrusted && active instanceof HTMLInputElement && typing(active) && active.form) {
@@ -706,8 +765,8 @@ function entries(): HTMLElement[] {
   );
 }
 
-/** The previous (-1) or next (1) page of the sidebar, as if its entry had been
- *  pressed: the focus goes onto the entry and then into the page once it is up.
+/** The previous (-1) or next (1) page of the sidebar: the focus goes onto its
+ *  entry and then into the page once it is up.
  *  From a page with no entry (a game's history), the first or the last. */
 export function navSwitchPage(step: 1 | -1): void {
   if (scope() !== document) return;
@@ -789,7 +848,8 @@ export function navActions(el: HTMLElement): {
     return { enter, back: "close", pages: false, typing: inField };
   }
   const up = layerOf(el, root) ?? (el.closest("[data-nav-page]") ? pageBack() : null);
-  return { enter, back: up && up !== el ? "back" : null, pages: entries().length > 1, typing: inField };
+  const back = up && (up !== el || el.matches("[data-nav-back]")) ? "back" : null;
+  return { enter, back, pages: entries().length > 1, typing: inField };
 }
 
 /** Focus `el` as the arrows would, ring included. */
@@ -799,6 +859,17 @@ export function navFocus(el: HTMLElement): void {
 
 export function installSpatialNav(): void {
   window.addEventListener("keydown", onKeydown);
+  window.addEventListener("hashchange", (e) => {
+    const route = new URL(e.oldURL).hash;
+    const key = keys
+      ? lastEl && lastRoute === route
+        ? (lastEl.closest("[data-nav-key]")?.getAttribute("data-nav-key") ?? null)
+        : null
+      : pressed?.route === route
+        ? pressed.key
+        : null;
+    cameFrom = { route, to: location.hash, key };
+  });
   // The window losing focus (another app in front) is not the focus leaving:
   // the control stays focused, and unmarked it came back with no ring, so the
   // user no longer knew where the arrows were.
@@ -808,9 +879,11 @@ export function installSpatialNav(): void {
   });
   document.addEventListener(
     "pointerdown",
-    () => {
+    (e) => {
       keys = false;
       unmark();
+      const card = e.target instanceof Element ? e.target.closest("[data-nav-key]") : null;
+      pressed = { route: location.hash, key: card?.getAttribute("data-nav-key") ?? null };
     },
     true,
   );

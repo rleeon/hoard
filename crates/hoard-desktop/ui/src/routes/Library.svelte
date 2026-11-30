@@ -1377,6 +1377,7 @@
           {@const historySave = mainSave(entry.saves)}
           <div
             data-card
+            data-nav-key={entry.slug}
             data-nav-frame
             data-nav-layer
             data-nav-start={i === 0 ? "" : undefined}

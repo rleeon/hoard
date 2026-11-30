@@ -385,6 +385,7 @@
 <div
   bind:this={cardEl}
   data-card
+  data-nav-key={save.save_id}
   data-nav-frame
   data-nav-layer
   data-nav-start={navStart ? "" : undefined}
