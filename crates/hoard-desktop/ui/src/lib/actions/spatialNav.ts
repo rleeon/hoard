@@ -860,6 +860,8 @@ export function navFocus(el: HTMLElement): void {
 export function installSpatialNav(): void {
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("hashchange", (e) => {
+    // svelte-spa-router's replace() fires a plain Event("hashchange") with no oldURL.
+    if (!e.oldURL) return;
     const route = new URL(e.oldURL).hash;
     const key = keys
       ? lastEl && lastRoute === route
