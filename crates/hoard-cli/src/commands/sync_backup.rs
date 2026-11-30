@@ -58,13 +58,10 @@ pub async fn run(save_id: Option<String>, all: bool) -> Result<()> {
             check_watched(&status, &state, &id)?;
             vec![id]
         }
-        // Every slot the service watches that is one of this account's saves:
-        // hours-only games have a slot too, and nothing to back up.
-        None if all => status
-            .slots
-            .iter()
+        None if all => state
+            .backup_targets(&status.slots)
+            .into_iter()
             .map(|slot| slot.save_id.clone())
-            .filter(|id| state.saves.contains_key(id))
             .collect(),
         None => bail!("say which save (`hoard sync backup <save_id>`) or pass --all"),
     };

@@ -18,13 +18,17 @@
 //! there and the state lives in the tooltip instead.
 //!
 //! The tray menu carries: Show Hoard, Back up everything now, Open Settings,
-//! Sign out, Quit. Left-click the icon to toggle the main window.
+//! Sign out, Quit, in the user's language (`tray_text`). Left-click the icon to
+//! toggle the main window.
 
 use std::sync::Mutex;
 
+use hoardd::notify::text::Lang;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{image::Image, AppHandle, Emitter, Manager};
+use tauri::{image::Image, AppHandle, Manager};
+
+use crate::tray_text::{self, TrayText};
 
 /// State the tray icon can display. A single enum keeps the colour table in
 /// one place and out of the rendering helper.
@@ -57,33 +61,34 @@ impl TrayState {
             TrayState::Offline => [63, 63, 70, 255],
         }
     }
-
-    /// Tooltip text shown on hover. Kept short, since most tray UIs truncate
-    /// aggressively after about 50 chars.
-    fn tooltip(self) -> &'static str {
-        match self {
-            TrayState::Idle => "Hoard — watching",
-            TrayState::Running => "Hoard — game running",
-            TrayState::Uploading => "Hoard — backing up",
-            TrayState::Ok => "Hoard — backup complete",
-            TrayState::Error => "Hoard — backup failed",
-            TrayState::Offline => "Hoard — agent offline",
-        }
-    }
 }
 
 /// Slot the live `TrayIcon` lives in once the app has launched. We hold it
 /// behind a Mutex so the agent forwarder can mutate the icon from any thread
 /// when state changes; AppHandle is `Clone`, so we don't store it here.
-#[derive(Default)]
 pub struct TrayController {
     inner: Mutex<Option<tauri::tray::TrayIcon>>,
+    /// The last state, so `retitle` can refresh the tooltip in the new language.
+    state: Mutex<TrayState>,
+    /// What the menu and the tooltip speak.
+    lang: Mutex<Lang>,
+}
+
+impl Default for TrayController {
+    fn default() -> Self {
+        Self {
+            inner: Mutex::new(None),
+            state: Mutex::new(TrayState::Offline),
+            lang: Mutex::new(Lang::En),
+        }
+    }
 }
 
 impl TrayController {
     /// Replace the tray icon's appearance to reflect the given state.
     /// Cheap (a few hundred bytes of RGBA), so safe to call on every event.
     pub fn set_state(&self, state: TrayState) {
+        *self.state.lock().unwrap() = state;
         let Some(tray) = self.inner.lock().unwrap().clone() else {
             // No tray yet (we're still inside `setup`, or running on a
             // platform that didn't grant us one). Drop the update silently:
@@ -103,9 +108,31 @@ impl TrayController {
                 Err(e) => tracing::warn!(error = %e, "tray icon render failed"),
             }
         }
-        if let Err(e) = tray.set_tooltip(Some(state.tooltip())) {
+        let text = tray_text::for_lang(*self.lang.lock().unwrap());
+        if let Err(e) = tray.set_tooltip(Some(text.tooltip(state))) {
             tracing::warn!(error = %e, "couldn't update tray tooltip");
         }
+    }
+
+    /// Re-reads the language and puts the menu and the tooltip in it. Called when
+    /// the user picks another language in Settings.
+    pub fn retitle(&self, app: &AppHandle) {
+        let lang = tray_text::current_lang();
+        *self.lang.lock().unwrap() = lang;
+        let Some(tray) = self.inner.lock().unwrap().clone() else {
+            return;
+        };
+        let text = tray_text::for_lang(lang);
+        match build_menu(app, text) {
+            Ok(menu) => {
+                if let Err(e) = tray.set_menu(Some(menu)) {
+                    tracing::warn!(error = %e, "couldn't relabel the tray menu");
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "couldn't build the tray menu"),
+        }
+        let state = *self.state.lock().unwrap();
+        let _ = tray.set_tooltip(Some(text.tooltip(state)));
     }
 }
 
@@ -114,38 +141,16 @@ impl TrayController {
 /// and menu handlers here too; everything in those closures is just a Tauri
 /// event emit, with no business logic, so the rest of the app can subscribe.
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(app, "tray::show", "Show Hoard", true, None::<&str>)?;
-    let backup_all = MenuItem::with_id(
-        app,
-        "tray::backup-all",
-        "Back up everything now",
-        true,
-        None::<&str>,
-    )?;
-    let settings = MenuItem::with_id(app, "tray::settings", "Settings…", true, None::<&str>)?;
-    let sep1 = PredefinedMenuItem::separator(app)?;
-    let sign_out = MenuItem::with_id(app, "tray::sign-out", "Sign out", true, None::<&str>)?;
-    let sep2 = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "tray::quit", "Quit Hoard", true, None::<&str>)?;
-
-    let menu = Menu::with_items(
-        app,
-        &[
-            &show,
-            &backup_all,
-            &settings,
-            &sep1,
-            &sign_out,
-            &sep2,
-            &quit,
-        ],
-    )?;
+    let lang = tray_text::current_lang();
+    *app.state::<TrayController>().lang.lock().unwrap() = lang;
+    let text = tray_text::for_lang(lang);
+    let menu = build_menu(app, text)?;
 
     let icon = render_icon(TrayState::Offline)?;
     #[allow(unused_mut)]
     let mut builder = TrayIconBuilder::with_id("hoard-tray")
         .icon(icon)
-        .tooltip(TrayState::Offline.tooltip())
+        .tooltip(text.tooltip(TrayState::Offline))
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(handle_menu_event)
@@ -165,25 +170,50 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+fn build_menu(app: &AppHandle, text: &TrayText) -> tauri::Result<Menu<tauri::Wry>> {
+    let show = MenuItem::with_id(app, "tray::show", text.show, true, None::<&str>)?;
+    let backup_all =
+        MenuItem::with_id(app, "tray::backup-all", text.backup_all, true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "tray::settings", text.settings, true, None::<&str>)?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let sign_out = MenuItem::with_id(app, "tray::sign-out", text.sign_out, true, None::<&str>)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let quit = MenuItem::with_id(app, "tray::quit", text.quit, true, None::<&str>)?;
+    Menu::with_items(
+        app,
+        &[
+            &show,
+            &backup_all,
+            &settings,
+            &sep1,
+            &sign_out,
+            &sep2,
+            &quit,
+        ],
+    )
+}
+
 /// Map a menu click to a Tauri event the rest of the app can listen for.
 /// Routing through events keeps Rust-side logic out of this file (we don't
 /// want a tray module reaching into auth or agent state directly).
 fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "tray::show" => show_main_window(app),
+        // From May to November 2026 these two were emitted straight into the
+        // webview and nothing listened: the items only opened the window.
+        //
+        // Backing up opens nothing now: the service answers with a notification
+        // (see `tray_backup_all`).
         "tray::backup-all" => {
-            // The frontend listens for this and calls `backup_now` per save.
-            // Doing it that way keeps the per-save iteration logic, and the
-            // success and failure toasts, in one place (the dashboard).
-            let _ = app.emit("tray://backup-all", ());
-            show_main_window(app);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::commands::agent::tray_backup_all(&app).await;
+            });
         }
+        // Through `send_intent`, so it also survives a window that has to be
+        // rebuilt first. App.svelte does the navigating.
         "tray::settings" => {
-            // Tell the frontend to navigate. We could push a deep-link URL,
-            // but emitting an event keeps the Svelte router as the single
-            // source of routing truth.
-            let _ = app.emit("tray://open-settings", ());
-            show_main_window(app);
+            crate::commands::window::send_intent(app, "open-settings");
         }
         "tray::sign-out" => {
             // The frontend confirms and calls `signOut()` from auth.ts.

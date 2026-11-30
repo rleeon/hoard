@@ -21,9 +21,9 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use hoard_agent::session::LendError;
 use hoard_core::ipc::{
-    ClientFrame, DaemonStatus, Hello, IpcError, JournalEntry, NotificationSwitches, Payload,
-    Rejected, Reply, Request, ScanNote, ServerFrame, Welcome, CAP_DETECTION, CAP_NOTICES,
-    PROTOCOL_VERSION,
+    BackupAllTarget, ClientFrame, DaemonStatus, Hello, IpcError, JournalEntry,
+    NotificationSwitches, Payload, Rejected, Reply, Request, ScanNote, ServerFrame, Welcome,
+    CAP_DETECTION, CAP_NOTICES, PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{broadcast, mpsc};
@@ -31,7 +31,7 @@ use tokio::sync::{broadcast, mpsc};
 use crate::codec::{read_frame, write_frame};
 use crate::engine::{self, Engine};
 use crate::journal::EventLog;
-use crate::notify::{Claim, Delivery, Notifier, Way};
+use crate::notify::{Claim, Delivery, Kind, Notifier, Way};
 use crate::transport::Listener;
 
 /// Outbound frames queued per connection. A client that does not read gets cut off
@@ -371,6 +371,7 @@ impl Daemon {
                 self.with_engine(|h| async move { h.backup_now(save_id).await })
                     .await
             }
+            Request::BackupAll => self.backup_all().await,
             Request::SweepAll { window_secs } => {
                 self.with_engine(|h| async move { h.sweep_all(window_secs).await })
                     .await
@@ -539,6 +540,45 @@ impl Daemon {
     /// A command that does not reach the engine almost always means the engine is
     /// gone (a closed channel), so it is reported as `EngineDown` with whatever reason
     /// the keeper recorded, not as an opaque `Internal`.
+    /// "Back up everything now": `BackupNow` on every save of the account the engine
+    /// watches, then one notice saying how many. The tray item opens no window, so
+    /// that notice is the whole answer to the click; each copy that goes up or fails
+    /// notifies on its own afterwards.
+    async fn backup_all(&self) -> Reply {
+        let Some(handle) = self.engine.handle() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        let slots = engine::slot_status(&self.engine).await;
+        let state = match hoard_agent::state::CliState::load_default() {
+            Ok((state, _)) => state,
+            Err(err) => return internal(err),
+        };
+        let mut saves = Vec::new();
+        for slot in state.backup_targets(&slots) {
+            let error = handle
+                .backup_now(slot.save_id.clone())
+                .await
+                .err()
+                .map(|e| format!("{e:#}"));
+            saves.push(BackupAllTarget {
+                save_id: slot.save_id.clone(),
+                display_name: slot.display_name.clone(),
+                error,
+            });
+        }
+        let count = saves.iter().filter(|s| s.error.is_none()).count();
+        if count > 0 {
+            // Not awaited: a slow notification server must not hold up the reply.
+            let notifier = self.notifier.clone();
+            tokio::spawn(async move {
+                notifier.announce(Kind::BackupAllStarted { count }).await;
+            });
+        }
+        Reply::Ok(Payload::BackupAll { saves })
+    }
+
     fn engine_error(&self, err: anyhow::Error) -> Reply {
         tracing::warn!(error = %format!("{err:#}"), "hoardd: a request failed");
         if self.engine.handle().is_none() {

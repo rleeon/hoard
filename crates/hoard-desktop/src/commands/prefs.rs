@@ -56,13 +56,21 @@ pub async fn set_notification_switch(
 /// behaviour. Failures here are non-fatal: prefs.json is already saved, and
 /// the service reads the same file the next time it starts its engine.
 #[tauri::command]
-pub async fn save_prefs(state: State<'_, AppState>, mut prefs: Prefs) -> Result<Prefs, String> {
+pub async fn save_prefs(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut prefs: Prefs,
+) -> Result<Prefs, String> {
     let path = Prefs::default_path().map_err(|e| e.to_string())?;
     let prev = Prefs::load(&path).ok();
     if let Some(current) = &prev {
         prefs.keep_notification_switches(current);
     }
     prefs.save(&path).map_err(|e| e.to_string())?;
+
+    if prev.as_ref().map(|p| &p.language) != Some(&prefs.language) {
+        app.state::<TrayController>().retitle(&app);
+    }
 
     let auto_restore_changed = match &prev {
         Some(p) => p.auto_restore != prefs.auto_restore,

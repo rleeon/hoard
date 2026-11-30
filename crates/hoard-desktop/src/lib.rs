@@ -15,6 +15,7 @@ mod scheme;
 mod state;
 mod titlebar;
 mod tray;
+mod tray_text;
 
 use hoard_agent::config::CliConfig;
 use hoard_agent::prefs::Prefs;
@@ -305,6 +306,7 @@ pub fn run() {
             commands::agent::agent_snapshot,
             commands::agent::detach_agent_events,
             commands::agent::backup_now,
+            commands::agent::backup_all,
             commands::agent::sweep_backups,
             commands::agent::agent_status,
             commands::prefs::get_prefs,

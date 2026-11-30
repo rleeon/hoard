@@ -871,6 +871,20 @@ export function backupNow(save_id: string): Promise<void> {
   return invoke<void>("backup_now", { saveId: save_id });
 }
 
+/** One save "back up everything" asked for. `error` is the service turning the
+ *  request down; a backup that fails later arrives as `backup_failed`. */
+export type BackupAllItem = {
+  save_id: string;
+  display_name: string;
+  error: string | null;
+};
+
+/** "Back up now" on every save the service watches (the tray's "Back up
+ *  everything now"). Rejects when the service or its engine is down. */
+export function backupAll(): Promise<BackupAllItem[]> {
+  return invoke<BackupAllItem[]>("backup_all");
+}
+
 /** Kick a staggered backup sweep across every tracked save (automatic mode's
  *  hourly hash pass). The agent spreads each save's re-hash across an
  *  effective window so disk use doesn't burst, see `sweep_backups` /

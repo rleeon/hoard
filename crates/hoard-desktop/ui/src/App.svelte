@@ -142,6 +142,8 @@
     initAutomaticListener,
   } from "./lib/stores/automatic";
   import { toastInfo, toastSuccess } from "./lib/stores/toasts";
+  import { backUpEverything, followTrayBackup } from "./lib/stores/trayBackup";
+  import type { BackupAllItem } from "./lib/api";
   import { track } from "./lib/stores/telemetry";
   import { prefs, hydratePrefs } from "./lib/stores/prefs";
   import { initGameOverlay } from "./lib/stores/gameOverlay";
@@ -406,7 +408,7 @@
   // exponential backoff on failure (24h cap). Captured here so logout / unmount
   // can cancel it.
   let disposeUpdatePoller: (() => void) | null = null;
-  let disposeTraySignOut: UnlistenFn | null = null;
+  let disposeTrayIntents: UnlistenFn[] = [];
   let disposeDebugKey: (() => void) | null = null;
   let deviceLimit = $state<{
     used: number;
@@ -595,17 +597,37 @@
     );
     disposeUpdatePoller = startUpdatePoller();
 
-    // "Sign out" in the tray menu. `tray.rs` emits this and its comment claimed
-    // the frontend handled it; nothing did, so the item only opened the window
-    // and the session stayed. Confirmation lives here rather than in the menu
-    // because a tray click is easy to make by accident.
-    disposeTraySignOut = await listen("tray://sign-out", () => {
-      traySignOutOpen = true;
-    });
-    // Sent while this window was being rebuilt, before the listener existed.
-    if ((await api.takeWindowIntent().catch(() => null)) === "sign-out") {
-      traySignOutOpen = true;
-    }
+    // The tray menu's actions, sent by `tray.rs` as `tray://<intent>`. For
+    // months its comments claimed the frontend handled them and nothing listened:
+    // "Sign out" left the session in place, and "Back up everything now" and
+    // "Settings…" only opened the window. Sign out asks first, because a tray
+    // click is easy to make by accident.
+    const onTrayIntent = (intent: string) => {
+      switch (intent) {
+        case "sign-out":
+          traySignOutOpen = true;
+          break;
+        // Only when the tray could not do it without the window (see
+        // `tray_backup_all`): an older service, none, or no saves.
+        case "backup-all":
+          void backUpEverything();
+          break;
+        case "open-settings":
+          push("/settings");
+          break;
+      }
+    };
+    disposeTrayIntents = await Promise.all([
+      ...["sign-out", "backup-all", "open-settings"].map((intent) =>
+        listen(`tray://${intent}`, () => onTrayIntent(intent)),
+      ),
+      // The tray backed everything up without opening this window; if it is open
+      // anyway, it shows the failures.
+      listen<BackupAllItem[]>("tray://backup-all-sent", (ev) => followTrayBackup(ev.payload)),
+    ]);
+    // Sent while this window was being rebuilt, before the listeners existed.
+    const waiting = await api.takeWindowIntent().catch(() => null);
+    if (waiting) onTrayIntent(waiting);
 
     // Ctrl+Shift+D opens the dev console (dev builds only, see stores/debug.ts).
     if (DEBUG_TOOLS) {
@@ -624,8 +646,8 @@
   onDestroy(() => {
     disposeUpdatePoller?.();
     disposeUpdatePoller = null;
-    disposeTraySignOut?.();
-    disposeTraySignOut = null;
+    for (const dispose of disposeTrayIntents) dispose();
+    disposeTrayIntents = [];
     disposeDebugKey?.();
     disposeDebugKey = null;
     void unsubscribeLive();

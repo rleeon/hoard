@@ -252,6 +252,10 @@ pub enum Request {
     BackupNow {
         save_id: String,
     },
+    /// `BackupNow` on every save of the account this service watches (the tray's
+    /// "Back up everything now"), plus one notice saying how many. Answered with
+    /// [`Payload::BackupAll`]; an older service says [`IpcError::Unsupported`].
+    BackupAll,
     SweepAll {
         window_secs: u64,
     },
@@ -631,6 +635,20 @@ pub enum Payload {
     /// Where the switches stand (answer to [`Request::NotificationSwitches`] and
     /// to [`Request::SetNotificationSwitch`]).
     NotificationSwitches(NotificationSwitches),
+    /// The saves a [`Request::BackupAll`] asked the engine for.
+    BackupAll {
+        saves: Vec<BackupAllTarget>,
+    },
+}
+
+/// One save a [`Request::BackupAll`] reached. `error` is the engine turning the
+/// request down; a backup that fails later arrives as `BackupFailed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackupAllTarget {
+    pub save_id: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 /// What a detection pass reports while it runs (see [`ServerFrame::Scan`]).
@@ -1188,6 +1206,38 @@ mod tests {
         let old: BeforeHold = serde_json::from_value(json.clone()).unwrap();
         assert!(matches!(old, BeforeHold::Unknown), "{json}");
         let _: Request = serde_json::from_value(json).unwrap();
+    }
+
+    /// A desktop that asks a service from before it falls back to one `BackupNow`
+    /// per save, so the older service has to read it as unknown, not as a broken
+    /// frame.
+    #[test]
+    fn back_up_everything_is_unknown_to_an_older_daemon_and_answers_per_save() {
+        let json = serde_json::to_value(Request::BackupAll).unwrap();
+        assert_eq!(json, serde_json::json!({ "op": "backup_all" }));
+        #[derive(Deserialize)]
+        #[serde(tag = "op", rename_all = "snake_case")]
+        enum Before {
+            #[allow(dead_code)]
+            BackupNow { save_id: String },
+            #[serde(other)]
+            Unknown,
+        }
+        let old: Before = serde_json::from_value(json).unwrap();
+        assert!(matches!(old, Before::Unknown));
+
+        let answer = Payload::BackupAll {
+            saves: vec![BackupAllTarget {
+                save_id: "abc".into(),
+                display_name: "Factorio".into(),
+                error: None,
+            }],
+        };
+        let back: Payload = serde_json::from_value(serde_json::to_value(&answer).unwrap()).unwrap();
+        let Payload::BackupAll { saves } = back else {
+            panic!("not a backup-all answer");
+        };
+        assert_eq!(saves[0].display_name, "Factorio");
     }
 
     /// The hold's answer, and a release without a head, as they travel.

@@ -25,8 +25,11 @@ use std::sync::OnceLock;
 
 use hoard_agent::agent::WatchedSave;
 use hoard_agent::prefs::Prefs;
-use hoard_core::ipc::{AgentSlotStatus, EngineDownReason, Request, ServerSession, ServerUser};
-use tauri::{AppHandle, Manager, State};
+use hoard_core::ipc::{
+    AgentSlotStatus, BackupAllTarget, EngineDownReason, IpcError, Payload, Request, ServerSession,
+    ServerUser,
+};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::daemon::{self, AgentStatus};
 use crate::state::AppState;
@@ -204,6 +207,74 @@ pub async fn backup_now(save_id: String, state: State<'_, AppState>) -> Result<(
         .await
         .map(|_| ())
         .map_err(|e| format!("{e:#}"))
+}
+
+/// "Back up now" pressed on every save the service watches: the tray's "Back up
+/// everything now", the same as `hoard sync backup --all` and Decky's button. Each
+/// one is a manual copy, so it lifts the failure backoff (within the hourly budget,
+/// never over a 429 or a full account) and the service notifies the ones that go
+/// up. Saves with no changes upload nothing and say nothing.
+#[tauri::command]
+pub async fn backup_all(state: State<'_, AppState>) -> Result<Vec<BackupAllTarget>, String> {
+    match state.daemon.request(Request::BackupAll).await {
+        Ok(Payload::BackupAll { saves }) => Ok(saves),
+        Ok(other) => Err(format!(
+            "the service answered {other:?} to back up everything"
+        )),
+        Err(err) if unsupported(&err) => backup_each(&state.daemon).await,
+        Err(err) => Err(format!("{err:#}")),
+    }
+}
+
+/// The tray item. It opens no window: the service answers the click with a
+/// notification, and an open window shows the failures (`tray://backup-all-sent`).
+/// When there is nothing to say it with (an older service, none at all, no saves),
+/// the window opens and runs it the old way, which also shows why.
+pub(crate) async fn tray_backup_all(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    match state.daemon.request(Request::BackupAll).await {
+        Ok(Payload::BackupAll { saves }) if !saves.is_empty() => {
+            let _ = app.emit("tray://backup-all-sent", saves);
+        }
+        _ => crate::commands::window::send_intent(app, "backup-all"),
+    }
+}
+
+/// [`backup_all`] against a service from before `Request::BackupAll`: the same
+/// saves, one request each, and no notice.
+async fn backup_each(daemon: &daemon::DaemonLink) -> Result<Vec<BackupAllTarget>, String> {
+    let status = daemon.status().await.map_err(|e| format!("{e:#}"))?;
+    if !status.engine.running {
+        return Err(status
+            .engine
+            .last_error
+            .unwrap_or_else(|| "the sync engine isn't running".to_string()));
+    }
+    let (cli_state, _) =
+        hoard_agent::state::CliState::load_default().map_err(|e| format!("{e:#}"))?;
+    let mut out = Vec::new();
+    for slot in cli_state.backup_targets(&status.slots) {
+        let error = daemon
+            .request(Request::BackupNow {
+                save_id: slot.save_id.clone(),
+            })
+            .await
+            .err()
+            .map(|e| format!("{e:#}"));
+        out.push(BackupAllTarget {
+            save_id: slot.save_id.clone(),
+            display_name: slot.display_name.clone(),
+            error,
+        });
+    }
+    Ok(out)
+}
+
+fn unsupported(err: &anyhow::Error) -> bool {
+    matches!(
+        err.downcast_ref::<IpcError>(),
+        Some(IpcError::Unsupported { .. })
+    )
 }
 
 /// A staggered backup sweep over every tracked save, fired by the automatic-mode

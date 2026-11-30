@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use hoard_core::ids::{GameSlug, Repair, SaveId};
+use hoard_core::ipc::AgentSlotStatus;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -505,6 +506,17 @@ impl CliState {
         &self.quarantined_save_ids
     }
 
+    /// What "back up everything" reaches: every slot the service watches that is
+    /// one of this account's saves. Hours-only games have a slot too, and nothing
+    /// to back up. A paused save has no slot at all, so it is left out without
+    /// asking. The tray menu and `hoard sync backup --all` both go through here.
+    pub fn backup_targets<'a>(&self, slots: &'a [AgentSlotStatus]) -> Vec<&'a AgentSlotStatus> {
+        slots
+            .iter()
+            .filter(|slot| self.saves.contains_key(&slot.save_id))
+            .collect()
+    }
+
     /// Write device prefs and the context's saves to their two files.
     pub fn save_split(&self, device_path: &Path, context_path: &Path) -> Result<()> {
         save_json(device_path, &self.device_prefs())?;
@@ -715,6 +727,38 @@ mod tests {
         // A's device prefs survived B's write.
         assert_eq!(a_loaded.manual_paths.len(), 1);
         assert!(a_loaded.is_ignored("dwarf-fortress"));
+    }
+
+    fn slot(save_id: &str, name: &str) -> AgentSlotStatus {
+        AgentSlotStatus {
+            save_id: save_id.to_string(),
+            display_name: name.to_string(),
+            path: PathBuf::from(format!("/saves/{name}")),
+            watcher_armed: true,
+            process_running: false,
+            last_fs_event_at: None,
+            next_scheduled_backup_at: None,
+        }
+    }
+
+    /// The service also watches hours-only games, which no save of this account
+    /// backs: "back up everything" asking for those would be a silent no-op per
+    /// game.
+    #[test]
+    fn backup_targets_are_the_watched_saves_of_this_account() {
+        let mut state = CliState::default();
+        state.saves.insert("save-a".into(), save_state("factorio"));
+        state
+            .saves
+            .insert("save-paused".into(), save_state("stellaris"));
+        let slots = [slot("save-a", "Factorio"), slot("hours-only", "Hades")];
+
+        let ids: Vec<&str> = state
+            .backup_targets(&slots)
+            .iter()
+            .map(|s| s.save_id.as_str())
+            .collect();
+        assert_eq!(ids, ["save-a"]);
     }
 
     /// Distinct context ids per cloud account and per self-hosted URL.

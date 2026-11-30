@@ -145,13 +145,22 @@ pub enum Kind {
     UpdateReady {
         version: String,
     },
+    /// "Back up everything now" asked the engine for `count` backups. With the tray
+    /// item no longer opening the window, this is the only sign the click did
+    /// anything; each copy that goes up then notifies on its own.
+    BackupAllStarted {
+        count: usize,
+    },
 }
 
 impl Kind {
     fn level(&self) -> NoticeLevel {
         match self {
             Kind::BackupSaved { .. } | Kind::RestoreDone { .. } => NoticeLevel::Ok,
-            Kind::GameStarted | Kind::GameStopped | Kind::UpdateReady { .. } => NoticeLevel::Info,
+            Kind::GameStarted
+            | Kind::GameStopped
+            | Kind::UpdateReady { .. }
+            | Kind::BackupAllStarted { .. } => NoticeLevel::Info,
             Kind::BackupTrimmed { .. }
             | Kind::FilesUnreadable { uploaded: true, .. }
             | Kind::WrongFolder
@@ -358,6 +367,20 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
         save_id: save_id.clone(),
         kind,
     })
+}
+
+/// [`notice_for`]'s twin for the notices no engine event carries.
+///
+/// "Back up everything now" skips every switch, the way a copy the user asked for
+/// skips `notify_on_success`: it answers a click, and the click opens no window.
+/// What those backups do next (a version up, a failure) still answers to its own
+/// switch, through [`notice_for`] (decided with him, Nov 2026).
+fn announced(kind: &Kind, prefs: &Prefs) -> bool {
+    match kind {
+        Kind::UpdateReady { .. } => prefs.notify_on_update,
+        Kind::BackupAllStarted { .. } => true,
+        _ => false,
+    }
 }
 
 /// What to call a save in a notice: the game, and the label only when somebody
@@ -573,12 +596,13 @@ impl Notifier {
         self.send(note, notice.kind.level()).await;
     }
 
-    /// Notifies about something that does not come from an engine event. Today only
-    /// the updater ([`Kind::UpdateReady`]): there is no `save_id` to get a name from,
-    /// so it does not go through [`Self::consider`].
+    /// Notifies about something that does not come from an engine event: the
+    /// updater ([`Kind::UpdateReady`]) and "Back up everything now"
+    /// ([`Kind::BackupAllStarted`]). There is no `save_id` to get a name from, so
+    /// it does not go through [`Self::consider`].
     pub async fn announce(&self, kind: Kind) {
         let prefs = load_prefs();
-        if !prefs.notify_on_update {
+        if !announced(&kind, &prefs) {
             return;
         }
         let note = text::render(&kind, "", Lang::for_user(prefs.language.as_deref()));
@@ -1029,6 +1053,28 @@ mod tests {
         // Unless nothing happened: the content was already the server's head, so
         // there is no backup to notify about.
         assert!(notice_for(&success_with(true, true), &prefs).is_none());
+    }
+
+    /// The tray item opens no window, so with every switch off this notice is the
+    /// only answer to the click. The updater's notice keeps its own switch.
+    #[test]
+    fn back_up_everything_answers_with_every_switch_off() {
+        let off = Prefs {
+            notify_on_success: false,
+            notify_on_failure: false,
+            notify_on_update: false,
+            ..Prefs::default()
+        };
+        assert!(announced(&Kind::BackupAllStarted { count: 3 }, &off));
+        let update = Kind::UpdateReady {
+            version: "1.4.0".into(),
+        };
+        assert!(!announced(&update, &off));
+        let on = Prefs {
+            notify_on_update: true,
+            ..off
+        };
+        assert!(announced(&update, &on));
     }
 
     /// `notifiable` is the shortcut that avoids reading `prefs.json` on every tick,

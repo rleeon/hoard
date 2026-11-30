@@ -130,6 +130,12 @@ struct Strings {
     update_ready_title: &'static str,
     /// `{version}`
     update_ready_body: &'static str,
+    /// "Back up everything now" from the tray, which no longer opens the window.
+    backup_all_title: &'static str,
+    /// One game, so no plural to get wrong.
+    backup_all_body_one: &'static str,
+    /// `{count}`
+    backup_all_body: &'static str,
     quota_full_title: &'static str,
     /// `{name}`
     quota_full_body: &'static str,
@@ -182,6 +188,9 @@ const EN: Strings = Strings {
     stuck_body: "{name} — failures in a row: {count}. Hoard keeps retrying, less and less often.",
     update_ready_title: "An update is waiting",
     update_ready_body: "Hoard {version} is downloaded. Open Hoard to install it — your system will ask for permission.",
+    backup_all_title: "Backing up everything",
+    backup_all_body_one: "Checking 1 game. If it changed, it gets a new version.",
+    backup_all_body: "Checking {count} games. The ones that changed get a new version.",
     quota_full_title: "Your storage is full",
     quota_full_body: "{name} wasn't uploaded. Free some space to keep backing up.",
     trimmed_title: "Partial backup",
@@ -226,6 +235,9 @@ const ES: Strings = Strings {
         "{name} — fallos seguidos: {count}. Hoard sigue reintentando, cada vez con menos frecuencia.",
     update_ready_title: "Hay una actualización esperando",
     update_ready_body: "Hoard {version} está descargada. Abre Hoard para instalarla; tu sistema te pedirá permiso.",
+    backup_all_title: "Copiando todo",
+    backup_all_body_one: "Revisando 1 juego. Si ha cambiado, tendrá una versión nueva.",
+    backup_all_body: "Revisando {count} juegos. Los que hayan cambiado tendrán una versión nueva.",
     quota_full_title: "Tu almacenamiento está lleno",
     quota_full_body: "{name} no se ha subido. Libera espacio para seguir haciendo copias.",
     trimmed_title: "Copia parcial",
@@ -269,6 +281,9 @@ const DE: Strings = Strings {
     stuck_body: "{name} — Fehler in Folge: {count}. Hoard versucht es weiter, immer seltener.",
     update_ready_title: "Ein Update wartet",
     update_ready_body: "Hoard {version} ist heruntergeladen. Öffne Hoard, um es zu installieren — dein System fragt nach der Berechtigung.",
+    backup_all_title: "Alles wird gesichert",
+    backup_all_body_one: "1 Spiel wird geprüft. Hat es sich geändert, bekommt es eine neue Version.",
+    backup_all_body: "{count} Spiele werden geprüft. Geänderte bekommen eine neue Version.",
     quota_full_title: "Dein Speicher ist voll",
     quota_full_body: "{name} wurde nicht hochgeladen. Gib Speicher frei, um weiter zu sichern.",
     trimmed_title: "Teilweise Sicherung",
@@ -312,6 +327,9 @@ const FR: Strings = Strings {
     stuck_body: "{name} — échecs consécutifs : {count}. Hoard réessaie, de moins en moins souvent.",
     update_ready_title: "Une mise à jour attend",
     update_ready_body: "Hoard {version} est téléchargée. Ouvre Hoard pour l'installer — ton système demandera l'autorisation.",
+    backup_all_title: "Sauvegarde de tout",
+    backup_all_body_one: "1 jeu à vérifier. S'il a changé, il aura une nouvelle version.",
+    backup_all_body: "{count} jeux à vérifier. Ceux qui ont changé auront une nouvelle version.",
     quota_full_title: "Votre stockage est plein",
     quota_full_body: "{name} n'a pas été envoyé. Libérez de l'espace pour continuer les sauvegardes.",
     trimmed_title: "Sauvegarde partielle",
@@ -355,6 +373,9 @@ const IT: Strings = Strings {
     stuck_body: "{name} — errori di fila: {count}. Hoard continua a riprovare, sempre più di rado.",
     update_ready_title: "C'è un aggiornamento in attesa",
     update_ready_body: "Hoard {version} è scaricato. Apri Hoard per installarlo: il sistema ti chiederà il permesso.",
+    backup_all_title: "Backup di tutto",
+    backup_all_body_one: "Controllo di 1 gioco. Se è cambiato, avrà una nuova versione.",
+    backup_all_body: "Controllo di {count} giochi. Quelli cambiati avranno una nuova versione.",
     quota_full_title: "Il tuo spazio è pieno",
     quota_full_body: "{name} non è stato caricato. Libera spazio per continuare con i backup.",
     trimmed_title: "Backup parziale",
@@ -398,6 +419,9 @@ const JA: Strings = Strings {
     stuck_body: "{name} — 連続失敗: {count} 回。Hoard は間隔を空けながら再試行を続けます。",
     update_ready_title: "アップデートが待機中です",
     update_ready_body: "Hoard {version} をダウンロード済みです。Hoard を開いてインストールしてください。システムが許可を求めます。",
+    backup_all_title: "すべてをバックアップ中",
+    backup_all_body_one: "1 本のゲームを確認しています。変更があれば新しいバージョンが作られます。",
+    backup_all_body: "{count} 本のゲームを確認しています。変更のあったゲームには新しいバージョンが作られます。",
     quota_full_title: "ストレージがいっぱいです",
     quota_full_body: "{name} はアップロードされませんでした。バックアップを続けるには空き容量を確保してください。",
     trimmed_title: "一部のみバックアップしました",
@@ -442,6 +466,9 @@ const PT: Strings = Strings {
         "{name} — falhas seguidas: {count}. O Hoard continua a tentar, cada vez menos vezes.",
     update_ready_title: "Há uma atualização à espera",
     update_ready_body: "O Hoard {version} está descarregado. Abre o Hoard para o instalar — o teu sistema vai pedir permissão.",
+    backup_all_title: "A copiar tudo",
+    backup_all_body_one: "A verificar 1 jogo. Se mudou, fica com uma versão nova.",
+    backup_all_body: "A verificar {count} jogos. Os que mudaram ficam com uma versão nova.",
     quota_full_title: "O teu armazenamento está cheio",
     quota_full_body: "{name} não foi enviado. Liberta espaço para continuares a fazer cópias.",
     trimmed_title: "Cópia parcial",
@@ -485,6 +512,9 @@ const ZH: Strings = Strings {
     stuck_body: "{name} — 连续失败：{count} 次。Hoard 会继续重试，频率逐渐降低。",
     update_ready_title: "有一个更新在等待",
     update_ready_body: "Hoard {version} 已下载。打开 Hoard 安装它——系统会请求权限。",
+    backup_all_title: "正在备份全部",
+    backup_all_body_one: "正在检查 1 个游戏。如有改动，会生成新版本。",
+    backup_all_body: "正在检查 {count} 个游戏。有改动的游戏会生成新版本。",
     quota_full_title: "你的存储空间已满",
     quota_full_body: "{name} 未上传。请释放空间以继续备份。",
     trimmed_title: "部分备份",
@@ -659,6 +689,14 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
         Kind::UpdateReady { version } => Note {
             title: s.update_ready_title.to_string(),
             body: fill(s.update_ready_body, &[("version", version)]),
+        },
+        Kind::BackupAllStarted { count: 1 } => Note {
+            title: s.backup_all_title.to_string(),
+            body: s.backup_all_body_one.to_string(),
+        },
+        Kind::BackupAllStarted { count } => Note {
+            title: s.backup_all_title.to_string(),
+            body: fill(s.backup_all_body, &[("count", &count.to_string())]),
         },
     }
 }
@@ -945,6 +983,22 @@ mod tests {
                 lang,
             );
             assert!(!note.body.contains("0 B"), "{lang:?}: {}", note.body);
+        }
+    }
+
+    /// It names no game, so the check above (which wants "Factorio" in every body)
+    /// cannot hold it.
+    #[test]
+    fn back_up_everything_says_how_many_in_every_language() {
+        for lang in ALL {
+            let one = render(&Kind::BackupAllStarted { count: 1 }, "", lang);
+            let many = render(&Kind::BackupAllStarted { count: 12 }, "", lang);
+            for note in [&one, &many] {
+                assert!(!note.title.trim().is_empty(), "{lang:?}");
+                assert!(!note.body.contains('{'), "unfilled hole: {}", note.body);
+            }
+            assert!(one.body.contains('1'), "{lang:?}: {}", one.body);
+            assert!(many.body.contains("12"), "{lang:?}: {}", many.body);
         }
     }
 
