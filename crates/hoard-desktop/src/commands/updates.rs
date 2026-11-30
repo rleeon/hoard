@@ -382,6 +382,7 @@ fn relaunch_then_exit(app: &AppHandle, exe_before: Option<std::path::PathBuf>) {
             tracing::warn!(error = %e, exe = %target.display(), "couldn't relaunch; the user will have to reopen it");
         }
     }
+    crate::commands::window::end_web_processes(app);
     app.exit(0);
 }
 

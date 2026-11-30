@@ -671,6 +671,17 @@ pub fn run() {
                 // running. That's gated by `Prefs::seen_tray_hint` so power
                 // users don't see it after they've understood the deal.
                 let _ = tauri::Emitter::emit(app_handle, "tray://hidden-to-tray", ());
+                return;
+            }
+            // Closing the window quits: its web process goes first, as with the
+            // tray's Quit (`commands::window::end_web_process`).
+            #[cfg(target_os = "linux")]
+            {
+                if let Some(window) = app_handle.get_webview_window("main") {
+                    api.prevent_close();
+                    commands::window::end_web_process(&window);
+                    let _ = window.destroy();
+                }
             }
         }
     });

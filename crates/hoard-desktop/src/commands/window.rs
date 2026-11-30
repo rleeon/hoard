@@ -334,6 +334,7 @@ fn release_later(app: AppHandle, label: &'static str, epoch: u64) {
             "window: dropping a webview that has been hidden for a while"
         );
         life.releasing.store(true, Ordering::SeqCst);
+        end_web_process(&window);
         if window.destroy().is_err() {
             life.releasing.store(false, Ordering::SeqCst);
         }
@@ -368,6 +369,35 @@ fn set_backgrounded(window: &WebviewWindow, background: bool) {
 #[cfg(not(windows))]
 fn set_backgrounded(_window: &WebviewWindow, _background: bool) {}
 
+/// Kills the web process under `window` before the window, or the app, goes.
+///
+/// Let go on its own, WebKitGTK 2.52's web process runs its exit-time
+/// destructors, and `GBMDevice::~GBMDevice` frees into Mesa's GBM teardown
+/// (`_gbm_device_destroy`, `dri_destroy`) on a heap that is already damaged:
+/// glibc aborts (`corrupted double-linked list`, `free(): corrupted unsorted
+/// chunks`) and Ubuntu shows its crash dialog. Caught on an Intel + NVIDIA
+/// laptop with Mesa 26.0.8 (25-11-2026): 2 of 2 quits from the tray, 1 of 5
+/// hidden windows released, 1 of 9 scripted quits; Fedora has the same stack
+/// against 2.52.3. Killed through WebKit's own API, which sends SIGKILL, those
+/// destructors never run, and the page saves nothing on its way out.
+#[cfg(target_os = "linux")]
+pub(crate) fn end_web_process(window: &WebviewWindow) {
+    use webkit2gtk::WebViewExt;
+    if let Err(e) = window.with_webview(|webview| webview.inner().terminate_web_process()) {
+        tracing::debug!(error = %e, "webkit: couldn't reach the webview to end it");
+    }
+}
+
+/// [`end_web_process`] for every window, just before the app exits.
+pub(crate) fn end_web_processes(app: &AppHandle) {
+    #[cfg(target_os = "linux")]
+    for window in app.webview_windows().values() {
+        end_web_process(window);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+}
+
 /// Reloads the main page when WebKitGTK's web process dies under it. WebKitGTK
 /// does not bring a page back by itself: the window stays on its last frame, or
 /// blank, until the user quits. The same budget as WebView2's recovery keeps an
@@ -386,8 +416,13 @@ pub(crate) fn watch_engine(window: &WebviewWindow) {
         webview
             .inner()
             .connect_web_process_terminated(move |_, reason| {
+                // Ours: `end_web_process`, on the way out.
+                if reason == WebProcessTerminationReason::TerminatedByApi {
+                    tracing::debug!(window = %label, "webkit: web process ended");
+                    return;
+                }
                 tracing::warn!(window = %label, ?reason, "webkit: the web process died");
-                if label != MAIN_LABEL || reason == WebProcessTerminationReason::TerminatedByApi {
+                if label != MAIN_LABEL {
                     return;
                 }
                 let app = app.clone();

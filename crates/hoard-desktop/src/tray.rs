@@ -225,6 +225,7 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
             // we install elsewhere doesn't help us here: that's only for
             // window closes, not explicit quits.
             tracing::info!("user requested quit from tray");
+            crate::commands::window::end_web_processes(app);
             app.exit(0);
         }
         other => tracing::debug!(item = other, "unhandled tray menu id"),
