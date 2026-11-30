@@ -318,7 +318,11 @@ function inside(layer: Element): HTMLElement | null {
   const pool = candidates(scope(), layer);
   const last = remembered.get(layer);
   if (last?.matches(LAYER) && pool.includes(last)) return last;
-  const start = layer.querySelector("[data-nav-start]");
+  // The first mark that holds a stop of this level: a layer inside can carry
+  // its own (the Panel's pager, ahead of the first game).
+  const start = [...layer.querySelectorAll("[data-nav-start]")].find((s) =>
+    pool.some((el) => s.contains(el)),
+  );
   const first = start && pool.find((el) => start.contains(el));
   return first || firstOnScreen(pool);
 }

@@ -1357,9 +1357,20 @@
         style="grid-template-columns: repeat(auto-fill, minmax({cardWidth('detected')}px, 1fr))"
       >
         {#if pages > 1}
-          <GridPager page={pageIndex} {pages} onPage={goPage} />
+          <GridPager
+            page={pageIndex}
+            {pages}
+            onPage={goPage}
+            size={PAGE_SIZE}
+            total={entries.length}
+            shape="square"
+            peek={(n) =>
+              entries
+                .slice(n * PAGE_SIZE, n * PAGE_SIZE + 3)
+                .map((e) => ({ appId: e.appId, slug: e.slug, name: e.name }))}
+          />
         {/if}
-        {#each pageEntries as entry (entry.slug)}
+        {#each pageEntries as entry, i (entry.slug)}
           {@const isTracked = entry.saves.length > 0}
           {@const pending = entry.game ? untrackedPaths(entry.game) : []}
           {@const expanded = expandedPaths.has(entry.slug)}
@@ -1368,6 +1379,7 @@
             data-card
             data-nav-frame
             data-nav-layer
+            data-nav-start={i === 0 ? "" : undefined}
             tabindex="-1"
             class="panel group relative flex flex-col overflow-hidden transition-[background-color,border-color] duration-150 hover:bg-[var(--surface-2)] {isTracked
               ? 'border-emerald-500/25 hover:border-emerald-500/40'

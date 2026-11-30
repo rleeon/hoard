@@ -1018,11 +1018,22 @@
       )}px, 100%), 1fr))"
     >
       {#if pages > 1}
-        <GridPager page={pageIndex} {pages} onPage={goPage} />
+        <GridPager
+          page={pageIndex}
+          {pages}
+          onPage={goPage}
+          size={PAGE_SIZE}
+          total={sortedSaves.length}
+          peek={(n) =>
+            sortedSaves
+              .slice(n * PAGE_SIZE, n * PAGE_SIZE + 3)
+              .map((s) => ({ slug: s.game_slug, name: s.game_slug }))}
+        />
       {/if}
-      {#each pageSaves as save (save.save_id)}
+      {#each pageSaves as save, i (save.save_id)}
         <SaveGameCard
           {save}
+          navStart={i === 0}
           {now}
           versions={versionCounts[save.save_id]}
           footprintBytes={footprintsLoaded

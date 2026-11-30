@@ -757,7 +757,7 @@ h2 {
    the Panel), so the band ate its first letters (Oct 2026). The tint inside is
    an inset shadow, laid over the layer's own background instead of replacing
    it: the title bar went black. */
-[data-nav-layer]:not([data-card])[data-nav-focus] {
+[data-nav-layer]:not([data-card], [data-pager])[data-nav-focus] {
   outline: 2px solid var(--nav-ring);
   outline-offset: 6px;
   box-shadow:
@@ -779,7 +779,7 @@ h2 {
    never leaves a card raised. The growth is not animated: on WebKitGTK an
    animated transform gets a layer of its own for the length of the animation,
    and the card flashed black going down the games (Oct 2026). */
-[data-card]:is([data-nav-focus], :has([data-nav-focus])) {
+:is([data-card], [data-pager]):is([data-nav-focus], :has([data-nav-focus])) {
   z-index: 10;
   transform: scale(1.04);
 }
@@ -791,7 +791,31 @@ h2 {
 /* Ring, a soft halo just outside it, and the light it casts under the card.
    The cast light used to reach 56 px below at 55 %, over the top of the card
    underneath, and washed out its badges. */
-[data-card][data-nav-focus] {
+/* A side of the pager under the arrows. The usual ring sits outside the
+   button, and the pager's rounded edge, which clips what it holds, cut it off:
+   only the inner edges showed and the corners went missing. Here it is drawn
+   inside, and each side is rounded where the pager is (15 px, its 16 less the
+   border). The rounding lives here and not in a class: with the window in
+   front, the `:focus-visible` rule above hands a focused control its parent's
+   corners, square here, and as plain CSS it outranks any utility class. */
+[data-pager] button:is([data-nav-focus], :focus-visible) {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--nav-ring);
+  background-color: color-mix(in oklab, var(--color-accent) 10%, transparent);
+}
+[data-pager] > div > button[data-pager-dir="-1"] {
+  border-radius: 0 0 0 15px;
+}
+[data-pager] > div > button[data-pager-dir="1"] {
+  border-radius: 0 0 15px 0;
+}
+[data-pager] > button[data-pager-dir="-1"] {
+  border-radius: 15px 0 0 15px;
+}
+[data-pager] > button[data-pager-dir="1"] {
+  border-radius: 0 15px 15px 0;
+}
+:is([data-card], [data-pager])[data-nav-focus] {
   outline: none;
   border-color: var(--nav-ring);
   box-shadow:

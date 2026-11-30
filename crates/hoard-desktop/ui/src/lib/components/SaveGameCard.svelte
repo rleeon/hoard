@@ -68,6 +68,7 @@
     onTogglePause,
     onHistory,
     onDelete,
+    navStart = false,
   }: {
     save: TrackedSave;
     /** Ticking clock (epoch ms) from the parent, drives the scheduled
@@ -99,6 +100,9 @@
     onTogglePause: (save: TrackedSave) => void;
     onHistory: (save: TrackedSave) => void;
     onDelete: (save: TrackedSave) => void;
+    /** Where Enter on the grid of games lands: the first game, not the pager
+     *  ahead of it. */
+    navStart?: boolean;
   } = $props();
 
   /** Flipped on every press so the upload icon has something to react to. */
@@ -383,6 +387,7 @@
   data-card
   data-nav-frame
   data-nav-layer
+  data-nav-start={navStart ? "" : undefined}
   tabindex="-1"
   onfocusin={onCardFocusIn}
   onfocusout={onCardFocusOut}
