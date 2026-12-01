@@ -199,6 +199,10 @@ pub async fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String
         manager.disable()
     };
     result.map_err(|e| format!("Couldn't update autostart: {e}"))?;
+    #[cfg(target_os = "linux")]
+    if enabled {
+        route_autostart_through_launcher(&app.package_info().name);
+    }
 
     // Re-query rather than trusting our own input: the plugin sometimes
     // refuses on Linux distros without a `~/.config/autostart` directory and
@@ -466,6 +470,127 @@ pub(crate) fn ensure_autostart_dir() {
     }
 }
 
+/// What the window's login entry starts it with (the plugin's `init` in
+/// `lib.rs`): at login it stays in the tray.
+pub(crate) const AUTOSTART_ARGS: [&str; 1] = ["--silent"];
+
+/// How DroidDeck (SteamOS inside an Android app) starts an AppImage.
+#[cfg(target_os = "linux")]
+const DROIDDECK_LAUNCHER: &str = "/usr/local/bin/droiddeck-appimage-run";
+
+/// Sends the window's login entry through DroidDeck's launcher, when that is
+/// what started us. Called after every `enable()`, which writes the entry anew.
+///
+/// DroidDeck unpacks an AppImage once and runs `<folder>/app/AppRun` through
+/// its launcher, with `APPDIR` set and `APPIMAGE` unset. Finding no `APPIMAGE`,
+/// the plugin writes the binary inside that folder, so the entry would start it
+/// bare at login: without the launcher's environment, without the AppImage's
+/// own hook, and an x86-64 image without the emulator that runs it on the phone.
+#[cfg(target_os = "linux")]
+pub(crate) fn route_autostart_through_launcher(app_name: &str) {
+    let launcher = std::path::Path::new(DROIDDECK_LAUNCHER);
+    let Some(folder) = droiddeck_folder(
+        std::env::var_os("APPDIR").as_deref(),
+        std::env::var_os("APPIMAGE").is_some(),
+        launcher,
+    ) else {
+        return;
+    };
+    let Some(folder) = desktop_exec_arg(&folder.to_string_lossy()) else {
+        return;
+    };
+    // Where the plugin writes it, whatever `XDG_CONFIG_HOME` says.
+    let Some(home) = std::env::var_os("HOME") else {
+        return;
+    };
+    let entry = std::path::PathBuf::from(home)
+        .join(".config/autostart")
+        .join(format!("{app_name}.desktop"));
+    let Ok(text) = std::fs::read_to_string(&entry) else {
+        return;
+    };
+    let exec = format!("{DROIDDECK_LAUNCHER} {folder} {}", AUTOSTART_ARGS.join(" "));
+    let routed = with_exec(&text, &exec);
+    if routed == text {
+        return;
+    }
+    match std::fs::write(&entry, routed) {
+        Ok(()) => tracing::info!(
+            entry = %entry.display(),
+            "autostart entry routed through DroidDeck's launcher"
+        ),
+        Err(e) => tracing::warn!(
+            error = %e,
+            entry = %entry.display(),
+            "couldn't route the autostart entry through DroidDeck's launcher"
+        ),
+    }
+}
+
+/// The folder DroidDeck's launcher was handed, if it is what started us.
+#[cfg(target_os = "linux")]
+fn droiddeck_folder(
+    appdir: Option<&std::ffi::OsStr>,
+    appimage: bool,
+    launcher: &std::path::Path,
+) -> Option<std::path::PathBuf> {
+    let appdir = std::path::Path::new(appdir?);
+    let theirs = !appimage
+        && launcher.is_file()
+        && appdir.file_name()? == "app"
+        && appdir.join("AppRun").is_file();
+    theirs.then(|| appdir.parent().map(std::path::Path::to_path_buf))?
+}
+
+/// One argument of a desktop entry's `Exec`, quoted when it has to be. The
+/// entry's string escapes come off before the quoting is read, hence the
+/// doubled backslashes. `None` for what can't go on one line.
+#[cfg(target_os = "linux")]
+fn desktop_exec_arg(arg: &str) -> Option<String> {
+    const RESERVED: &[char] = &[
+        ' ', '\t', '"', '\'', '\\', '>', '<', '~', '|', '&', ';', '$', '*', '?', '#', '(', ')', '`',
+    ];
+    if arg.contains(['\n', '\r']) {
+        return None;
+    }
+    let arg = arg.replace('%', "%%");
+    if !arg.contains(RESERVED) {
+        return Some(arg);
+    }
+    let mut quoted = String::from("\"");
+    for ch in arg.chars() {
+        match ch {
+            '"' | '`' | '$' => {
+                quoted.push_str("\\\\");
+                quoted.push(ch);
+            }
+            '\\' => quoted.push_str("\\\\\\\\"),
+            _ => quoted.push(ch),
+        }
+    }
+    quoted.push('"');
+    Some(quoted)
+}
+
+#[cfg(target_os = "linux")]
+fn with_exec(entry: &str, exec: &str) -> String {
+    let mut out = entry
+        .lines()
+        .map(|l| {
+            if l.starts_with("Exec=") {
+                format!("Exec={exec}")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if entry.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 /// Read whether autostart is currently enabled. Used on the Settings page
 /// load so we don't trust a stale value in prefs.json.
 #[tauri::command]
@@ -656,4 +781,74 @@ pub fn set_tray_state(app: AppHandle, state: String) -> Result<(), String> {
     };
     app.state::<TrayController>().set_state(parsed);
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::{desktop_exec_arg, droiddeck_folder, with_exec};
+
+    /// What the autostart plugin writes, byte for byte (no final newline).
+    const ENTRY: &str = "[Desktop Entry]\nType=Application\nVersion=1.0\nName=Hoard\n\
+                         Comment=Hoard startup script\n\
+                         Exec=/root/.cache/droiddeck/appimages/0f3a/app/AppRun.wrapped --silent\n\
+                         StartupNotify=false\nTerminal=false";
+
+    #[test]
+    fn only_droiddecks_launcher_and_layout_count_as_droiddeck() {
+        let root = tempfile::tempdir().unwrap();
+        let launcher = root.path().join("droiddeck-appimage-run");
+        let folder = root.path().join("appimages").join("0f3a");
+        let appdir = folder.join("app");
+        std::fs::create_dir_all(&appdir).unwrap();
+        std::fs::write(appdir.join("AppRun"), "").unwrap();
+        let appdir = Some(appdir.as_os_str());
+
+        // No launcher on this machine: an unpacked AppImage somewhere else.
+        assert_eq!(droiddeck_folder(appdir, false, &launcher), None);
+        std::fs::write(&launcher, "").unwrap();
+        assert_eq!(droiddeck_folder(appdir, false, &launcher), Some(folder));
+        // A real AppImage run says so with `APPIMAGE`, and its mount isn't `app`.
+        assert_eq!(droiddeck_folder(appdir, true, &launcher), None);
+        let mount = root.path().join(".mount_Hoard1a2b");
+        std::fs::create_dir_all(&mount).unwrap();
+        std::fs::write(mount.join("AppRun"), "").unwrap();
+        assert_eq!(
+            droiddeck_folder(Some(mount.as_os_str()), false, &launcher),
+            None
+        );
+    }
+
+    #[test]
+    fn exec_arguments_are_quoted_only_when_they_need_it() {
+        assert_eq!(
+            desktop_exec_arg("/root/.cache/droiddeck/appimages/0f3a").as_deref(),
+            Some("/root/.cache/droiddeck/appimages/0f3a")
+        );
+        assert_eq!(
+            desktop_exec_arg("/home/ada/Mis programas").as_deref(),
+            Some("\"/home/ada/Mis programas\"")
+        );
+        assert_eq!(
+            desktop_exec_arg("/a b/$x\"y\\z").as_deref(),
+            Some(r#""/a b/\\$x\\"y\\\\z""#)
+        );
+        assert_eq!(desktop_exec_arg("/a/100%").as_deref(), Some("/a/100%%"));
+        assert_eq!(desktop_exec_arg("/a\nb"), None);
+    }
+
+    #[test]
+    fn only_the_exec_line_changes() {
+        let exec =
+            "/usr/local/bin/droiddeck-appimage-run /root/.cache/droiddeck/appimages/0f3a --silent";
+        let routed = with_exec(ENTRY, exec);
+        assert_eq!(
+            routed,
+            ENTRY.replace(
+                "Exec=/root/.cache/droiddeck/appimages/0f3a/app/AppRun.wrapped --silent",
+                &format!("Exec={exec}")
+            )
+        );
+        // Idempotent, so reasserting it at every start writes nothing.
+        assert_eq!(with_exec(&routed, exec), routed);
+    }
 }

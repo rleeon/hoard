@@ -201,7 +201,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
-            Some(vec!["--silent"]),
+            Some(commands::prefs::AUTOSTART_ARGS.to_vec()),
         ))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -470,7 +470,13 @@ pub fn run() {
                     #[cfg(target_os = "linux")]
                     commands::prefs::ensure_autostart_dir();
                     match app.autolaunch().enable() {
-                        Ok(()) => tracing::info!("autostart entry re-asserted at startup"),
+                        Ok(()) => {
+                            #[cfg(target_os = "linux")]
+                            commands::prefs::route_autostart_through_launcher(
+                                &app.package_info().name,
+                            );
+                            tracing::info!("autostart entry re-asserted at startup")
+                        }
                         Err(e) => {
                             // Best-effort: some minimal Linux sessions have no
                             // autostart dir we can write. Only demote the pref on
