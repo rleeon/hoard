@@ -18,10 +18,14 @@ not the subscription go over a short connection of their own.
 from __future__ import annotations
 
 import asyncio
+import glob
 import json
 import os
 import pwd
+import shutil
 import struct
+import subprocess
+import time
 
 import decky
 
@@ -38,18 +42,74 @@ SWITCHES = ("backup_success", "backup_problems", "restore_success",
 
 FLATPAK_ID = "services.hoard.saves"
 
+# What sd_booted() looks at. With systemd running, the user unit starts hoardd
+# and this plugin only watches; without it nothing would, in Game Mode.
+SYSTEMD_BOOTED = "/run/systemd/system"
+SPAWN_EVERY_SECS = 60
+DROIDDECK_FEX = "/usr/local/bin/droiddeck-fex"
+ELF_MACHINES = {0x3E: "x86_64", 0xB7: "aarch64"}
+
 
 def socket_path() -> str:
-    # Decky starts backends without the user's session environment, so
-    # XDG_RUNTIME_DIR is not to be trusted here: hoardd binds under
+    # On SteamOS Decky starts backends without the user's session environment,
+    # so XDG_RUNTIME_DIR is not the first place to look: hoardd binds under
     # /run/user/<uid>/hoard. A Flatpak hoardd sees the same path from inside,
-    # but on the host it lives in the app's private runtime dir.
+    # but on the host it lives in the app's private runtime dir. DroidDeck
+    # (SteamOS inside an Android app) has no /run/user at all; its loader runs
+    # inside the session, whose runtime dir is /run/droiddeck.
     run = f"/run/user/{pwd.getpwnam(decky.DECKY_USER).pw_uid}"
-    native = f"{run}/hoard/hoardd.sock"
-    flatpak = f"{run}/.flatpak/{FLATPAK_ID}/xdg-run/hoard/hoardd.sock"
-    if not os.path.exists(native) and os.path.exists(flatpak):
-        return flatpak
-    return native
+    candidates = [f"{run}/hoard/hoardd.sock",
+                  f"{run}/.flatpak/{FLATPAK_ID}/xdg-run/hoard/hoardd.sock"]
+    session = os.environ.get("XDG_RUNTIME_DIR")
+    if session:
+        candidates.append(f"{session}/hoard/hoardd.sock")
+    return next((p for p in candidates if os.path.exists(p)), candidates[0])
+
+
+def daemon_binary() -> str | None:
+    """The hoardd to start where no service manager will. The core's place
+    first (the CLI's installer and Hoard Setup put it there), then the PATH,
+    then the AppImages DroidDeck keeps unpacked, newest first."""
+    home = getattr(decky, "DECKY_USER_HOME", None) or os.path.expanduser("~")
+    candidates = [os.path.join(home, ".local", "bin", "hoardd")]
+    on_path = shutil.which("hoardd")
+    if on_path:
+        candidates.append(on_path)
+    unpacked = []
+    pattern = os.path.join(home, ".cache", "droiddeck", "appimages", "*", "app", "usr", "bin", "hoardd")
+    for path in glob.glob(pattern):
+        try:
+            unpacked.append((os.path.getmtime(path), path))
+        except OSError:
+            continue
+    candidates += [path for _, path in sorted(unpacked, reverse=True)]
+    return next((c for c in candidates if os.path.isfile(c) and os.access(c, os.X_OK)), None)
+
+
+def daemon_argv(binary: str) -> list[str]:
+    """DroidDeck runs an x86-64 AppImage on the phone through FEX, and the
+    hoardd inside it needs the same."""
+    try:
+        with open(binary, "rb") as f:
+            head = f.read(20)
+    except OSError:
+        return [binary]
+    machine = ELF_MACHINES.get(int.from_bytes(head[18:20], "little")) if head[:4] == b"\x7fELF" else None
+    if machine and machine != os.uname().machine and os.access(DROIDDECK_FEX, os.X_OK):
+        return [DROIDDECK_FEX, "run", "--mode", "on", "--", binary]
+    return [binary]
+
+
+def host_env() -> dict:
+    """The loader is a frozen Python that points LD_LIBRARY_PATH at its own
+    libraries; hoardd needs the system's."""
+    env = dict(os.environ)
+    orig = env.pop("LD_LIBRARY_PATH_ORIG", None)
+    if orig:
+        env["LD_LIBRARY_PATH"] = orig
+    else:
+        env.pop("LD_LIBRARY_PATH", None)
+    return env
 
 
 async def write_frame(writer: asyncio.StreamWriter, msg: dict) -> None:
@@ -193,6 +253,12 @@ class Plugin:
         self.can_notice = False
         self.claiming = False
         self.writer: asyncio.StreamWriter | None = None
+        # Set by a goodbye: somebody stopped the service on purpose, and starting
+        # it again from here would undo that. Cleared by the next handshake.
+        self.stopped = False
+        self.child: subprocess.Popen | None = None
+        self.next_spawn = 0.0
+        self.no_binary_said = False
 
     # ---- naming
 
@@ -354,6 +420,7 @@ class Plugin:
                 reader, writer = await asyncio.open_unix_connection(socket_path())
                 try:
                     welcome = await handshake(reader, writer)
+                    self.stopped = False
                     self.can_notice = CAP_NOTICES in (welcome.get("caps") or [])
                     # Same daemon run: pick up where we left. A new run (or the
                     # first connection) backs up a little to fill the panel.
@@ -398,6 +465,7 @@ class Plugin:
                             await write_frame(writer, {"frame": "request", "id": 2,
                                                        "request": {"op": "subscribe", "since": cursor}})
                         elif kind == "goodbye":
+                            self.stopped = True
                             raise ConnectionError(frame.get("reason") or "goodbye")
                 finally:
                     self.writer, self.claiming = None, False
@@ -405,13 +473,42 @@ class Plugin:
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                message = "Hoard's sync service is not running" if isinstance(
-                    e, (FileNotFoundError, ConnectionRefusedError)) else str(e)
+                absent = isinstance(e, (FileNotFoundError, ConnectionRefusedError))
+                if absent:
+                    self.start_service()
+                message = "Hoard's sync service is not running" if absent else str(e)
                 if self.connected or self.error != message:
                     decky.logger.warning(f"hoardd: {message}")
                     self.connected, self.error = False, message
                     await self.emit_state()
             await asyncio.sleep(RETRY_SECS)
+
+    def start_service(self):
+        """Bring hoardd up where no service manager will: DroidDeck (SteamOS
+        inside an Android app) has no systemd and ends every process when it
+        switches between Desktop Mode and Game Mode, so in Game Mode nothing
+        else starts the sync. Never against a deliberate stop, and at most once
+        a minute: a binary that dies on start must not be relaunched in a loop."""
+        if self.stopped or os.path.isdir(SYSTEMD_BOOTED) or time.monotonic() < self.next_spawn:
+            return
+        self.next_spawn = time.monotonic() + SPAWN_EVERY_SECS
+        if self.child is not None and self.child.poll() is None:
+            return
+        binary = daemon_binary()
+        if binary is None:
+            if not self.no_binary_said:
+                decky.logger.warning("hoardd: not running and not found, open Hoard once in Desktop Mode")
+                self.no_binary_said = True
+            return
+        argv = daemon_argv(binary)
+        try:
+            self.child = subprocess.Popen(
+                argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True, env=host_env(),
+                cwd=os.path.dirname(binary))
+            decky.logger.info(f"hoardd: no service manager here, started {' '.join(argv)}")
+        except OSError as e:
+            decky.logger.warning(f"hoardd: could not start {binary}: {e}")
 
     async def poll_status(self):
         # The status read on (re)connect can come before hoardd has loaded its
