@@ -100,6 +100,13 @@ In game mode there is nothing to keep open: the engine runs as a background
 service that starts with your session, so your saves sync with no window and no
 terminal.
 
+On DroidDeck (SteamOS inside an Android app) there is no service manager, and
+switching between Desktop Mode and Game Mode closes every program. Hoard syncs
+in Desktop Mode, where the app opens at login, and in Game Mode through the
+[Steam Deck plugin](#steam-deck-plugin): turn on Decky Loader in DroidDeck and
+the plugin starts the engine there. Without it, Game Mode doesn't sync until
+you're back in Desktop Mode.
+
 Prefer the terminal, or running on a headless box (NAS / server / Steam Deck)?
 Add `--headless` and it never fetches the app. Everything ships as standalone
 binaries with no GUI deps.

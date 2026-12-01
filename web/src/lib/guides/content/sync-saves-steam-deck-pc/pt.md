@@ -2,7 +2,7 @@
 title: "Como sincronizar saves entre Steam Deck e PC"
 description: "Sincronize automaticamente os saves entre Steam Deck e PC, incluindo jogos fora do Steam, emuladores e títulos sem Steam Cloud. Passos, caminhos e dicas."
 order: 10
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 Nos jogos do Steam com Steam Cloud, o teu Deck e o teu PC já partilham os saves. Tudo o resto precisa de ajuda: jogos em que o programador nunca ativou o Steam Cloud, jogos da Epic e da GOG que abres com o Heroic, emuladores e qualquer coisa que tenhas adicionado como jogo fora do Steam. O Hoard trata de todos automaticamente. Quando fechas um jogo numa máquina, faz backup do save, e a outra máquina descarrega-o, com todas as versões anteriores guardadas para o caso de algo correr mal.
@@ -72,6 +72,15 @@ O Deck corre a 1280×800 numa GPU de console portátil. O teu desktop, provavelm
 ### A pasta `remote` do Steam
 
 Nos jogos do Steam, o save fica em `userdata/<UserID>/<AppID>/remote/`. A pasta acima também guarda `remotecache.vdf` e arquivos de tempo de jogo e conquistas que devem ser diferentes no Deck e no PC. Sincroniza a pasta de cima à mão e cada arranque parece um conflito. O Hoard segue só `remote/`.
+
+### SteamOS num telemóvel Android (DroidDeck)
+
+O DroidDeck corre o SteamOS dentro de uma app Android. Não tem um gestor de serviços que arranque o motor do Hoard com o dispositivo, e fecha todos os programas quando mudas entre o modo de área de trabalho e o Modo Jogo. O Hoard sincroniza na mesma, mas cada modo arranca-o à sua maneira:
+
+- **Modo de área de trabalho:** com **Abrir a janela do Hoard ao iniciar sessão** ligado nas Definições (vem ligado de origem), o Hoard abre quando o ambiente de trabalho arranca e sincroniza enquanto lá estás.
+- **Modo Jogo:** aí nada arranca o Hoard sozinho. Ativa o Decky Loader no DroidDeck e instala [o plugin Decky do Hoard](/download#decky): ele arranca o motor de sincronização quando o Modo Jogo começa. Sem ele, o que jogares no Modo Jogo só é enviado da próxima vez que estiveres no modo de área de trabalho, e um save mais recente do teu PC também não é descarregado até lá.
+
+Se ao iniciar sessão não abrir nenhum navegador, o Hoard tenta o do telemóvel e, se nem assim, mostra a ligação para abrires à mão. No terminal também dá: `hoard login`.
 
 ## Steam Cloud e Hoard ao mesmo tempo
 

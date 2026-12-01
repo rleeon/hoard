@@ -2,7 +2,7 @@
 title: "Synchroniser ses sauvegardes entre Steam Deck et PC"
 description: "Synchronisez automatiquement les sauvegardes du Steam Deck et du PC, jeux hors Steam, émulateurs et jeux sans Steam Cloud compris. Étapes, chemins, pièges."
 order: 10
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 Pour les jeux Steam compatibles Steam Cloud, votre Deck et votre PC partagent déjà les sauvegardes. Tout le reste a besoin d'un coup de main : les jeux dont le développeur n'a jamais activé Steam Cloud, les jeux Epic et GOG lancés avec Heroic, les émulateurs et tout ce que vous avez ajouté comme jeu non-Steam. Hoard s'occupe de tout cela automatiquement. Quand vous quittez un jeu sur une machine, il sauvegarde la partie, et l'autre machine la récupère, avec chaque version précédente conservée au cas où quelque chose tourne mal.
@@ -72,6 +72,15 @@ Le Deck tourne en 1280×800 sur un GPU de console portable. Votre PC fixe, proba
 ### Le dossier `remote` de Steam
 
 Pour les jeux Steam, la sauvegarde se trouve dans `userdata/<UserID>/<AppID>/remote/`. Le dossier au-dessus contient aussi `remotecache.vdf` et des fichiers de temps de jeu et de succès qui doivent être différents entre le Deck et le PC. Synchronisez le dossier parent à la main et chaque lancement ressemblera à un conflit. Hoard ne suit que `remote/`.
+
+### SteamOS sur un téléphone Android (DroidDeck)
+
+DroidDeck fait tourner SteamOS dans une application Android. Il n'a pas de gestionnaire de services pour lancer le moteur de Hoard avec l'appareil, et il ferme tous les programmes quand vous passez du mode Bureau au mode Jeu, ou l'inverse. Hoard synchronise quand même, mais chaque mode le lance à sa façon :
+
+- **Mode Bureau :** avec **Ouvrir la fenêtre de Hoard à la session** activé dans les Paramètres (c'est le cas par défaut), Hoard s'ouvre au démarrage du bureau et synchronise tant que vous y êtes.
+- **Mode Jeu :** rien n'y lance Hoard tout seul. Activez Decky Loader dans DroidDeck et installez [le plugin Decky de Hoard](/download#decky) : il lance le moteur de synchronisation au démarrage du mode Jeu. Sans lui, ce que vous jouez en mode Jeu n'est envoyé que la prochaine fois que vous êtes en mode Bureau, et une sauvegarde plus récente de votre PC n'est pas récupérée avant non plus.
+
+Si aucun navigateur ne s'ouvre à la connexion, Hoard essaie celui du téléphone et, à défaut, affiche le lien à ouvrir à la main. Le terminal marche aussi : `hoard login`.
 
 ## Steam Cloud et Hoard ensemble
 

@@ -2,7 +2,7 @@
 title: "Cómo sincronizar partidas entre Steam Deck y PC"
 description: "Sincroniza tus partidas entre Steam Deck y PC de forma automática, también juegos fuera de Steam, emuladores y juegos sin Steam Cloud. Pasos, rutas y trampas."
 order: 10
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 En los juegos de Steam con Steam Cloud, tu Deck y tu PC ya comparten las partidas. Todo lo demás necesita ayuda: juegos en los que el desarrollador nunca activó Steam Cloud, juegos de Epic y GOG que lanzas con Heroic, emuladores y cualquier cosa que hayas añadido como juego ajeno a Steam. Hoard los cubre todos de forma automática. Cuando cierras un juego en una máquina, respalda la partida, y la otra máquina la descarga, con todas las versiones anteriores guardadas por si algo sale mal.
@@ -72,6 +72,15 @@ El Deck funciona a 1280×800 con una GPU de portátil. Tu sobremesa, seguramente
 ### La carpeta `remote` de Steam
 
 En los juegos de Steam, la partida está en `userdata/<UserID>/<AppID>/remote/`. La carpeta de encima también guarda `remotecache.vdf` y ficheros de tiempo de juego y logros que tienen que ser distintos en el Deck y en el PC. Si sincronizas a mano la carpeta padre, cada arranque parece un conflicto. Hoard solo sigue `remote/`.
+
+### SteamOS en un móvil Android (DroidDeck)
+
+DroidDeck ejecuta SteamOS dentro de una app de Android. No tiene un gestor de servicios que arranque el motor de Hoard con el dispositivo, y cierra todos los programas al cambiar entre el modo escritorio y el modo Juego. Hoard sincroniza igual, pero cada modo lo arranca a su manera:
+
+- **Modo escritorio:** con **Abrir la ventana de Hoard al iniciar sesión** activado en Ajustes (lo está de serie), Hoard se abre al arrancar el escritorio y sincroniza mientras estás en él.
+- **Modo Juego:** ahí nada arranca Hoard solo. Activa Decky Loader en DroidDeck e instala [el plugin de Decky de Hoard](/download#decky): arranca el motor de sincronización al entrar en el modo Juego. Sin él, lo que juegues en el modo Juego se sube la próxima vez que estés en el modo escritorio, y una partida más nueva de tu PC tampoco se baja hasta entonces.
+
+Si al iniciar sesión no aparece ningún navegador, Hoard prueba con el del móvil y, si tampoco, te enseña el enlace para abrirlo a mano. Desde la terminal también funciona: `hoard login`.
 
 ## Steam Cloud y Hoard a la vez
 

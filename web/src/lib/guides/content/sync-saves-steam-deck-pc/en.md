@@ -2,7 +2,7 @@
 title: "How to sync saves between Steam Deck and PC"
 description: "Keep Steam Deck and PC saves in sync automatically, including non-Steam games, emulators and games without Steam Cloud. Setup, paths and traps."
 order: 10
-updated: 2026-11-30
+updated: 2026-12-01
 related: sync-game-saves-across-pcs, retroarch-save-sync, steam-cloud-alternative, where-are-pc-game-saves-stored, rog-ally-legion-go-save-sync, dual-boot-game-saves, where-does-steam-store-saves, emudeck-cloud-saves, non-steam-game-saves
 published: 2026-10-10
 ---
@@ -74,6 +74,15 @@ The Deck runs at 1280×800 on a handheld GPU. Your desktop probably doesn't. Hoa
 ### Steam's `remote` folder
 
 For Steam games, the save sits in `userdata/<UserID>/<AppID>/remote/`. The folder above it also holds `remotecache.vdf` plus playtime and achievement files that are supposed to differ between the Deck and your PC. Sync the parent folder by hand and every launch looks like a conflict. Hoard tracks `remote/` only.
+
+### SteamOS on an Android phone (DroidDeck)
+
+DroidDeck runs SteamOS inside an Android app. It has no service manager to start Hoard's engine with the device, and it closes every program when you switch between Desktop Mode and Game Mode. Hoard still syncs, but each mode starts it its own way:
+
+- **Desktop Mode:** with **Open the Hoard window at login** on in Settings (it is by default), Hoard opens when the desktop starts and syncs while you're there.
+- **Game Mode:** nothing starts Hoard on its own there. Turn on Decky Loader in DroidDeck and install [Hoard's Decky plugin](/download#decky): it starts the sync engine when Game Mode starts. Without it, what you play in Game Mode uploads the next time you're in Desktop Mode, and a newer save from your PC isn't pulled down until then either.
+
+If no browser comes up when you sign in, Hoard tries the phone's browser and, failing that, shows the link to open by hand. The terminal works too: `hoard login`.
 
 ## Steam Cloud and Hoard together
 

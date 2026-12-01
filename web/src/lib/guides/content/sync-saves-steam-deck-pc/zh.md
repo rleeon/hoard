@@ -2,7 +2,7 @@
 title: "如何在 Steam Deck 和 PC 之间同步存档"
 description: "自动同步 Steam Deck 和 PC 的存档，包括非 Steam 游戏、模拟器和不支持 Steam 云的游戏。设置步骤、存档路径和常见陷阱。"
 order: 10
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 对于支持 Steam 云的 Steam 游戏，你的 Deck 和 PC 已经在共享存档了。其余的都需要帮忙：开发者从没开启 Steam 云的游戏、用 Heroic 启动的 Epic 和 GOG 游戏、模拟器，以及你作为非 Steam 游戏添加的任何东西。Hoard 会自动处理所有这些。你在一台机器上退出游戏时，它会备份存档，另一台机器随后把它取下来；之前的每个版本都会保留，以防出问题。
@@ -72,6 +72,15 @@ Deck 用掌机 GPU 以 1280×800 运行，你的台式机大概不是。Hoard �
 ### Steam 的 `remote` 文件夹
 
 对于 Steam 游戏，存档位于 `userdata/<UserID>/<AppID>/remote/`。它的上一级文件夹里还有 `remotecache.vdf`，以及在 Deck 和 PC 上本就应该不同的游玩时间和成就文件。手动同步上一级文件夹，每次启动都会看起来像冲突。Hoard 只跟踪 `remote/`。
+
+### 安卓手机上的 SteamOS（DroidDeck）
+
+DroidDeck 在一个安卓应用里运行 SteamOS。它没有能随设备启动 Hoard 引擎的服务管理器，而且在桌面模式和游戏模式之间切换时会关闭所有程序。Hoard 仍然可以同步，只是每种模式启动它的方式不同：
+
+- **桌面模式：** 只要在设置中打开 **登录时打开 Hoard 窗口**（默认开启），Hoard 会在桌面启动时打开，并在你使用桌面期间同步。
+- **游戏模式：** 这里没有任何东西会自动启动 Hoard。在 DroidDeck 中启用 Decky Loader，并安装 [Hoard 的 Decky 插件](/download#decky)：它会在进入游戏模式时启动同步引擎。没有它的话，你在游戏模式里玩的进度要等下次进入桌面模式时才会上传，PC 上更新的存档在那之前也不会下载。
+
+如果登录时没有打开浏览器，Hoard 会尝试手机的浏览器；如果还是不行，就会显示链接让你手动打开。也可以在终端里登录：`hoard login`。
 
 ## 同时使用 Steam 云和 Hoard
 

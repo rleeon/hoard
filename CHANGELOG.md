@@ -53,6 +53,24 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
   to add, Docker included. Hoard One is unchanged: it keys on
   `fly-client-ip`.
 
+### Fixed
+- **"Continue to sign in" could open nothing and say nothing.** On DroidDeck,
+  SteamOS inside an Android app, no browser came up and the app gave no sign
+  of it. The app now waits to hear whether the browser opened: if it didn't,
+  it tries the phone's browser, and failing that shows the link to open by
+  hand, also when the sign-in hasn't come back after 20 seconds. A browser
+  started from the AppImage no longer inherits the app's GTK theme, input
+  modules or X11 fallback.
+- **Sync on machines where systemd isn't running.** Having `systemctl` was
+  taken for having systemd, so in DroidDeck's proot or a container the switch
+  to sync in the background at login failed with a D-Bus error instead of
+  saying it can't, and the unit it left behind passed for login start: after
+  an update the engine stopped to wait for a restart that never came.
+  `hoard sync start` and `restart` now start the sync anyway and say it won't
+  come back at the next login. On DroidDeck the window's login entry goes
+  through DroidDeck's own launcher, and the Steam Deck plugin starts the
+  engine in Game Mode, where nothing else would.
+
 ## [1.3.0] - 2026-10-25
 
 Hoard Cloud becomes Hoard One and Pro can be bought as a single year. The

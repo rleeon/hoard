@@ -2,7 +2,7 @@
 title: "Spielstände zwischen Steam Deck und PC synchronisieren"
 description: "Steam-Deck- und PC-Spielstände automatisch synchron halten, auch Nicht-Steam-Spiele, Emulatoren und Spiele ohne Steam Cloud. Einrichtung, Pfade, Fallen."
 order: 10
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 Bei Steam-Spielen mit Steam Cloud teilen sich dein Deck und dein PC die Spielstände bereits. Alles andere braucht Hilfe: Spiele, bei denen der Entwickler Steam Cloud nie eingeschaltet hat, Epic- und GOG-Spiele über Heroic, Emulatoren und alles, was du als Nicht-Steam-Spiel hinzugefügt hast. Hoard deckt all das automatisch ab. Beendest du ein Spiel auf einem Gerät, sichert Hoard den Spielstand, und das andere Gerät holt ihn sich, wobei jede frühere Version erhalten bleibt, falls etwas schiefgeht.
@@ -72,6 +72,15 @@ Das Deck läuft mit 1280×800 auf einer Handheld-GPU. Dein Desktop vermutlich ni
 ### Der Ordner `remote` von Steam
 
 Bei Steam-Spielen liegt der Spielstand in `userdata/<UserID>/<AppID>/remote/`. Der Ordner darüber enthält außerdem `remotecache.vdf` sowie Spielzeit- und Erfolgsdateien, die sich zwischen Deck und PC unterscheiden sollen. Synchronisierst du den übergeordneten Ordner von Hand, sieht jeder Start wie ein Konflikt aus. Hoard verfolgt nur `remote/`.
+
+### SteamOS auf einem Android-Handy (DroidDeck)
+
+DroidDeck führt SteamOS in einer Android-App aus. Dort gibt es keinen Dienstmanager, der Hoards Motor mit dem Gerät startet, und beim Wechsel zwischen Desktop-Modus und Spielmodus beendet DroidDeck alle Programme. Hoard synchronisiert trotzdem, nur startet jeder Modus es auf seine Weise:
+
+- **Desktop-Modus:** Ist **Hoard-Fenster beim Anmelden öffnen** in den Einstellungen an (Standard), öffnet sich Hoard mit dem Desktop und synchronisiert, solange du dort bist.
+- **Spielmodus:** Dort startet nichts Hoard von selbst. Schalte Decky Loader in DroidDeck ein und installiere [Hoards Decky-Plugin](/download#decky): Es startet den Sync-Motor, wenn der Spielmodus beginnt. Ohne das Plugin wird, was du im Spielmodus spielst, erst beim nächsten Mal im Desktop-Modus hochgeladen, und ein neuerer Spielstand von deinem PC kommt bis dahin auch nicht herunter.
+
+Wenn beim Anmelden kein Browser aufgeht, versucht Hoard es mit dem Browser des Handys und zeigt sonst den Link, den du von Hand öffnen kannst. Im Terminal geht es auch: `hoard login`.
 
 ## Steam Cloud und Hoard zusammen
 

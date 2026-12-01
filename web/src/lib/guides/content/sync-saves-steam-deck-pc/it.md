@@ -2,7 +2,7 @@
 title: "Come sincronizzare i salvataggi tra Steam Deck e PC"
 description: "Sincronizza in automatico i salvataggi di Steam Deck e PC, anche giochi fuori da Steam, emulatori e senza Steam Cloud. Configurazione, percorsi, trappole."
 order: 10
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 Per i giochi Steam con Steam Cloud, il tuo Deck e il tuo PC condividono già i salvataggi. Tutto il resto ha bisogno di una mano: i giochi in cui lo sviluppatore non ha mai attivato Steam Cloud, i giochi Epic e GOG avviati con Heroic, gli emulatori e qualsiasi cosa tu abbia aggiunto come gioco non Steam. Hoard li copre tutti in automatico. Quando chiudi un gioco su una macchina, salva la partita, e l'altra macchina la scarica, con ogni versione precedente conservata nel caso qualcosa vada storto.
@@ -72,6 +72,15 @@ Il Deck gira a 1280×800 su una GPU da portatile da gioco. Il tuo desktop probab
 ### La cartella `remote` di Steam
 
 Per i giochi Steam, il salvataggio sta in `userdata/<UserID>/<AppID>/remote/`. La cartella sopra contiene anche `remotecache.vdf` e file di tempo di gioco e obiettivi che devono essere diversi tra Deck e PC. Sincronizza a mano la cartella superiore e ogni avvio sembrerà un conflitto. Hoard segue solo `remote/`.
+
+### SteamOS su un telefono Android (DroidDeck)
+
+DroidDeck esegue SteamOS dentro un'app Android. Non ha un gestore di servizi che avvii il motore di Hoard insieme al dispositivo, e chiude tutti i programmi quando passi dalla modalità desktop alla modalità Gioco o viceversa. Hoard sincronizza lo stesso, ma ogni modalità lo avvia a modo suo:
+
+- **Modalità desktop:** con **Apri la finestra di Hoard al login** attivo nelle Impostazioni (lo è di default), Hoard si apre all'avvio del desktop e sincronizza finché ci sei.
+- **Modalità Gioco:** lì niente avvia Hoard da solo. Attiva Decky Loader in DroidDeck e installa [il plugin Decky di Hoard](/download#decky): avvia il motore di sincronizzazione quando parte la modalità Gioco. Senza, quello che giochi in modalità Gioco viene caricato solo la prossima volta che sei in modalità desktop, e un salvataggio più recente del tuo PC non viene scaricato prima di allora.
+
+Se all'accesso non si apre nessun browser, Hoard prova con quello del telefono e, se non basta, ti mostra il link da aprire a mano. Funziona anche dal terminale: `hoard login`.
 
 ## Steam Cloud e Hoard insieme
 
