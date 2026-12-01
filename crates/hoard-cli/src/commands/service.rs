@@ -90,9 +90,21 @@ pub async fn run(action: Option<SyncCommand>) -> Result<()> {
 
 /// `hoard sync start`: installs the unit and leaves the service running under it.
 async fn start() -> Result<()> {
-    let installed = hoardd::autostart::install()
-        .await
-        .context("installing the Hoard sync service")?;
+    let installed = match hoardd::autostart::install().await {
+        Ok(installed) => installed,
+        // Nothing to hand it to (no systemd running, as in DroidDeck's proot or a
+        // container) or no path that outlives an AppImage: what is lost is the
+        // next login, not the sync. Failing here left this command unable to do
+        // what opening the app does.
+        Err(err) if hoardd::autostart::unsupported_reason(&err).is_some() => {
+            crate::commands::link::ensure("start").await?;
+            println!("hoard sync started, but it won't start by itself at the next login:");
+            println!("  {err:#}");
+            println!("  status: `hoard sync`   ·   logs: `hoard sync logs`");
+            return Ok(());
+        }
+        Err(err) => return Err(err.context("installing the Hoard sync service")),
+    };
     println!(
         "hoard sync started ({} · {}).",
         installed.manager, installed.id
@@ -156,9 +168,17 @@ async fn stop_service() -> bool {
 }
 
 async fn restart() -> Result<()> {
-    let installed = hoardd::autostart::restart()
-        .await
-        .context("restarting the Hoard sync service")?;
+    let installed = match hoardd::autostart::restart().await {
+        Ok(installed) => installed,
+        // Refused before anything was stopped, so the restart is ours to do.
+        Err(err) if hoardd::autostart::unsupported_reason(&err).is_some() => {
+            stop_service().await;
+            crate::commands::link::ensure("restart").await?;
+            println!("hoard sync restarted (it won't start by itself at the next login here).");
+            return Ok(());
+        }
+        Err(err) => return Err(err.context("restarting the Hoard sync service")),
+    };
     println!(
         "hoard sync restarted ({} · {}).",
         installed.manager, installed.id

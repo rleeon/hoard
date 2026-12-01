@@ -527,15 +527,39 @@ mod platform {
         Ok(base.join("systemd").join("user").join(UNIT))
     }
 
+    /// What `sd_booted()` looks at: systemd creates it at boot, and only when it
+    /// is the init. `systemctl` on the `PATH` says nothing about that. DroidDeck
+    /// (#115) ships it inside a proot nothing ever booted, as does any container
+    /// or chroot made from a systemd distro, and there the unit got written, then
+    /// every `systemctl --user` call failed with "Failed to connect to user scope
+    /// bus" instead of the switch explaining why.
+    const BOOTED_MARKER: &str = "/run/systemd/system";
+
     fn ensure_systemd() -> Result<()> {
-        if bin_exists("systemctl") {
+        systemd_check(bin_exists("systemctl"), Path::new(BOOTED_MARKER))
+    }
+
+    /// Whether a unit on disk is one anybody will start. Not `ensure_systemd`:
+    /// the daemon asks this about itself, and a unit's `PATH` without
+    /// `systemctl` would have it take systemd's own service for an orphan.
+    fn systemd_running() -> bool {
+        Path::new(BOOTED_MARKER).is_dir()
+    }
+
+    pub(super) fn systemd_check(systemctl: bool, booted_marker: &Path) -> Result<()> {
+        let why = if !systemctl {
+            "systemd not found."
+        } else if !booted_marker.is_dir() {
+            "systemd is installed but not running here (a container, a chroot or a proot)."
+        } else {
             return Ok(());
-        }
+        };
         Err(anyhow::Error::new(LoginStartUnsupported {
             kind: Unsupported::NoServiceManager,
-            detail: "systemd not found. On a non-systemd init, run the service under your own \
-                     supervisor (e.g. an OpenRC/runit service, or `nohup hoardd &`)."
-                .to_string(),
+            detail: format!(
+                "{why} Run the service under your own supervisor instead (e.g. an \
+                 OpenRC/runit service, or `nohup hoardd &`)."
+            ),
         }))
     }
 
@@ -668,7 +692,7 @@ mod platform {
         // The portal's entry launches `flatpak run`, not a `hoardd` we could
         // point at. There is also only ever one candidate inside a sandbox, so
         // the question this arbitrates doesn't arise.
-        if flatpak::active() {
+        if flatpak::active() || !systemd_running() {
             return None;
         }
         let text = std::fs::read_to_string(unit_path().ok()?).ok()?;
@@ -785,7 +809,11 @@ mod platform {
         if flatpak::active() {
             return flatpak::installed();
         }
-        unit_path().map(|p| p.exists()).unwrap_or(false)
+        // A unit with no systemd to read it starts nothing, and one written before
+        // the check above would otherwise pass for login start: the switch reading
+        // "on", and `relaunch` exiting after an update to wait for a restart that
+        // never comes.
+        systemd_running() && unit_path().map(|p| p.exists()).unwrap_or(false)
     }
 
     /// Is `exe` inside **this** AppImage's ephemeral mount?
@@ -1494,6 +1522,23 @@ mod tests {
         );
         // With no `WantedBy` there is no start at boot, which is the module's point.
         assert!(unit.contains("WantedBy=default.target"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn systemctl_alone_is_not_a_service_manager() {
+        let run = tempfile::tempdir().unwrap();
+        let marker = run.path().join("systemd").join("system");
+        for systemctl in [false, true] {
+            let err = platform::systemd_check(systemctl, &marker).unwrap_err();
+            assert_eq!(
+                unsupported_reason(&err),
+                Some(Unsupported::NoServiceManager)
+            );
+        }
+        std::fs::create_dir_all(&marker).unwrap();
+        assert!(platform::systemd_check(true, &marker).is_ok());
+        assert!(platform::systemd_check(false, &marker).is_err());
     }
 
     /// Una ruta con espacios (un AppImage en `~/Mis programas/`) sobrevive al
