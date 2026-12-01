@@ -452,7 +452,7 @@
   bind:this={aside}
   bind:offsetWidth={boxW}
   bind:offsetHeight={boxH}
-  class="pointer-events-auto relative flex w-full flex-col rounded-lg border border-zinc-800 bg-layer-3 shadow-xl"
+  class="xmas-frame pointer-events-auto relative flex w-full flex-col rounded-lg border border-zinc-800 bg-layer-3 shadow-xl"
   style={boxStyle}
   aria-label={$_("activity.panel_label")}
   data-nav-layer

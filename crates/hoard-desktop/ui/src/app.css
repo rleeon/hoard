@@ -1042,11 +1042,12 @@ html.is-linux :is(
    accent the Sync and Automatic buttons turned red, the colour they wear when
    they are off. This puts Tailwind's own emerald, and the default accent, back
    for the subtree, beneath the gem's inline values on <html>.
-   Except at Halloween: there the whole app wears the pumpkin, these too, and
-   the "ON" written on them carries the state. `always-emerald` holds even then
-   (the Halloween title bar, and the storage bars, which keep the stock green
-   whatever the gem: a yellow or orange bar reads as the warning). */
-html:not([data-halloween]) .keep-emerald,
+   Except at Halloween (everything wears the pumpkin) and Christmas (the accent
+   is already evergreen fir, so these inherit it without clashing neon green).
+   `always-emerald` holds even then (the Halloween title bar, and the storage
+   bars, which keep the stock green whatever the gem: a yellow or orange bar
+   reads as the warning). */
+html:not([data-halloween]):not([data-christmas]) .keep-emerald,
 .always-emerald {
   --color-emerald-50: oklch(97.9% 0.021 166.113);
   --color-emerald-100: oklch(95% 0.052 163.051);
@@ -1123,22 +1124,57 @@ html[data-halloween] ::selection {
 }
 
 /* ---- Christmas ------------------------------------------------------ */
-/* Holly red over the whole app, like the pumpkin at Halloween, with one
-   difference: the green that means "on" (Sync, Automatic) stays green.
-   `keep-emerald` only gives way at Halloween, and red there would read as off. */
+/* Evergreen fir accent with a two-tier champagne gold hierarchy: outer panels,
+   the rail and floating boxes wear the gold trim, while nested inputs, inner
+   stat tiles and dividers drop to a quieter warm hairline. Holly red stays
+   strictly decorative (hat, bulbs, present, notification count) so errors and
+   off states never blur into the theme. */
 :root {
-  --xmas-pine: oklch(0.33 0.065 155);
-  --xmas-gold: oklch(0.8 0.12 85);
-  --xmas-cream: oklch(0.96 0.025 95);
-  --xmas-sage: oklch(0.85 0.045 140);
-  --xmas-holly: oklch(0.6 0.2 27);
+  --xmas-pine: oklch(0.26 0.068 154);
+  --xmas-gold: oklch(0.85 0.125 86);
+  --xmas-cream: oklch(0.97 0.018 94);
+  --xmas-sage: oklch(0.84 0.045 148);
+  --xmas-holly: oklch(0.58 0.2 27);
 }
 html[data-christmas] {
-  /* The upgrade pill goes gold instead of red: red pills read as warnings. */
-  --color-teal-300: oklch(0.86 0.12 88);
-  --color-teal-400: oklch(0.82 0.13 85);
-  --edge: color-mix(in oklab, var(--color-emerald-700) 55%, transparent);
-  --edge-strong: color-mix(in oklab, var(--color-emerald-600) 65%, transparent);
+  --nav-ring: oklch(0.88 0.12 87);
+  --edge: color-mix(in oklab, var(--xmas-gold) 28%, transparent);
+  --edge-strong: color-mix(in oklab, var(--xmas-gold) 56%, transparent);
+  --edge-top: inset 0 1px 0 0 oklch(0.91 0.1 87 / 16%);
+}
+html[data-christmas] .sidebar-glass {
+  border-right-color: color-mix(in oklab, var(--xmas-gold) 26%, transparent);
+}
+html[data-christmas] .xmas-frame {
+  border-color: var(--edge);
+}
+html[data-christmas] section > h2.uppercase {
+  color: oklch(0.75 0.055 86);
+}
+/* Cover chips (synced cloud badge, overflow button) stay neutral over art so
+   an amber "cloud ahead" chip stands out clearly. */
+html[data-christmas] .xmas-neutral-edge {
+  border-color: oklch(1 0 0 / 16%);
+}
+html[data-christmas] .xmas-nav-active {
+  border-left-color: var(--xmas-gold);
+}
+html[data-christmas] .xmas-nav-active svg {
+  color: var(--xmas-gold);
+}
+html[data-christmas] .xmas-upgrade {
+  background-image: none;
+  background-color: oklch(0.84 0.125 86);
+  color: oklch(0.15 0.03 78);
+  box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 32%);
+}
+html[data-christmas] .xmas-upgrade:hover {
+  background-image: none;
+  background-color: oklch(0.89 0.12 88);
+  box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 40%);
+}
+html.is-linux[data-christmas] .xmas-upgrade {
+  box-shadow: none;
 }
 @layer utilities {
   :where(html[data-christmas])
@@ -1152,11 +1188,11 @@ html[data-christmas] {
       [class~="border-zinc-800"],
       [class~="border-zinc-800/60"]
     ) {
-    border-color: color-mix(in oklab, var(--color-emerald-700) 55%, transparent);
+    border-color: color-mix(in oklab, var(--xmas-gold) 15%, transparent);
   }
   :where(html[data-christmas])
     :is([class~="border-zinc-700"], [class~="border-zinc-600"], [class~="border-l-zinc-700"]) {
-    border-color: color-mix(in oklab, var(--color-emerald-600) 65%, transparent);
+    border-color: color-mix(in oklab, var(--xmas-gold) 32%, transparent);
   }
   :where(html[data-christmas])
     :is(
@@ -1165,22 +1201,22 @@ html[data-christmas] {
       [class~="divide-zinc-800/60"]
     )
     > :not(:last-child) {
-    border-color: color-mix(in oklab, var(--color-emerald-700) 40%, transparent);
+    border-color: color-mix(in oklab, var(--xmas-gold) 11%, transparent);
   }
 }
 html[data-christmas] * {
-  scrollbar-color: color-mix(in oklab, var(--color-emerald-500) 40%, transparent) transparent;
+  scrollbar-color: color-mix(in oklab, var(--xmas-gold) 22%, transparent) transparent;
 }
 html[data-christmas] ::-webkit-scrollbar-thumb {
-  background: color-mix(in oklab, var(--color-emerald-500) 35%, transparent);
+  background: color-mix(in oklab, var(--xmas-gold) 22%, transparent);
   background-clip: content-box;
 }
 html[data-christmas] ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklab, var(--color-emerald-500) 60%, transparent);
+  background: color-mix(in oklab, var(--xmas-gold) 48%, transparent);
   background-clip: content-box;
 }
 html[data-christmas] ::selection {
-  background-color: color-mix(in oklab, var(--color-emerald-500) 45%, transparent);
+  background-color: color-mix(in oklab, var(--xmas-gold) 30%, transparent);
 }
 
 /* ---- Motion --------------------------------------------------------- */

@@ -13,6 +13,7 @@
   // DEVICE-MERGED aggregate, so the recap reflects every machine you sign in
   // from, not just this one. Signed out / offline it falls back to local data.
   import { onMount, tick } from "svelte";
+  import { get } from "svelte/store";
   import {
     currentUser,
     listTrackedSaves,
@@ -24,6 +25,8 @@
     type TrackedSave,
     type CloudAccountInfo,
   } from "../api";
+  import { auth } from "../stores/auth";
+  import { cloud } from "../stores/cloud";
   import Cover from "../components/Cover.svelte";
   import WrappedCard from "./WrappedCard.svelte";
   import { byKeys, navFocus } from "../actions/spatialNav";
@@ -50,10 +53,24 @@
   // ---- identity
   // The recap prefers the Hoard Cloud account (it carries the Google avatar and
   // email), and falls back to the self-hosted server user when there's no cloud
-  // session. That's why a cloud-only user used to see "no session": the card only
-  // read `currentUser()`.
-  let user = $state<UserInfo | null>(null);
-  let account = $state<CloudAccountInfo | null>(null);
+  // session. Seed from the live stores so opening Wrapped never flashes a
+  // signed-out placeholder while `/v1/me` is in flight; on a cold load keep the
+  // avatar slot blank until the check resolves.
+  const cachedCloud = get(cloud).account;
+  const cachedUser = get(auth).user;
+  let user = $state<UserInfo | null>(cachedUser);
+  let account = $state<CloudAccountInfo | null>(
+    cachedCloud
+      ? {
+          email: cachedCloud.email,
+          display_name: cachedCloud.display_name,
+          avatar_url: cachedCloud.avatar_url,
+          plan: cachedCloud.plan,
+          lifetime_storage_bytes: 0,
+        }
+      : null,
+  );
+  let identityLoading = $state(!cachedCloud && !cachedUser);
   let revealed = $state(false);
 
   // Resolved identity: { name, sub, avatar, cloud }. `sub` is the secondary
@@ -71,6 +88,14 @@
       return {
         name: user.username,
         sub: user.server_url,
+        avatar: null as string | null,
+        cloud: false,
+      };
+    }
+    if (identityLoading) {
+      return {
+        name: "",
+        sub: "",
         avatar: null as string | null,
         cloud: false,
       };
@@ -371,6 +396,7 @@
         account = null;
       }
     }
+    identityLoading = false;
 
     let saves: TrackedSave[] = [];
     try {
@@ -512,7 +538,8 @@
   >
     <div class="flex items-center gap-4">
       <div
-        class="h-14 w-14 shrink-0 overflow-hidden rounded-2xl {identity.avatar
+        class="h-14 w-14 shrink-0 overflow-hidden rounded-2xl {identity.avatar ||
+        identityLoading
           ? ''
           : 'ring-1 ring-emerald-400'}"
       >
@@ -523,6 +550,8 @@
             referrerpolicy="no-referrer"
             class="h-full w-full object-cover"
           />
+        {:else if identityLoading}
+          <div class="h-full w-full bg-black"></div>
         {:else}
           <div
             class="grid h-full w-full place-items-center bg-black font-display text-lg font-bold text-emerald-300"
@@ -537,29 +566,31 @@
         </div>
         <!-- only the email is sensitive: masked by default, with a small
              inline toggle sitting right on it -->
-        <div class="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-400">
-          {#if identity.cloud}<Cloud size={12} class="shrink-0" />{:else}<Server
-              size={12}
-              class="shrink-0"
-            />{/if}
-          <!-- Selectable on purpose, see `MaskedEmail`. -->
-          <span class="truncate">
-            {revealed ? identity.sub : maskedSub}
-          </span>
-          <button
-            type="button"
-            onclick={() => (revealed = !revealed)}
-            class="grid h-4 w-4 shrink-0 place-items-center rounded text-zinc-500 transition hover:text-zinc-200"
-            aria-label={revealed
-              ? $_("wrapped.hide_email")
-              : $_("wrapped.show_email")}
-            title={revealed
-              ? $_("wrapped.hide_email")
-              : $_("wrapped.show_email")}
-          >
-            {#if revealed}<EyeOff size={11} />{:else}<Eye size={11} />{/if}
-          </button>
-        </div>
+        {#if !identityLoading}
+          <div class="mt-0.5 flex items-center gap-1.5 text-xs text-zinc-400">
+            {#if identity.cloud}<Cloud size={12} class="shrink-0" />{:else}<Server
+                size={12}
+                class="shrink-0"
+              />{/if}
+            <!-- Selectable on purpose, see `MaskedEmail`. -->
+            <span class="truncate">
+              {revealed ? identity.sub : maskedSub}
+            </span>
+            <button
+              type="button"
+              onclick={() => (revealed = !revealed)}
+              class="grid h-4 w-4 shrink-0 place-items-center rounded text-zinc-500 transition hover:text-zinc-200"
+              aria-label={revealed
+                ? $_("wrapped.hide_email")
+                : $_("wrapped.show_email")}
+              title={revealed
+                ? $_("wrapped.hide_email")
+                : $_("wrapped.show_email")}
+            >
+              {#if revealed}<EyeOff size={11} />{:else}<Eye size={11} />{/if}
+            </button>
+          </div>
+        {/if}
       </div>
     </div>
 

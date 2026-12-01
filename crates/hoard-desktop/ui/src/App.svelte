@@ -999,7 +999,7 @@
             aria-current={active ? "page" : undefined}
             onclick={() => push(item.route)}
             use:glow
-            class="glow group flex w-full items-center gap-3 rounded-md border-l-2 py-2 text-sm transition-colors duration-150 {indented ? 'pl-9 pr-3' : 'px-3'} {active ? 'border-emerald-500 bg-zinc-800/50 text-zinc-50' : 'border-transparent text-zinc-400 hover:bg-layer-hover hover:text-zinc-100'}"
+            class="glow group flex w-full items-center gap-3 rounded-md border-l-2 py-2 text-sm transition-colors duration-150 {indented ? 'pl-9 pr-3' : 'px-3'} {active ? 'xmas-nav-active border-emerald-500 bg-zinc-800/50 text-zinc-50' : 'border-transparent text-zinc-400 hover:bg-layer-hover hover:text-zinc-100'}"
           >
             <item.icon
               size={indented ? 16 : 18}

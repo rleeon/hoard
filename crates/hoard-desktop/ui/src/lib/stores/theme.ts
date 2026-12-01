@@ -244,11 +244,39 @@ export function isFarewell(d: Date = today()): boolean {
   return d.getMonth() === 0 && d.getDate() === 6 && d.getHours() >= 14;
 }
 
+/** Christmas evergreen fir ramp: deeper and calmer than the stock emerald so it
+ *  matches the pine title bar, the fir tree and the penguin's scarf, while red
+ *  stays reserved for errors, danger and off states. */
+const CHRISTMAS_STOPS: [string, string][] = [
+  ["--color-emerald-50", "oklch(0.96 0.025 152)"],
+  ["--color-emerald-100", "oklch(0.90 0.055 152)"],
+  ["--color-emerald-200", "oklch(0.84 0.095 153)"],
+  ["--color-emerald-300", "oklch(0.78 0.125 153)"],
+  ["--color-emerald-400", "oklch(0.72 0.14 153)"],
+  ["--color-emerald-500", "oklch(0.64 0.14 154)"],
+  ["--color-emerald-600", "oklch(0.54 0.13 154)"],
+  ["--color-emerald-700", "oklch(0.46 0.115 155)"],
+  ["--color-emerald-800", "oklch(0.39 0.095 155)"],
+  ["--color-emerald-900", "oklch(0.31 0.075 156)"],
+  ["--color-emerald-950", "oklch(0.22 0.05 156)"],
+];
+
+function applyChristmasPalette(): void {
+  const root = document.documentElement;
+  for (const [k, v] of CHRISTMAS_STOPS) root.style.setProperty(k, v);
+  root.style.setProperty("--color-accent", "oklch(0.64 0.14 154)");
+  root.style.setProperty("--color-accent-hover", "oklch(0.73 0.14 153)");
+  root.style.setProperty("--logo-gem-from", "oklch(0.84 0.12 146)");
+  root.style.setProperty("--logo-gem-to", "oklch(0.52 0.125 155)");
+  root.style.setProperty("--logo-gem-ring", "oklch(0.85 0.125 86)");
+  root.style.setProperty("--tint-hue", "154");
+}
+
 export const specialModes: SpecialMode[] = [
   // Pumpkin: the same lightness and chroma as every gem, only the hue moves.
   { id: "halloween", labelKey: "settings.special_halloween", hue: 50, inSeason: isHalloweenSeason },
-  // Holly: warmer than the ruby gem (20), which leans pink on the black.
-  { id: "christmas", labelKey: "settings.special_christmas", hue: 27, inSeason: isChristmasSeason },
+  // Evergreen fir: keeps positive/on states natural while champagne gold trims the chrome.
+  { id: "christmas", labelKey: "settings.special_christmas", hue: 154, inSeason: isChristmasSeason },
 ];
 
 const SPECIAL_CHOICE_KEY = "hoard-special-mode";
@@ -297,17 +325,19 @@ function refreshAccent(): void {
   // In season, the season's own mode; out of it, the one picked by hand.
   const mode = choice === "auto" && seasonal ? seasonal : pickedMode();
   const on = choice === "on" || (choice === "auto" && seasonal != null);
-  applyAccentHue(on ? mode.hue : readAccent());
+  const isChristmas = on && mode.id === "christmas";
+  if (isChristmas) applyChristmasPalette();
+  else applyAccentHue(on ? mode.hue : readAccent());
   const root = document.documentElement;
   root.toggleAttribute("data-halloween", on && mode.id === "halloween");
-  root.toggleAttribute("data-christmas", on && mode.id === "christmas");
+  root.toggleAttribute("data-christmas", isChristmas);
   specialChoice.set(choice);
   specialModeId.set(mode.id);
   specialActive.set(on);
   halloween.set(on && mode.id === "halloween");
-  christmas.set(on && mode.id === "christmas");
-  kings.set(on && mode.id === "christmas" && isKingsDay(now));
-  newYear.set(on && mode.id === "christmas" && isNewYearsDay(now));
+  christmas.set(isChristmas);
+  kings.set(isChristmas && isKingsDay(now));
+  newYear.set(isChristmas && isNewYearsDay(now));
 }
 
 /** The Settings switch (and the debug panel, which can also hand it back to

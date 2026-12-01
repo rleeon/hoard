@@ -486,7 +486,7 @@
             save,
           )
             ? 'border-amber-500/80 bg-black text-amber-300'
-            : 'border-white/[0.12] bg-layer-2 text-zinc-300'}"
+            : 'xmas-neutral-edge border-white/[0.12] bg-layer-2 text-zinc-300'}"
           title={cloudTitle(save)}
         >
           <Cloud size={11} class={cloudAhead(save) ? "" : "text-zinc-500"} />
@@ -515,7 +515,7 @@
         aria-label={$_("dashboard.menu_open")}
         title={$_("dashboard.menu_open")}
         aria-expanded={menuOpen}
-        class="flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.08] bg-layer-2 text-zinc-300 transition-colors hover:border-white/[0.18] hover:text-zinc-50"
+        class="xmas-neutral-edge flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.08] bg-layer-2 text-zinc-300 transition-colors hover:border-white/[0.18] hover:text-zinc-50"
       >
         <MoreHorizontal size={14} />
       </button>
