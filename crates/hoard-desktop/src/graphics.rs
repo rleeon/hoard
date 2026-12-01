@@ -98,7 +98,7 @@ pub fn prepare() -> Choice {
     }
     let xwayland = std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty());
     if xwayland && gamescope() {
-        std::env::set_var("GDK_BACKEND", "x11");
+        put("GDK_BACKEND", "x11");
         return Choice::Gamescope;
     }
     let Ok(path) = hoard_agent::config::CliConfig::state_dir().map(|d| d.join(FILE)) else {
@@ -111,15 +111,32 @@ pub fn prepare() -> Choice {
     }
     let r = render(level, xwayland);
     if r.x11 {
-        std::env::set_var("GDK_BACKEND", "x11");
+        put("GDK_BACKEND", "x11");
     }
     if r.no_dmabuf {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+        put("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
     }
     if r.no_compositing {
-        std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+        put("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
     }
     Choice::Fallback(level, r)
+}
+
+/// What [`prepare`] put in the environment. It is for our own WebKit, and every
+/// program we start for the host inherits it: a browser opened for the sign-in
+/// would come up on X11 in game mode or after an Error 71, whatever the session
+/// runs.
+/// Nothing of the session's is lost by dropping these: [`prepare`] only sets
+/// them when the session had none of [`USER_VARS`].
+static OURS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn put(var: &'static str, value: &str) {
+    std::env::set_var(var, value);
+    OURS.lock().unwrap_or_else(|e| e.into_inner()).push(var);
+}
+
+pub(crate) fn ours() -> Vec<&'static str> {
+    OURS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 pub fn log(choice: &Choice) {

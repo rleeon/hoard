@@ -30,10 +30,10 @@ pub async fn open_external(url: String) -> Result<(), String> {
     }
 
     #[cfg(not(target_os = "windows"))]
-    let mut cmd = opener(std::ffi::OsStr::new(&url));
+    let cmd = opener(std::ffi::OsStr::new(&url));
 
     #[cfg(target_os = "windows")]
-    let mut cmd = {
+    let cmd = {
         // Do NOT route through `cmd /C start`: cmd re-parses its command line
         // and treats every `&` in the URL as a command separator, so an OAuth
         // sign-in URL like `.../login?desktop=1&port=65491&state=<nonce>` was
@@ -47,32 +47,64 @@ pub async fn open_external(url: String) -> Result<(), String> {
         c
     };
 
-    // Waited on, so a failure reaches the caller. Started and forgotten, it hid
-    // every one: on DroidDeck (#115) "Continue to sign in" did nothing visible
-    // and left nothing in the log, and the sign-in had no way to offer the link.
     let site = site_of(&url);
+    let opened = run_opener(cmd, site).await;
+    #[cfg(target_os = "linux")]
+    if opened.is_err() && phone_opener(&url, site).await {
+        return Ok(());
+    }
+    opened
+}
+
+/// Waited on, so a failure reaches the caller. Started and forgotten, it hid
+/// every one: on DroidDeck (#115) "Continue to sign in" did nothing visible and
+/// left nothing in the log, and the sign-in had no way to offer the link.
+async fn run_opener(mut cmd: tokio::process::Command, site: &str) -> Result<(), String> {
+    let opener = cmd.as_std().get_program().to_string_lossy().into_owned();
     let mut child = cmd.spawn().map_err(|e| {
-        tracing::warn!(%site, error = %e, "browser opener did not start");
+        tracing::warn!(%site, %opener, error = %e, "browser opener did not start");
         format!("could not open browser: {e}")
     })?;
     match tokio::time::timeout(OPENER_WAIT, child.wait()).await {
         Ok(Ok(status)) if status.success() => {
-            tracing::info!(%site, "browser opener done");
+            tracing::info!(%site, %opener, "browser opener done");
             Ok(())
         }
         Ok(Ok(status)) => {
-            tracing::warn!(%site, %status, "browser opener failed");
+            tracing::warn!(%site, %opener, %status, "browser opener failed");
             Err(format!("the browser opener failed ({status})"))
         }
         Ok(Err(e)) => {
-            tracing::warn!(%site, error = %e, "browser opener lost");
+            tracing::warn!(%site, %opener, error = %e, "browser opener lost");
             Err(format!("could not open browser: {e}"))
         }
         Err(_) => {
-            tracing::info!(%site, "browser opener still running, taken as opened");
+            tracing::info!(%site, %opener, "browser opener still running, taken as opened");
             Ok(())
         }
     }
+}
+
+/// What DroidDeck (SteamOS inside an Android app) gives its games as their
+/// `xdg-open`: it leaves the address in the session's launch directory and the
+/// Android side opens it in the phone's browser. Its desktop doesn't get it, and
+/// that desktop is where "Continue to sign in" opened nothing (#115).
+#[cfg(target_os = "linux")]
+const PHONE_OPENER: &str = "/usr/local/bin/droiddeck-open-url";
+
+/// The phone's browser, for when the desktop's opener failed. It shares this
+/// device's loopback, so the sign-in still comes back to our listener. Web
+/// addresses only: anything else it passes to the same `xdg-open` that failed.
+#[cfg(target_os = "linux")]
+async fn phone_opener(url: &str, site: &str) -> bool {
+    let web = url.starts_with("https://") || url.starts_with("http://");
+    if !web || !std::path::Path::new(PHONE_OPENER).is_file() {
+        return false;
+    }
+    let mut c = tokio::process::Command::new(PHONE_OPENER);
+    c.arg(url);
+    host_env(&mut c);
+    run_opener(c, site).await.is_ok()
 }
 
 /// How long the opener gets to say whether it worked. `xdg-open`, `open` and
@@ -178,6 +210,9 @@ pub(crate) fn host_env(c: &mut tokio::process::Command) {
             }
         }
     }
+    for var in crate::graphics::ours() {
+        c.env_remove(var);
+    }
     // The AppImage also rewrites `XDG_DATA_DIRS`, which decides which
     // `.desktop` file wins the `https` handler. Its GTK hook puts
     // `/usr/share` ahead of the Flatpak export dirs, and SteamOS ships a stub
@@ -221,7 +256,11 @@ fn host_data_dirs(dirs: &str, appdir: &std::path::Path) -> Option<String> {
     let entries: Vec<&str> = dirs.split(':').filter(|d| !d.is_empty()).collect();
     let lead = entries.iter().take_while(|d| ours(d)).count();
     let mut rest = &entries[lead..];
-    if lead > 0 && rest.first().is_some_and(|d| d.trim_end_matches('/') == "/usr/share") {
+    if lead > 0
+        && rest
+            .first()
+            .is_some_and(|d| d.trim_end_matches('/') == "/usr/share")
+    {
         rest = &rest[1..];
     }
     let host: Vec<&str> = rest.iter().copied().filter(|d| !ours(d)).collect();
@@ -234,6 +273,18 @@ mod tests {
     use std::path::Path;
 
     const APPDIR: &str = "/tmp/.mount_HoardAbc123";
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_we_set_for_our_webkit_stays_out_of_the_browser() {
+        crate::graphics::put("HOARD_TEST_RENDER_VAR", "x11");
+        let mut c = tokio::process::Command::new("xdg-open");
+        super::host_env(&mut c);
+        assert!(c
+            .as_std()
+            .get_envs()
+            .any(|(k, v)| k == "HOARD_TEST_RENDER_VAR" && v.is_none()));
+    }
 
     #[test]
     fn restores_the_steamos_session_order() {
@@ -280,7 +331,10 @@ mod tests {
             super::site_of("https://hoard.services/login?desktop=1&port=41234&state=abc"),
             "https://hoard.services"
         );
-        assert_eq!(super::site_of("https://hoard.services"), "https://hoard.services");
+        assert_eq!(
+            super::site_of("https://hoard.services"),
+            "https://hoard.services"
+        );
         assert_eq!(super::site_of("mailto:someone@example.com"), "mailto");
     }
 
