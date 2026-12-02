@@ -2139,6 +2139,7 @@ where
         file_count: file_count as i64,
         total_size_bytes: total_bytes as i64,
         is_pinned: false,
+        keeper: false,
         created_at: OffsetDateTime::now_utc(),
         deleted_at: None,
         // Derived server-side from the manifest, and the cloud commit response
@@ -2432,6 +2433,7 @@ fn landed_snapshot(
         file_count: file_count as i64,
         total_size_bytes: total_bytes as i64,
         is_pinned: false,
+        keeper: false,
         created_at: OffsetDateTime::now_utc(),
         deleted_at: None,
         insight: None,

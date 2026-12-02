@@ -644,9 +644,10 @@ struct SnapshotRow {
     /// Which machine made this copy. `None` on versions stored before the server
     /// kept it, which the table shows as a dash.
     device_name: Option<String>,
-    /// `active`, `pinned` or `trash`. Tagged rather than left implicit: a trashed
-    /// version still lists, and restoring one by accident is exactly the mistake
-    /// worth making impossible to stumble into.
+    /// `active`, `pinned`, `backup` or `trash`. Tagged rather than left implicit:
+    /// a trashed version still lists, and restoring one by accident is exactly
+    /// the mistake worth making impossible to stumble into. `backup` is a
+    /// version Hoard One keeps past the save's cap.
     state: &'static str,
     /// The save this version is about, derived by the server from the manifest.
     /// `None` on versions stored before it did that, and on servers that don't.
@@ -740,6 +741,8 @@ async fn list_snapshots(
                 "trash"
             } else if s.is_pinned {
                 "pinned"
+            } else if s.keeper {
+                "backup"
             } else {
                 "active"
             },

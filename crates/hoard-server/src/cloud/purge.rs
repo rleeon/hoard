@@ -436,6 +436,13 @@ pub async fn load_candidates(
         .collect())
 }
 
+/// Every automatic version whose number is a multiple of this stays out of the
+/// cap as a backup, and the newest [`KEEPERS_KEPT`] of them stay. A cap of 10 on
+/// a game that saves every minute kept ten minutes of play; the backups reach
+/// about a hundred versions back.
+pub const KEEPER_EVERY: i64 = 10;
+pub const KEEPERS_KEPT: i64 = 10;
+
 /// A cap the caller is asking about rather than one already stored: what the
 /// confirmation dialogs count before anything is written.
 #[derive(Debug, Clone, Copy)]
@@ -449,6 +456,8 @@ pub enum CapChange {
 /// account's manual cap for the rest; NULL is no limit. A version is over when
 /// `cap`-or-more newer live committed versions **of its own class** exist,
 /// so an automatic burst only ever displaces other automatic versions.
+/// Automatic versions numbered a multiple of [`KEEPER_EVERY`] are a class of
+/// their own, held to [`KEEPERS_KEPT`] whenever an automatic cap applies.
 /// Never the head, never a pinned one.
 const VICTIMS: &str = r#"
     WITH caps AS (
@@ -460,27 +469,33 @@ const VICTIMS: &str = r#"
           FROM saves s
           JOIN profiles p ON p.user_id = s.user_id
          WHERE s.user_id = $1 AND ($2::text IS NULL OR s.id = $2)
+    ), live AS (
+        SELECT v.save_id, v.version_num, v.content_addressed, v.r2_key, v.is_pinned,
+               c.latest_version_num, c.auto_cap, c.manual_cap,
+               CASE WHEN COALESCE(v.notes, '') IN ('manual', 'pre-restore') THEN 'manual'
+                    WHEN v.version_num % $5::bigint = 0 THEN 'keeper'
+                    ELSE 'auto' END AS class
+          FROM caps c
+          JOIN save_versions v ON v.save_id = c.id
+         WHERE (c.auto_cap IS NOT NULL OR c.manual_cap IS NOT NULL)
+           AND v.sha256 <> ''
+           AND v.deleted_at IS NULL
+    ), ranked AS (
+        SELECT *, row_number() OVER (PARTITION BY save_id, class
+                                     ORDER BY version_num DESC) - 1 AS newer
+          FROM live
     )
-    SELECT v.save_id, v.version_num, v.content_addressed, v.r2_key,
-           COALESCE(v.notes, '') IN ('manual', 'pre-restore') AS manual
-      FROM caps c
-      JOIN save_versions v ON v.save_id = c.id
-     WHERE (c.auto_cap IS NOT NULL OR c.manual_cap IS NOT NULL)
-       AND v.sha256 <> ''
-       AND v.deleted_at IS NULL
-       AND v.is_pinned = FALSE
-       AND v.version_num <> c.latest_version_num
-       AND (SELECT COUNT(*) FROM save_versions w
-             WHERE w.save_id = v.save_id
-               AND w.sha256 <> ''
-               AND w.deleted_at IS NULL
-               AND (COALESCE(w.notes, '') IN ('manual', 'pre-restore'))
-                 = (COALESCE(v.notes, '') IN ('manual', 'pre-restore'))
-               AND w.version_num > v.version_num)
-           >= COALESCE(CASE WHEN COALESCE(v.notes, '') IN ('manual', 'pre-restore')
-                            THEN c.manual_cap ELSE c.auto_cap END,
-                       9223372036854775807)
-  ORDER BY v.save_id, v.version_num ASC
+    SELECT save_id, version_num, content_addressed, r2_key, class = 'manual'
+      FROM ranked
+     WHERE NOT is_pinned
+       AND version_num <> latest_version_num
+       AND newer >= COALESCE(CASE class
+                                 WHEN 'manual' THEN manual_cap
+                                 WHEN 'keeper' THEN CASE WHEN auto_cap IS NOT NULL
+                                                         THEN $6::bigint END
+                                 ELSE auto_cap END,
+                             9223372036854775807)
+  ORDER BY save_id, version_num ASC
 "#;
 
 type Victim = (String, i64, bool, String, bool);
@@ -502,6 +517,8 @@ async fn victims(
         .bind(save_id)
         .bind(kind)
         .bind(cap)
+        .bind(KEEPER_EVERY)
+        .bind(KEEPERS_KEPT)
         .fetch_all(&state.pool)
         .await?)
 }

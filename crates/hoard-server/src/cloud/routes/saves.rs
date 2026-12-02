@@ -2116,6 +2116,10 @@ pub struct VersionEntry {
     pub created_at: time::OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     pub deleted_at: Option<time::OffsetDateTime>,
+    /// Kept as a backup past the cap on automatic versions
+    /// (`purge::KEEPER_EVERY`). Said only while a cap applies.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keeper: bool,
     /// What the row says about this version: which save it is about, what changed
     /// since the previous one. Absent on everything uploaded before the server
     /// derived it, and the client draws it as it always did.
@@ -2140,11 +2144,15 @@ pub async fn list_versions(
     Path(save_id): Path<String>,
     axum::extract::Query(q): axum::extract::Query<ListVersionsQuery>,
 ) -> Result<Json<Vec<VersionEntry>>, CloudError> {
-    let owner: Option<Uuid> = sqlx::query_scalar("SELECT user_id FROM saves WHERE id = $1")
-        .bind(&save_id)
-        .fetch_optional(&state.pool)
-        .await?;
-    let Some(owner) = owner else {
+    let owner: Option<(Uuid, Option<i32>)> = sqlx::query_as(
+        "SELECT s.user_id, LEAST(s.max_versions, p.max_versions)
+           FROM saves s LEFT JOIN profiles p ON p.user_id = s.user_id
+          WHERE s.id = $1",
+    )
+    .bind(&save_id)
+    .fetch_optional(&state.pool)
+    .await?;
+    let Some((owner, auto_cap)) = owner else {
         return Err(CloudError::NotFound("save not found"));
     };
     if owner != user.user_id {
@@ -2161,10 +2169,12 @@ pub async fn list_versions(
         time::OffsetDateTime,
         Option<time::OffsetDateTime>,
         Option<sqlx::types::JsonValue>,
+        bool,
     );
     let rows: Vec<Row> = sqlx::query_as(
         r#"
-        SELECT version_num, size_bytes, parent_version, file_count, is_pinned, device_name, created_at, deleted_at, insight
+        SELECT version_num, size_bytes, parent_version, file_count, is_pinned, device_name, created_at, deleted_at, insight,
+               COALESCE(notes, '') IN ('manual', 'pre-restore')
           FROM save_versions
          WHERE save_id = $1
            AND sha256 <> ''
@@ -2190,6 +2200,7 @@ pub async fn list_versions(
                 created,
                 deleted,
                 insight,
+                deliberate,
             )| {
                 VersionEntry {
                     id: version_num.to_string(),
@@ -2202,6 +2213,9 @@ pub async fn list_versions(
                     device_name,
                     created_at: created,
                     deleted_at: deleted,
+                    keeper: auto_cap.is_some()
+                        && !deliberate
+                        && version_num % crate::cloud::purge::KEEPER_EVERY == 0,
                     // Stored state, so a value this binary can't read is a row
                     // without a label, never a failed listing.
                     insight: insight.and_then(|v| serde_json::from_value(v).ok()),

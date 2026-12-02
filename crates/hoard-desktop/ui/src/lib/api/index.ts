@@ -1356,6 +1356,8 @@ export type SnapshotEntry = {
   file_count: number;
   total_size_bytes: number;
   is_pinned: boolean;
+  /** Hoard One keeps it as a backup past the game's cap on automatic versions. */
+  keeper: boolean;
   /** Which machine this version came from. `null` for anything uploaded before
    *  the server started recording it, the timeline drops the suffix rather
    *  than naming a PC it doesn't know. */

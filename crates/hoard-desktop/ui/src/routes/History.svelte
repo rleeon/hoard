@@ -1141,6 +1141,13 @@
                       {/if}
                       {#if snap.is_pinned}
                         <Pin size={12} class="shrink-0 text-amber-400" />
+                      {:else if snap.keeper}
+                        <span
+                          class="shrink-0 rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-400"
+                          title={$_("history.keeper_hint")}
+                        >
+                          {$_("history.keeper")}
+                        </span>
                       {/if}
                       {#if isDeleted}
                         <span

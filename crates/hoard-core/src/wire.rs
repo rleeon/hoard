@@ -342,6 +342,10 @@ pub struct Snapshot {
     pub deleted_at: Option<OffsetDateTime>,
     #[serde(with = "ts")]
     pub created_at: OffsetDateTime,
+    /// Hoard One keeps it as a backup past the save's cap on automatic
+    /// versions. Absent everywhere else.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keeper: bool,
     /// What this version is *about*: the save's name, what changed since the
     /// previous one, how many saves the folder holds. Derived by the server
     /// from the manifest, so an old client that ignores it loses nothing and a

@@ -2450,7 +2450,7 @@ async fn a_save_from_before_keeps_every_version_after_a_new_upload() {
 
 /// New saves start at the app's ten, and a save from an app that sends none
 /// starts with no cap. The cap counts automatic versions: manual and pinned
-/// ones stay, the head too.
+/// ones stay, the head too, and so does every tenth as a backup.
 #[tokio::test]
 async fn a_save_an_app_that_shows_the_cap_creates_starts_at_ten() {
     let Some(pool) = pool().await else { return };
@@ -2493,11 +2493,12 @@ async fn a_save_an_app_that_shows_the_cap_creates_starts_at_ten() {
         .await
         .unwrap();
 
-    // 14 versions: 1 pinned, 2 manual, 12 automatic of which 10 stay.
-    assert_eq!(prune_save(&state, user, &new_id).await, 2);
+    // 14 versions: 1 pinned, 2 manual, 10 a backup, 11 automatic of which
+    // 10 stay.
+    assert_eq!(prune_save(&state, user, &new_id).await, 1);
     assert_eq!(
         live_versions(&pool, &new_id).await,
-        [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        [1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     );
     assert_eq!(prune_save(&state, user, &old_id).await, 0);
     assert_eq!(live_versions(&pool, &old_id).await.len(), 14);
@@ -2532,11 +2533,12 @@ async fn a_lifted_save_cap_stays_lifted() {
     assert_eq!(prune_save(&state, user, &id).await, 0);
     assert_eq!(live_versions(&pool, &id).await.len(), 13);
 
-    // Choosing one prunes at once, after the same count the dialog shows.
-    assert_eq!(set_save_cap(&state, user, &id, Some(4), true).await, 9);
+    // Choosing one prunes at once, after the same count the dialog shows. The
+    // backup, 10, stays out of it.
+    assert_eq!(set_save_cap(&state, user, &id, Some(4), true).await, 8);
     assert_eq!(live_versions(&pool, &id).await.len(), 13, "a dry run");
-    assert_eq!(set_save_cap(&state, user, &id, Some(4), false).await, 9);
-    assert_eq!(live_versions(&pool, &id).await, [10, 11, 12, 13]);
+    assert_eq!(set_save_cap(&state, user, &id, Some(4), false).await, 8);
+    assert_eq!(live_versions(&pool, &id).await, [9, 10, 11, 12, 13]);
     assert_eq!(save_cap(&pool, &id).await, (Some(4), true));
     assert!(audit(&pool, &[user]).await.is_clean());
     cleanup(&pool, &[user]).await;
@@ -2579,12 +2581,12 @@ async fn the_stricter_of_the_two_caps_applies() {
         .execute(&pool)
         .await
         .unwrap();
-    versions(&pool, user, &capped, 9..=14).await;
-    versions(&pool, user, &legacy, 9..=14).await;
+    versions(&pool, user, &capped, 9..=15).await;
+    versions(&pool, user, &legacy, 9..=15).await;
     assert_eq!(prune_save(&state, user, &legacy).await, 0, "no cap left");
     assert_eq!(prune_save(&state, user, &capped).await, 1, "its own ten");
-    assert_eq!(live_versions(&pool, &capped).await.len(), 10);
-    assert_eq!(live_versions(&pool, &legacy).await.len(), 11);
+    assert_eq!(live_versions(&pool, &capped).await.len(), 11, "ten and 10");
+    assert_eq!(live_versions(&pool, &legacy).await.len(), 12);
     cleanup(&pool, &[user]).await;
 }
 
@@ -2608,5 +2610,78 @@ async fn the_app_s_cap_waits_for_the_switch() {
         assert_eq!(cas_init(&state, user, body).await, 200);
         assert_eq!(save_cap(&pool, &id).await, (None, false), "{cap}");
     }
+    cleanup(&pool, &[user]).await;
+}
+
+/// Past the cap every tenth automatic version stays as a backup, the newest ten
+/// of them, and the listing says which. A manual copy on a tenth stays what it
+/// is, and no backup takes its place.
+#[tokio::test]
+async fn every_tenth_version_stays_as_a_backup() {
+    let Some(pool) = pool().await else { return };
+    let state = state_for(pool.clone()).await;
+    let user = new_user(&pool).await;
+    let id = new_save(&pool, user, "game-a").await;
+    sqlx::query("UPDATE saves SET max_versions = 10 WHERE id = $1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    versions(&pool, user, &id, 1..=125).await;
+    sqlx::query(
+        "UPDATE save_versions SET notes = 'manual' WHERE save_id = $1 AND version_num = 110",
+    )
+    .bind(&id)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Eleven backups (10 to 120 but 110) of which 10 stay, and 113 ordinary
+    // ones of which 10 stay.
+    assert_eq!(prune_save(&state, user, &id).await, 104);
+    let mut want: Vec<i64> = (2..=10).map(|n| n * 10).collect();
+    want.push(110);
+    want.extend(115..=125);
+    assert_eq!(live_versions(&pool, &id).await, want);
+    assert_eq!(prune_save(&state, user, &id).await, 0, "settled");
+
+    let listed = hoard_server::cloud::routes::saves::list_versions(
+        axum::extract::State(state.clone()),
+        axum::Extension(ctx(user)),
+        axum::extract::Path(id.clone()),
+        axum::extract::Query(hoard_server::cloud::routes::saves::ListVersionsQuery {
+            include_deleted: false,
+        }),
+    )
+    .await
+    .expect("list")
+    .0;
+    let mut keepers: Vec<i64> = listed
+        .iter()
+        .filter(|v| v.keeper)
+        .map(|v| v.version_num)
+        .collect();
+    keepers.sort_unstable();
+    assert_eq!(keepers, [20, 30, 40, 50, 60, 70, 80, 90, 100, 120]);
+
+    // Without a cap nothing is a backup: there is nothing to be kept from.
+    sqlx::query("UPDATE saves SET max_versions = NULL WHERE id = $1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let listed = hoard_server::cloud::routes::saves::list_versions(
+        axum::extract::State(state.clone()),
+        axum::Extension(ctx(user)),
+        axum::extract::Path(id.clone()),
+        axum::extract::Query(hoard_server::cloud::routes::saves::ListVersionsQuery {
+            include_deleted: false,
+        }),
+    )
+    .await
+    .expect("list")
+    .0;
+    assert!(listed.iter().all(|v| !v.keeper));
+    assert!(audit(&pool, &[user]).await.is_clean());
     cleanup(&pool, &[user]).await;
 }

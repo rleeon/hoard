@@ -33,6 +33,7 @@ pub struct SnapshotWire {
     pub file_count: i64,
     pub total_size_bytes: i64,
     pub is_pinned: bool,
+    pub keeper: bool,
     /// Which machine this version came from. `None` for anything uploaded before it
     /// started being recorded: the label stays as it was rather than inventing a
     /// machine.
@@ -71,6 +72,7 @@ fn snapshot_to_wire(s: hoard_agent::api::Snapshot) -> SnapshotWire {
         file_count: s.file_count,
         total_size_bytes: s.total_size_bytes,
         is_pinned: s.is_pinned,
+        keeper: s.keeper,
         device_name: s.device_name,
         created_at: fmt_time(s.created_at),
         deleted_at: s.deleted_at.map(fmt_time),

@@ -2025,7 +2025,7 @@ pub struct CloudCasFileEntry {
 }
 
 /// The cap on automatic versions a save starts with on Hoard One. Past it the
-/// oldest goes.
+/// oldest goes, except every tenth, which the server keeps as a backup.
 pub const DEFAULT_SAVE_VERSION_CAP: i64 = 10;
 
 /// A save's own cap, as `/v1/cloud/saves/{id}/max-versions` reports it. The
