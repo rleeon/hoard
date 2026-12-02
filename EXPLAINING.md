@@ -39,6 +39,12 @@ which paths they have open, through `/proc/<pid>/fd` and `/proc/<pid>/cwd`, and
 compares them with your tracked save folders. It looks at where those links
 point. It does not open the files.
 
+**Under Wine and Proton** the system names Wine's own loader as the executable
+of every Windows program, so that path says nothing about the game. For those
+processes only, Hoard reads `/proc/<pid>/maps`, the list of files the process
+has loaded, and finds the game's `.exe` there. It reads the paths once per
+process, not the files and not the memory they are loaded into.
+
 **On Windows**, while a game is running, Hoard tries to open up to 64 of the
 save's files read-only. If Windows says another process holds one, the game is
 still writing, so it is not the moment to copy it. This touches your save files,
@@ -64,6 +70,30 @@ machine too.
   (the service runs as your user; installing or updating can ask for your
   password, a `.deb` or `.rpm` needs it)
 
+### In the Flatpak
+
+The Flatpak's sandbox shows Hoard only its own processes, so none of the above
+can see a game there. Hoard learns that one is running from two files instead:
+
+- **Steam's log** (`logs/console_log.txt` in Steam's folder), where Steam notes
+  every game it starts and stops, with the command it ran. Hoard takes the
+  game's Steam id and executable from it. While a Steam game reads as running,
+  every 30 seconds Hoard checks that Steam is still alive by opening Steam's
+  `steam.pipe` and closing it without writing anything. If Steam is gone, its
+  games read as closed.
+- **The file Lutris keeps while a game runs** (`~/.cache/lutris/now-playing.txt`),
+  with the game's name in it.
+
+Games from any other launcher don't read as running in the Flatpak, so Sync
+backs them up as they save, even when it is set to wait until the game closes.
+
+**What the Flatpak can't reach.** Flatpak keeps each app's data in
+`~/.var/app/<app>` and lets no other Flatpak read it, even one allowed into the
+whole home folder. A Steam, Heroic, Lutris or emulator installed as a Flatpak
+keeps its games' saves there, so the Hoard Flatpak can neither back those saves
+up nor see those games run. Hoard installed with its own installer reads
+`~/.var/app` like any other folder and sees every process.
+
 ### Anti-cheat
 
 Hoard is safe to use with anti-cheat. It never touches a game's process, for the
@@ -79,7 +109,9 @@ move around its own interface with them. It reads controllers, never keyboards.
 
 *Read the code:* `crates/hoard-agent/src/agent.rs` (`proc_refresh_kind`,
 `process_poll`, `open_paths_matching`), `crates/hoard-agent/src/locks.rs`,
-`crates/hoard-agent/src/correlation.rs`, `crates/hoard-desktop/src/gamepad.rs`,
+`crates/hoard-agent/src/correlation.rs`, `crates/hoard-agent/src/process_image.rs`,
+`crates/hoard-agent/src/steam_log.rs`, `crates/hoard-agent/src/lutris.rs`,
+`crates/hoard-desktop/src/gamepad.rs`,
 `crates/hoard-desktop/src/commands/overlay.rs`.
 
 

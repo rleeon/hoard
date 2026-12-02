@@ -2,7 +2,7 @@
 title: "How to sync saves between Steam Deck and PC"
 description: "Keep Steam Deck and PC saves in sync automatically, including non-Steam games, emulators and games without Steam Cloud. Setup, paths and traps."
 order: 10
-updated: 2026-12-01
+updated: 2026-12-02
 related: sync-game-saves-across-pcs, retroarch-save-sync, steam-cloud-alternative, where-are-pc-game-saves-stored, rog-ally-legion-go-save-sync, dual-boot-game-saves, where-does-steam-store-saves, emudeck-cloud-saves, non-steam-game-saves
 published: 2026-10-10
 ---
@@ -55,7 +55,7 @@ Neither machine has to be on at the same time as the other. The save waits on th
 
 ### Suspending is not quitting
 
-The Deck makes it very easy to press the power button and walk away with the game still open. Hoard uploads each save a few seconds after the game writes it, while you play too, so what you saved before suspending is normally on the server already, as long as the Deck was online. What it never does is swap a save under a running game. So if you suspend on the Deck and then play on the PC, the PC's new save waits until you close the game on the Deck.
+The Deck makes it very easy to press the power button and walk away with the game still open. Hoard uploads each save a few seconds after the game writes it, while you play too, so what you saved before suspending is normally on the server already, as long as the Deck was online. What it never does is swap a save under a running game. Under Proton the system shows every Windows game as Wine, so Hoard finds the game's own `.exe` among the files Wine has loaded and knows it's still open. So if you suspend on the Deck and then play on the PC, the PC's new save waits until you close the game on the Deck.
 
 The habit that avoids all of it: **quit the game before you switch machines.** If Proton leaves a dead process behind after you quit, which happens often, Hoard notices that the game is gone and carries on.
 

@@ -2,7 +2,7 @@
 title: "Como sincronizar saves entre Steam Deck e PC"
 description: "Sincronize automaticamente os saves entre Steam Deck e PC, incluindo jogos fora do Steam, emuladores e títulos sem Steam Cloud. Passos, caminhos e dicas."
 order: 10
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 Nos jogos do Steam com Steam Cloud, o teu Deck e o teu PC já partilham os saves. Tudo o resto precisa de ajuda: jogos em que o programador nunca ativou o Steam Cloud, jogos da Epic e da GOG que abres com o Heroic, emuladores e qualquer coisa que tenhas adicionado como jogo fora do Steam. O Hoard trata de todos automaticamente. Quando fechas um jogo numa máquina, faz backup do save, e a outra máquina descarrega-o, com todas as versões anteriores guardadas para o caso de algo correr mal.
@@ -53,7 +53,7 @@ Nenhuma das máquinas tem de estar ligada ao mesmo tempo que a outra. O save esp
 
 ### Suspender não é sair
 
-O Deck torna muito fácil carregar no botão de ligar e deixar o jogo aberto. O Hoard envia cada save alguns segundos depois de o jogo o escrever, também enquanto jogas, por isso o que gravaste antes de suspender normalmente já está no servidor, desde que o Deck tivesse ligação. O que nunca faz é trocar o save de um jogo aberto. Por isso, se suspendes o Deck e depois jogas no PC, o save novo do PC fica à espera de que feches o jogo no Deck.
+O Deck torna muito fácil carregar no botão de ligar e deixar o jogo aberto. O Hoard envia cada save alguns segundos depois de o jogo o escrever, também enquanto jogas, por isso o que gravaste antes de suspender normalmente já está no servidor, desde que o Deck tivesse ligação. O que nunca faz é trocar o save de um jogo aberto. Com o Proton, o sistema mostra qualquer jogo de Windows como Wine, por isso o Hoard procura o `.exe` do próprio jogo entre os ficheiros que o Wine carregou e é assim que sabe que continua aberto. Por isso, se suspendes o Deck e depois jogas no PC, o save novo do PC fica à espera de que feches o jogo no Deck.
 
 O hábito que evita tudo isto: **fecha o jogo antes de mudar de máquina.** Se o Proton deixar um processo morto para trás depois de saíres, o que acontece muitas vezes, o Hoard percebe que o jogo já não está lá e segue em frente.
 

@@ -37,6 +37,14 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
   games folders (`Games`, `Juegos`, `GOG Games` and Program Files, on every
   internal drive and in your home), where a folder only counts when it is named
   like the game and holds its executable. Network drives stay out.
+- **The Flatpak sees Steam and Lutris games running.** Its sandbox hides the
+  rest of the machine's processes, so no game ever read as running there, and
+  backing up once the game closes fell back to backing up as it saves. It now
+  follows what Steam writes to its log about every game it starts and stops,
+  and the file Lutris keeps while a game runs. If Steam dies with a game open,
+  the game reads as closed within 30 seconds. A Steam or Lutris installed as a
+  Flatpak stays out of reach, and so do other launchers; Settings says so
+  under the switch.
 
 ### Changed
 - **The per-IP rate limit only believes `X-Forwarded-For` from a trusted
@@ -70,6 +78,27 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
   come back at the next login. On DroidDeck the window's login entry goes
   through DroidDeck's own launcher, and the Steam Deck plugin starts the
   engine in Game Mode, where nothing else would.
+- **Games under Proton and Wine are recognised while they run.** On Linux the
+  system names Wine's own loader as the executable of every Windows program,
+  and Hoard never takes that loader for a game. So a Proton game read as
+  running only when its `.exe` was on the save's list of processes, and the
+  list of running processes to pick from left it out. Hoard now finds the
+  game's `.exe` among the files Wine has loaded and matches it by name, folder
+  and catalogue entry like any other game. Wine's and Proton's own programs,
+  and the Steam runtime's, stay out.
+- **Process names longer than 15 characters on Linux.** Linux keeps only the
+  first 15, so `hollow_knight.x86_64` ran as `hollow_knight.x` and never matched
+  a longer name from the catalogue. Hoard takes the whole name from the
+  executable, and names already saved cut short still match.
+- **Games named like a program are no longer taken for one.** The list of
+  programs that are never games matched them anywhere in a name, and 275 of the
+  catalogue's 31,076 game executables fell to it, `Steam Marines.exe`,
+  `Waylanders.exe`, `horrorwine.exe` and `bravehand.exe` among them. It now
+  names the programs themselves, which leaves 24, 16 of them installers.
+  Inside a game's Steam folder an executable named exactly like a program, such
+  as the game Chrome's `chrome.exe`, counts as the game. And macOS's own
+  programs in `/System` were never filtered out: the check compared a
+  lowercase path with an uppercase folder.
 
 ## [1.3.0] - 2026-10-25
 

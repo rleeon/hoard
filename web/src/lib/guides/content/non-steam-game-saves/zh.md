@@ -2,7 +2,7 @@
 title: "非 Steam 游戏存档同步：Heroic、Lutris 与 Steam Deck"
 description: "非 Steam、Heroic、Lutris、免 DRM 与自定义 PC 游戏在 Windows 和 Steam Deck 上的存档路径，以及如何用 Hoard 自动备份同步。"
 order: 11.5
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Steam 云只覆盖在 Steam 购买且开发者开启云存档的游戏。其余全部——GOG 离线安装包、itch.io 游戏、通过 Heroic、Lutris 或 Bottles 安装的游戏、添加到 Steam Deck 的非 Steam 快捷方式，以及独立或自定义路径的 PC 安装——都没有 Steam 云。[Hoard](/download) 直接基于硬盘上的本地文件夹工作，可自动识别数千款非 Steam 游戏，也支持一键添加任何自定义文件夹并保留完整历史版本。
@@ -66,6 +66,10 @@ Hoard 免费开源（AGPL-3.0）。可使用托管在欧盟的 **Hoard One**（�
 ### 能在 Windows 和 Steam Deck 的 Heroic / Lutris 之间同步吗？
 
 可以。Hoard 会把 Windows 存档目录与 Steam Deck 上对应的 Proton 或 Wine 前缀目录关联到同一份历史中。
+
+### Hoard 怎么知道 Proton 或 Wine 下的游戏还开着？
+
+靠游戏自己的 `.exe`。在 Proton 和 Wine 下，系统把每个 Windows 游戏都显示为 Wine，所以 Hoard 会在 Wine 加载的文件中找到游戏的可执行文件，像识别其他游戏一样识别它。正因如此，来自另一台机器的存档会等到你退出游戏才写入，而你退出时 Hoard 还会再备份一次。
 
 ### PC 和 Steam Deck 同步非 Steam 游戏时会覆盖画质设置吗？
 

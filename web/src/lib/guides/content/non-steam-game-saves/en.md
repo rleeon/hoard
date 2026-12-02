@@ -3,7 +3,7 @@ title: "Sync non-Steam game saves: Heroic, Lutris & Steam Deck"
 description: "Where non-Steam, Heroic, Lutris, DRM-free and custom PC games keep saves on Windows and Steam Deck, and how to back up and sync them with Hoard."
 order: 11.5
 published: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-02
 related: where-are-pc-game-saves-stored, sync-saves-steam-deck-pc, epic-gog-cloud-saves, back-up-game-saves, steam-cloud-alternative
 ---
 
@@ -70,6 +70,10 @@ Yes. Hoard tracks any local folder on disk with no launcher required. Point it a
 ### Can I sync saves between a Windows PC and Heroic or Lutris on Steam Deck?
 
 Yes. Hoard pairs the Windows save folder on your desktop with the matching folder inside the Proton or Wine prefix on your Steam Deck into one history.
+
+### How does Hoard know a game under Proton or Wine is still open?
+
+By the game's own `.exe`. Under Proton and Wine the system shows every Windows game as Wine, so Hoard finds the game's executable among the files Wine has loaded and recognises it like any other game. That's how a save from another machine waits until you quit, and how Hoard backs up once more when you do.
 
 ### Does Hoard overwrite graphics settings when syncing non-Steam games between PC and Deck?
 

@@ -2,7 +2,7 @@
 title: "Sauvegardes hors Steam : Heroic, Lutris et Steam Deck"
 description: "Où les jeux hors Steam, Heroic, Lutris, sans DRM et dossiers personnalisés sauvegardent sur PC et Steam Deck, et comment les synchroniser avec Hoard."
 order: 11.5
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Steam Cloud ne couvre que les jeux achetés sur Steam où le développeur l'a activé. Tout le reste — installeurs hors ligne GOG, jeux itch.io, titres lancés via Heroic, Lutris ou Bottles, raccourcis hors Steam sur Steam Deck et installations autonomes sur PC — n'a pas de Steam Cloud. [Hoard](/download) suit directement les dossiers locaux sur disque, détecte des milliers de jeux hors Steam et permet d'ajouter n'importe quel dossier personnalisé en un clic avec historique complet.
@@ -64,6 +64,10 @@ Oui. Hoard suit n'importe quel dossier local sur disque sans dépendre d'un laun
 ### Puis-je synchroniser entre Windows et Heroic ou Lutris sur Steam Deck ?
 
 Oui. Hoard associe le dossier Windows de votre PC au dossier correspondant du préfixe Proton ou Wine sur Steam Deck dans un seul historique.
+
+### Comment Hoard sait-il qu'un jeu sous Proton ou Wine est encore ouvert ?
+
+Grâce au `.exe` du jeu lui-même. Sous Proton et Wine, le système présente tout jeu Windows comme Wine : Hoard cherche donc l'exécutable du jeu parmi les fichiers que Wine a chargés et le reconnaît comme n'importe quel autre jeu. C'est ainsi qu'une sauvegarde venue d'une autre machine attend que vous quittiez le jeu, et que Hoard en fait une copie de plus quand vous le quittez.
 
 ### Hoard écrase-t-il les réglages graphiques entre PC et Steam Deck ?
 

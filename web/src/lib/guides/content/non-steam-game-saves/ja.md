@@ -2,7 +2,7 @@
 title: "非 Steam ゲームのセーブ同期：Heroic・Lutris・Deck"
 description: "非 Steam、Heroic、Lutris、DRM フリー、独自フォルダーの PC・Steam Deck セーブ保存先と、Hoard で自動バックアップ・同期する方法。"
 order: 11.5
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Steam クラウドが使えるのは Steam で購入し開発元が対応したゲームだけです。GOG オフラインインストーラー、itch.io、Heroic・Lutris・Bottles 経由のゲーム、Steam Deck に追加した非 Steam ゲーム、スタンドアロンや独自構成の PC インストールは Steam クラウドの対象外です。[Hoard](/download) はディスク上のローカルフォルダーを直接監視するため、数千本の非 Steam タイトルを自動検出し、未登録の任意フォルダーも 1 クリックで履歴付き同期できます。
@@ -64,6 +64,10 @@ Hoard は無料のオープンソース（AGPL-3.0）です。EU 拠点の **Hoa
 ### Windows PC と Steam Deck の Heroic・Lutris 間で同期できますか？
 
 はい。Windows のフォルダーと Steam Deck の Proton / Wine プレフィックス内のフォルダーを 1 つの履歴として同期できます。
+
+### Proton や Wine のゲームがまだ開いていることを Hoard はどう知るのですか？
+
+ゲーム自身の `.exe` で判断します。Proton と Wine では、システム上どの Windows ゲームも Wine として表示されるため、Hoard は Wine が読み込んだファイルの中からゲームの実行ファイルを見つけ、ほかのゲームと同じように認識します。そのおかげで、別のマシンから届いたセーブはゲームを終了するまで待ち、終了したときに Hoard がもう一度バックアップを取ります。
 
 ### PC と Steam Deck の間でグラフィック設定が上書きされませんか？
 

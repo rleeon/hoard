@@ -96,6 +96,14 @@ On Linux, use Hoard's installer to install the AppImage and its menu icon.
 The AppImage opts out of AppImageLauncher integration, so another integration
 prompt cannot interrupt Hoard's own login startup or create a duplicate launcher.
 
+Hoard also builds as a Flatpak, and the sandbox costs it two things. It can't
+read what other Flatpak apps keep in `~/.var/app`, so the saves of a Steam,
+Heroic, Lutris or emulator installed as a Flatpak are out of its reach. And it
+can't see your processes: it knows a game is running only when Steam or Lutris
+says so, which waiting until a game closes to back it up depends on.
+[How Hoard works](EXPLAINING.md#in-the-flatpak) has the detail. Hoard's
+installer has neither limit.
+
 In game mode there is nothing to keep open: the engine runs as a background
 service that starts with your session, so your saves sync with no window and no
 terminal.

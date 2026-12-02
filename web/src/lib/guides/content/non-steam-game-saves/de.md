@@ -2,7 +2,7 @@
 title: "Nicht-Steam-Spielstände syncen: Heroic, Lutris & Deck"
 description: "Wo Nicht-Steam-, Heroic-, Lutris-, DRM-freie und eigene PC-Spiele auf Windows und Steam Deck speichern und wie Hoard sie automatisch synchronisiert."
 order: 11.5
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Steam Cloud funktioniert nur für auf Steam gekaufte Spiele, bei denen der Entwickler es aktiviert hat. Alles andere — GOG-Offline-Installer, itch.io-Titel, Spiele über Heroic, Lutris oder Bottles, Nicht-Steam-Verknüpfungen auf dem Steam Deck und eigenständige PC-Installationen — hat überhaupt keine Steam Cloud. [Hoard](/download) arbeitet direkt auf lokalen Ordnern, erkennt Tausende Nicht-Steam-Titel automatisch und sichert jeden eigenen Ordner per Mausklick mit vollem Versionsverlauf.
@@ -64,6 +64,10 @@ Ja. Hoard überwacht jeden lokalen Ordner auf der Festplatte ohne Launcher-Bindu
 ### Kann ich zwischen Windows und Heroic oder Lutris auf dem Steam Deck synchronisieren?
 
 Ja. Hoard verknüpft den Windows-Ordner auf dem Desktop mit dem entsprechenden Proton- oder Wine-Präfix auf dem Steam Deck in einem gemeinsamen Verlauf.
+
+### Woran erkennt Hoard, dass ein Spiel unter Proton oder Wine noch läuft?
+
+An der `.exe` des Spiels selbst. Unter Proton und Wine zeigt das System jedes Windows-Spiel als Wine an, deshalb sucht Hoard die ausführbare Datei des Spiels unter den Dateien, die Wine geladen hat, und erkennt sie wie jedes andere Spiel. So wartet ein Spielstand von einem anderen Gerät, bis du das Spiel beendest, und beim Beenden sichert Hoard noch einmal.
 
 ### Überschreibt Hoard Grafikeinstellungen zwischen PC und Deck?
 
