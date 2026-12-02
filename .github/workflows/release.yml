@@ -73,7 +73,7 @@ jobs:
             legacy_arch: arm64
             full: false
             optional: true
-          - os: macos-14
+          - os: macos-15
             label: macos-aarch64
             target: aarch64-apple-darwin
             platform_os: macos
@@ -92,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           tag_ver="${GITHUB_REF_NAME#v}"
-          cargo_ver="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p}' Cargo.toml)"
+          cargo_ver="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p;}' Cargo.toml)"
           if [ "$tag_ver" != "$cargo_ver" ]; then
             echo "::error::tag v$tag_ver does not match Cargo.toml workspace version $cargo_ver"
             exit 1
@@ -136,6 +136,7 @@ jobs:
             patchelf \
             libwayland-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-0 \
             clang \
             xdg-utils \
             squashfs-tools \
@@ -306,16 +307,26 @@ jobs:
             Linux)
               find "$BUNDLE_ROOT" -type f \( -name '*.deb' -o -name '*.rpm' \) \
                 -exec cp -v {} dist/ \;
-              APPIMAGE="$(find "$BUNDLE_ROOT" -type f -name '*.AppImage' | head -1)"
-              cp -v "$APPIMAGE" "dist/hoard-desktop-$V-linux-$OS_ARCH.AppImage"
+              # Only the bundler's own output: appimage/tools next to it holds
+              # the linuxdeploy plugin, which is an AppImage too.
+              set -- "$BUNDLE_ROOT"/appimage/*.AppImage
+              if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+                echo "::error::expected one AppImage in $BUNDLE_ROOT/appimage, found: $*"
+                exit 1
+              fi
+              cp -v "$1" "dist/hoard-desktop-$V-linux-$OS_ARCH.AppImage"
               ;;
             Windows)
               EXE="target/${{ matrix.target }}/release/hoard-desktop.exe"
               cp -v "$EXE" "dist/hoard-desktop-$V-windows-$OS_ARCH.exe"
               ;;
             macOS)
-              DMG="$(find "$BUNDLE_ROOT" -type f -name '*.dmg' | head -1)"
-              cp -v "$DMG" "dist/hoard-desktop-$V-macos-$OS_ARCH.dmg"
+              set -- "$BUNDLE_ROOT"/dmg/*.dmg
+              if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+                echo "::error::expected one .dmg in $BUNDLE_ROOT/dmg, found: $*"
+                exit 1
+              fi
+              cp -v "$1" "dist/hoard-desktop-$V-macos-$OS_ARCH.dmg"
               ;;
           esac
           cp -v setup/* dist/

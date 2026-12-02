@@ -60,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           gh release view "$RELEASE" --repo "$GITHUB_REPOSITORY" --json tagName >/dev/null
-          tree=$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p}' Cargo.toml)
+          tree=$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p;}' Cargo.toml)
           if [ "v$tree" != "$RELEASE" ]; then
             echo "::error::this ref is version $tree, not $RELEASE"
             exit 1
@@ -79,7 +79,7 @@ jobs:
             {"os":"ubuntu-22.04-arm","label":"linux-aarch64","target":"aarch64-unknown-linux-gnu","setup_arch":"aarch64"},
             {"os":"windows-latest","label":"windows-x86_64","target":"x86_64-pc-windows-msvc","setup_arch":"x86_64"},
             {"os":"windows-11-arm","label":"windows-aarch64","target":"aarch64-pc-windows-msvc","setup_arch":"aarch64","optional":true},
-            {"os":"macos-14","label":"macos-aarch64","target":"aarch64-apple-darwin","setup_arch":"aarch64","optional":true}
+            {"os":"macos-15","label":"macos-aarch64","target":"aarch64-apple-darwin","setup_arch":"aarch64","optional":true}
           ]'
           if [ "$PLATFORMS" = all ]; then
             picked=$(jq -c . <<<"$all")

@@ -327,8 +327,9 @@ thread_local! {
 }
 
 /// How many keyring operations this thread has asked for, so a test can prove a
-/// path never touches the keyring without reading the real one.
-#[cfg(test)]
+/// path never touches the keyring without reading the real one. Linux only, as
+/// the one test that asks is.
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) fn calls_on_this_thread() -> usize {
     CALLS.with(|c| c.get())
 }
