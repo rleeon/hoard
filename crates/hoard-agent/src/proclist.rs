@@ -21,10 +21,11 @@ use crate::correlation::is_game_like;
 /// One candidate process for the picker, deduplicated by executable name.
 #[derive(Debug, Clone, Serialize)]
 pub struct RunningProcess {
-    /// Executable name exactly as the OS reports it (e.g. `"pcsx2-qt.exe"`).
-    /// This is what gets stored in `WatchedSave.processes` and matched
-    /// case-insensitively by the agent's process poll, so it must round-trip
-    /// verbatim.
+    /// Executable name as the agent's process poll sees it (e.g.
+    /// `"pcsx2-qt.exe"`; under Wine, the program's `.exe` rather than the
+    /// loader, see [`crate::process_image`]). This is what gets stored in
+    /// `WatchedSave.processes` and matched case-insensitively by that poll, so
+    /// it must round-trip verbatim.
     pub name: String,
     /// Peak CPU usage across live instances (100.0 = one fully-used core).
     /// Sorting by it puts the emulator the user just launched at the top.
@@ -47,16 +48,17 @@ pub fn list_game_like_processes() -> Vec<RunningProcess> {
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
 
     let mut by_name: HashMap<String, f32> = HashMap::new();
-    for proc in sys.processes().values() {
+    for (pid, proc) in sys.processes() {
         // Same hard filters as `sample_game_processes`: a game is a process,
         // not a thread, and always has a binary on disk (kernel threads don't).
         if proc.thread_kind().is_some() {
             continue;
         }
-        let Some(exe) = proc.exe().map(|p| p.to_path_buf()) else {
+        let image = crate::process_image::Image::of(*pid, proc);
+        let Some(exe) = image.exe().map(|p| p.to_path_buf()) else {
             continue;
         };
-        let name = proc.name().to_string_lossy().to_string();
+        let name = image.name().to_string();
         if !is_game_like(&name, Some(&exe)) {
             continue;
         }

@@ -914,6 +914,7 @@
   "settings.live_activity_desc": "Panel flotante en la esquina inferior derecha que lista subidas, restauraciones y sincronizaciones recientes.",
   "settings.backup_on_close_label": "Hacer la copia al cerrar el juego",
   "settings.backup_on_close_desc": "Las partidas se suben al salir del juego en vez de cada vez que guarda. Cada juego puede elegir lo suyo. Si Hoard no ve un juego abierto, la copia se hace al guardar.",
+  "settings.backup_on_close_flatpak": "En la versión Flatpak, Hoard solo ve abiertos los juegos de Steam y Lutris, y no si Steam o Lutris también son Flatpak.",
   "status.watching_count": "Vigilando {count}",
   "status.watcher_off": "Vigilancia apagada",
   "status.cloud_online": "Nube conectada",

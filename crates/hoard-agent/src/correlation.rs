@@ -45,28 +45,21 @@ const NON_GAME_PROCESS: &[&str] = &[
     "kworker",
     "gnome-shell",
     "plasmashell",
-    "kwin",
     "xorg",
-    "wayland",
     "pipewire",
     "pulseaudio",
-    "dbus",
     "csrss",
     "winlogon",
     "services.exe",
     "lsass",
     "dwm.exe",
-    "explorer.exe",
     "windowserver",
     "loginwindow",
     // Generic browsers and runtimes.
-    "chrome",
     "chromium",
     "firefox",
     "msedge",
-    "brave",
     "safari",
-    "electron",
     // System daemons seen slipping through as "game" (they were attributing
     // writes to dockerd, avahi and the like). Matched by name substring.
     "dockerd",
@@ -89,12 +82,9 @@ const NON_GAME_PROCESS: &[&str] = &[
     "whatsapp",
     // Launchers, overlays and clients (not the game itself).
     "steamwebhelper",
-    "steam.exe",
-    "steam ",
     "epicgameslauncher",
     "galaxyclient",
     "battle.net",
-    "origin.exe",
     "eadesktop",
     "ubisoftconnect",
     "uplay",
@@ -108,15 +98,17 @@ const NON_GAME_PROCESS: &[&str] = &[
     "ubisoftgamelauncher",
     // Wine, Proton and Steam-runtime plumbing on Linux: it wraps the game without
     // being it. Without this the `.first()` attribution keeps a wrapper
-    // (`reaper`, `proton`, `wineserver`) instead of the real executable. Matched
-    // by substring, so `wineserver`, `wine64-preloader` and `winedevice.exe` all
-    // fall under "wine".
-    "wine",
-    "proton",
+    // (`reaper`, `proton`, `wineserver`) instead of the real executable. Wine's
+    // and Proton's own processes go by prefix and `reaper` by exact name, see
+    // [`NON_GAME_PROCESS_PREFIX`].
     "pressure-vessel",
     "pv-bwrap",
     "srt-bwrap",
-    "reaper",
+    // The runtime's other tools, for when their executable can't be read
+    // (`srt-logger`, `x86_64-linux-gnu-srt-launcher-service`).
+    "srt-logger",
+    "srt-client",
+    "-srt-launcher",
     "steam-runtime",
     "gameoverlayui",
     "steamerrorreporter",
@@ -155,7 +147,6 @@ const NON_GAME_PROCESS: &[&str] = &[
     "slack",
     "claude",
     "anthropic",
-    "node",
     "opencode",
     // OneDrive (sync daemon), Xbox / GamingServices (Windows gaming
     // infrastructure, not the game itself).
@@ -209,8 +200,6 @@ const NON_GAME_PROCESS: &[&str] = &[
     "syncthing",
     "pcloud",
     "googledrive",
-    // El propio Hoard.
-    "hoard",
     // The helper processes of embedded web engines: Hoard's own window on Linux
     // runs on WebKit, and a Faugus user's Dawnwalker was named "WebKitWebProces"
     // after one (03-11-2026; Linux cuts process names to 15 characters, hence the
@@ -242,6 +231,34 @@ const NON_GAME_PROCESS: &[&str] = &[
 /// that lists `steam` as its launcher).
 const NON_GAME_PROCESS_EXACT: &[&str] = &[
     "steam",
+    // Steam's Windows service and its macOS binary.
+    "steamservice.exe",
+    "steam_osx",
+    // Hoard itself (`hoard-desktop`, `hoard-screen` and the rest go by prefix).
+    "hoard",
+    "hoardd",
+    "hoardd.exe",
+    // Wine's own loader and Proton's launcher script.
+    "wine",
+    "proton",
+    // Clients, browsers and runtimes that used to go by substring and ate the
+    // games that only contain their name (`sevenscarletsteam.exe`,
+    // `felixthereaper.exe`, `anodeheart.exe`, `uruexplorer.exe`). See
+    // [`NON_GAME_PROCESS_PREFIX`] for the count.
+    "steam.exe",
+    "origin.exe",
+    "explorer.exe",
+    "brave",
+    "brave.exe",
+    "chrome",
+    "chrome.exe",
+    "node",
+    "node.exe",
+    "nodejs",
+    "reaper",
+    "reaper.exe",
+    "electron",
+    "electron.exe",
     "code",
     "code.exe",
     "upc",
@@ -279,6 +296,81 @@ const NON_GAME_PROCESS_EXACT: &[&str] = &[
     "snap",
     "llama-bench",
     "odoo",
+];
+
+/// Never a game, matched at the START of the process or executable name: families
+/// whose members share a stem (`wineserver`, `wine64-preloader`, `winedevice.exe`;
+/// `kwin_wayland`, `kwin_x11`; `Google Chrome Helper`) where a substring would also
+/// eat the games that merely contain it. Run over the manifest's 31,061 launch
+/// executables on 26-11-2026, the substring rules rejected 275 of them:
+/// `horrorwine.exe`, `blackwind.exe`, `badbusiness.x86_64`, `bravehand.exe` and
+/// 140 builds named `*steam.exe` among them.
+///
+/// Each stem names the real programs, not a word: a bare "wine", "steam ",
+/// "wayland", "proton" or "hoard" still ate `winexy.exe`, `Steam Marines.exe`,
+/// `Waylanders.exe`, `ProtonGame.exe` and `HoardingSimulator.exe` (01-12-2026).
+const NON_GAME_PROCESS_PREFIX: &[&str] = &[
+    // Wine's programs, as Proton Experimental ships them (`files/bin` and
+    // `lib/wine/*-windows`), plus the loaders' `wine-preloader`, `wine64*` and
+    // the `wine-ge`/`wine-tkg` builds. Linux cuts `winemenubuilder.exe` to
+    // `winemenubuilder`, hence prefixes.
+    "wine-",
+    "wine64",
+    "wineserver",
+    "wineboot",
+    "winebrowser",
+    "winecfg",
+    "wineconsole",
+    "winedbg",
+    "winedevice",
+    "winefile",
+    "winemenubuilder",
+    "winemine",
+    "winemsibuilder",
+    "winepath",
+    "winetricks",
+    "protontricks",
+    "protonup",
+    "protonplus",
+    "kwin",
+    "dbus",
+    // `Xwayland`, `xwaylandvideobridge` and the `wayland-*` helpers; GDM's
+    // session wrapper is `gdm-wayland-session`.
+    "xwayland",
+    "wayland-",
+    "gdm-",
+    // The macOS client's `Steam Helper (GPU)` and siblings.
+    "steam helper",
+    "hoard-",
+    "hoard.",
+    "brave browser",
+    "google chrome",
+    "chrome_",
+];
+
+/// Folders under `steamapps/common` that hold Steam's own tools, not a game,
+/// matched at the start of the lowercase folder name. Proton's go by the
+/// shapes Valve gives them (`Proton - Experimental`, `Proton 9.0 (Beta)`,
+/// `Proton Hotfix`, the anticheat runtimes): a bare "proton" would take the
+/// game Protonwar with them.
+const STEAM_TOOL_FOLDERS: &[&str] = &[
+    "proton - ",
+    "proton hotfix",
+    "proton easyanticheat",
+    "proton battleye",
+    "steamlinuxruntime",
+    "steamworks shared",
+    "steam controller configs",
+    "steamvr",
+];
+
+/// Steam's client and its runtime on Linux, and where custom Proton builds go:
+/// nothing in them is a game.
+const STEAM_CLIENT_DIRS: &[&str] = &[
+    "/steamrt64/",
+    "/ubuntu12_32/",
+    "/ubuntu12_64/",
+    "/compatibilitytools.d/",
 ];
 
 /// A process born inside this window after the SYSTEM booted is autostart
@@ -327,17 +419,39 @@ pub struct GameProcess {
 /// `/opt/brave.com`, Electron in `/usr/lib/...`, `gsd-*` in `/usr/libexec`).
 /// It covers Linux, SteamOS and macOS (`/System/` is system daemons; mac games
 /// live in `/Applications/*.app`, not here).
+/// Lowercase, as the path is compared lowercased: an uppercase `/System/` here
+/// never matched anything.
 const SYSTEM_EXE_PREFIXES: &[&str] = &[
-    "/usr/", "/lib", "/lib64", "/bin", "/sbin", "/run/", "/System/",
+    "/usr/", "/lib", "/lib64", "/bin", "/sbin", "/run/", "/system/",
 ];
 
 /// The same for Windows: an exe under the Windows directory (`C:\Windows\`,
 /// System32, SysWOW64, WinSxS) is the system's, never a game. Matched by the
-/// substring `:\windows\` to cover any drive letter. This filters
+/// substring `:/windows/` (slashes already turned forward) to cover any drive
+/// letter. This filters
 /// `RuntimeBroker.exe`, `ssh.exe`, `conhost.exe` and the rest, which on Windows
 /// poisoned correlation because `SYSTEM_EXE_PREFIXES` held only Linux paths.
-fn is_windows_system_exe(exe_str: &str) -> bool {
-    exe_str.contains(":\\windows\\")
+/// Inside a Wine prefix the same folder is `drive_c/windows/`, where a program
+/// installed into System32 (a redistributable) runs from.
+fn is_windows_system_exe(path: &str) -> bool {
+    path.contains(":/windows/") || path.contains("/drive_c/windows/")
+}
+
+/// Wine's own programs as [`crate::process_image`] finds them, mapped from the
+/// Wine build rather than the prefix: `services.exe`, `explorer.exe`,
+/// `winedevice.exe` and the rest of what runs next to every game, from
+/// `lib/wine/x86_64-windows/` (`i386-`, `aarch64-`), or the `.exe.so` straight
+/// in `lib/wine/` of builds before 6.0. A runner that Lutris, Bottles or Heroic
+/// downloaded lives in the home, outside the system paths.
+fn is_wine_builtin(path: &str) -> bool {
+    ["/lib/wine/", "/lib32/wine/", "/lib64/wine/"]
+        .iter()
+        .any(|d| path.contains(d))
+        || path
+            .split('/')
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|w| w[0] == "wine" && w[1].ends_with("-windows"))
 }
 
 /// `true` when the process looks like a game rather than system, launcher or
@@ -345,43 +459,79 @@ fn is_windows_system_exe(exe_str: &str) -> bool {
 /// thread name (`ThreadPoolForeg`) does not give the browser away, but its exe
 /// does.
 pub fn is_game_like(name: &str, exe: Option<&Path>) -> bool {
+    is_named_like_game(name, exe) && !exe.is_some_and(is_system_exe)
+}
+
+/// [`is_game_like`] without the system-path half: nothing in the process name or
+/// the executable's basename says system, launcher, browser or installer.
+///
+/// Inside a game's own Steam folder the exact names stop counting: there
+/// `chrome.exe` is the game Chrome and `cargo.exe` is Leviathan: The Cargo, while
+/// the browser and Rust's tool live elsewhere. Only the exact list; a launcher,
+/// helper or installer shipped next to the game is still caught by the rest.
+pub fn is_named_like_game(name: &str, exe: Option<&Path>) -> bool {
+    let exact = !exe.is_some_and(is_in_steam_game_folder);
     let lower = name.trim().to_lowercase();
-    if lower.is_empty() {
+    if lower.is_empty() || is_non_game_name(&lower, exact) {
         return false;
     }
-    if NON_GAME_PROCESS.iter().any(|bad| lower.contains(bad)) {
+    // The process name can be a generic thread's, so also check the
+    // executable's basename against the blacklist.
+    match exe.and_then(|e| e.file_name()).and_then(|s| s.to_str()) {
+        Some(base) => !is_non_game_name(&base.to_lowercase(), exact),
+        None => true,
+    }
+}
+
+fn is_non_game_name(lower: &str, exact: bool) -> bool {
+    NON_GAME_PROCESS.iter().any(|bad| lower.contains(bad))
+        || (exact && NON_GAME_PROCESS_EXACT.contains(&lower))
+        || NON_GAME_PROCESS_PREFIX.iter().any(|bad| lower.starts_with(bad))
+        || is_installer_like(lower)
+}
+
+/// The executable is inside a game's folder of a Steam library
+/// (`<library>/steamapps/common/<game>/...`), on any OS. The folders of Steam's
+/// own tools (Proton, the Linux runtimes, the shared redistributables) do not
+/// count.
+fn is_in_steam_game_folder(exe: &Path) -> bool {
+    let path = exe.to_string_lossy().to_lowercase().replace('\\', "/");
+    let Some((_, rest)) = path.split_once("/steamapps/common/") else {
         return false;
-    }
-    if NON_GAME_PROCESS_EXACT.iter().any(|bad| lower == *bad) {
+    };
+    let Some((folder, inner)) = rest.split_once('/') else {
         return false;
-    }
-    if is_installer_like(&lower) {
-        return false;
-    }
-    if let Some(exe) = exe {
-        let exe_str = exe.to_string_lossy().to_lowercase();
-        if SYSTEM_EXE_PREFIXES.iter().any(|p| exe_str.starts_with(p)) {
-            return false;
-        }
-        if is_windows_system_exe(&exe_str) {
-            return false;
-        }
-        // The process name can be a generic thread's, so also check the
-        // executable's basename against the blacklist.
-        if let Some(base) = exe.file_name().and_then(|s| s.to_str()) {
-            let base = base.to_lowercase();
-            if NON_GAME_PROCESS.iter().any(|bad| base.contains(bad)) {
-                return false;
-            }
-            if NON_GAME_PROCESS_EXACT.iter().any(|bad| base == *bad) {
-                return false;
-            }
-            if is_installer_like(&base) {
-                return false;
-            }
-        }
-    }
-    true
+    };
+    !folder.is_empty() && !inner.is_empty() && !is_steam_tool_folder(folder)
+}
+
+fn is_steam_tool_folder(folder: &str) -> bool {
+    STEAM_TOOL_FOLDERS.iter().any(|t| folder.starts_with(t))
+        || folder
+            .strip_prefix("proton ")
+            .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// Steam's own programs: the client and its runtime, and the tools Steam
+/// installs as if they were games. With Steam open its runtime's `srt-logger`,
+/// `srt-client-container` and `x86_64-linux-gnu-srt-launcher-service` passed for
+/// games, and so did Proton's `xalia.exe` next to the game it ran (01-12-2026).
+fn is_steam_tool_exe(path: &str) -> bool {
+    STEAM_CLIENT_DIRS.iter().any(|d| path.contains(d))
+        || path
+            .split_once("/steamapps/common/")
+            .and_then(|(_, rest)| rest.split_once('/'))
+            .is_some_and(|(folder, _)| is_steam_tool_folder(folder))
+}
+
+/// The executable lives where the system, or Steam, keeps its own programs.
+/// Compared lowercase and with forward slashes, whichever OS wrote the path.
+pub fn is_system_exe(exe: &Path) -> bool {
+    let path = exe.to_string_lossy().to_lowercase().replace('\\', "/");
+    SYSTEM_EXE_PREFIXES.iter().any(|p| path.starts_with(p))
+        || is_windows_system_exe(&path)
+        || is_wine_builtin(&path)
+        || is_steam_tool_exe(&path)
 }
 
 /// Multi-word installers and uninstallers that [`NON_GAME_PROCESS_EXACT`]'s EXACT
@@ -417,11 +567,12 @@ pub(crate) fn is_installer_like(name: &str) -> bool {
 pub fn sample_game_processes(sys: &System) -> Vec<GameProcess> {
     let boot = System::boot_time();
     let mut scored: Vec<(f32, GameProcess)> = Vec::new();
-    for proc in sys.processes().values() {
+    for (pid, proc) in sys.processes() {
         if proc.thread_kind().is_some() {
             continue;
         }
-        let Some(exe) = proc.exe().map(|p| p.to_path_buf()) else {
+        let image = crate::process_image::Image::of(*pid, proc);
+        let Some(exe) = image.exe().map(|p| p.to_path_buf()) else {
             continue;
         };
         // The autostart veto: a resident born alongside the system is not the
@@ -436,7 +587,7 @@ pub fn sample_game_processes(sys: &System) -> Vec<GameProcess> {
         if proc.cpu_usage() < CORRELATION_SOURCE_MIN_CPU_PCT {
             continue;
         }
-        let name = proc.name().to_string_lossy().to_string();
+        let name = image.name().to_string();
         if is_game_like(&name, Some(&exe)) {
             scored.push((
                 proc.cpu_usage(),
@@ -815,6 +966,145 @@ mod tests {
         // The game's real executable (the same name sysinfo would see under
         // Proton) still passes.
         assert!(is_game_like("eu5.exe", None));
+        // What `process_image` finds mapped: Wine's own programs come from the
+        // Wine build, wherever it is installed, and the game from its folder.
+        for exe in [
+            "/home/u/.steam/steam/steamapps/common/Proton - Experimental/files/lib/wine/x86_64-windows/services.exe",
+            "/usr/lib/x86_64-linux-gnu/wine/x86_64-windows/explorer.exe",
+            "/home/u/.local/share/lutris/runners/wine/wine-ge-8-26-x86_64/lib/wine/x86_64-windows/plugplay.exe",
+            "/home/u/.local/share/lutris/runners/wine/lutris-7.2-x86_64/lib64/wine/svchost.exe.so",
+            "/home/u/.config/heroic/tools/wine/Wine-GE-Proton8-26/lib/wine/i386-windows/rpcss.exe",
+            "/opt/wine-staging/lib64/wine/x86_64-windows/tabtip.exe",
+        ] {
+            let p = Path::new(exe);
+            let name = p.file_name().unwrap().to_str().unwrap();
+            assert!(!is_game_like(name, Some(p)), "{exe}");
+        }
+        // A game in a folder that only mentions Wine is still a game.
+        let p = Path::new("/home/u/Games/wine/Seven Windows/seven.exe");
+        assert!(is_game_like("seven.exe", Some(p)));
+        // A program installed into the prefix's System32 is the system's too.
+        let pfx = "/home/u/.local/share/Steam/steamapps/compatdata/1/pfx/drive_c";
+        for exe in ["windows/system32/tabtip.exe", "windows/syswow64/rundll32.exe"] {
+            let p = Path::new(pfx).join(exe);
+            let name = p.file_name().unwrap().to_str().unwrap();
+            assert!(!is_game_like(name, Some(&p)), "{exe}");
+        }
+        let game = Path::new(pfx).join("Program Files/Game/Game.exe");
+        assert!(is_game_like("game.exe", Some(&game)));
+        assert!(is_game_like(
+            "game.exe",
+            Some(Path::new("/home/u/.local/share/Steam/steamapps/common/Game/Game.exe"))
+        ));
+    }
+
+    #[test]
+    fn the_stems_name_programs_not_words() {
+        // The real programs each stem is there for, as Linux names them (cut to
+        // 15 bytes where the kernel cuts them).
+        for n in [
+            "wine",
+            "wine-preloader",
+            "wine64",
+            "winemenubuilder",
+            "winecfg.exe",
+            "wineboot.exe",
+            "winetricks",
+            "protontricks",
+            "protonup-qt",
+            "xwayland",
+            "xwaylandvideobridge",
+            "gdm-wayland-ses",
+            "steam helper (gpu)",
+            "steamservice.exe",
+            "hoard",
+            "hoardd",
+            "hoard-desktop",
+            "hoard-screen.exe",
+            "hoard.appimage",
+        ] {
+            assert!(!is_game_like(n, None), "{n} should be filtered out");
+        }
+        // Games that only start like them, from the manifest's launch lists.
+        for n in [
+            "winexy.exe",
+            "winenv.exe",
+            "steam marines.exe",
+            "steam and metal.exe",
+            "waylanders.exe",
+            "protongame.exe",
+            "hoardingsimulator.exe",
+            "hoardsteam.app",
+        ] {
+            assert!(is_game_like(n, None), "{n} is a game");
+        }
+    }
+
+    #[test]
+    fn a_steam_game_folder_lifts_only_the_exact_names() {
+        let lib = Path::new("/home/u/.local/share/Steam/steamapps/common");
+        // `chrome.exe` is the game Chrome there, under Proton or on Windows.
+        assert!(is_game_like("chrome.exe", Some(&lib.join("Chrome/chrome.exe"))));
+        assert!(is_game_like(
+            "cargo.exe",
+            Some(Path::new(r"D:\SteamLibrary\steamapps\common\Leviathan The Cargo\cargo.exe"))
+        ));
+        assert!(is_game_like("electron", Some(&lib.join("We Know the Devil/electron"))));
+        // The browser and the tool elsewhere are still what they always were.
+        assert!(!is_game_like(
+            "chrome.exe",
+            Some(Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe"))
+        ));
+        assert!(!is_game_like("cargo", Some(Path::new("/home/u/.cargo/bin/cargo"))));
+        // Steam's own tools keep every rule, and so does what ships next to a game
+        // that only the substring, prefix or installer rules catch.
+        assert!(!is_game_like("proton", Some(&lib.join("Proton - Experimental/proton"))));
+        assert!(!is_game_like(
+            "steam.exe",
+            Some(&lib.join("SteamLinuxRuntime_sniper/steam.exe"))
+        ));
+        assert!(!is_game_like("setup.exe", Some(&lib.join("Mafia/setup.exe"))));
+        assert!(!is_game_like("crashpad_handler", Some(&lib.join("Game/crashpad_handler"))));
+        assert!(!is_game_like("chrome.exe", Some(&lib.join("chrome.exe"))));
+    }
+
+    #[test]
+    fn system_paths_match_whatever_the_case_and_slashes() {
+        let mac = Path::new("/System/Library/CoreServices/launchservicesd");
+        assert!(!is_game_like("launchservicesd", Some(mac)));
+        let win = Path::new(r"C:\Windows\System32\RuntimeBroker.exe");
+        assert!(!is_game_like("runtimebroker.exe", Some(win)));
+        let wine = Path::new(r"/home/u/pfx/drive_c\windows/system32\tabtip.exe");
+        assert!(!is_game_like("tabtip.exe", Some(wine)));
+    }
+
+    #[test]
+    fn steam_s_own_programs_are_never_games() {
+        // Seen as games with Steam open and Doki Doki running under Proton
+        // Experimental, 01-12-2026.
+        let root = Path::new("/home/u/.steam/debian-installation");
+        let tools = root.join("steamrt64/pv-runtime/steam-runtime-steamrt/pressure-vessel/libexec/steam-runtime-tools-0");
+        for n in ["srt-logger", "srt-client-container", "x86_64-linux-gnu-srt-launcher-service"] {
+            assert!(!is_game_like(n, Some(&tools.join(n))), "{n}");
+            assert!(!is_game_like(n, None), "{n} by name");
+        }
+        let xalia = root.join("steamapps/common/Proton - Experimental/files/share/xalia/xalia.exe");
+        assert!(!is_game_like("xalia.exe", Some(&xalia)));
+        for p in [
+            "steamapps/common/Proton 9.0 (Beta)/files/bin/thing",
+            "steamapps/common/SteamLinuxRuntime_4/pressure-vessel/bin/thing",
+            "steamapps/common/SteamVR/bin/linux64/vrmonitor",
+            "ubuntu12_32/steam-launch-wrapper",
+        ] {
+            assert!(!is_game_like("thing", Some(&root.join(p))), "{p}");
+        }
+        let custom = Path::new("/home/u/.steam/root/compatibilitytools.d/GE-Proton9-20/files/xalia.exe");
+        assert!(!is_game_like("xalia.exe", Some(custom)));
+        // The game, and a game whose folder only starts like Proton's.
+        let ddlc = root.join("steamapps/common/Doki Doki Literature Club/lib/windows-i686/DDLC.exe");
+        assert!(is_game_like("DDLC.exe", Some(&ddlc)));
+        let protonwar = root.join("steamapps/common/Protonwar/protongame.exe");
+        assert!(is_game_like("protongame.exe", Some(&protonwar)));
     }
 
     #[test]

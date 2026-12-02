@@ -715,7 +715,12 @@
     {
       field: "backup_on_close",
       label: $_("settings.backup_on_close_label"),
-      description: $_("settings.backup_on_close_desc"),
+      // The sandbox hides every process outside it; only what Steam and Lutris
+      // write about their games gets through.
+      description:
+        installChannel?.kind === "flatpak"
+          ? `${$_("settings.backup_on_close_desc")} ${$_("settings.backup_on_close_flatpak")}`
+          : $_("settings.backup_on_close_desc"),
       icon: Gamepad2,
     },
   ]);

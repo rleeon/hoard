@@ -339,6 +339,12 @@ pub fn catalog() -> &'static [LudusaviEntry] {
     &manifest_data().0
 }
 
+/// Whether something in this process already paid for the catalog. For callers
+/// that would use it if it is there but must not be the ones to load it.
+pub fn is_loaded() -> bool {
+    MANIFEST_DATA.get().is_some()
+}
+
 /// The catalog and the titles **at once**, from the same generation of data.
 ///
 /// These used to be two loose `OnceLock`s, and there was a real mixed state there:

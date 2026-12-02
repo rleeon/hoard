@@ -914,6 +914,7 @@
   "settings.live_activity_desc": "Painel flutuante no canto inferior direito que lista backups, restauros e sincronizações recentes.",
   "settings.backup_on_close_label": "Fazer backup ao fechar o jogo",
   "settings.backup_on_close_desc": "Os saves são enviados quando você sai do jogo, em vez de a cada salvamento. Cada jogo pode escolher o seu. Se o Hoard não vir um jogo aberto, faz o backup ao salvar.",
+  "settings.backup_on_close_flatpak": "Na versão Flatpak, o Hoard só vê abertos os jogos da Steam e do Lutris, e não se a Steam ou o Lutris também forem Flatpak.",
   "status.watching_count": "A vigiar {count}",
   "status.watcher_off": "Vigia desligada",
   "status.cloud_online": "Nuvem online",

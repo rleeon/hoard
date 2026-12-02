@@ -914,6 +914,7 @@
   "settings.live_activity_desc": "最近のバックアップ、復元、クラウド同期を一覧する右下のフロート パネルです。",
   "settings.backup_on_close_label": "ゲーム終了時にバックアップ",
   "settings.backup_on_close_desc": "セーブのたびではなく、ゲームを終了したときにアップロードします。ゲームごとに個別に設定することもできます。Hoard がゲームの起動を検出できない場合は、セーブ時にバックアップします。",
+  "settings.backup_on_close_flatpak": "Flatpak 版では、Hoard が起動を検出できるのは Steam と Lutris のゲームだけです。Steam や Lutris も Flatpak 版の場合は検出できません。",
   "status.watching_count": "{count} 件を監視中",
   "status.watcher_off": "監視オフ",
   "status.cloud_online": "クラウド接続中",

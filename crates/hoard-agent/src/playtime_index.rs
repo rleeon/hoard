@@ -16,6 +16,7 @@
 //! `appmanifest_*.acf` files every 2 s would be a waste and the library rarely
 //! changes.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,7 @@ const STEAM_TOOL_MARKERS: &[&str] = &[
 #[derive(Default)]
 pub struct SteamPlaytimeIndex {
     entries: Vec<(PathBuf, String)>,
+    by_app_id: HashMap<u64, String>,
     refreshed_at: Option<Instant>,
 }
 
@@ -62,7 +64,9 @@ impl SteamPlaytimeIndex {
             .unwrap_or(true);
         if stale {
             let apps = steam::list_installed_steam_games(Os::current()).unwrap_or_default();
-            self.entries = build_entries(apps);
+            let built = build_entries(apps);
+            self.by_app_id = built.iter().map(|(id, _, slug)| (*id, slug.clone())).collect();
+            self.entries = built.into_iter().map(|(_, dir, slug)| (dir, slug)).collect();
             self.refreshed_at = Some(Instant::now());
         }
     }
@@ -82,11 +86,15 @@ impl SteamPlaytimeIndex {
             .find(|(dir, _)| exe_lower.starts_with(dir))
             .map(|(_, slug)| slug.as_str())
     }
+
+    pub fn slug_for_app_id(&self, app_id: u64) -> Option<&str> {
+        self.by_app_id.get(&app_id).map(String::as_str)
+    }
 }
 
-/// Turns installed games into `(lowercase folder, slug)` pairs, dropping tools
+/// Turns installed games into `(app id, lowercase folder, slug)`, dropping tools
 /// and names that slugify to nothing.
-fn build_entries(apps: Vec<steam::SteamApp>) -> Vec<(PathBuf, String)> {
+fn build_entries(apps: Vec<steam::SteamApp>) -> Vec<(u64, PathBuf, String)> {
     apps.into_iter()
         .filter(|a| !is_steam_tool(&a.name))
         .filter_map(|a| {
@@ -94,7 +102,7 @@ fn build_entries(apps: Vec<steam::SteamApp>) -> Vec<(PathBuf, String)> {
             if slug.is_empty() {
                 return None;
             }
-            Some((lower_path(&a.install_dir), slug))
+            Some((a.app_id, lower_path(&a.install_dir), slug))
         })
         .collect()
 }
@@ -120,6 +128,7 @@ mod tests {
                 .iter()
                 .map(|(d, s)| (lower_path(Path::new(d)), s.to_string()))
                 .collect(),
+            by_app_id: HashMap::new(),
             refreshed_at: Some(Instant::now()),
         }
     }
@@ -174,7 +183,8 @@ mod tests {
             },
         ];
         let entries = build_entries(apps);
-        assert_eq!(entries.len(), 1, "solo el juego real sobrevive");
-        assert_eq!(entries[0].1, "war-selection");
+        assert_eq!(entries.len(), 1, "only the real game survives");
+        assert_eq!(entries[0].0, 1022450);
+        assert_eq!(entries[0].2, "war-selection");
     }
 }

@@ -914,6 +914,7 @@
   "settings.live_activity_desc": "Schwebendes Fenster unten rechts mit letzten Backups, Wiederherstellungen und Cloud-Aktualisierungen.",
   "settings.backup_on_close_label": "Beim Beenden des Spiels sichern",
   "settings.backup_on_close_desc": "Spielstände werden hochgeladen, wenn du das Spiel beendest, statt bei jedem Speichern. Jedes Spiel kann das selbst festlegen. Erkennt Hoard ein laufendes Spiel nicht, sichert es beim Speichern.",
+  "settings.backup_on_close_flatpak": "In der Flatpak-Version erkennt Hoard nur laufende Spiele aus Steam und Lutris, und nicht, wenn Steam oder Lutris selbst als Flatpak installiert ist.",
   "status.watching_count": "Überwache {count}",
   "status.watcher_off": "Überwachung aus",
   "status.cloud_online": "Cloud online",

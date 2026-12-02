@@ -914,6 +914,7 @@
   "settings.live_activity_desc": "右下角的浮动面板,列出最近的备份、恢复和云同步。",
   "settings.backup_on_close_label": "关闭游戏时备份",
   "settings.backup_on_close_desc": "在退出游戏时上传存档，而不是每次保存时。每个游戏也可以单独设置。如果 Hoard 检测不到游戏在运行，则在保存时备份。",
+  "settings.backup_on_close_flatpak": "在 Flatpak 版本中，Hoard 只能检测到正在运行的 Steam 和 Lutris 游戏；如果 Steam 或 Lutris 也是 Flatpak 版本，则无法检测。",
   "status.watching_count": "正在监控 {count}",
   "status.watcher_off": "监控已关闭",
   "status.cloud_online": "云端在线",

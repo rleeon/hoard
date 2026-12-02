@@ -352,7 +352,7 @@ fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
 }
 
-fn linux_roots() -> Vec<PathBuf> {
+pub(crate) fn linux_roots() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(h) = home() {
         // `~/.local/share/Steam` first, `~/.steam/steam` second: on a standard

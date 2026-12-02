@@ -2078,6 +2078,10 @@ async fn run_agent(
     // tracked or not. It is rebuilt on a TTL (see `playtime_index`); empty until the
     // first `refresh_if_stale`.
     let mut steam_index = crate::playtime_index::SteamPlaytimeIndex::new();
+    // Inside the Flatpak the process table is the sandbox's and shows no game;
+    // Steam's log is the one thing that still says what is running.
+    let mut steam_log =
+        crate::install::running_under_flatpak().then(crate::steam_log::SteamLog::default);
 
     // The date of the second-folders store as last read ([`refresh_mirrors`]).
     let mut mirror_store_seen: Option<std::time::SystemTime> = None;
@@ -2708,8 +2712,8 @@ async fn run_agent(
                 let any_running = process_poll(
                     &mut sys, &mut slots, &events_tx, &config,
                     &mut playtime, playtime_path.as_deref(), &mut reported_heavy,
-                    &mut corr_store, corr_path.as_deref(), &steam_index, &mut prev_pids,
-                    &mut corr_running,
+                    &mut corr_store, corr_path.as_deref(), &steam_index, steam_log.as_mut(),
+                    &mut prev_pids, &mut corr_running,
                 );
                 // Watcher self-healing: a slot whose folder didn't exist when
                 // the game was tracked (freshly installed, save dir created on
@@ -5848,6 +5852,50 @@ fn process_identity_candidates(name: &str, exe: Option<&Path>) -> Vec<String> {
     v
 }
 
+/// What a live process is compared against the tracked games with, or nothing when
+/// it is no game at all. A game-like process brings its name, its executable's
+/// basename and every folder of its path ([`process_identity_candidates`]), plus the
+/// title the manifest gives that executable when only one game ships it, which
+/// reaches the code-named exes whose name and folder say nothing.
+///
+/// A game a distro packages (`/usr/games/supertuxkart`) fails the system-path half
+/// of `is_game_like`, so it brings its own name and nothing else: the folders of a
+/// system path are plumbing, and comparing them for every daemon on the box is how a
+/// degenerate slug would end up "running" for good.
+fn identity_candidates_for(name: &str, exe: Option<&Path>) -> Vec<String> {
+    if crate::correlation::is_game_like(name, exe) {
+        let mut v = process_identity_candidates(name, exe);
+        if let Some(t) = manifest_title_token(name, exe) {
+            if !v.contains(&t) {
+                v.push(t);
+            }
+        }
+        return v;
+    }
+    match exe {
+        Some(e) if e.starts_with("/usr/") && crate::correlation::is_named_like_game(name, exe) => {
+            process_identity_candidates(name, e.file_name().map(Path::new))
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The manifest's title for this executable, as an identity token. Only once the
+/// catalog is in memory: it is about 50 MB, the detection scan or the first heavy
+/// process loads it, and a poll that runs every few seconds must not be the one to
+/// pay for it on a machine that never asked.
+fn manifest_title_token(name: &str, exe: Option<&Path>) -> Option<String> {
+    if !hoard_manifest::ludusavi::is_loaded() {
+        return None;
+    }
+    let base = exe.and_then(|e| e.file_name()).and_then(|n| n.to_str());
+    let title = base
+        .and_then(hoard_manifest::ludusavi::title_for_exe)
+        .or_else(|| hoard_manifest::ludusavi::title_for_exe(name))?;
+    let t = canon_token(title);
+    (t.len() >= MIN_IDENTITY_TOKEN_LEN && !is_generic_identity_token(&t)).then_some(t)
+}
+
 /// The paths (fds plus cwd) the `pid` process has open that fall INSIDE one of
 /// `folders`. A launch signal agnostic of the installer and of the exe's name: if a
 /// game process has a file from the save folder open (or its cwd is there), that
@@ -5909,6 +5957,16 @@ fn shared_process_is_corroborated(
     last_fs_event_at.is_some_and(|t| now - t <= SHARED_PROCESS_ACTIVITY)
 }
 
+/// What `idx` holds for this process's name. The poll sees whole names (see
+/// [`crate::process_image`]), but a name picked from the process list or learned
+/// by correlation before that was stored the way Linux cut it, so a long name
+/// also tries its first 15 bytes. That cut matched those same processes before,
+/// so nothing new can match through it.
+fn by_process_name<'m, V>(idx: &'m HashMap<String, V>, name: &str) -> Option<&'m V> {
+    idx.get(name)
+        .or_else(|| crate::process_image::comm_cut(name).and_then(|cut| idx.get(cut)))
+}
+
 /// One sweep of the process table. It emits transitions and schedules a post-game
 /// backup when a watched game stops running.
 ///
@@ -5932,6 +5990,7 @@ fn process_poll(
     corr_store: &mut crate::correlation::CorrelationStore,
     corr_path: Option<&std::path::Path>,
     steam_index: &crate::playtime_index::SteamPlaytimeIndex,
+    steam_log: Option<&mut crate::steam_log::SteamLog>,
     prev_pids: &mut HashSet<Pid>,
     corr_running: &mut HashMap<String, (Pid, u64)>,
 ) -> bool {
@@ -6112,7 +6171,10 @@ fn process_poll(
     // anyway; see `steam_index` and the attribution below.
     let mut steam_running: HashSet<String> = HashSet::new();
     for (pid, proc) in sys.processes() {
-        let name = proc.name().to_string_lossy().to_lowercase();
+        // Under Wine the kernel names the loader, not the game: see `process_image`.
+        let image = crate::process_image::Image::of(*pid, proc);
+        let exe = image.exe();
+        let name = image.name().to_lowercase();
         // A defunct process keeps its name, exe and `start_time`, so it would match
         // the STRONG signals just like a live one and keep the slot "running" forever
         // (see `is_defunct`). It cannot be writing a save, so it stays out of all four.
@@ -6126,7 +6188,7 @@ fn process_poll(
         // Name match: works on every storefront on Windows, and on
         // Proton/Wine where the wineprefix process keeps the .exe name.
         if !defunct && !name_index.is_empty() {
-            if let Some(ids) = name_index.get(&name) {
+            if let Some(ids) = by_process_name(&name_index, &name) {
                 running.extend(ids.iter().map(|id| id.to_string()));
             }
         }
@@ -6135,7 +6197,7 @@ fn process_poll(
         // can be read, resolve the same thing a little earlier and come in through
         // their own branch below.
         if !defunct && !shared_name_index.is_empty() {
-            if let Some(ids) = shared_name_index.get(&name) {
+            if let Some(ids) = by_process_name(&shared_name_index, &name) {
                 running.extend(
                     ids.iter()
                         .filter(|id| shared_fs_active.contains(*id))
@@ -6148,11 +6210,8 @@ fn process_poll(
         // the game's slug or name is a strong signal on its own, and that way a paused
         // game (a Paradox menu at 0% CPU) still counts as running. `is_game_like`
         // discards system processes and launchers.
-        if !defunct
-            && !token_index.is_empty()
-            && crate::correlation::is_game_like(&name, proc.exe())
-        {
-            for cand in process_identity_candidates(&name, proc.exe()) {
+        if !defunct && !token_index.is_empty() {
+            for cand in identity_candidates_for(&name, exe) {
                 if let Some(ids) = token_index.get(&cand) {
                     running.extend(ids.iter().map(|id| id.to_string()));
                 }
@@ -6165,7 +6224,7 @@ fn process_poll(
         // games, to bound the cost of reading `/proc/<pid>/fd`.
         if !defunct
             && !save_folders.is_empty()
-            && crate::correlation::is_game_like(&name, proc.exe())
+            && crate::correlation::is_game_like(&name, exe)
         {
             for id in open_paths_matching(*pid, &save_folders) {
                 running.insert(id);
@@ -6179,7 +6238,7 @@ fn process_poll(
         // can fire it. It goes to `weak_running`; the "one game at a time" guard still
         // discards it when another game runs on a strong signal (see below).
         if !defunct && !corr_index.is_empty() {
-            if let Some(ids) = corr_index.get(&name) {
+            if let Some(ids) = by_process_name(&corr_index, &name) {
                 let st = proc.start_time();
                 for id in ids {
                     match corr_running.get(*id) {
@@ -6204,7 +6263,7 @@ fn process_poll(
         }
         // Legacy install-dir fallback for slots without process names.
         if !defunct && !dir_slots.is_empty() {
-            if let Some(exe) = proc.exe() {
+            if let Some(exe) = exe {
                 for (id, dir) in &dir_slots {
                     if exe.starts_with(dir) {
                         running.insert(id.to_string());
@@ -6223,7 +6282,7 @@ fn process_poll(
             && proc.thread_kind().is_none()
             && proc.cpu_usage() >= CORRELATION_MIN_CPU_PCT
         {
-            if let Some(exe) = proc.exe() {
+            if let Some(exe) = exe {
                 if crate::correlation::is_game_like(&name, Some(exe)) {
                     if let Some(slug) = steam_index.slug_for_exe(exe) {
                         steam_running.insert(slug.to_string());
@@ -6243,20 +6302,19 @@ fn process_poll(
         // `tokio-rt-worker` in some server passed for a game.
         if proc.cpu_usage() >= HEAVY_PROCESS_CPU_PCT
             && proc.thread_kind().is_none()
-            && !name_index.contains_key(&name)
-            && !shared_name_index.contains_key(&name)
-            && !corr_index.contains_key(&name)
+            && by_process_name(&name_index, &name).is_none()
+            && by_process_name(&shared_name_index, &name).is_none()
+            && by_process_name(&corr_index, &name).is_none()
             && !reported_heavy.contains(pid)
-            && crate::correlation::is_game_like(&name, proc.exe())
+            && crate::correlation::is_game_like(&name, exe)
         {
             // The notice shows the TITLE when the manifest recognises the executable
             // (18k games declare it in `launch:`) and only falls back to the raw
             // process name otherwise. "Possible game detected: Hollow Knight" rather
             // than "hollow_knight.x86_64". The real name is still on the log line next
             // to it for diagnostics.
-            let raw = proc.name().to_string_lossy().into_owned();
-            let exe_name = proc
-                .exe()
+            let raw = image.name().to_string();
+            let exe_name = exe
                 .and_then(|e| e.file_name())
                 .and_then(|e| e.to_str());
             // An emulator gets its own name. The manifest knows some of their
@@ -6306,7 +6364,7 @@ fn process_poll(
             // Where the exe lives is where the game is installed, which no launcher
             // may know (copied into `C:\Games`, unpacked, a repack). Noted before
             // the scan is asked for, because that scan reads it.
-            if let Some(exe) = proc.exe().filter(|_| emulator.is_none()) {
+            if let Some(exe) = exe.filter(|_| emulator.is_none()) {
                 if hoard_manifest::ludusavi::find_by_exe(&exe.to_string_lossy()).is_some()
                     && corr_store.record_launch(exe)
                 {
@@ -6327,6 +6385,42 @@ fn process_poll(
                 name: title.unwrap_or(raw),
             });
             reported_heavy.insert(*pid);
+        }
+    }
+    // What Steam says it is running, where the process table cannot (the Flatpak).
+    // Steam's word counts as a strong signal: its "removed" line is as exact as a
+    // process exiting, and the stale cases are cleared in `steam_log`.
+    let under_flatpak = steam_log.is_some();
+    if let Some(log) = steam_log {
+        for session in log.running() {
+            let slug = steam_index.slug_for_app_id(session.app_id);
+            let mut tokens: Vec<String> = slug.map(canon_token).into_iter().collect();
+            if let Some(image) = session.image() {
+                let name = image
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                tokens.extend(identity_candidates_for(&name, Some(&image)));
+            }
+            for tok in tokens {
+                if let Some(ids) = token_index.get(&tok) {
+                    running.extend(ids.iter().map(|id| id.to_string()));
+                }
+            }
+            if let Some(slug) = slug {
+                steam_running.insert(slug.to_string());
+            }
+        }
+    }
+    // The same for Lutris, by the name it gives the game.
+    if under_flatpak {
+        if let Some(name) = crate::lutris::now_playing() {
+            let tok = canon_token(&name);
+            if tok.len() >= MIN_IDENTITY_TOKEN_LEN && !is_generic_identity_token(&tok) {
+                if let Some(ids) = token_index.get(&tok) {
+                    running.extend(ids.iter().map(|id| id.to_string()));
+                }
+            }
         }
     }
     // Forget PIDs that have exited so a relaunch of the same game re-triggers.
@@ -6646,6 +6740,46 @@ mod tests {
         // With the file closed, it no longer matches.
         let hits2 = open_paths_matching(pid, &folders);
         assert!(!hits2.contains(&"save-eu5".to_string()));
+    }
+
+    #[test]
+    fn a_distro_packaged_game_matches_by_its_own_name_only() {
+        let cands =
+            identity_candidates_for("supertuxkart", Some(Path::new("/usr/games/supertuxkart")));
+        assert!(cands.contains(&"supertuxkart".to_string()));
+        // The folders of a system path never become identity.
+        let cands = identity_candidates_for(
+            "soffice.bin",
+            Some(Path::new("/usr/lib/libreoffice/program/soffice.bin")),
+        );
+        assert!(!cands.contains(&"libreoffice".to_string()));
+        // A system daemon stays out entirely, as does anything under Windows.
+        assert!(identity_candidates_for("gsd-color", Some(Path::new("/usr/libexec/gsd-color")))
+            .is_empty());
+        assert!(identity_candidates_for(
+            "tabtip.exe",
+            Some(Path::new("C:\\Windows\\System32\\tabtip.exe"))
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn the_manifest_title_names_an_exe_its_folder_does_not() {
+        // Only an executable a single game ships has a title; take one from the
+        // catalog so the test follows whatever the manifest says today.
+        let cat = hoard_manifest::ludusavi::catalog();
+        let (exe, title) = cat
+            .iter()
+            .flat_map(|e| e.launch_exes.iter())
+            .filter(|x| x.ends_with(".exe") && !x.contains('/') && !x.contains('\\'))
+            .filter(|x| crate::correlation::is_game_like(x, None))
+            .find_map(|x| hoard_manifest::ludusavi::title_for_exe(x).map(|t| (x.clone(), t)))
+            .filter(|(_, t)| canon_token(t).len() >= MIN_IDENTITY_TOKEN_LEN)
+            .expect("the manifest names some executable");
+        let path = PathBuf::from("/home/u/Games/zzqx").join(&exe);
+        let want = canon_token(title);
+        let cands = identity_candidates_for(&exe.to_lowercase(), Some(&path));
+        assert!(cands.contains(&want), "{exe} -> {title}: {cands:?}");
     }
 
     #[test]

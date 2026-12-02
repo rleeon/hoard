@@ -914,6 +914,7 @@
   "settings.live_activity_desc": "Floating panel in the bottom-right that lists recent backups, restores and cloud pulls.",
   "settings.backup_on_close_label": "Back up when the game closes",
   "settings.backup_on_close_desc": "Saves go up once you quit the game instead of each time it saves. Each game can still choose its own. If Hoard can't see a game running, it backs up as it saves.",
+  "settings.backup_on_close_flatpak": "In the Flatpak version, Hoard can only see Steam and Lutris games running, and not if Steam or Lutris is a Flatpak too.",
   "status.watching_count": "Watching {count}",
   "status.watcher_off": "Watcher off",
   "status.cloud_online": "Cloud online",
