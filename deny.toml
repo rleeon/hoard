@@ -21,14 +21,6 @@ ignore = [
     # number_prefix: unmaintained, transitive via indicatif used by the CLI
     # progress bars. No safe upgrade; the replacement crate isn't drop-in.
     "RUSTSEC-2025-0119",
-    # unic-* family: open-i18n/rust-unic is unmaintained as a group. Pulled
-    # transitively by urlpattern → tauri-utils. Tauri's tracking issue:
-    # https://github.com/rustsec/advisory-db/issues/2414. No safe upgrade.
-    "RUSTSEC-2025-0075", # unic-char-range
-    "RUSTSEC-2025-0080", # unic-common
-    "RUSTSEC-2025-0081", # unic-char-property
-    "RUSTSEC-2025-0098", # unic-ucd-version
-    "RUSTSEC-2025-0100", # unic-ucd-ident
     # quick-xml < 0.41: quadratic duplicate-attribute check + unbounded
     # namespace allocation (both DoS-class). Transitive only: 0.39.x via
     # plist ← tauri-utils, 0.37.x via tauri-winrt-notification ←
@@ -79,16 +71,6 @@ ignore = [
     "RUSTSEC-2026-0370", # zvariant
     "RUSTSEC-2026-0371", # zbus_names
     "RUSTSEC-2026-0372", # zvariant_derive
-    # zip 2.x: extracting keeps SUID bits, follows planted symlinks, applies
-    # the archive's permissions, and aborts on a symlink entry that declares a
-    # huge size. All four live in `ZipArchive::extract` and
-    # `ZipStreamReader::extract`, which Hoard never calls: the agent only lists
-    # the entries of a save that is a zip, the server only writes exports. The
-    # fix is zip 9, a major apart.
-    "RUSTSEC-2026-0367",
-    "RUSTSEC-2026-0368",
-    "RUSTSEC-2026-0369",
-    "RUSTSEC-2026-0429",
     # pin-utils: unmaintained (its repository was archived), no known hole and
     # no successor to move to. It is a handful of pinning macros, pulled by the
     # AWS SDK's smithy crates (the server's S3 store) and by Slint's `spin_on`
@@ -103,6 +85,10 @@ ignore = [
     # already takes write access to the data it would leak. Remove once sqlx
     # ships a SQLite >= 3.54.
     "RUSTSEC-2026-0459",
+    # chrono: unmaintained, no known hole. Hoard uses `time` everywhere; chrono
+    # arrives only transitively via `i-slint-core` inside `hoard-installer`.
+    # Remove once Slint drops chrono.
+    "RUSTSEC-2026-0543",
 ]
 
 [licenses]
