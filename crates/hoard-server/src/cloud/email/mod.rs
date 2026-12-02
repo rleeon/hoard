@@ -141,9 +141,14 @@ pub async fn send_storage_purge_started(
     .await
 }
 
-/// "This backup did not fit." The 402, once, and it names the game rather than
+/// "This backup did not fit." The 402, and it names the game rather than
 /// claiming the account is full: the quota check rejects an upload that does
 /// not fit, which can happen with most of the plan still free.
+///
+/// `reminders_off` is the token of the link that stops the weekly repeat, and
+/// `None` once the reader has used it: the paragraph promising more emails goes
+/// with it.
+#[allow(clippy::too_many_arguments)]
 pub async fn send_storage_full(
     cfg: &EmailConfig,
     to: &str,
@@ -152,8 +157,12 @@ pub async fn send_storage_full(
     requested: i64,
     used: i64,
     limit: i64,
+    reminders_off: Option<uuid::Uuid>,
 ) -> Result<bool> {
-    send(
+    let reminders_url = reminders_off
+        .map(|t| format!("{SITE}/notices/mute?t={t}&k=storage-full"))
+        .unwrap_or_default();
+    send_with(
         cfg,
         to,
         offers,
@@ -164,7 +173,9 @@ pub async fn send_storage_full(
             ("used", &fmt_bytes(used)),
             ("limit", &fmt_bytes(limit)),
             ("free", &fmt_bytes((limit - used).max(0))),
+            ("reminders_url", &reminders_url),
         ],
+        &[("reminders", reminders_off.is_some())],
     )
     .await
 }
@@ -388,10 +399,23 @@ async fn send(
     tpl: Template,
     vars: &[(&str, &str)],
 ) -> Result<bool> {
+    send_with(cfg, to, offers, tpl, vars, &[]).await
+}
+
+/// [`send`] for a template with optional sections of its own besides the
+/// offer: each `(name, keep)` keeps or drops its `{{#name}}...{{/name}}`.
+async fn send_with(
+    cfg: &EmailConfig,
+    to: &str,
+    offers: Option<uuid::Uuid>,
+    tpl: Template,
+    vars: &[(&str, &str)],
+    sections: &[(&str, bool)],
+) -> Result<bool> {
     if !is_configured(cfg) {
         return Ok(false);
     }
-    let msg = render(tpl, vars, offers);
+    let msg = render_with(tpl, vars, offers, sections);
     let client = reqwest::Client::new();
     let payload = serde_json::json!({
         "from": cfg.from,
@@ -463,9 +487,21 @@ struct Rendered {
     html: String,
 }
 
+/// Every optional section switched on, so a test checks the whole of each
+/// message. A test about one section being off goes through `render_with`.
+#[cfg(test)]
+fn render(tpl: Template, vars: &[(&str, &str)], offers: Option<uuid::Uuid>) -> Rendered {
+    render_with(tpl, vars, offers, &[("reminders", true)])
+}
+
 /// Fill `tpl` in, wrap it in the layout, and split the subject off the text
 /// part's first line.
-fn render(tpl: Template, vars: &[(&str, &str)], offers: Option<uuid::Uuid>) -> Rendered {
+fn render_with(
+    tpl: Template,
+    vars: &[(&str, &str)],
+    offers: Option<uuid::Uuid>,
+    sections: &[(&str, bool)],
+) -> Rendered {
     let notice_url = if tpl.notice.is_empty() {
         format!("{SITE}/")
     } else {
@@ -482,8 +518,12 @@ fn render(tpl: Template, vars: &[(&str, &str)], offers: Option<uuid::Uuid>) -> R
     // or land on the reader's own opt-out link. Cutting afterwards left all
     // three a `{{` away.
     let keep = offers.is_some();
-    let tpl_text = offer_sections(tpl.text, keep);
-    let tpl_html = offer_sections(tpl.html, keep);
+    let mut tpl_text = offer_sections(tpl.text, keep);
+    let mut tpl_html = offer_sections(tpl.html, keep);
+    for &(name, on) in sections {
+        tpl_text = named_sections(&tpl_text, name, on);
+        tpl_html = named_sections(&tpl_html, name, on);
+    }
     let layout_text = offer_sections(LAYOUT_TEXT, keep)
         .replace("{{notice_url}}", &notice_url)
         .replace("{{offers_url}}", &offers_url);
@@ -527,15 +567,21 @@ fn render(tpl: Template, vars: &[(&str, &str)], offers: Option<uuid::Uuid>) -> R
 /// mistake can only ever hide too much from someone who opted out, never show
 /// them an offer.
 fn offer_sections(s: &str, keep: bool) -> String {
-    const OPEN: &str = "{{#offer}}";
-    const CLOSE: &str = "{{/offer}}";
+    named_sections(s, "offer", keep)
+}
+
+/// Keep or drop every `{{#name}}...{{/name}}` section, with the same rule for
+/// an unclosed one as [`offer_sections`].
+fn named_sections(s: &str, name: &str, keep: bool) -> String {
+    let open = format!("{{{{#{name}}}}}");
+    let close = format!("{{{{/{name}}}}}");
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
-    while let Some(a) = rest.find(OPEN) {
+    while let Some(a) = rest.find(&open) {
         out.push_str(&rest[..a]);
-        let inner = &rest[a + OPEN.len()..];
-        let (section, after) = match inner.find(CLOSE) {
-            Some(b) => (&inner[..b], &inner[b + CLOSE.len()..]),
+        let inner = &rest[a + open.len()..];
+        let (section, after) = match inner.find(&close) {
+            Some(b) => (&inner[..b], &inner[b + close.len()..]),
             None => (inner, ""),
         };
         if keep {
@@ -713,6 +759,10 @@ mod tests {
                     ("used", "1.8 GB"),
                     ("limit", "2 GB"),
                     ("free", "200 MB"),
+                    (
+                        "reminders_url",
+                        "https://hoard.services/notices/mute?t=abc&k=storage-full",
+                    ),
                 ],
             ),
             (
@@ -862,6 +912,36 @@ mod tests {
             );
         }
         assert_eq!(fmt_days(14), "14 days");
+    }
+
+    /// The weekly repeat's paragraph and its link come and go together: a reader
+    /// who turned the reminders off is not promised more of them.
+    #[test]
+    fn storage_full_drops_the_reminders_once_they_are_off() {
+        let (_, vars) = cases()
+            .into_iter()
+            .find(|(t, _)| t.text == STORAGE_FULL.text)
+            .expect("storage_full case");
+        let on = render_with(STORAGE_FULL, &vars, None, &[("reminders", true)]);
+        let off = render_with(STORAGE_FULL, &vars, None, &[("reminders", false)]);
+        for part in [&on.text, &on.html] {
+            assert!(
+                part.contains("k=storage-full"),
+                "no way to stop them: {part}"
+            );
+            assert!(part.contains("once a week"));
+        }
+        for part in [&off.text, &off.html] {
+            assert!(!part.contains("{{"), "leftover marker: {part}");
+            assert!(!part.contains("once a week"), "promises reminders: {part}");
+            assert!(!part.contains("/notices/mute"), "a link to what is done");
+            assert!(part.contains("Factorio"), "lost the notice itself");
+        }
+        assert!(!off.text.contains("\n\n\n"));
+        assert_eq!(
+            off.html.matches("<tr>").count(),
+            off.html.matches("</tr>").count()
+        );
     }
 
     /// Security mail: whole, no pitch for Pro in either part, and the way to

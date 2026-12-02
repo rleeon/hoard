@@ -47,10 +47,16 @@ impl IntoResponse for QuotaResponse {
 
 /// Fetch plan + storage_bytes for a user. Returns None if no profile row
 /// exists yet; callers should treat that as a 404 or "log in first".
-pub async fn load(
-    pool: &PgPool,
+///
+/// Takes a transaction too: `cas_commit` reads the figure its own upsert just
+/// charged, which only that transaction can see.
+pub async fn load<'e, E>(
+    pool: E,
     user_id: Uuid,
-) -> Result<Option<(PlanLimits, QuotaInfo)>, CloudError> {
+) -> Result<Option<(PlanLimits, QuotaInfo)>, CloudError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
     let row: Option<(
         String,
         i64,
@@ -278,28 +284,43 @@ pub async fn check_storage(
         Err(e) => return Err(e.into_response()),
     };
     if would_exceed(info.used_bytes, requested, limits.storage_bytes) {
-        let url = state
-            .config
-            .cloud
-            .as_ref()
-            .map(|c| c.upgrade_url.clone())
-            .unwrap_or_else(crate::config::default_upgrade_url);
-        // Backups have stopped, and the client only shows that in the app. This
-        // is the point the user is most likely to be away from it. The notice
-        // is claimed once, which matters here more than anywhere: the agent
-        // re-tries every save on a timer and would otherwise mail on each pass.
-        crate::cloud::notify::storage_full(
-            state,
-            user_id,
-            game_slug.to_string(),
-            save_id.to_string(),
-            requested as i64,
-            info.used_bytes as i64,
-            limits.storage_bytes as i64,
-        );
-        return Err(quota_response(&info, requested, url).into_response());
+        return Err(reject_storage(
+            state, user_id, game_slug, save_id, requested, &info,
+        ));
     }
     Ok(info)
+}
+
+/// The 402 for an upload that does not fit, and the email behind it.
+pub fn reject_storage(
+    state: &CloudState,
+    user_id: Uuid,
+    game_slug: &str,
+    save_id: &str,
+    requested: u64,
+    info: &QuotaInfo,
+) -> Response {
+    let url = state
+        .config
+        .cloud
+        .as_ref()
+        .map(|c| c.upgrade_url.clone())
+        .unwrap_or_else(crate::config::default_upgrade_url);
+    // Backups have stopped, and the client only shows that in the app. This
+    // is the point the user is most likely to be away from it. The notice is
+    // gated (`notify::storage_full`), which matters here more than anywhere:
+    // the agent re-tries every save on a timer and would otherwise mail on
+    // each pass.
+    crate::cloud::notify::storage_full(
+        state,
+        user_id,
+        game_slug.to_string(),
+        save_id.to_string(),
+        requested as i64,
+        info.used_bytes as i64,
+        info.limit_bytes as i64,
+    );
+    quota_response(info, requested, url).into_response()
 }
 
 #[cfg(test)]

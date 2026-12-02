@@ -1397,24 +1397,7 @@ pub async fn cas_commit(
     // No slug here: `cas_commit` is addressed by the row's own id, which is
     // what the notice resolves the name from.
     if let Err(resp) = quota::check_storage(&state, user.user_id, "", &save_id, new_bytes).await {
-        let mut cleanup = Vec::with_capacity(actual_size.len());
-        for sha in actual_size.keys() {
-            let r2 = state.r2.clone();
-            let key = match patch_of.get(sha) {
-                Some((base, enc)) => r2::key_for_row(user.user_id, sha, Some(base), Some(enc)),
-                None => r2::key_for_blob(user.user_id, sha),
-            };
-            let sha = sha.clone();
-            cleanup.push(async move {
-                if let Err(e) = r2.delete_object(&key).await {
-                    tracing::warn!(error = %e, sha = %sha, "cas_commit: orphan blob cleanup after quota reject failed");
-                }
-            });
-        }
-        futures::stream::iter(cleanup)
-            .buffer_unordered(BLOB_CONCURRENCY)
-            .for_each(|()| async {})
-            .await;
+        discard_refused_blobs(&state, user.user_id, &actual_size, &patch_of).await;
         return Ok(paced_quota_reject(&state, user.user_id, &save_id, None, new_bytes, resp).await);
     }
 
@@ -1547,6 +1530,37 @@ pub async fn cas_commit(
     .bind(&blob_bases)
     .execute(&mut *tx)
     .await?;
+
+    // The check above read `storage_bytes` outside this transaction, so two
+    // commits of one account in flight together both passed it against the same
+    // figure. On 15-11-2026 three saves committed in the same second that way
+    // and took an account with 3 GB from 1.84 to 4.18 GiB. The upsert's trigger
+    // has now charged this version and holds the profile row until commit: the
+    // account's next commit waits on it and reads a figure that includes this
+    // one. Checked after charging rather than by locking the profile first,
+    // because deletes take the blob rows and then the profile, and the opposite
+    // order here could deadlock against them.
+    let charged = quota::load(&mut *tx, user.user_id).await?;
+    if let Some((_, info)) = charged.filter(|(_, i)| i.used_bytes > i.limit_bytes) {
+        tx.rollback().await.ok();
+        discard_refused_blobs(&state, user.user_id, &actual_size, &patch_of).await;
+        tracing::warn!(
+            save_id = %save_id,
+            version,
+            new_bytes,
+            used = info.used_bytes,
+            limit = info.limit_bytes,
+            "cas_commit: over quota once charged, another commit got there first"
+        );
+        // What the account holds without this version, which is what the 402
+        // and the email are about.
+        let before = quota::QuotaInfo {
+            used_bytes: info.used_bytes.saturating_sub(new_bytes),
+            ..info
+        };
+        let resp = quota::reject_storage(&state, user.user_id, "", &save_id, new_bytes, &before);
+        return Ok(paced_quota_reject(&state, user.user_id, &save_id, None, new_bytes, resp).await);
+    }
 
     sqlx::query(
         "UPDATE saves SET latest_version_num = $1, updated_at = now()
@@ -3071,6 +3085,56 @@ fn device_fingerprint(headers: &axum::http::HeaderMap) -> Option<String> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
+}
+
+/// Best-effort delete of the objects a commit uploaded and the quota then
+/// refused, so they can't sit in the bucket unaccounted.
+///
+/// A sha that has a row by now stays. Another version committed the same file
+/// meanwhile (one folder tracked as two games, both uploading at once), and the
+/// object is that version's data now. When the rows can't be read, nothing is
+/// deleted: an orphan costs storage, a deleted object someone references costs
+/// a save.
+async fn discard_refused_blobs(
+    state: &CloudState,
+    user_id: Uuid,
+    fresh: &BTreeMap<String, i64>,
+    patch_of: &HashMap<String, (String, String)>,
+) {
+    let shas: Vec<String> = fresh.keys().cloned().collect();
+    let kept: std::collections::HashSet<String> = match sqlx::query_scalar(
+        "SELECT encode(sha256, 'hex') FROM cloud_blobs
+              WHERE user_id = $1
+                AND sha256 = ANY(ARRAY(SELECT decode(u, 'hex') FROM unnest($2::text[]) AS u))",
+    )
+    .bind(user_id)
+    .bind(&shas)
+    .fetch_all(&state.pool)
+    .await
+    {
+        Ok(rows) => rows.into_iter().collect(),
+        Err(e) => {
+            tracing::warn!(error = %e, %user_id, "cas_commit: kept refused blobs, could not tell which are claimed");
+            return;
+        }
+    };
+    let mut cleanup = Vec::with_capacity(shas.len());
+    for sha in shas.into_iter().filter(|s| !kept.contains(s)) {
+        let r2 = state.r2.clone();
+        let key = match patch_of.get(&sha) {
+            Some((base, enc)) => r2::key_for_row(user_id, &sha, Some(base), Some(enc)),
+            None => r2::key_for_blob(user_id, &sha),
+        };
+        cleanup.push(async move {
+            if let Err(e) = r2.delete_object(&key).await {
+                tracing::warn!(error = %e, sha = %sha, "cas_commit: orphan blob cleanup after quota reject failed");
+            }
+        });
+    }
+    futures::stream::iter(cleanup)
+        .buffer_unordered(BLOB_CONCURRENCY)
+        .for_each(|()| async {})
+        .await;
 }
 
 /// A quota refusal, plus a wait once the account has been refused often enough

@@ -2685,3 +2685,138 @@ async fn every_tenth_version_stays_as_a_backup() {
     assert!(audit(&pool, &[user]).await.is_clean());
     cleanup(&pool, &[user]).await;
 }
+
+/// Commits of one account in flight at once, each of which fits on its own and
+/// no two together. On 15-11-2026 three of them passed the quota check against
+/// the same figure in the same second, and an account with 3 GB ended at 4.18
+/// GiB. Only the first may land now, and what the others uploaded goes with
+/// them. Four rather than two: with two, the code before the fix let both in
+/// only about one run in three, since the first often committed before the
+/// second was checked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_commits_cannot_overshoot_the_quota() {
+    use hoard_server::cloud::routes::saves::{cas_commit, cas_init, CasFileEntry, CasInit};
+    let Some(pool) = pool().await else { return };
+    let Some(state) = bucket_state(pool.clone()).await else {
+        return;
+    };
+    let user = new_user(&pool).await;
+    let limit: i64 = 2 * 1024 * 1024 * 1024;
+    // 150 bytes short of Free's limit; each version brings 100 new ones, so
+    // there is room for one.
+    sqlx::query("UPDATE profiles SET storage_bytes = $2 WHERE user_id = $1")
+        .bind(user)
+        .bind(limit - 150)
+        .execute(&pool)
+        .await
+        .expect("fill the account");
+    let ctx = hoard_server::cloud::auth::CloudUser {
+        user_id: user,
+        email: format!("{user}@test.invalid"),
+        role: "authenticated".into(),
+        avatar_url: None,
+        display_name: None,
+    };
+
+    let mut pending = Vec::new();
+    for (slug, seed) in [
+        ("race-a", 901u16),
+        ("race-b", 902),
+        ("race-c", 903),
+        ("race-d", 904),
+    ] {
+        let body = CasInit {
+            save_id: Uuid::new_v4().to_string(),
+            game_slug: slug.into(),
+            label: Some("default".into()),
+            device_name: None,
+            notes: None,
+            backup_only: false,
+            base_version: None,
+            files: vec![CasFileEntry {
+                relative_path: "save.dat".into(),
+                sha256: sha(seed),
+                size_bytes: 100,
+                modified_at: Some(1),
+            }],
+            patch_from: Vec::new(),
+            initial_version_cap: None,
+            conditional_put: false,
+        };
+        let resp = cas_init(
+            axum::extract::State(state.clone()),
+            axum::Extension(ctx.clone()),
+            axum::Json(body),
+        )
+        .await
+        .expect("cas_init runs");
+        assert_eq!(resp.status(), axum::http::StatusCode::OK, "each fits alone");
+        let out: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(resp.into_body(), usize::MAX)
+                .await
+                .expect("init body"),
+        )
+        .expect("init json");
+        put_blob(&state, user, seed, 100).await;
+        pending.push((
+            seed,
+            out["save_id"].as_str().expect("save_id").to_string(),
+            out["version_num"].as_i64().expect("version_num"),
+        ));
+    }
+
+    let commits: Vec<_> = pending
+        .into_iter()
+        .map(|(seed, save_id, version)| {
+            let state = state.clone();
+            let ctx = ctx.clone();
+            tokio::spawn(async move {
+                let resp = cas_commit(
+                    axum::extract::State(state),
+                    axum::Extension(ctx),
+                    axum::extract::Path((save_id, version)),
+                    None,
+                )
+                .await
+                .expect("cas_commit runs");
+                (seed, resp.status())
+            })
+        })
+        .collect();
+    let mut outcome = Vec::new();
+    for c in commits {
+        outcome.push(c.await.expect("commit task"));
+    }
+
+    let accepted: Vec<u16> = outcome
+        .iter()
+        .filter(|(_, s)| *s == axum::http::StatusCode::OK)
+        .map(|(seed, _)| *seed)
+        .collect();
+    let refused: Vec<u16> = outcome
+        .iter()
+        .filter(|(_, s)| *s == axum::http::StatusCode::PAYMENT_REQUIRED)
+        .map(|(seed, _)| *seed)
+        .collect();
+    assert_eq!(
+        (accepted.len(), refused.len()),
+        (1, 3),
+        "exactly one commit fits: {outcome:?}"
+    );
+    assert_eq!(storage(&pool, user).await, limit - 50);
+    assert_eq!(refcount(&pool, user, accepted[0]).await, Some((1, false)));
+    assert!(in_bucket(&state, user, accepted[0]).await);
+    for seed in refused {
+        assert_eq!(refcount(&pool, user, seed).await, None);
+        assert!(
+            !in_bucket(&state, user, seed).await,
+            "the refused upload {seed} left its object behind"
+        );
+    }
+
+    let _ = state
+        .r2
+        .delete_object(&r2::key_for_blob(user, &sha(accepted[0])))
+        .await;
+    cleanup(&pool, &[user]).await;
+}

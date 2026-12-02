@@ -23,3 +23,9 @@ game deserves to survive. Less than a coffee a month.
 {{/offer}}
 
 Or free up space: https://hoard.services/account
+{{#reminders}}
+
+While backups keep being turned away, Hoard emails you about it once a week.
+Only email me when I run out of space: {{reminders_url}}
+(You still get one email each time it happens, just no reminders after it.)
+{{/reminders}}

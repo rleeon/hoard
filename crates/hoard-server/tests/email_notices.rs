@@ -364,3 +364,80 @@ async fn the_new_device_switch_mutes_every_machine_and_survives_the_sweep() {
             .muted
     );
 }
+
+/// Age the storage-full notice by `days`, standing in for the week passing.
+async fn age_storage_full(pool: &PgPool, u: Uuid, days: i32) {
+    sqlx::query(
+        "UPDATE email_notices SET sent_at = now() - make_interval(days => $2)
+          WHERE user_id = $1 AND kind = 'storage_full'",
+    )
+    .bind(u)
+    .bind(days)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn storage_full_repeats_weekly_until_the_reader_asks_for_once() {
+    use notices::StorageFullSend::{Once, Quiet, WithReminders};
+    let Some(pool) = pool().await else { return };
+    let u = user(&pool).await;
+    let week = hoard_server::cloud::notify::STORAGE_FULL_REMINDER;
+    let claim = || notices::claim_storage_full(&pool, u, week);
+
+    // First refusal sends, with the link; the retries behind it do not.
+    let WithReminders(token) = claim().await.unwrap() else {
+        panic!("the first refusal has to send, with the link");
+    };
+    for _ in 0..5 {
+        assert_eq!(claim().await.unwrap(), Quiet);
+    }
+    // Still refused a week on: a reminder, carrying the same link.
+    age_storage_full(&pool, u, 8).await;
+    assert_eq!(claim().await.unwrap(), WithReminders(token));
+    assert_eq!(claim().await.unwrap(), Quiet);
+
+    // The reader follows it. This time was already told: nothing more, not
+    // next week either.
+    assert_eq!(
+        notices::mute_by_token(&pool, token)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("storage_full_reminders")
+    );
+    age_storage_full(&pool, u, 8).await;
+    assert_eq!(claim().await.unwrap(), Quiet);
+
+    // Room again: `rearm_storage` deletes the notice's row, and that has to
+    // leave the choice alone. The next time gets its one email, without the
+    // link, and then silence however long it lasts.
+    for _ in 0..2 {
+        notices::clear(&pool, u, Kind::StorageFull, ACCOUNT)
+            .await
+            .unwrap();
+        assert_eq!(claim().await.unwrap(), Once);
+        assert_eq!(claim().await.unwrap(), Quiet);
+        age_storage_full(&pool, u, 30).await;
+        assert_eq!(claim().await.unwrap(), Quiet);
+    }
+}
+
+#[tokio::test]
+async fn a_full_account_hears_again_after_the_old_once_only_email() {
+    let Some(pool) = pool().await else { return };
+    let u = user(&pool).await;
+    let week = hoard_server::cloud::notify::STORAGE_FULL_REMINDER;
+
+    // The row the once-only rule left behind: told in September, still full.
+    assert!(notices::claim(&pool, u, Kind::StorageFull, ACCOUNT)
+        .await
+        .unwrap());
+    age_storage_full(&pool, u, 74).await;
+
+    assert!(matches!(
+        notices::claim_storage_full(&pool, u, week).await.unwrap(),
+        notices::StorageFullSend::WithReminders(_)
+    ));
+}

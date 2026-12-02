@@ -222,7 +222,9 @@ pub struct MuteOut {
 /// to sign in first would make the link useless. The cleanup notice's mute is
 /// not permanent: the daily sweep drops the row once nothing has refreshed it
 /// for a fortnight, so silence lasts exactly as long as the situation that
-/// earned it. The new device notice's is, by design (`notices::account_switch`).
+/// earned it. The new device notice's is, by design (`notices::account_switch`),
+/// and so is the one on the storage-full reminders, which leaves the first email
+/// of each time and stops only the repeats.
 pub async fn mute(
     State(state): State<CloudState>,
     Json(body): Json<MuteIn>,

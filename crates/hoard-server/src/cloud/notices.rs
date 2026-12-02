@@ -28,6 +28,11 @@ pub enum Kind {
     StoragePurgeStarted,
     /// Out of room; uploads are being rejected.
     StorageFull,
+    /// The account's switch for the weekly repeat of [`Kind::StorageFull`].
+    /// Muted means the reader asked for one email per time it happens. A kind
+    /// of its own because the notice's row is deleted every time the account
+    /// has room again, and the choice has to outlive that.
+    StorageFullReminders,
     /// One save is over the per-game cap. Scoped to the save.
     SaveTooLarge,
     /// An archived save is near the end of its grace window. Scoped to the save.
@@ -49,6 +54,7 @@ impl Kind {
         match self {
             Kind::StoragePurgeStarted => "storage_purge_started",
             Kind::StorageFull => "storage_full",
+            Kind::StorageFullReminders => "storage_full_reminders",
             Kind::SaveTooLarge => "save_too_large",
             Kind::ArchiveExpiring => "archive_expiring",
             Kind::DevicesFull => "devices_full",
@@ -221,6 +227,48 @@ pub async fn account_switch(
     .fetch_one(pool)
     .await?;
     Ok(Switch { muted, mute_token })
+}
+
+/// What [`claim_storage_full`] decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageFullSend {
+    /// Already told, and either the last email is under `every` old or the
+    /// reader turned the reminders off.
+    Quiet,
+    /// Send, with the link that turns the reminders off.
+    WithReminders(Uuid),
+    /// Send, without that link: reminders are off, so this is the only email
+    /// about this time the account ran out of room.
+    Once,
+}
+
+/// Take the right to send the storage-full notice.
+///
+/// One time running out of room lasts from the first refused upload until
+/// `notify::rearm_storage` sees the account back under its purge threshold and
+/// deletes the notice's row. Inside it the email repeats every `every` while
+/// uploads keep being refused, unless the reader followed the link in it, which
+/// mutes [`Kind::StorageFullReminders`]: from then on each time gets its first
+/// email and nothing after, this time and every later one.
+pub async fn claim_storage_full(
+    pool: &PgPool,
+    user_id: Uuid,
+    every: Duration,
+) -> Result<StorageFullSend, sqlx::Error> {
+    let switch = account_switch(pool, user_id, Kind::StorageFullReminders).await?;
+    if switch.muted {
+        return Ok(if claim(pool, user_id, Kind::StorageFull, ACCOUNT).await? {
+            StorageFullSend::Once
+        } else {
+            StorageFullSend::Quiet
+        });
+    }
+    Ok(
+        match claim_periodic(pool, user_id, Kind::StorageFull, ACCOUNT, every).await? {
+            Some(_) => StorageFullSend::WithReminders(switch.mute_token),
+            None => StorageFullSend::Quiet,
+        },
+    )
 }
 
 /// [`expire_stale`] for a notice with an [`account_switch`]: drops the

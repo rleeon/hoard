@@ -167,12 +167,23 @@ pub fn storage_purge_started(
     });
 }
 
+/// How often an account whose uploads are still being refused hears it again.
+///
+/// Once was the old rule, and it let an account sit refused from 15-11-2026 on,
+/// about 250 times a day, behind a single email sent on 19-09. A week rather
+/// than a day: nothing is being deleted, unlike the purge, but every game that
+/// changed since is unprotected, and that is worth a line a week.
+pub const STORAGE_FULL_REMINDER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
 /// An upload was rejected for want of space.
 ///
 /// It says which backup was turned away, because that is the true statement:
 /// the quota check rejects an upload that does not *fit*, which happens long
 /// before the account is literally full. "Your storage is full" over a table
 /// reading 600 MB of 2 GB is how you lose someone's trust in one message.
+///
+/// Repeats every [`STORAGE_FULL_REMINDER`] while it lasts, and the link in it
+/// cuts that down to one email per time; see [`notices::claim_storage_full`].
 #[allow(clippy::too_many_arguments)]
 pub fn storage_full(
     state: &CloudState,
@@ -189,9 +200,21 @@ pub fn storage_full(
             return;
         };
         let kind = Kind::StorageFull;
-        if !claimed(&state, user_id, kind, notices::ACCOUNT).await {
-            return;
-        }
+        let reminders_off = match notices::claim_storage_full(
+            &state.pool,
+            user_id,
+            STORAGE_FULL_REMINDER,
+        )
+        .await
+        {
+            Ok(notices::StorageFullSend::WithReminders(token)) => Some(token),
+            Ok(notices::StorageFullSend::Once) => None,
+            Ok(notices::StorageFullSend::Quiet) => return,
+            Err(e) => {
+                tracing::warn!(%user_id, kind = kind.as_str(), error = %e, "notice claim failed");
+                return;
+            }
+        };
         // The name, in order of trust: what the client declared, then the row
         // if the id happens to be the cloud one, and failing both a phrase that
         // is at least true. Never the id itself: it is a UUID on this side and
@@ -211,7 +234,17 @@ pub fn storage_full(
         if game.is_empty() {
             game = "one of your games".to_string();
         }
-        let r = email::send_storage_full(&cfg, &to, offers, &game, requested, used, limit).await;
+        let r = email::send_storage_full(
+            &cfg,
+            &to,
+            offers,
+            &game,
+            requested,
+            used,
+            limit,
+            reminders_off,
+        )
+        .await;
         settle(&state, user_id, kind, notices::ACCOUNT, r).await;
     });
 }

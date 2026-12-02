@@ -13,6 +13,7 @@
   // Which email the link came from. Links without it predate the second kind
   // and are all the cleanup notice's.
   const newDevice = $derived($page.url.searchParams.get('k') === 'new-device');
+  const storageFull = $derived($page.url.searchParams.get('k') === 'storage-full');
 
   async function mute() {
     if (!token) return;
@@ -63,6 +64,32 @@
     <div class="mt-8">
       <Button onclick={mute} disabled={state === 'sending'}>
         {state === 'sending' ? 'Stopping…' : 'Stop these emails'}
+      </Button>
+    </div>
+    {#if state === 'error'}
+      <p class="mt-4 text-sm text-ink-faint">
+        That did not go through. Try again in a moment, or ask on Discord.
+      </p>
+    {/if}
+  {:else if storageFull && state === 'done'}
+    <h1 class="text-2xl font-semibold text-ink">Done, just the first one from now on</h1>
+    <p class="mt-4 leading-relaxed text-ink-soft">
+      The next time your account runs out of room you will get one email about it, and no weekly
+      reminders after it. That holds for every time it happens from now on.
+    </p>
+    <p class="mt-4 leading-relaxed text-ink-soft">
+      The app always shows which games are not being backed up.
+    </p>
+  {:else if storageFull}
+    <h1 class="text-2xl font-semibold text-ink">Only email you when you run out of space?</h1>
+    <p class="mt-4 leading-relaxed text-ink-soft">
+      Right now Hoard emails you once a week while your backups are being turned away for lack of
+      room. Turn that off and you get one email each time it happens, including the next one, and no
+      reminders after it.
+    </p>
+    <div class="mt-8">
+      <Button onclick={mute} disabled={state === 'sending'}>
+        {state === 'sending' ? 'Saving…' : 'Only email me when I run out of space'}
       </Button>
     </div>
     {#if state === 'error'}
