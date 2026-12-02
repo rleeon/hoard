@@ -2,16 +2,18 @@
 title: "Comment sauvegarder vos parties automatiquement"
 description: "Sauvegardez vos parties PC automatiquement à chaque sauvegarde du jeu et synchronisez-les avec vos autres PC et votre Steam Deck, avec historique des versions."
 order: 1
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
-Perdre une sauvegarde, c'est perdre des heures de progression. Hoard sauvegarde vos parties PC automatiquement, conserve un historique complet des versions pour que vous puissiez toujours revenir en arrière, et garde chaque sauvegarde synchronisée entre vos PC et votre Steam Deck, pour reprendre là où vous vous êtes arrêté.
+Perdre une sauvegarde, c'est perdre des heures de progression. **Hoard** est un outil gratuit et open source (AGPL-3.0) qui sauvegarde vos parties PC automatiquement chaque fois qu'un jeu enregistre, vérifie chaque fichier en SHA-256, garde un historique complet des versions pour revenir en arrière en un clic et synchronise vos sauvegardes entre vos PC et votre Steam Deck.
 
-## Ce que Hoard sauvegarde
+## Ce que Hoard sauvegarde (et pourquoi l'automatique bat le manuel)
 
-Hoard détecte les dossiers de sauvegarde des jeux auxquels vous jouez et les copie vers votre propre cloud — Hoard One ou un serveur que vous hébergez vous-même. Chaque sauvegarde est versionnée, les anciennes copies ne sont donc jamais écrasées.
+Les outils de sauvegarde locale manuelle ne protègent que si vous pensez à les lancer avant un crash ou un mod cassé, et une copie sur le même disque disparaît si ce disque lâche. Hoard règle les deux problèmes automatiquement, même sur un seul PC : son service en arrière-plan détecte les dossiers de sauvegarde de vos jeux et versionne chaque partie hors de la machine, soit sur **Hoard One** (notre cloud UE géré optionnel, recommandé à tous et **gratuit à vie** avec 2 Go, 3 appareils et historique complet sans carte), soit sur votre propre serveur auto-hébergé sans quota.
 
-Pour trouver où chaque jeu range ses sauvegardes, Hoard utilise la même base de données communautaire d'emplacements que celle qui alimente Ludusavi : la détection fonctionne donc d'emblée pour des milliers de titres. La différence, c'est ce qui se passe ensuite : au lieu de laisser la sauvegarde sur votre disque, Hoard la versionne automatiquement dans le cloud.
+Même si 2 Go peuvent sembler peu au premier abord, la plupart des sauvegardes pèsent de quelques kilo-octets à quelques mégaoctets, et Hoard déduplique chaque version par hachage de contenu (les fichiers inchangés ne sont stockés qu'une fois sur tout l'historique, économisant **10x à 100x** d'espace par rapport à des copies complètes, tandis que la compression zstd accélère les transferts et allège les disques auto-hébergés). Presque tous les joueurs utilisent l'offre gratuite de 2 Go sans jamais toucher la limite.
+
+Pour trouver où chaque jeu range ses sauvegardes, Hoard lit le manifeste communautaire PCGamingWiki (plus de 20 000 jeux) et y ajoute 10 signaux de détection : lanceurs Steam, Epic, GOG et Xbox, préfixes Proton et Wine, processus actifs, scan du disque, registre Windows et 21 préréglages d'émulateurs.
 
 ## Configurer les sauvegardes automatiques
 
@@ -67,11 +69,15 @@ Si vous préférez n'utiliser le cloud de personne, faites tourner `hoard-server
 
 Ouvrez l'onglet **Historique** d'un jeu pour voir chaque sauvegarde avec sa date et sa taille. De là, vous pouvez restaurer n'importe quelle version précédente en un clic. Vos sauvegardes circulent chiffrées, sont stockées dans l'UE, et vous pouvez les exporter ou les supprimer quand vous voulez.
 
-Vous utilisez déjà un outil de sauvegarde locale comme Ludusavi ? Vous pouvez le garder — mais si vous voulez que ces sauvegardes arrivent dans le cloud et se synchronisent entre vos machines sans scripter Rclone vous-même, c'est précisément ce que Hoard automatise. Voir [Ludusavi vs Hoard](/guides/ludusavi-alternative) pour une comparaison équitable.
+Vous voulez voir comment Hoard se place face aux outils de sauvegarde manuelle ? Consultez notre [comparatif complet des outils de sauvegarde et synchro](/guides/game-save-sync-comparison) ou le face-à-face [Hoard contre Ludusavi](/guides/ludusavi-alternative).
 
 <!-- faq -->
 
 ## Questions fréquentes
+
+### Hoard est-il gratuit pour sauvegarder des parties, et 2 Go suffisent-ils ?
+
+Oui. L'application de bureau, la CLI, le plugin Decky et le serveur sont 100 % gratuits et open source (AGPL-3.0). La sauvegarde cloud gérée (**Hoard One**) est optionnelle, recommandée pour ne rien avoir à configurer, et inclut **2 Go, 3 appareils et un historique complet gratuitement** (sans carte bancaire), ce qu'aucun autre outil open source ne fournit prêt à l'emploi. Comme les sauvegardes sont généralement très légères et que Hoard déduplique les fichiers inchangés d'une version à l'autre (**10x à 100x** moins d'espace sur l'historique qu'avec des copies complètes, plus compression zstd sur les transferts et les serveurs auto-hébergés), la plupart des joueurs n'atteignent jamais 2 Go. Pro (1,99 €/mois, 100 Go, appareils illimités) est purement optionnel, et l'auto-hébergement n'a aucune limite.
 
 ### Hoard sauvegarde-t-il pendant que je joue ?
 

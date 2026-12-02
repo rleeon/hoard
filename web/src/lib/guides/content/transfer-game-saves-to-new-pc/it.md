@@ -2,7 +2,7 @@
 title: "Come trasferire i salvataggi dei giochi su un nuovo PC"
 description: "PC nuovo o reinstalli Windows? Porta con te ogni salvataggio: cosa copre Steam Cloud, il metodo manuale, quello automatico e le trappole."
 order: 13
-updated: 2026-10-09
+updated: 2026-12-02
 ---
 
 I giochi con Steam Cloud tornano da soli quando accedi sul nuovo PC. Tutto il resto è una cartella che devi portarti tu: giochi senza salvataggi cloud, emulatori, qualsiasi cosa fuori da Steam. Puoi copiare quelle cartelle a mano, oppure lasciare che Hoard le salvi sul vecchio PC e rimetta ognuna al suo posto sul nuovo. Ecco entrambi i metodi, e le trappole che fanno perdere i salvataggi alla gente.
@@ -34,7 +34,7 @@ Funziona. Il difetto è che è una copia una tantum: devi ricordarti ogni cartel
 
 Hoard trasforma il trasloco in quello che fa ogni giorno: salvare su una macchina, ripristinare su un'altra.
 
-1. **Sul vecchio PC**, installa Hoard e accedi. Apri la **Libreria**: Hoard elenca i salvataggi che ha trovato per i tuoi giochi, con lo stesso database della community di Ludusavi. Aggiungi quello che manca indicando la sua cartella.
+1. **Sul vecchio PC**, installa Hoard e accedi. Apri la **Libreria**: Hoard elenca i salvataggi trovati per i tuoi giochi usando il manifesto comunitario PCGamingWiki (oltre 20.000 giochi) più il rilevamento di launcher ed emulatori. Aggiungi quello che manca indicando la sua cartella.
 2. **Controlla che ogni gioco abbia una versione** nella sua **Cronologia**. È la tua rete di sicurezza prima di cancellare il vecchio disco.
 3. **Sul nuovo PC**, installa Hoard, accedi con lo stesso account e installa i tuoi giochi. Hoard li abbina ai loro backup gioco per gioco e ripristina l'ultima versione nella cartella che questa macchina si aspetta, anche se il percorso cambia (un altro disco, un altro nome utente, un prefisso Proton su un Deck).
 4. **Prima di iniziare una nuova partita**, lascia che Hoard finisca di rimettere a posto i salvataggi. L'app mostra lo stato di ogni gioco.

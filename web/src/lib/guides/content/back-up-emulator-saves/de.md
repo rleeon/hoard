@@ -2,7 +2,7 @@
 title: "Emulator-Spielstände sichern & synchronisieren (PC & Deck)"
 description: "Emulator-Spielstände zwischen PCs und Steam Deck sichern und syncen: RetroArch, Dolphin, PCSX2, DuckStation und mehr, mit Verlauf und allen Speicherorten."
 order: 6
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Emulator-Spielstände gehen leicht verloren: Speicherdateien und Savestates liegen in verstreuten Ordnern, und eine Neuinstallation oder ein neuer PC kann Jahre an Fortschritt löschen. Hoard sichert sie automatisch und hält sie zwischen deinen Rechnern synchron, Steam Deck eingeschlossen.
@@ -17,7 +17,7 @@ Hoard verarbeitet die üblichen Emulator-Speicherdateien (`.srm`, `.sav`, Memory
 
 mGBA (GBA) und melonDS (DS) werden ebenfalls erkannt, legen ihre Spielstände aber neben dem ROM ab, deshalb fügst du diesen Ordner einmal selbst hinzu.
 
-Weil Hoard Speicherordner mit derselben Community-Datenbank findet, auf der auch Ludusavi aufbaut, werden viele Pfade automatisch erkannt. Für alles Eigene kannst du Hoard von Hand auf einen Ordner zeigen lassen.
+Da Hoard das PCGamingWiki-Community-Manifest (über 20.000 Spiele) mit 21 eingebauten Emulator-Presets kombiniert, werden die meisten Pfade automatisch erkannt. Für alles Eigene kannst du Hoard von Hand auf einen Ordner zeigen lassen.
 
 ## Emulator-Backups einrichten
 
@@ -28,7 +28,7 @@ Weil Hoard Speicherordner mit derselben Community-Datenbank findet, auf der auch
 
 ## Ludusavi für Emulatoren?
 
-Ludusavi kann Emulator-Spielstände ebenfalls lokal sichern und ist dafür eine großartige kostenlose Option. Wenn diese Stände zusätzlich automatisch zwischen Rechnern synchronisiert werden und einen Versionsverlauf in der Cloud haben sollen, ohne Rclone einzurichten, hilft Hoard — lies den vollständigen [Vergleich Ludusavi vs. Hoard](/guides/ludusavi-alternative).
+Ludusavi legt für Emulatoren standardmäßig nur manuelle lokale Backups an, solange du nicht selbst Rclone und Skripte verdrahtest. Hoard automatisiert alles ab Werk: automatische Snapshots bei jedem Speichern, SHA-256-geprüfte deduplizierte Historie und Sync zwischen PC und Steam Deck in der kostenlosen EU-Cloud (Hoard One, 2 GB, ohne Karte) oder selbst gehostet ohne Limit. Lies den vollständigen [Vergleich Hoard vs. Ludusavi](/guides/ludusavi-alternative).
 
 ## Cloud-Saves für jeden Emulator
 

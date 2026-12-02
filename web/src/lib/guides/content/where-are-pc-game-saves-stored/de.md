@@ -2,7 +2,7 @@
 title: "Wo werden PC-Spielstände gespeichert? Alle üblichen Orte"
 description: "Wo PC-Spiele ihre Spielstände unter Windows, Steam Deck, Linux und Mac ablegen, welche Launcher eigene Ordner anlegen und wie du die Saves jedes Spiels findest."
 order: 11
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Es gibt nicht den einen Ordner. Unter Windows speichert fast jedes Spiel an einem von sechs Orten: `Documents`, `Saved Games`, einer der drei `AppData`-Ordner, Steams `userdata` oder der eigene Installationsordner. Das entscheiden Engine und Entwickler, nicht der Shop, in dem du es gekauft hast. Hier stehen alle üblichen Orte, die Launcher mit einer eigenen Ebene und ein schneller Weg, die Spielstände jedes Spiels zu finden, auch eines, das niemand dokumentiert hat.
@@ -55,7 +55,7 @@ Das Deck hat einen eigenen Leitfaden: [Spielstände zwischen Steam Deck und PC s
 
 Steht ein Spiel auf keiner Liste, finden es drei Tricks in ein paar Minuten:
 
-1. **Schlag es im PCGamingWiki nach.** Fast jede Spielseite hat einen Abschnitt „Save game data location“. Es ist dieselbe Quelle, aus der die Spielstand-Datenbanken hinter Hoard und Ludusavi gebaut werden.
+1. **Schlag es im PCGamingWiki nach.** Fast jede Spielseite hat einen Abschnitt „Save game data location“. Es ist dieselbe Community-Quelle hinter der über 20.000 Spiele umfassenden Datenbank, die Hoard nutzt.
 2. **Schau, was sich ändert.** Speichere im Spiel, beende es und durchsuche deinen Benutzerordner nach Dateien, die sich in den letzten Minuten geändert haben. Unter Windows suchst du in `C:\Users\<du>` nach `datemodified:today` und sortierst nach Datum. Unter Linux oder auf einem Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`.
 3. **Frag Steam.** Bei einem Spiel mit Steam Cloud listet [store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) die Dateien, die Steam für jedes Spiel speichert, mit Namen und Größe. Kennst du den Dateinamen, ist der Ordner schnell gefunden.
 

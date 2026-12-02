@@ -2,7 +2,7 @@
 title: "How to sync game saves across multiple PCs"
 description: "Play on your desktop, laptop and Steam Deck without losing progress: sync game saves between PCs automatically, with version history. Step by step."
 order: 2
-updated: 2026-11-05
+updated: 2026-12-02
 related: steam-cloud-alternative, back-up-emulator-saves, self-host-hoard, sync-saves-steam-deck-pc, transfer-game-saves-to-new-pc, dual-boot-game-saves, rog-ally-legion-go-save-sync
 published: 2026-06-16
 ---
@@ -22,9 +22,9 @@ Hoard backs up each save to your cloud and pulls the latest version down on your
 
 ## Coming from Ludusavi?
 
-Ludusavi is a great open-source tool for backing up and restoring saves locally, and it can push those backups to a cloud you configure yourself with Rclone. But syncing across devices is something you wire up manually: schedule the backup, set up the remote, then restore on the other PC before you play.
+Ludusavi handles manual local backups and can push copies to a cloud drive via Rclone, but both automation and cross-device sync are DIY: you have to schedule backups, set up an Rclone remote and remember to restore on the other PC before playing.
 
-Hoard turns that into managed sync. It uses the same community save-location data as Ludusavi to find your saves, then uploads every time the game saves and downloads the latest before you start, across every PC on your account, with versioned history in the cloud. No Rclone remotes, no scripts. And like Ludusavi, Hoard is open source and can be self-hosted. See the full [Ludusavi alternative comparison](/guides/ludusavi-alternative).
+Hoard automates the whole workflow out of the box. It combines the PCGamingWiki community manifest (20,000+ games) with 10 detection signals, uploads automatically every time a game saves and pulls the latest version before you play, with deduplicated SHA-256 history across every PC on your account. No Rclone remotes, no scripts, free EU cloud included (**Hoard One Free**, 2 GB, 3 devices, no card) and unlimited self-hosting whenever you want it. See the full [Hoard vs Ludusavi comparison](/guides/ludusavi-alternative).
 
 ## Avoiding conflicts
 

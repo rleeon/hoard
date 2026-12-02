@@ -2,7 +2,7 @@
 title: "Come sincronizzare i salvataggi tra più PC"
 description: "Gioca su fisso, portatile e Steam Deck senza perdere progressi: sincronizza i salvataggi tra PC in automatico, con cronologia. Passo dopo passo."
 order: 2
-updated: 2026-11-05
+updated: 2026-12-02
 ---
 
 Se giochi su più di un computer — un fisso a casa e un portatile in giro — Hoard mantiene i salvataggi sincronizzati così riprendi sempre da dove avevi lasciato.
@@ -20,9 +20,9 @@ Hoard fa il backup di ogni salvataggio sul tuo cloud e scarica l'ultima versione
 
 ## Arrivi da Ludusavi?
 
-Ludusavi è un ottimo strumento open source per fare backup e ripristinare salvataggi in locale, e può inviare quei backup a un cloud che configuri tu stesso con Rclone. Ma la sincronizzazione tra dispositivi la imposti a mano: programmare il backup, configurare il remoto, poi ripristinare sull'altro PC prima di giocare.
+Ludusavi gestisce backup locali manuali e può inviare copie su un cloud tramite Rclone, ma automazione e sincronizzazione tra dispositivi restano fai-da-te: pianificare le copie, configurare un remoto Rclone e ricordarsi di ripristinare sull'altro PC prima di giocare.
 
-Hoard trasforma tutto questo in sincronizzazione gestita. Usa gli stessi dati comunitari di posizione di Ludusavi per trovare i tuoi salvataggi, poi carica a ogni salvataggio e scarica l'ultima versione prima che inizi, su ogni PC del tuo account, con cronologia versionata nel cloud. Niente remoti Rclone, niente script. E come Ludusavi, Hoard è open source e può essere self-hosted. Vedi il [confronto completo con Ludusavi](/guides/ludusavi-alternative).
+Hoard automatizza l'intero flusso di serie. Combina il manifesto comunitario PCGamingWiki (oltre 20.000 giochi) con 10 segnali di rilevamento, carica automaticamente a ogni salvataggio e scarica l'ultima versione prima di iniziare, con cronologia deduplicata verificata con SHA-256 su tutti i tuoi PC. Niente remoti Rclone, niente script, cloud UE gratuito incluso (**Hoard One Free**, 2 GB, 3 dispositivi, senza carta) e self-hosting illimitato quando vuoi. Vedi il [confronto completo Hoard contro Ludusavi](/guides/ludusavi-alternative).
 
 ## Evitare i conflitti
 

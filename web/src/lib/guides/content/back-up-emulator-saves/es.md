@@ -2,7 +2,7 @@
 title: "Copia y sincroniza partidas de emuladores (PC y Deck)"
 description: "Copia y sincroniza partidas de emuladores entre PC y Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation y más, con historial y dónde guarda cada uno."
 order: 6
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Las partidas de emulador se pierden con facilidad: los archivos de guardado y los estados guardados viven en carpetas dispersas, y una reinstalación o un PC nuevo pueden borrar años de progreso. Hoard hace la copia automáticamente y los mantiene sincronizados entre equipos, Steam Deck incluida.
@@ -17,7 +17,7 @@ Hoard gestiona los archivos de guardado estándar de emulador (`.srm`, `.sav`, m
 
 mGBA (GBA) y melonDS (DS) también se reconocen, pero guardan las partidas junto a la ROM, así que esa carpeta la añades tú una vez.
 
-Como Hoard localiza las carpetas de guardado con la misma base de datos comunitaria que utiliza Ludusavi, muchas rutas se detectan automáticamente. Para cualquier ruta personalizada, puedes apuntar Hoard a una carpeta a mano.
+Como Hoard combina el manifiesto comunitario de PCGamingWiki (más de 20.000 juegos) con 21 presets integrados de emuladores, la mayoría de rutas se detectan automáticamente. Para cualquier ruta personalizada, puedes apuntar Hoard a una carpeta a mano.
 
 ## Configura la copia de partidas de emulador
 
@@ -28,7 +28,7 @@ Como Hoard localiza las carpetas de guardado con la misma base de datos comunita
 
 ## ¿Ludusavi para emuladores?
 
-Ludusavi también puede hacer copia de partidas de emulador en local, y es una gran opción gratuita para eso. Si además quieres que esas partidas de emulador se sincronicen automáticamente entre equipos y mantengan un historial de versiones en la nube sin configurar Rclone, ahí es donde ayuda Hoard; lee la [comparativa completa entre Ludusavi y Hoard](/guides/ludusavi-alternative).
+Ludusavi solo hace copias locales manuales de emuladores salvo que montes Rclone y scripts por tu cuenta. Hoard automatiza todo de serie: capturas automáticas cada vez que el emulador guarda, historial deduplicado verificado con SHA-256 y sincronización entre PC y Steam Deck en la nube gratuita en la UE (Hoard One, 2 GB, sin tarjeta) o en tu propio servidor sin límites. Lee la [comparativa completa Hoard frente a Ludusavi](/guides/ludusavi-alternative).
 
 ## Partidas en la nube para cada emulador
 

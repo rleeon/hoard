@@ -3,7 +3,7 @@ title: "How to self-host Hoard with Docker"
 description: "Run your own Hoard server with Docker Compose and sync saves between all your devices through it: free, open source, no account with us and no quota."
 order: 0
 featured: true
-updated: 2026-11-30
+updated: 2026-12-02
 related: sync-game-saves-across-pcs, opensave-alternative, back-up-game-saves
 published: 2026-06-29
 ---
@@ -17,7 +17,7 @@ Hoard is open source and self-hostable. Instead of using Hoard One, you can run 
 - **Same app, same features.** Background sync and versioned history work as they do with Hoard One, with one default of its own: the server thins out old versions over time (more on that below).
 - **Open source.** You can read, audit and modify the server.
 
-This is the key difference from tools like [Ludusavi](/guides/ludusavi-alternative): Ludusavi is great for local backups and bring-your-own-cloud via Rclone, but you wire up the sync yourself. Hoard gives you a managed sync server you run once and every device connects to.
+This is the key difference from manual backup tools like [Ludusavi](/guides/ludusavi-alternative): Ludusavi leaves backups manual and local until you wire up scripts and Rclone yourself. Hoard gives you a dedicated backup and sync server you run once, and every device backs up and syncs automatically with deduplicated SHA-256 version history.
 
 ## What self-hosting means for your data
 

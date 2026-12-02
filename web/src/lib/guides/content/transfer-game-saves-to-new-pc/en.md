@@ -2,7 +2,7 @@
 title: "How to transfer game saves to a new PC"
 description: "Moving to a new PC or reinstalling Windows? Bring every game save with you: what Steam Cloud covers, the manual way, the automatic way and the traps."
 order: 13
-updated: 2026-10-09
+updated: 2026-12-02
 related: where-are-pc-game-saves-stored, sync-game-saves-across-pcs, back-up-game-saves, sync-saves-steam-deck-pc
 published: 2026-10-09
 ---
@@ -36,7 +36,7 @@ It works. The downside is that it's a one-off copy: you have to remember every f
 
 Hoard turns the move into the same thing it does every day: back up on one machine, restore on another.
 
-1. **On the old PC**, install Hoard and sign in. Open the **Library**: Hoard lists the saves it found for your games, using the same community save database as Ludusavi. Add anything missing by pointing at its folder.
+1. **On the old PC**, install Hoard and sign in. Open the **Library**: Hoard lists the saves it found for your games using the PCGamingWiki community manifest (20,000+ games) plus launcher and emulator detection. Add anything missing by pointing at its folder.
 2. **Check that each game has a version** in its **History**. That's your safety net before you wipe the old drive.
 3. **On the new PC**, install Hoard and sign in with the same account, then install your games. Hoard matches them to their backups by game and restores the latest version into the folder this machine expects, even when the path is different (another drive, another user name, a Proton prefix on a Deck).
 4. **Before starting a new game**, let Hoard finish putting your saves back. The app shows each game's status.

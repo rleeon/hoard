@@ -2,7 +2,7 @@
 title: "So synchronisierst du Spielstände über mehrere PCs"
 description: "Spiele auf Desktop, Laptop und Steam Deck ohne Fortschrittsverlust: Spielstände automatisch zwischen PCs synchronisieren, mit Versionsverlauf."
 order: 2
-updated: 2026-11-05
+updated: 2026-12-02
 ---
 
 Wenn du an mehr als einem Computer spielst — ein Desktop zu Hause und ein Laptop unterwegs — hält Hoard deine Stände synchron, damit du immer dort weitermachst, wo du aufgehört hast.
@@ -20,9 +20,9 @@ Hoard sichert jeden Stand in deine Cloud und lädt die neueste Version auf deine
 
 ## Wechsel von Ludusavi?
 
-Ludusavi ist ein großartiges Open-Source-Tool, um Stände lokal zu sichern und wiederherzustellen, und es kann diese Backups in eine selbst konfigurierte Cloud mit Rclone übertragen. Aber die Synchronisierung über Geräte hinweg richtest du manuell ein: Backup planen, Remote einrichten, dann auf dem anderen PC wiederherstellen, bevor du spielst.
+Ludusavi übernimmt manuelle lokale Backups und kann Kopien über Rclone in eine Cloud schieben, aber Automatisierung und Geräte-Sync musst du selbst bauen: Backups planen, Rclone-Remote einrichten und daran denken, vor dem Spielen auf dem anderen PC wiederherzustellen.
 
-Hoard macht daraus verwaltete Synchronisierung. Es nutzt dieselben Community-Daten für Speicherorte wie Ludusavi, um deine Stände zu finden, lädt dann bei jedem Speichern hoch und vor dem Start die neueste Version herunter, auf jedem PC deines Kontos, mit versionierter Historie in der Cloud. Keine Rclone-Remotes, keine Skripte. Und wie Ludusavi ist Hoard Open Source und selbst hostbar. Siehe den vollständigen [Ludusavi-Alternative-Vergleich](/guides/ludusavi-alternative).
+Hoard automatisiert den gesamten Ablauf ab Werk. Es kombiniert das PCGamingWiki-Community-Manifest (über 20.000 Spiele) mit 10 Erkennungssignalen, lädt automatisch bei jedem Speichern hoch und holt vor dem Start die neueste Version, mit deduplizierter SHA-256-Historie auf jedem PC deines Kontos. Keine Rclone-Remotes, keine Skripte, kostenlose EU-Cloud inklusive (**Hoard One Free**, 2 GB, 3 Geräte, ohne Karte) und unbegrenztes Self-Hosting jederzeit. Siehe den vollständigen [Vergleich Hoard gegen Ludusavi](/guides/ludusavi-alternative).
 
 ## Konflikte vermeiden
 

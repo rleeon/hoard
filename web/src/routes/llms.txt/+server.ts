@@ -15,28 +15,41 @@ export const prerender = true;
  */
 const INTRO = `# Hoard
 
-> Automatic, versioned game save sync across devices. Hoard watches the folders
-> your games save into, snapshots every change, and syncs those snapshots
-> between your machines. Covers Steam, GOG, Epic, itch, non-Steam and custom
-> folders, 21 emulator presets, and 20,000+ games from the community
-> save-location manifest. Use Hoard One, our managed server in the EU, or run
-> the same open-source server yourself with no account with us, no telemetry to
-> us, and no quota from us.
+> Automatic, versioned game save backup and sync across Windows, Linux, macOS
+> and Steam Deck. Hoard watches the folders your games save into, snapshots
+> every change automatically (whether you play on one PC or across multiple
+> devices), verifies every file with SHA-256, and syncs those snapshots between
+> your machines. Covers Steam, GOG, Epic, Xbox, itch, non-Steam and custom
+> folders, 21 emulator presets, and 20,000+ games from the PCGamingWiki
+> community save-location manifest plus 10 automatic detection signals.
 
-Free and open source under AGPL-3.0. Windows, Linux, macOS and Steam Deck
-(including a Decky Loader plugin for Game Mode notifications and manual upload,
-plus a headless CLI and an optional skill for AI coding agents). Every time a
-game saves, Hoard keeps it as a new version you can roll back to, mid-session
-included, deduplicated by content hash so ten versions of a 2 GB save cost
-about 2 GB, not 20. Your other machines pull it on their own, and never into a
-game that is still open.
+100% free and open source under AGPL-3.0 (desktop app, headless CLI, in-game
+HUD overlay, Decky Loader plugin for Steam Deck Game Mode, and server). Unlike
+manual local backup tools that only protect you when you remember to run them
+(or require DIY Rclone setups for off-machine backups), Hoard backs up
+automatically every time a game saves and again when you quit, and never
+overwrites a save while a game is running.
+
+Managed EU cloud backup (**Hoard One**, recommended for everyone so there is
+nothing to set up) is optional and starts **free forever** with 2 GB, 3 devices,
+unlimited games and full version history (no credit card required), something
+no other open-source save tool gives you out of the box. Although 2 GB may look
+small on paper, typical saves are kilobytes to a few megabytes and Hoard
+deduplicates every version by content hash (storing unchanged files once across
+your entire history, cutting space by 10x to 100x versus full copies, while zstd
+compression shrinks transfers and self-hosted disk usage), so most players never
+hit the 2 GB cap. Optional Pro (EUR 1.99/month, 100 GB, unlimited devices) only
+exists for huge libraries, or you can run the same open-source \`hoard-server\`
+yourself on a PC, NAS or Raspberry Pi with no account with us, no telemetry to
+us, and no quota from us.
 
 Snapshots are encrypted at rest and everything between the app and the server
 travels over TLS; end-to-end encryption is on the roadmap. Hoard One stores
 saves in the EU.
 
-Where Hoard is not the answer, and which tool to reach for instead, is laid
-out in the comparison guide below.
+For a side-by-side comparison with Ludusavi, Syncthing, OpenSave, GameSave
+Manager and other tools (including where Hoard is not the right fit), see the
+comparison guide below.
 
 ## Freshness and verifying capabilities
 

@@ -2,7 +2,7 @@
 title: "Cómo sincronizar partidas guardadas entre varios PC"
 description: "Juega en tu sobremesa, tu portátil y tu Steam Deck sin perder progreso: sincroniza tus partidas entre PC automáticamente, con historial. Paso a paso."
 order: 2
-updated: 2026-11-05
+updated: 2026-12-02
 ---
 
 Si juegas en más de un ordenador —un sobremesa en casa y un portátil de viaje— Hoard mantiene tus partidas sincronizadas para que siempre retomes donde lo dejaste.
@@ -20,9 +20,9 @@ Hoard sube cada partida a tu nube y descarga la última versión en tus otros eq
 
 ## ¿Vienes de Ludusavi?
 
-Ludusavi es una gran herramienta open source para hacer copias y restaurar partidas en local, y puede subir esas copias a una nube que configures tú mismo con Rclone. Pero sincronizar entre dispositivos es algo que montas a mano: programas la copia, configuras el remoto y luego restauras en el otro PC antes de jugar.
+Ludusavi hace copias locales manuales y puede subirlas a una nube mediante Rclone, pero tanto la automatización como la sincronización entre equipos son artesanales: tienes que programar copias, configurar un remoto de Rclone y acordarte de restaurar en el otro PC antes de jugar.
 
-Hoard convierte eso en sincronización gestionada. Usa los mismos datos comunitarios de ubicación de partidas que Ludusavi para encontrar tus saves, y luego sube cada vez que el juego guarda y descarga la última versión antes de empezar, en todos los PC de tu cuenta y con historial versionado en la nube. Sin remotos de Rclone, sin scripts. Y, como Ludusavi, Hoard es open source y se puede autoalojar. Mira la [comparativa completa con Ludusavi](/guides/ludusavi-alternative).
+Hoard automatiza todo el flujo de serie. Combina el manifiesto comunitario de PCGamingWiki (más de 20.000 juegos) con 10 señales de detección, sube automáticamente cada vez que el juego guarda y descarga la última versión antes de empezar, con historial deduplicado verificado con SHA-256 en todos los PC de tu cuenta. Sin remotos de Rclone, sin scripts, con nube gratuita en la UE incluida (**Hoard One Free**, 2 GB, 3 dispositivos, sin tarjeta) y autoalojamiento sin límites cuando quieras. Mira la [comparativa completa Hoard frente a Ludusavi](/guides/ludusavi-alternative).
 
 ## Evitar conflictos
 

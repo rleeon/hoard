@@ -2,7 +2,7 @@
 title: "Comment transférer ses sauvegardes de jeux sur un nouveau PC"
 description: "Nouveau PC ou Windows réinstallé ? Emportez toutes vos sauvegardes : ce que couvre Steam Cloud, la méthode manuelle, la méthode automatique et les pièges."
 order: 13
-updated: 2026-10-09
+updated: 2026-12-02
 ---
 
 Les jeux Steam Cloud reviennent tout seuls quand vous vous connectez sur le nouveau PC. Tout le reste est un dossier que vous devez emporter vous-même : jeux sans sauvegarde cloud, émulateurs, tout ce qui est hors de Steam. Vous pouvez copier ces dossiers à la main, ou laisser Hoard les sauvegarder sur l'ancien PC et remettre chacun à sa place sur le nouveau. Voici les deux méthodes, et les pièges qui coûtent leurs sauvegardes aux gens.
@@ -34,7 +34,7 @@ Les jeux Steam Cloud reviennent tout seuls quand vous vous connectez sur le nouv
 
 Hoard transforme le déménagement en ce qu'il fait tous les jours : sauvegarder sur une machine, restaurer sur une autre.
 
-1. **Sur l'ancien PC**, installez Hoard et connectez-vous. Ouvrez la **Bibliothèque** : Hoard liste les sauvegardes trouvées pour vos jeux, avec la même base communautaire que Ludusavi. Ajoutez ce qui manque en indiquant son dossier.
+1. **Sur l'ancien PC**, installez Hoard et connectez-vous. Ouvrez la **Bibliothèque** : Hoard liste les sauvegardes trouvées pour vos jeux grâce au manifeste communautaire PCGamingWiki (plus de 20 000 jeux) plus la détection des lanceurs et émulateurs. Ajoutez ce qui manque en indiquant son dossier.
 2. **Vérifiez que chaque jeu a une version** dans son **Historique**. C'est votre filet de sécurité avant d'effacer l'ancien disque.
 3. **Sur le nouveau PC**, installez Hoard, connectez-vous avec le même compte et installez vos jeux. Hoard les associe à leurs sauvegardes jeu par jeu et restaure la dernière version dans le dossier attendu par cette machine, même si le chemin change (autre disque, autre nom d'utilisateur, préfixe Proton sur un Deck).
 4. **Avant de commencer une nouvelle partie**, laissez Hoard finir de remettre vos sauvegardes. L'application affiche l'état de chaque jeu.

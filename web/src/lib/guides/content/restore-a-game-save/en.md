@@ -2,7 +2,7 @@
 title: "How to restore an old game save"
 description: "Corrupted save, bad mod or a choice you regret? Roll a game save back to an earlier version, step by step, without losing what's on your PC now."
 order: 3
-updated: 2026-10-18
+updated: 2026-12-02
 related: back-up-game-saves, steam-cloud-alternative, sync-game-saves-across-pcs, recover-corrupted-game-save
 published: 2026-06-16
 ---
@@ -22,7 +22,7 @@ A bad decision in-game, a corrupted file, or a botched mod — sometimes you jus
 2. Add the game to your Library — Hoard finds the matching cloud backup.
 3. Restore the latest version, or any older one, and keep playing.
 
-Because Hoard locates save folders using the same community database as Ludusavi, it knows where to put a restored save even on a fresh install — no manual path hunting.
+Because Hoard locates save folders using the PCGamingWiki community manifest (20,000+ games) plus launcher and Proton/Wine detection, it knows where to put a restored save even on a fresh install, with no manual path hunting.
 
 ## When a save is corrupted or a mod broke it
 
@@ -44,7 +44,7 @@ If you run your own `hoard-server`, restores work exactly the same way, except t
 
 ## Tip
 
-Restores are never destructive: the save you replace is captured as a new version first, so you can always undo a restore by restoring the previous entry. If you've only ever kept local backups (for example with Ludusavi), moving to Hoard adds an off-machine, versioned history you can restore from even after a disk failure.
+Restores are never destructive: the save you replace is captured as a new version first, so you can always undo a restore by restoring the previous entry. Moving from manual local backups to Hoard adds automatic capture on every save plus an off-machine, SHA-256 verified version history you can restore from even after a disk failure.
 
 <!-- faq -->
 

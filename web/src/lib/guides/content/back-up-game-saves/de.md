@@ -2,16 +2,18 @@
 title: "So sicherst du deine Spielstände automatisch"
 description: "Sichere PC-Spielstände bei jedem Speichern automatisch und synchronisiere sie mit deinen anderen PCs und dem Steam Deck, mit Versionsverlauf."
 order: 1
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
-Ein verlorener Spielstand bedeutet verlorene Stunden an Fortschritt. Hoard sichert deine PC-Spielstände automatisch, führt eine vollständige Versionshistorie, sodass du immer zurückgehen kannst, und hält jeden Spielstand zwischen deinen PCs und dem Steam Deck synchron, damit du überall dort weitermachst, wo du aufgehört hast.
+Ein verlorener Spielstand bedeutet verlorene Stunden an Fortschritt. **Hoard** ist ein kostenloses Open-Source-Tool (AGPL-3.0), das deine PC-Spielstände automatisch bei jedem Speichern sichert, jede Datei mit SHA-256 prüft, eine vollständige Versionshistorie für den Rücksprung bereithält und alle Spielstände zwischen deinen PCs und dem Steam Deck synchronisiert.
 
-## Was Hoard sichert
+## Was Hoard sichert (und warum automatisch besser ist als manuell)
 
-Hoard erkennt die Speicherordner der Spiele, die du spielst, und kopiert sie in deine eigene Cloud — entweder Hoard One oder einen selbst gehosteten Server. Jedes Backup ist versioniert, ältere Kopien werden also nie überschrieben.
+Manuelle lokale Backup-Tools helfen nur, wenn du vor einem Absturz oder defekten Mod daran denkst, sie auszuführen, und eine Kopie auf derselben Festplatte verschwindet bei einem Laufwerksausfall mit. Hoard löst beides automatisch, auch auf einem einzelnen PC: Sein Hintergrunddienst erkennt die Speicherordner deiner Spiele und versioniert jeden Spielstand außerhalb des Geräts, entweder in **Hoard One** (unserer optionalen verwalteten EU-Cloud, empfohlen für alle und **dauerhaft kostenlos** mit 2 GB, 3 Geräten und voller Versionshistorie ohne Karte) oder auf deinem eigenen selbst gehosteten Server ohne Kontingent.
 
-Um zu finden, wo jedes Spiel seine Stände ablegt, nutzt Hoard dieselbe Community-Datenbank für Speicherorte, die auch Ludusavi antreibt — die Erkennung funktioniert also sofort für Tausende von Titeln. Der Unterschied liegt darin, was danach passiert: Statt das Backup auf deiner Festplatte zu belassen, versioniert Hoard es automatisch in der Cloud.
+Auch wenn 2 GB auf den ersten Blick knapp klingen: Die meisten Spielstände sind nur Kilobyte bis wenige Megabyte groß, und Hoard dedupliziert jede Version per Inhalts-Hash (unveränderte Dateien werden über die gesamte Historie nur einmal gespeichert, was **10- bis 100-fach** Platz gegenüber Vollkopien spart, während zstd-Komprimierung Übertragungen beschleunigt und Self-Hosting-Speicher schlank hält). Fast alle Spieler bleiben dauerhaft unter dem 2-GB-Limit.
+
+Um die Speicherorte zu finden, liest Hoard das PCGamingWiki-Community-Manifest (über 20.000 Spiele) und kombiniert es mit 10 Erkennungssignalen: Steam-, Epic-, GOG- und Xbox-Launcher, Proton- und Wine-Präfixe, laufende Prozesse, Dateisystem-Scan, Windows-Registry und 21 Emulator-Presets.
 
 ## Automatische Backups einrichten
 
@@ -67,11 +69,15 @@ Wenn du lieber niemandes Cloud nutzt, betreibe `hoard-server` selbst und richte 
 
 Öffne den Reiter **Historie** eines Spiels, um jedes Backup mit Datum und Größe zu sehen. Von dort kannst du jede frühere Version mit einem Klick wiederherstellen. Deine Stände werden verschlüsselt übertragen, in der EU gespeichert, und du kannst sie jederzeit exportieren oder löschen.
 
-Nutzt du bereits ein lokales Backup-Tool wie Ludusavi? Du kannst es behalten — aber wenn diese Backups in der Cloud landen und zwischen Geräten synchronisieren sollen, ohne dass du Rclone selbst einrichtest, ist genau das, was Hoard automatisiert. Siehe [Ludusavi vs. Hoard](/guides/ludusavi-alternative) für einen fairen Vergleich.
+Du willst sehen, wie Hoard im Vergleich zu manuellen Backup-Tools abschneidet? Lies unseren [vollständigen Vergleich für Spielstand-Backups und Sync](/guides/game-save-sync-comparison) oder den direkten Vergleich [Hoard gegen Ludusavi](/guides/ludusavi-alternative).
 
 <!-- faq -->
 
 ## Häufige Fragen
+
+### Ist Hoard für Spielstand-Backups kostenlos, und reichen 2 GB?
+
+Ja. Desktop-App, CLI, Decky-Plugin und Server sind 100 % kostenlos und Open Source (AGPL-3.0). Das verwaltete Cloud-Backup (**Hoard One**) ist optional, empfohlen damit du nichts einrichten musst, und umfasst **2 GB, 3 Geräte und volle Versionshistorie kostenlos** (ohne Karte), etwas das kein anderes Open-Source-Tool direkt anbietet. Da normale Spielstände klein sind und Hoard unveränderte Dateien über alle Versionen dedupliziert (**10- bis 100-fach** weniger Platz gegenüber Vollkopien, plus zstd-Komprimierung bei Übertragungen und Self-Hosting), stoßen die meisten Spieler nie an 2 GB. Pro (1,99 €/Monat, 100 GB, unbegrenzte Geräte) ist rein optional, und Self-Hosting hat keinerlei Grenzen.
 
 ### Sichert Hoard, während ich spiele?
 

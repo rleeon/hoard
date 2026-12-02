@@ -2,7 +2,7 @@
 title: "So stellst du einen alten Spielstand wieder her"
 description: "Kaputter Spielstand, fehlerhafte Mod oder eine bereute Entscheidung? Setz deinen Spielstand Schritt für Schritt zurück, ohne den aktuellen zu verlieren."
 order: 3
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
 Eine schlechte Entscheidung im Spiel, eine beschädigte Datei oder ein verpfuschter Mod — manchmal musst du einfach zurück. Da Hoard eine vollständige Versionshistorie jedes Stands führt, dauert die Wiederherstellung eines früheren nur Sekunden. Und weil diese Historie auf dem Server liegt und alle deine Geräte sie teilen, kannst du von jedem PC oder Steam Deck aus zurückgehen, nicht nur von dem, auf dem es schiefging.
@@ -20,7 +20,7 @@ Eine schlechte Entscheidung im Spiel, eine beschädigte Datei oder ein verpfusch
 2. Füge das Spiel zu deiner Bibliothek hinzu — Hoard findet das passende Cloud-Backup.
 3. Stelle die neueste Version oder eine ältere wieder her und spiele weiter.
 
-Da Hoard Speicherordner mit derselben Community-Datenbank wie Ludusavi findet, weiß es selbst bei einer Neuinstallation, wohin ein wiederhergestellter Stand gehört — ohne manuelle Pfadsuche.
+Da Hoard Speicherordner über das PCGamingWiki-Community-Manifest (über 20.000 Spiele) plus Launcher- und Proton-/Wine-Erkennung findet, weiß es selbst bei einer Neuinstallation, wohin ein wiederhergestellter Stand gehört, ganz ohne manuelle Pfadsuche.
 
 ## Wenn ein Spielstand beschädigt ist oder ein Mod ihn zerlegt hat
 
@@ -42,7 +42,7 @@ Wenn du deinen eigenen `hoard-server` betreibst, funktioniert das Wiederherstell
 
 ## Tipp
 
-Wiederherstellungen sind nie zerstörerisch: Der ersetzte Stand wird zuerst als neue Version erfasst, du kannst eine Wiederherstellung also immer rückgängig machen, indem du den vorherigen Eintrag wiederherstellst. Hast du bisher nur lokale Backups geführt (etwa mit Ludusavi), ergänzt der Wechsel zu Hoard eine geräteunabhängige, versionierte Historie, aus der du selbst nach einem Festplattenausfall wiederherstellen kannst.
+Wiederherstellungen sind nie zerstörerisch: Der ersetzte Stand wird zuerst als neue Version erfasst, du kannst eine Wiederherstellung also immer rückgängig machen, indem du den vorherigen Eintrag wiederherstellst. Der Wechsel von manuellen lokalen Backups zu Hoard ergänzt automatische Sicherung bei jedem Speichern plus eine geräteunabhängige, SHA-256-geprüfte Historie, aus der du selbst nach einem Festplattenausfall wiederherstellen kannst.
 
 <!-- faq -->
 

@@ -3,7 +3,7 @@ title: "Como auto-hospedar o Hoard com Docker (self-hosted)"
 description: "Corre o teu servidor Hoard com Docker Compose e sincroniza os saves entre todos os teus dispositivos: grátis, código aberto, sem conta conosco e sem quota."
 order: 0
 featured: true
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 O Hoard é de código aberto e pode ser auto-hospedado. Em vez de usar o Hoard One, você pode rodar o mesmo `hoard-server` na sua própria máquina e apontar todos os dispositivos para ele — sem conta conosco e sem limite de espaço além do disco que você der a ele. Este guia coloca um servidor no ar com Docker em poucos minutos.
@@ -15,7 +15,7 @@ O Hoard é de código aberto e pode ser auto-hospedado. Em vez de usar o Hoard O
 - **A mesma app, as mesmas funcionalidades.** A sincronização em segundo plano e o histórico versionado funcionam como no Hoard One, com uma predefinição própria: o servidor vai desbastando as versões antigas com o tempo (detalhes mais abaixo).
 - **Código aberto.** Você pode ler, auditar e modificar o servidor.
 
-Essa é a diferença principal em relação a ferramentas como o [Ludusavi](/guides/ludusavi-alternative): o Ludusavi é ótimo para backups locais e para usar sua própria nuvem via Rclone, mas a sincronização você mesmo monta. O Hoard oferece um servidor de sincronização gerenciado que você sobe uma vez e ao qual cada dispositivo se conecta.
+Esta é a diferença principal face a ferramentas manuais como o [Ludusavi](/guides/ludusavi-alternative): o Ludusavi deixa os backups manuais e locais até montares scripts e Rclone por conta própria. O Hoard dá-te um servidor dedicado de backup e sincronização que arrancas uma vez e ao qual cada dispositivo faz backup e sincroniza automaticamente com histórico desduplicado e verificado com SHA-256.
 
 ## O que o self-hosting significa para os teus dados
 

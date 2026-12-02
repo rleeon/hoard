@@ -2,7 +2,7 @@
 title: "PC 游戏存档在哪里？所有常见位置"
 description: "PC 游戏在 Windows、Steam Deck、Linux 和 Mac 上把存档放在哪里，哪些启动器会加上自己的文件夹，以及如何快速找到任何游戏的存档。"
 order: 11
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 没有统一的文件夹。在 Windows 上，几乎每款游戏都把存档放在六个位置之一：`Documents`、`Saved Games`、三个 `AppData` 文件夹之一、Steam 的 `userdata`，或者游戏自己的安装文件夹。决定位置的是引擎和开发者，而不是你购买游戏的商店。本页列出所有常见位置、会加上自己一层的启动器，以及一个快速找到任何游戏存档的方法，即使是没人记录过的游戏。
@@ -55,7 +55,7 @@ Deck 有专门的指南：[如何在 Steam Deck 和 PC 之间同步存档](/guid
 
 当某款游戏不在任何列表里时，三个技巧几分钟就能找到：
 
-1. **在 PCGamingWiki 上查。** 几乎每个游戏页面都有 “Save game data location” 一节。Hoard 和 Ludusavi 使用的存档数据库也是从这个来源生成的。
+1. **在 PCGamingWiki 上查。** 几乎每个游戏页面都有 “Save game data location” 一节。Hoard 使用的 20,000+ 款游戏存档数据库正是来自这个社区来源。
 2. **看什么在变化。** 在游戏里存档、退出，然后在你的用户文件夹里搜索最近几分钟修改过的文件。在 Windows 上，于 `C:\Users\<你>` 中搜索 `datemodified:today` 并按日期排序。在 Linux 或 Deck 上：`find ~ -type f -mmin -5 -not -path '*/.cache/*'`。
 3. **问 Steam。** 对于支持 Steam 云的游戏，[store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) 会列出 Steam 为每款游戏保存的文件，包括名称和大小。知道了文件名，找文件夹就容易了。
 

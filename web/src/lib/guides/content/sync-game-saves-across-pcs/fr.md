@@ -2,7 +2,7 @@
 title: "Comment synchroniser vos parties entre plusieurs PC"
 description: "Jouez sur votre fixe, votre portable et votre Steam Deck sans perdre votre progression : synchro automatique des parties entre PC, avec historique."
 order: 2
-updated: 2026-11-05
+updated: 2026-12-02
 ---
 
 Si vous jouez sur plus d'un ordinateur — un fixe à la maison et un portable en déplacement — Hoard garde vos sauvegardes synchronisées pour que vous repreniez toujours là où vous en étiez.
@@ -20,9 +20,9 @@ Hoard sauvegarde chaque partie vers votre cloud et récupère la dernière versi
 
 ## Vous venez de Ludusavi ?
 
-Ludusavi est un excellent outil open source pour sauvegarder et restaurer des parties en local, et il peut envoyer ces sauvegardes vers un cloud que vous configurez vous-même avec Rclone. Mais la synchro entre appareils, vous la montez à la main : planifier la sauvegarde, configurer le distant, puis restaurer sur l'autre PC avant de jouer.
+Ludusavi gère des sauvegardes locales manuelles et peut pousser des copies vers un cloud via Rclone, mais l'automatisation comme la synchro entre appareils restent à bricoler soi-même : planifier les copies, configurer un distant Rclone et penser à restaurer sur l'autre PC avant de jouer.
 
-Hoard transforme cela en synchro gérée. Il utilise les mêmes données communautaires d'emplacements que Ludusavi pour trouver vos sauvegardes, puis envoie à chaque sauvegarde du jeu et télécharge la dernière version avant que vous commenciez, sur chaque PC de votre compte, avec un historique versionné dans le cloud. Pas de distants Rclone, pas de scripts. Et comme Ludusavi, Hoard est open source et peut être auto-hébergé. Voir la [comparaison complète avec Ludusavi](/guides/ludusavi-alternative).
+Hoard automatise tout d'emblée. Il associe le manifeste communautaire PCGamingWiki (plus de 20 000 jeux) à 10 signaux de détection, envoie automatiquement à chaque sauvegarde du jeu et récupère la dernière version avant de jouer, avec un historique dédupliqué vérifié par SHA-256 sur tous vos PC. Pas de distant Rclone, pas de scripts, cloud UE gratuit inclus (**Hoard One Free**, 2 Go, 3 appareils, sans carte) et auto-hébergement illimité à tout moment. Voir la [comparaison complète Hoard vs Ludusavi](/guides/ludusavi-alternative).
 
 ## Éviter les conflits
 

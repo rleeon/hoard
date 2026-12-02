@@ -2,7 +2,7 @@
 title: "备份并同步模拟器存档（RetroArch、Dolphin、PCSX2）"
 description: "在 PC 和 Steam Deck 之间备份与同步 RetroArch、Dolphin、PCSX2、DuckStation 等模拟器存档，保留版本历史，并列出各自的存档位置。"
 order: 6
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 模拟器存档很容易丢失：存档文件和即时存档散落在各处的文件夹里，一次重装或换一台新电脑就可能抹掉多年的进度。Hoard 会自动备份它们，并在你的所有设备之间保持同步，包括 Steam Deck。
@@ -17,7 +17,7 @@ Hoard 处理标准的模拟器存档文件（`.srm`、`.sav`、记忆卡、按�
 
 mGBA（GBA）和 melonDS（DS）也能识别，但它们把存档放在 ROM 旁边，所以那个文件夹需要你自己添加一次。
 
-由于 Hoard 使用与 Ludusavi 相同的社区数据库来定位存档文件夹，许多路径都能自动识别。对于自定义的位置，你也可以手动指定文件夹。
+由于 Hoard 结合了 PCGamingWiki 社区存档清单（20,000+ 款游戏）和 21 款内置模拟器预设，绝大多数路径都能自动识别。对于自定义位置，你也可以手动指定文件夹。
 
 ## 设置模拟器存档备份
 
@@ -28,7 +28,7 @@ mGBA（GBA）和 melonDS（DS）也能识别，但它们把存档放在 ROM 旁�
 
 ## 模拟器用 Ludusavi？
 
-Ludusavi 也能在本地备份模拟器存档，这方面它是很棒的免费选择。如果你还希望这些存档在设备之间自动同步，并在云端保留版本历史，而不用配置 Rclone，那就是 Hoard 派上用场的地方——请阅读完整的 [Ludusavi 与 Hoard 对比](/guides/ludusavi-alternative)。
+Ludusavi 默认只做手动本地备份，除非你自己折腾 Rclone 和脚本。Hoard 开箱即实现全流程自动化：每次模拟器存档自动快照、SHA-256 校验去重历史，以及 PC 与 Steam Deck 间的自动同步，可选免费欧盟云（Hoard One，2 GB，免卡）或无限制自托管。详见 [Hoard 与 Ludusavi 详细对比](/guides/ludusavi-alternative)。
 
 ## 各模拟器的云存档
 

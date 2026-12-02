@@ -2,7 +2,7 @@
 title: "PC ゲームのセーブデータはどこにある？主な保存場所の一覧"
 description: "Windows、Steam Deck、Linux、Mac で PC ゲームがセーブを保存する場所、独自フォルダーを使うランチャー、どんなゲームのセーブでもすぐ見つける方法。"
 order: 11
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 決まったフォルダーはひとつではありません。Windows では、ほぼすべてのゲームが六つの場所のどれかに保存します。`Documents`、`Saved Games`、三つの `AppData` フォルダーのどれか、Steam の `userdata`、あるいはゲーム自身のインストールフォルダーです。どこにするかを決めるのはエンジンと開発者で、購入したストアではありません。このページでは主な保存場所、独自の層を加えるランチャー、そして誰も記録していないゲームでもセーブを素早く見つける方法をまとめます。
@@ -55,7 +55,7 @@ Deck には専用のガイドがあります：[Steam Deck と PC の間でセ�
 
 どのリストにも載っていないゲームでも、三つのコツで数分あれば見つかります。
 
-1. **PCGamingWiki で調べる。** ほぼすべてのゲームのページに「Save game data location」という節があります。Hoard や Ludusavi が使うセーブのデータベースも、このソースから作られています。
+1. **PCGamingWiki で調べる。** ほぼすべてのゲームのページに「Save game data location」という節があります。Hoard が使う 20,000 本以上のセーブデータベースも、このコミュニティソースから作られています。
 2. **変化を見る。** ゲーム内でセーブして終了し、直近数分で変更されたファイルをユーザーフォルダーから探します。Windows なら `C:\Users\<あなた>` の中で `datemodified:today` を検索し、日付で並べ替えます。Linux や Deck なら `find ~ -type f -mmin -5 -not -path '*/.cache/*'`。
 3. **Steam に聞く。** Steam Cloud 対応のゲームなら、[store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) に Steam がゲームごとに保持しているファイルが名前とサイズつきで並びます。ファイル名がわかれば、フォルダーはすぐ見つかります。
 

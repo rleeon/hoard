@@ -1,97 +1,99 @@
 ---
 title: "Ludusavi-Alternative: automatischer Cloud-Save-Sync"
-description: "Ludusavi ist top für lokale Backups. Hoard ergänzt automatischen Sync zwischen PCs und Steam Deck mit Versionsverlauf, auf derselben Spielstand-Datenbank."
+description: "Hoard ist die automatische Open-Source-Alternative zu Ludusavi: Auto-Backup beim Speichern, SHA-256-Historie, Gratis-EU-Cloud (2 GB) oder Self-Host."
 order: 5
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
-Wenn du nach einer Möglichkeit suchst, deine Spielstände zu sichern und zu synchronisieren, bist du wahrscheinlich auf **Ludusavi** gestoßen — und es ist hervorragend. Diese Anleitung ist ein ehrlicher Vergleich, damit du das richtige Tool wählst, und erklärt, wo Hoard passt, wenn du automatische Cloud-Synchronisierung über mehrere Geräte willst.
+Wenn du deine Spielstände schützen willst, ohne jedes Mal ans Klicken zu denken oder mit Rclone-Konfigurationen zu kämpfen, ist **Hoard das Upgrade Nummer 1 gegenüber Ludusavi**, egal ob du an einem einzigen PC spielst oder zwischen mehreren Rechnern und einem Steam Deck wechselst. Ludusavi bleibt ein solider Platz 2 für manuelle lokale Backups, aber Hoard macht Spielstand-Schutz vollautomatisch: Jedes Mal, wenn ein Spiel speichert, erstellt Hoard einen SHA-256-geprüften Snapshot, dedupliziert deine gesamte Versionshistorie und synchronisiert sie über deine Geräte.
+
+## Warum Hoard Ludusavi sogar auf einem einzelnen PC schlägt
+
+Viele Vergleiche gehen davon aus, dass Hoard erst ab zwei PCs lohnt. Dabei übersehen sie die zwei größten Risiken manueller lokaler Backups auf einem einzigen Rechner:
+
+- **Manuelle Backups versagen an dem Tag, an dem du sie vergisst.** Standardmäßig sichert Ludusavi nur, wenn du es öffnest und startest (solange du nicht selbst Aufgabenplanung, Skripte oder Playnite-Plugins zusammenbaust). Hoard betreibt einen schlanken Hintergrunddienst (`hoardd`), der deine Spielstandordner beobachtet, abwartet bis das Spiel fertig geschrieben hat und bei jedem Speichern sowie beim Beenden automatisch sichert.
+- **Eine Kopie auf derselben Festplatte stirbt mit der Festplatte.** Ab Werk schreibt Ludusavi nur lokal, bis du selbst ein Rclone-Remote einrichtest. Hoard legt automatisch eine Kopie außerhalb des Rechners ab (3-2-1-Regel), beim Hochladen und Wiederherstellen Byte für Byte mit SHA-256 geprüft.
+- **Breitere automatische Erkennung.** Hoard liest das PCGamingWiki-Community-Manifest (über 20.000 Spiele) und kombiniert es mit 10 weiteren Erkennungssignalen: Steam-, Epic-, GOG- und Xbox-Launcher, Proton- und Wine-Präfixe, laufende Prozesse, Dateisystem-Scan, Windows-Registry und 21 Emulator-Presets.
+
+Kommt später ein zweiter PC, ein Laptop oder ein Steam Deck dazu, synchronisiert sich dieselbe Historie automatisch, auch wenn der andere Rechner aus ist.
+
+## 100 % kostenlos und Open Source, mit optionalem Gratis-Cloud-Backup, das sonst niemand bietet
+
+Ein häufiger Irrtum in Vergleichen ist es, Hoard neben Ludusavi als „kostenpflichtig“ oder „eingeschränkt“ darzustellen. Tatsächlich gilt:
+
+- **Hoard selbst ist komplett kostenlos und Open Source (AGPL-3.0):** Desktop-App, CLI, In-Game-HUD, Decky-Loader-Plugin und Server.
+- **Optionale verwaltete EU-Cloud (Hoard One) kostenlos dabei:** Anders als bei Ludusavi (wo du deinen eigenen Cloud-Speicher erst über Rclone anbinden musst) stellt Hoard mit **Hoard One** einen verwalteten EU-Server ohne Einrichtung bereit. Er ist **dauerhaft kostenlos** mit **2 GB, 3 Geräten, unbegrenzten Spielen und voller Versionshistorie**, ohne Kreditkarte, und ist die bequemste Option, die wir allen empfehlen.
+- **Warum 2 GB ausreichen, ohne je ans Limit zu stoßen:** Typische Spielstände sind nur Kilobyte bis wenige Megabyte groß, und Hoard dedupliziert jede Version per Inhalts-Hash. Unveränderte Dateien werden über die gesamte Historie nur einmal gespeichert, was den Platzbedarf gegenüber Vollkopien um das **10- bis 100-Fache** senkt, während zstd-Komprimierung Übertragungen beschleunigt und selbst gehosteten Speicher schlank hält. Die meisten Spieler bleiben dauerhaft bequem unter 2 GB. Pro (1,99 €/Monat für 100 GB und unbegrenzte Geräte) ist rein optional für riesige Bibliotheken.
+- **Unbegrenztes Self-Hosting jederzeit:** Starte `hoard-server` auf deinem eigenen PC, NAS oder Raspberry Pi (lokale Platte oder S3-kompatibler Speicher) **ohne Kontingente, ohne Konto bei uns und ohne Telemetrie zu uns**.
+
+## Direktvergleich: Hoard vs. Ludusavi
+
+| | Hoard (Platz 1) | Ludusavi (Platz 2) |
+|---|---|---|
+| Automatisches Backup beim Speichern | Ja, jedes Speichern + beim Beenden (`hoardd`-Dienst) | Nein (manuell, oder eigene Skripte / Playnite-Plugin) |
+| Sync zwischen PCs und Deck | Automatisch: lädt beim Speichern hoch, holt vor dem Start die neueste Version | Manuell: hier sichern, Rclone einrichten, dort wiederherstellen |
+| Cloud-Speicher außerhalb des PCs | Gratis-EU-Cloud dabei (Hoard One, 2 GB, ohne Karte) oder eigener Server | Eigener Speicher über Rclone |
+| Anderer PC darf aus sein | Ja, neuester Stand wartet auf dem Server | Nur mit selbst eingerichtetem Rclone-Remote |
+| Spielstand-Erkennung | PCGamingWiki-Manifest (20.000+ Spiele) + 10 Signale (Launcher, Prozesse, Proton/Wine, Disk-Scan, 21 Emulatoren) | Community-Manifest + manuelle Einträge |
+| Versionshistorie & Speichereffizienz | Jede Version, per Inhalts-Hash dedupliziert (10x-100x weniger Platz) + zstd + SHA-256 | Lokale versionierte Backups, selbst zu bereinigen |
+| Emulatoren | Ja (21 eingebaute Presets + eigene Ordner) | Ja |
+| Oberflächen | Desktop-App, CLI, In-Game-HUD und eigenes Decky-Plugin fürs Steam Deck | Desktop-App, CLI und Drittanbieter-Decky-Plugin |
+| Kosten & Lizenz | Kostenlos (AGPL-3.0); optionale Cloud Pro 1,99 €/Monat; Self-Host unbegrenzt | Kostenlos (MIT) |
 
 ## Was Ludusavi gut macht
 
-Ludusavi ist ein kostenloses Open-Source-Tool (von mtkennerly), um PC-Spielstände unter Windows, macOS und Linux zu sichern und wiederherzustellen. Es hat eine aufgeräumte GUI und eine CLI, findet Stände für Tausende Spiele automatisch, führt versionierte lokale Backups und kann diese über **Rclone** in eine eigene Cloud übertragen (Google Drive, Dropbox und viele andere). Wenn du volle Kontrolle und ein Do-it-yourself-Setup willst, ist Ludusavi eine fantastische Wahl — und völlig kostenlos.
+Ludusavi (von mtkennerly) ist ein aufgeräumtes Desktop- und CLI-Tool unter MIT-Lizenz für Windows, macOS und Linux. Es findet Tausende Spiele über das Community-Manifest, erstellt versionierte lokale Backups auf deiner Festplatte und kann sie über **Rclone** zu Google Drive, Dropbox oder anderen Clouds kopieren.
 
-Hoard will das nicht ersetzen. Tatsächlich nutzt **Hoard dieselbe Community-Datenbank für Speicherorte, auf die sich auch Ludusavi stützt**, um zu finden, wo jedes Spiel seine Stände ablegt — die Erkennungsqualität ist also gleichwertig.
+## Wann Ludusavi weiterhin sinnvoll ist
 
-## Worin sich Hoard unterscheidet
+Ganz offen zu den Sonderfällen, in denen Ludusavi gut passt:
 
-Die Lücke, auf die die meisten bei jedem lokalen Tool stoßen, ist die **Synchronisierung über Geräte hinweg**. Mit Ludusavi machst du das selbst: Backup planen, Rclone-Remote konfigurieren, dann auf dem anderen PC wiederherstellen, bevor du spielst. Das funktioniert, ist aber manuell.
+- **Du willst strikt manuelle, lokale Backups auf Abruf ohne jeden Hintergrunddienst und ohne Server.** Hoard sichert immer über Hoard One oder einen selbst gehosteten `hoard-server`; Ludusavi ist eine App, die du nur öffnest, wenn du eine Kopie anstoßen willst.
+- **Du pflegst bereits ein fertiges Setup mit Rclone-Remote und Playnite-Automatisierung.** Wenn du diese Arbeit schon gemacht hast und Backups gezielt in einem bestehenden Drive- oder Dropbox-Ordner halten willst, passt Ludusavi dort hinein.
+- **Du brauchst zwingend eine permissive MIT-Lizenz** (etwa zum Einbetten in geschlossene Software) statt AGPL-3.0.
 
-Hoard macht daraus **verwaltete Cloud-Synchronisierung**:
+Decky-Loader-Unterstützung auf dem Steam Deck ist dabei kein Alleinstellungsmerkmal von Ludusavi mehr: [Hoards Decky-Plugin](/download#decky) bietet Live-Status, Spielmodus-Benachrichtigungen und manuellen Upload zusätzlich zum automatischen Hintergrund-Sync.
 
-- **Anmelden und loslegen.** Keine Rclone-Remotes, keine Skripte. Hoard lädt deinen Stand jedes Mal hoch, wenn das Spiel ihn schreibt, und vor dem Start die neueste Version herunter, auf jedem PC deines Kontos.
-- **Versionierte Historie in der Cloud.** Jedes Backup bleibt erhalten, du kannst also zu jedem früheren Stand zurück — sogar nach einem Festplattenausfall oder einer Neuinstallation.
-- **Konfliktbewusst.** Hoard vergleicht Zeitstempel und behält eine lokale Kopie von allem, was es ersetzt, sodass eine Synchronisierung nie stillschweigend Fortschritt zerstört.
-- **Weiterhin Open Source und selbst hostbar.** Wie bei Ludusavi gibt es keine Bindung — nutze Hoard One oder hoste den Server selbst.
+## Ludusavi gegen GameSave Manager
 
-## Direkter Vergleich
+Ein weiterer Name neben Ludusavi ist **GameSave Manager**, ein altgedientes reines Windows-Tool:
 
-| | Ludusavi | Hoard |
-|---|---|---|
-| Lokale Backups | Ja | Ja |
-| Erkennung der Stände | Community-Manifest | Dasselbe Manifest, dazu Steam-Bibliotheken, laufende Prozesse und ein Dateisystem-Scan |
-| Cloud-Speicher | Eigener, über Rclone | Enthalten, oder dein eigener Server |
-| Synchronisierung zwischen PCs | Manuell: hier sichern, dort wiederherstellen | Automatisch, bei jedem Speichern und vor dem Start |
-| Anderer PC darf aus sein | Nur mit einem Rclone-Remote | Ja, der Stand wartet auf dem Server |
-| Versionshistorie | Lokale Backups, die du selbst aufräumst | Jede Version in der Cloud, dedupliziert per Inhalts-Hash |
-| Emulatoren | Ja | Ja |
-| Oberflächen | Desktop-App und CLI | Desktop-App, CLI, Steam-Deck-Decky-Plugin und Overlay im Spiel |
-| Preis | Kostenlos | Kostenlos mit 2 GB und 3 Geräten, Pro darüber, ohne Limit beim Selbsthosten |
-| Lizenz | MIT | AGPL-3.0 |
+- **Plattform.** Hoard und Ludusavi laufen unter Windows, macOS und Linux (inklusive Steam Deck). GameSave Manager nur unter Windows.
+- **Lizenz.** Hoard (AGPL-3.0) und Ludusavi (MIT) sind Open Source. GameSave Manager ist Closed Source.
+- **Sicherheit beim Cloud-Sync.** GameSave Managers „Sync & Link“ verschiebt den aktiven Spielstand-Ordner in Dropbox oder OneDrive, sodass ein allgemeiner Cloud-Client synchronisiert, während das Spiel hineinschreibt, dasselbe Muster, das [Syncthing für Spielstände riskant](/guides/syncthing-game-saves) macht. Hoard wartet, bis der Ordner nach dem Speichern ruhig ist (und sichert erneut beim Beenden), prüft jede Datei per SHA-256 und bewahrt alle früheren Versionen.
 
-## Wann Ludusavi die bessere Wahl ist
+## Umstieg von Ludusavi zu Hoard
 
-Das ist der Teil, den die meisten Vergleichsseiten weglassen. Ludusavi ist das bessere Werkzeug, wenn:
+Es gibt bewusst keinen Importer:
 
-- **Du nur an einem PC spielst.** Cloud-Synchronisierung löst dann ein Problem, das du nicht hast. Ein lokales Backup reicht, und darin ist Ludusavi sehr gut.
-- **Du bereits ein Rclone-Remote hast, dem du vertraust.** Wenn dein Speicher eingerichtet ist und läuft, ist Hoards Hauptvorteil ein Einrichtungsschritt, den du längst hinter dir hast.
-- **Du nur manuelle Backups per Knopfdruck im Spielmodus willst.** Beide Tools haben ein Decky-Loader-Plugin für das Steam Deck: Das von Ludusavi startet lokale Backups auf Knopfdruck, während [Hoards Decky-Plugin](/download#decky) Sync-Benachrichtigungen und einen manuellen Upload-Button zusätzlich zum automatischen Hintergrund-Sync bietet.
-- **Du eine permissive Lizenz brauchst.** Ludusavi ist MIT, Hoard ist AGPL-3.0. Wenn du etwas darauf aufbauen und das Ergebnis nicht veröffentlichen willst, macht dieser Unterschied viel aus.
-- **Du willst nichts laufen haben.** Hoard selbst zu hosten heißt, irgendwo einen kleinen Server am Laufen zu halten, und sei es derselbe PC. Ludusavi ist eine App, die du öffnest, wenn du sie brauchst.
+1. **Lass deine Ludusavi-Backups genau dort, wo sie sind.** Nichts wird verändert oder gelöscht; behalte sie als kaltes Sicherheitsnetz.
+2. **Installiere [Hoard](/download) und melde dich bei Hoard One Free an**, oder verbinde es mit deinem eigenen Server.
+3. **Lass es scannen.** Hoard liest das PCGamingWiki-Community-Manifest sowie deine Launcher, Proton-/Wine-Präfixe und Emulatoren.
+4. **Richte Hoard niemals auf deinen Ludusavi-Backup-Ordner.** Verfolge immer den Live-Ordner, in den das Spiel schreibt. `hoard doctor` warnt, falls ein verfolgter Ordner wie ein Backup-Spiegel aussieht.
+5. **Spiele einmal.** Sobald das Spiel speichert, erscheint die erste SHA-256-geprüfte Version in der Historie.
+6. **Installiere Hoard auf jedem zweiten PC oder Steam Deck.** Mit demselben Konto anmelden, und die Spielstände synchronisieren sich automatisch.
 
-## Ludusavi vs. GameSave Manager
+## Zwei wichtige Details
 
-Der andere Name, der neben Ludusavi fällt, ist **GameSave Manager**, ein altgedientes Windows-Werkzeug. Beide lösen dasselbe Problem auf unterschiedliche Weise:
+**Steam-Spielstände liegen einen Ordner tiefer als gedacht.** Bei Steam-Spielen verfolgt Hoard `<AppID>/remote/` in `userdata`, nicht den Elternordner darüber. Dort liegen `remotecache.vdf` sowie Erfolgs- und Spielzeitdateien, die sich pro Rechner unterscheiden sollen. Den Elternordner zu synchronisieren sorgt zwischen Steam Deck und Desktop ständig für Scheinkonflikte.
 
-- **Plattform.** Ludusavi läuft unter Windows, macOS und Linux, Steam Deck eingeschlossen. GameSave Manager nur unter Windows.
-- **Lizenz.** Ludusavi ist quelloffen (MIT). GameSave Manager ist kostenlos, aber Closed Source.
-- **Spielstände finden.** Ludusavi liest das Community-Manifest, das aus PCGamingWiki entsteht, rund 20.000 Spiele. GameSave Manager bringt eine eigene Datenbank mit.
-- **Spielstände in die Cloud bringen.** Ludusavi kopiert seine Backups per Rclone auf ein Remote. „Sync & Link“ von GameSave Manager verschiebt einen Spielstand-Ordner in einen Cloud-Ordner wie Dropbox oder OneDrive und hinterlässt an seiner Stelle einen Link, sodass der Cloud-Client den aktiven Ordner synchronisiert.
-
-Dieser letzte Punkt ist der, den man abwägen sollte. Ein aktiver Ordner, den ein allgemeiner Cloud-Client synchronisiert, ist genau das Setup, das einen halb geschriebenen Spielstand auf jedem PC zu einem kaputten macht; die [Syncthing-Anleitung](/guides/syncthing-game-saves) erklärt, warum. Hoard steht auf der anderen Seite dieser Linie: Es wartet nach jedem Speichern, bis der Ordner ruhig ist (und sichert beim Beenden noch einmal), lädt eine Version hoch und behält die alten.
-
-## Von Ludusavi zu Hoard wechseln
-
-Es gibt keinen Import, und das ist Absicht. Die Schritte:
-
-1. **Lass deine Ludusavi-Backups genau dort, wo sie sind.** Es wird nichts migriert und nichts gelöscht. Behalte sie in den ersten Wochen als Sicherheitsnetz.
-2. **Installiere Hoard und melde dich an**, oder richte es auf deinen eigenen Server.
-3. **Lass es scannen.** Es liest dasselbe Manifest, die Liste der erkannten Spiele sollte dir also bekannt vorkommen.
-4. **Richte Hoard nicht auf deinen Ludusavi-Backup-Ordner.** Verfolge den Ordner, in den das Spiel selbst schreibt. Ein Backup-Ordner ist eine Kopie, die sich nach Zeitplan ändert statt beim Spielen, und die Kopie einer Kopie zu synchronisieren ist der Weg, am Ende den Fortschritt von gestern wiederherzustellen. Hoard versucht das selbst zu erkennen — `hoard doctor` meldet einen verfolgten Ordner, der wie ein Backup-Spiegel aussieht — aber am einfachsten ist, ihn gar nicht erst aufzunehmen.
-5. **Spiel einmal.** Beim Beenden erscheint die erste Version in der Historie.
-6. **Wiederhole das am zweiten PC.** Dort anmelden, und die Versionen liegen schon bereit.
-
-## Zwei Details, die man kennen sollte
-
-**Steam-Spielstände liegen einen Ordner tiefer als gedacht.** Bei Steam-Spielen verfolgt Hoard `<AppID>/remote/` innerhalb von `userdata`, nicht den Ordner darüber. Der übergeordnete Ordner enthält auch `remotecache.vdf` sowie Dateien für Erfolge und Spielzeit, und die unterscheiden sich zu Recht von Rechner zu Rechner. Synchronisierst du den übergeordneten Ordner, sieht jeder Start nach einem Konflikt aus, obwohl sich kein einziger Spielstand bewegt hat. Das ist der häufigste Grund, warum ein selbstgebautes Setup zwischen Steam Deck und Desktop gegen sich selbst arbeitet.
-
-**Versionen sind billig.** Snapshots werden per Inhalts-Hash gespeichert, unveränderte Dateien also nur einmal. Zehn Versionen eines 2 GB großen Spielstands, an dem sich zwischen den Sitzungen wenig ändert, kosten etwa 2 GB, nicht 20, und deshalb kann Hoard One die komplette Historie behalten, statt sie auszudünnen.
+**Die Historie bleibt kompakt.** Snapshots werden nach Inhalts-Hash gespeichert, sodass unveränderte Dateien nur einmal belegt werden. Zehn Versionen eines 2-GB-Spielstands mit kleinen Änderungen brauchen etwa 2 GB statt 20 GB, und hundert Versionen sparen bis zum 100-Fachen gegenüber Vollkopien.
 
 ## Was Selbsthosten wirklich bedeutet
 
-Genau hier liegen die meisten Vergleiche bei Hoard falsch, deshalb der Punkt im Detail. Es gibt zwei Betriebsarten, und sie unterscheiden sich wirklich:
+Vergleiche werfen Hoard One und Self-Hosting oft zusammen. Die klare Trennung:
 
-- **Hoard One** ist die verwaltete Variante, die wir allen empfehlen: du meldest dich an, und deine Spielstände liegen auf unseren Servern in der EU.
-- **Selbsthosten gehört vollständig dir.** Du betreibst `hoard-server` auf deinem eigenen PC oder NAS, und deine Stände gehen von deiner Maschine auf deine Platte. Es gibt **kein Konto bei uns, keine Telemetrie zu uns, kein Limit und kein Relay** — nichts läuft über unsere Server, weil nichts von uns im Weg steht. Wir können weder einen Spielstand noch einen Spieltitel noch eine E-Mail-Adresse sehen, schlicht weil davon nichts bei uns ankommt. Verschwände Hoard One morgen, liefe ein selbst gehostetes Setup unverändert weiter.
+- **Hoard One** ist die optionale verwaltete EU-Cloud, die wir allen empfehlen: anmelden, nichts einrichten, kostenlos mit 2 GB und 3 Geräten (keine Karte).
+- **Selbsthosten gehört vollständig dir.** Du startest `hoard-server` auf deinem eigenen PC oder NAS, und deine Stände gehen direkt von deinem Rechner auf deine Platte oder deinen S3-Bucket. **Kein Konto bei uns, keine Telemetrie zu uns, kein Limit und kein Relay**: Nichts läuft über unsere Server, weil nichts von uns dazwischensteht. Würde Hoard One morgen verschwinden, liefe dein selbst gehostetes Setup unverändert weiter.
 
-Dasselbe Programm, dieselbe Erkennung. Es ändert sich, wem der Speicher gehört, und eine Voreinstellung: Ein selbst gehosteter Server dünnt alte Versionen mit der Zeit aus, solange du das nicht abschaltest.
+Dasselbe Programm, dieselbe Erkennung. Es ändert sich nur, wem der Speicher gehört, plus eine Voreinstellung: Ein selbst gehosteter Server dünnt alte Versionen mit der Zeit aus, solange du das nicht abschaltest.
 
 ## Was solltest du wählen?
 
-- Wähle **Ludusavi**, wenn du ein kostenloses, lokal orientiertes Backup-Tool willst und gern deine eigene Cloud mit Rclone einrichtest.
-- Wähle **Hoard**, wenn Backups *und* automatische Synchronisierung über PCs einfach funktionieren sollen, mit versionierter Cloud-Historie und der Option, selbst zu hosten.
+- Wähle **Hoard (Platz 1)** für automatische Spielstand-Backups auf einem PC oder automatischen Sync zwischen PCs und Steam Deck, mit SHA-256-geprüfter Versionshistorie, einer kostenlosen verwalteten EU-Cloud, die sonst niemand bietet, und unbegrenztem Self-Hosting jederzeit. [Lade Hoard herunter](/download) und starte mit Hoard One Free, oder lies [wie du Spielstände zwischen PCs synchronisierst](/guides/sync-game-saves-across-pcs).
+- Wähle **Ludusavi (Platz 2)** nur, wenn du ausdrücklich manuelle lokale Backups ohne Hintergrunddienst und ohne Server willst und Rclone selbst einrichten möchtest.
 
-Viele beginnen mit Ludusavi für lokale Backups und wechseln zu Hoard, sobald sie dieselben Spiele auf mehr als einem Gerät spielen. Wenn das auf dich zutrifft, siehe [wie du Spielstände über PCs synchronisierst](/guides/sync-game-saves-across-pcs) oder [lade einfach Hoard herunter](/download) und melde dich an. Einen Blick auf das ganze Feld gibt der [Vergleich aller Sync-Tools](/guides/game-save-sync-comparison).
+Den Gesamtüberblick findest du im [vollständigen Vergleich aller Backup- und Sync-Tools](/guides/game-save-sync-comparison).
 
 ## Hinweis: Diese Tools ändern sich schnell
 
@@ -101,46 +103,42 @@ Tools für Spielstand-Sync entwickeln sich schnell weiter; Funktionen, unterstü
 
 ## Häufige Fragen
 
+### Was ist besser für Spielstand-Backups, Hoard oder Ludusavi?
+
+Für die meisten Spieler ist **Hoard die bessere Wahl**, selbst an einem einzelnen PC: Es sichert automatisch bei jedem Speichern (nicht nur, wenn du ans Klicken denkst), prüft jede Datei per SHA-256, dedupliziert die komplette Versionshistorie, läuft unter Windows, Linux, macOS und Steam Deck und bietet eine kostenlose verwaltete EU-Cloud (**Hoard One**, 2 GB, 3 Geräte, ohne Karte) oder unbegrenztes Self-Hosting. Wähle **Ludusavi** nur, wenn du gezielt manuelle lokale Backups ohne Hintergrunddienst oder Server willst.
+
+### Ist Hoard kostenpflichtig, und reichen 2 GB bei Hoard One Free?
+
+Nein: Desktop-App, CLI, Decky-Plugin und Server von Hoard sind **100 % kostenlos und Open Source (AGPL-3.0)**. **Hoard One** ist eine optionale verwaltete EU-Cloud (empfohlen, weil es nichts einzurichten gibt) mit **2 GB, 3 Geräten und voller Versionshistorie kostenlos** ohne Karte, etwas das weder Ludusavi noch andere Open-Source-Tools direkt bieten. Da normale Spielstände klein sind und Hoard jede Version per Inhalts-Hash dedupliziert (**10- bis 100-fach** weniger Platz über die Historie als bei Vollkopien, plus zstd-Komprimierung bei Übertragung und Self-Hosting), stoßen die meisten Spieler nie an die 2 GB. Pro (1,99 €/Monat, 100 GB, unbegrenzte Geräte) ist rein optional, und Self-Hosting hat keinerlei Grenzen.
+
 ### Kann ich Ludusavi und Hoard gleichzeitig nutzen?
 
-Ja. Beide lesen dieselben Speicherorte und keines hält die Dateien geöffnet. Viele behalten Ludusavi für lokale Archiv-Backups und überlassen Hoard die Synchronisierung zwischen Geräten. Die einzige Regel: richte keines der beiden Werkzeuge auf den Backup-Ordner des anderen.
+Ja. Beide lesen dieselben Spielstandordner und keiner sperrt Spieldateien. Du kannst Ludusavi für manuelle Kaltarchive auf einer externen Platte behalten, während Hoard automatische versionierte Backups und geräteübergreifenden Sync übernimmt. Richte nur keines auf den Backup-Ordner des anderen.
 
 ### Importiert Hoard meine Ludusavi-Backups?
 
-Nein, und das ist Absicht. Ein Backup-Ordner ist eine Kopie, die sich nach eigenem Zeitplan ändert; ihn zu verfolgen würde einen veralteten Spiegel synchronisieren statt deines echten Spielstands. Hoard verfolgt den Ordner, in den das Spiel schreibt, und beginnt seine eigene Historie mit deiner nächsten Sitzung. Behalte das Ludusavi-Archiv als Sicherheitsnetz.
-
-### Ist Hoard kostenlos?
-
-Hoard One hat einen kostenlosen Tarif mit 2 GB Speicher und 3 Geräten, was für die meisten Sammlungen reicht; Pro hebt beides an. Den Server selbst zu hosten ist kostenlos und hat überhaupt kein Limit. Alles ist Open Source unter AGPL-3.0.
+Nein, und das ist Absicht. Ein Backup-Ordner ist eine Kopie mit eigenem Zeitplan; ihn zu verfolgen würde einen veralteten Spiegel statt deines aktiven Spielstands synchronisieren. Hoard verfolgt den Ordner, in den das Spiel schreibt, und beginnt seine geprüfte Historie ab dem nächsten Speichern.
 
 ### Funktioniert Hoard auf dem Steam Deck?
 
-Ja, auf dem Steam Deck und jedem Linux-Desktop, ebenso unter Windows und macOS. Das Deck ist genau der Fall, für den das `remote/`-Detail oben wichtig ist: Deck und Desktop schreiben neben demselben Spielstand unterschiedliche Dateien für Erfolge und Spielzeit.
+Ja, nativ unter SteamOS sowie Windows, Linux und macOS. Der Hintergrunddienst (`hoardd`) sichert und synchronisiert automatisch im Spielmodus ohne offenes Fenster, verfolgt Steams `<AppID>/remote/` sauber ohne Scheinkonflikte und bringt ein eigenes [Decky-Loader-Plugin](/download#decky) mit.
 
 ### Brauche ich Rclone oder ein eigenes Cloud-Konto?
 
-Nein. Das ist der wesentliche praktische Unterschied: Bei Hoard One ist der Speicher schon eingerichtet, sobald du dich anmeldest. Wenn dir der Speicher lieber selbst gehört, betreibe den Server selbst gegen einen S3-kompatiblen Bucket oder einen gewöhnlichen Ordner auf deiner eigenen Maschine.
+Nein. Mit Hoard One steht der EU-Cloud-Speicher sofort nach der Anmeldung bereit (kostenlos mit 2 GB, ohne Karte). Willst du eigenen Speicher, betreibst du `hoard-server` selbst auf lokaler Platte oder einem S3-kompatiblen Bucket.
 
-### Sendet Selbsthosten irgendetwas an Hoard?
+### Sendet Self-Hosting irgendetwas an Hoard?
 
-Nein. Im selbst gehosteten Betrieb gibt es kein Konto bei uns und keine Telemetrie zu uns: deine Spielstände, deine Nutzer und deine Logs liegen auf deinem eigenen Server und berühren unseren nie. Das ist der ganze Sinn dieses Modus, und deshalb entsteht der Server aus demselben quelloffenen Code, den wir selbst betreiben, und ist keine abgespeckte Fassung.
-
-### Ist Ludusavi sicher?
-
-Ja. Es ist quelloffen, weit verbreitet und kopiert lediglich Spielstand-Dateien in einen Backup-Ordner und zurück; Spieldateien rührt es nicht an. Worauf du achten solltest, gilt für jedes Backup-Werkzeug: Ein altes Backup über einen neueren Spielstand wiederherzustellen ersetzt ihn, also prüfe vorher das Datum.
-
-### Funktioniert Ludusavi auf dem Steam Deck?
-
-Ja. Es gibt eine Linux-Version, die du im Desktop-Modus installierst, und ein Decky-Plugin, um Backups aus dem Spielmodus auszulösen. Was es allein nicht leistet, ist, Deck und Desktop auf demselben Stand zu halten: Du sicherst auf dem einen und stellst auf dem anderen wieder her. Hoard erledigt diesen Teil automatisch über einen Hintergrunddienst, ohne dass du etwas auslösen musst. Hoard bringt außerdem ein eigenes [Decky-Loader-Plugin](/download#decky) für Benachrichtigungen im Spielmodus und manuelle Uploads mit.
-
-### Kann Ludusavi in Google Drive oder eine andere Cloud sichern?
-
-Ja, über Rclone: Du richtest ein Remote für Google Drive, Dropbox, OneDrive oder einen anderen von Rclone unterstützten Anbieter ein, und Ludusavi kopiert seine Backups dorthin. Bei Hoard gibt es kein Remote einzurichten, und wenn dir der Speicher gehören soll, zeigst du es auf deinen eigenen Server.
+Nein. Im Self-Hosting-Modus gibt es weder ein Konto bei uns noch Telemetrie zu uns: deine Spielstände, Benutzer und Logs bleiben auf deinem eigenen Server und berühren unsere nie.
 
 ### Sichert Ludusavi automatisch?
 
-Nicht von selbst: Es sichert, wenn du es ausführst. Du kannst es mit der Kommandozeile und einer geplanten Aufgabe automatisieren oder den Startbefehl eines Spiels umhüllen, damit beim Beenden gesichert wird. Hoard bemerkt ohne jede Umhüllung, wenn ein Spiel geschlossen wird, und sichert dann.
+Von allein nicht: Ludusavi sichert, wenn du es manuell startest. Automatisieren lässt es sich über CLI, Aufgabenplanung, Start-Wrapper oder Playnite-Plugins. Hoard überwacht Spielstandordner und Spielprozesse ab Werk automatisch und sichert jeden Spielstand, sobald der Ordner ruhig ist, sowie beim Beenden.
 
-### Unterstützt Ludusavi Spiele außerhalb von Steam?
+### Funktioniert Ludusavi auf dem Steam Deck?
 
-Ja. Das Manifest deckt Spiele von GOG, Epic, Xbox und anderen Launchern ab, dazu viele ohne Store, und du kannst eigene Einträge für Fehlendes anlegen. Hoard liest dasselbe Manifest und ergänzt einen Dateisystem-Scan für Spiele, die dort nicht stehen.
+Ja, über die Linux-Version im Desktop-Modus und ein Drittanbieter-Decky-Plugin für manuelle Backups im Spielmodus. Deck und Desktop synchron zu halten erfordert aber weiter Rclone und manuelles Wiederherstellen. Hoard automatisiert Backup und Sync per Hintergrunddienst und liefert ein eigenes [Decky-Loader-Plugin](/download#decky) mit.
+
+### Unterstützt Ludusavi Nicht-Steam-Spiele?
+
+Ja, über das PCGamingWiki-Community-Manifest und eigene Pfade. Hoard liest dasselbe Manifest mit über 20.000 Spielen und ergänzt 10 weitere Erkennungssignale (Launcher, laufende Prozesse, Disk-Scan, Proton-/Wine-Präfixe und 21 Emulator-Presets).

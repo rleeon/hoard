@@ -2,7 +2,7 @@
 title: "Como restaurar um save antigo"
 description: "Save corrompido, mod estragado ou uma escolha de que te arrependes? Volta a uma versão anterior, passo a passo, sem perder o que tens agora."
 order: 3
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Uma má decisão no jogo, um arquivo corrompido ou um mod que parte tudo — às vezes só precisas de voltar atrás. Como o Hoard guarda um histórico completo de versões de cada save, restaurar um anterior leva segundos. E como esse histórico está no servidor e é partilhado por todas as tuas máquinas, podes voltar atrás a partir de qualquer PC ou Steam Deck, não só daquele onde correu mal.
@@ -20,7 +20,7 @@ Uma má decisão no jogo, um arquivo corrompido ou um mod que parte tudo — às
 2. Adiciona o jogo à Biblioteca — o Hoard encontra o backup na nuvem correspondente.
 3. Restaura a versão mais recente, ou uma mais antiga, e continua a jogar.
 
-Como o Hoard localiza as pastas de save com o mesmo banco de dados comunitário do Ludusavi, sabe onde colocar um save restaurado mesmo numa instalação limpa — sem procurares caminhos à mão.
+Como o Hoard localiza as pastas de saves com o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) mais deteção de launchers e Proton/Wine, sabe onde colocar um save restaurado mesmo numa instalação limpa, sem procurares caminhos à mão.
 
 ## Quando um save fica corrompido ou uma mod o parte
 
@@ -42,7 +42,7 @@ Se corres o teu próprio `hoard-server`, as restaurações funcionam exatamente 
 
 ## Dica
 
-As restaurações nunca são destrutivas: o save que substituis é primeiro capturado como nova versão, por isso podes sempre desfazer uma restauração restaurando a entrada anterior. Se até agora só guardavas backups locais (por exemplo com o Ludusavi), passar para o Hoard acrescenta um histórico versionado fora da máquina, a partir do qual podes restaurar mesmo depois de uma falha de disco.
+As restaurações nunca são destrutivas: o save que substituis é primeiro capturado como nova versão, por isso podes sempre desfazer uma restauração restaurando a entrada anterior. Passar de backups locais manuais para o Hoard acrescenta captura automática a cada gravação mais um histórico versionado e verificado com SHA-256 fora da máquina, a partir do qual podes restaurar mesmo depois de uma falha de disco.
 
 <!-- faq -->
 

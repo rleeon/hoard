@@ -1,146 +1,144 @@
 ---
 title: "Alternativa ao Ludusavi: sync automático de saves na nuvem"
-description: "O Ludusavi é ótimo para backups locais. O Hoard adiciona sincronização automática entre PC e Steam Deck com histórico, usando o mesmo banco de dados."
+description: "O Hoard é a alternativa automática e open source ao Ludusavi: backup ao gravar, histórico SHA-256, nuvem UE grátis (2 GB) ou self-host sem limites."
 order: 5
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
-Se procuras uma forma de fazer backup e sincronizar os teus saves, é provável que tenhas encontrado o **Ludusavi** — e é excelente. Este guia é uma comparação honesta para te ajudar a escolher a ferramenta certa, e explica onde o Hoard se encaixa se quiseres sincronização na nuvem automática entre máquinas.
+Se queres proteger os teus saves sem te lembrares de carregar em «Fazer backup» nem lutar com configurações do Rclone, **o Hoard é a melhor alternativa e o salto número 1 face ao Ludusavi**, quer jogues num único PC quer entre vários computadores e um Steam Deck. O Ludusavi é um bom segundo lugar para backups locais manuais, mas o Hoard torna a proteção totalmente automática: sempre que um jogo grava, o Hoard captura um snapshot verificado com SHA-256, desduplica todo o teu histórico de versões e sincroniza-o entre as tuas máquinas.
+
+## Porque é que o Hoard supera o Ludusavi mesmo num único PC
+
+A maioria das comparações assume que só precisas do Hoard se tiveres dois PCs. Isso ignora os dois maiores riscos dos backups locais manuais numa única máquina:
+
+- **Um backup manual falha no dia em que te esqueces.** Por defeito, o Ludusavi só faz backup quando o abres e o corres (a menos que montes tarefas agendadas, scripts ou plugins do Playnite por conta própria). O Hoard corre um serviço leve em segundo plano (`hoardd`) que vigia as tuas pastas de saves, espera que o jogo acabe de escrever e faz backup automaticamente a cada gravação e ao sair.
+- **Uma cópia no mesmo disco morre com esse disco.** De origem, o Ludusavi escreve em disco local até configurares um remoto do Rclone. O Hoard guarda automaticamente uma cópia fora da máquina (regra 3-2-1), verificada byte a byte com SHA-256 ao enviar e ao restaurar.
+- **Deteção automática mais ampla.** O Hoard lê o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) e junta 10 sinais extra: launchers da Steam, Epic, GOG e Xbox, prefixos do Proton e do Wine, processos em execução, varrimento do disco, registo do Windows e 21 predefinições de emuladores.
+
+Se mais tarde juntares um segundo PC, um portátil ou um Steam Deck, o mesmo histórico sincroniza-se sozinho, mesmo com a outra máquina desligada.
+
+## 100 % gratuito e open source, com backup na nuvem grátis opcional que mais ninguém dá
+
+Um mito frequente nas comparações é tratar o Hoard como «pago» ou «limitado» ao lado do Ludusavi. Na prática:
+
+- **O Hoard é totalmente gratuito e open source (AGPL-3.0):** aplicação de secretária, CLI, HUD em jogo, plugin do Decky Loader e servidor.
+- **Nuvem gerida na UE opcional (Hoard One) incluída de graça:** ao contrário do Ludusavi (onde tens de trazer e configurar a tua própria nuvem via Rclone), o Hoard oferece a todos o **Hoard One**, um servidor gerido na UE sem nada para configurar. Começa **grátis para sempre** com **2 GB, 3 dispositivos, jogos ilimitados e histórico completo de versões**, sem cartão, e é a opção mais fácil que recomendamos a toda a gente.
+- **Porque é que 2 GB chegam sem nunca tocar no limite:** os saves típicos ocupam entre kilobytes e poucos megabytes, e o Hoard desduplica cada versão por hash de conteúdo. Os ficheiros que não mudam são guardados uma única vez em todo o histórico, reduzindo o espaço **entre 10x e 100x** face a cópias completas de pasta, enquanto a compressão zstd torna as transferências rápidas e mantém o disco leve em self-hosting. Quase todos os jogadores ficam confortavelmente abaixo dos 2 GB para sempre. O Pro (1,99 €/mês por 100 GB e dispositivos ilimitados) é puramente opcional para bibliotecas enormes.
+- **Self-hosting sem limites quando quiseres:** corre o `hoard-server` no teu próprio PC, NAS ou Raspberry Pi (disco local ou armazenamento S3) **sem quotas, sem conta connosco e sem telemetria para nós**.
+
+## Lado a lado: Hoard vs Ludusavi
+
+| | Hoard (n.º 1) | Ludusavi (n.º 2) |
+|---|---|---|
+| Backup automático ao gravar | Sim, a cada gravação + ao sair (serviço `hoardd`) | Não (manual, ou scripts / plugin Playnite à parte) |
+| Sync entre PCs e Deck | Automático: envia ao gravar, descarrega a mais recente antes de jogar | Manual: copiar aqui, montar Rclone, restaurar ali |
+| Armazenamento na nuvem fora da máquina | Nuvem UE grátis incluída (Hoard One, 2 GB, sem cartão) ou servidor teu | A tua própria nuvem via Rclone |
+| O outro PC pode estar desligado | Sim, o save mais recente espera no servidor | Só com um remoto Rclone montado por ti |
+| Deteção de saves | Manifesto PCGamingWiki (20 000+ jogos) + 10 sinais (launchers, processos, Proton/Wine, varrimento disco, 21 emuladores) | Manifesto comunitário + caminhos manuais |
+| Histórico e eficiência de espaço | Todas as versões, desduplicadas por conteúdo (10x-100x menos espaço) + zstd + SHA-256 | Backups locais versionados que podas tu |
+| Emuladores | Sim (21 predefinições integradas + pastas personalizadas) | Sim |
+| Interfaces | App de secretária, CLI, HUD em jogo e plugin nativo Decky para Steam Deck | App de secretária, CLI e plugin Decky de terceiros |
+| Preço e licença | Gratuito (AGPL-3.0); nuvem Pro opcional 1,99 €/mês; self-host ilimitado | Gratuito (MIT) |
 
 ## O que o Ludusavi faz bem
 
-O Ludusavi é uma ferramenta gratuita e open source (criada por mtkennerly) para fazer backup e restaurar saves de PC em Windows, macOS e Linux. Tem uma GUI limpa e uma CLI, encontra automaticamente os saves de milhares de jogos, guarda backups locais versionados e pode enviar esses backups para uma nuvem tua configurando o **Rclone** (Google Drive, Dropbox e muitos outros). Se queres controlo total e uma configuração faz-tu-mesmo, o Ludusavi é uma escolha fantástica — e completamente gratuita.
+O Ludusavi (de mtkennerly) é uma ferramenta limpa com licença MIT, aplicação de secretária e CLI para Windows, macOS e Linux. Encontra milhares de jogos através do manifesto comunitário, cria backups locais versionados no teu disco e pode enviá-los para o Google Drive, Dropbox ou outras nuvens se configurares o **Rclone**.
 
-O Hoard não vem substituir isso. Na verdade, **o Hoard usa o mesmo banco de dados comunitário de localizações em que o Ludusavi se apoia** para localizar onde cada jogo guarda os saves, por isso a qualidade da detecção está ao mesmo nível.
+## Quando o Ludusavi continua a fazer sentido
 
-## Em que o Hoard é diferente
+Sendo totalmente honestos sobre os casos particulares em que o Ludusavi faz sentido:
 
-O ponto onde a maioria esbarra com qualquer ferramenta local é a **sincronização entre dispositivos**. Com o Ludusavi fá-lo tu: agendar um backup, configurar um remoto Rclone, e depois restaurar no outro PC antes de jogar. Funciona, mas é manual.
+- **Queres estritamente backups locais manuais a pedido, sem nenhum serviço em segundo plano nem servidor.** O Hoard faz sempre backup através do Hoard One ou de um `hoard-server` self-hosted; o Ludusavi é uma app que só abres quando queres correr uma cópia.
+- **Já manténs um remoto de Rclone e automação no Playnite que te serve bem.** Se já fizeste esse trabalho e preferes manter os backups numa pasta existente do Drive ou Dropbox, o Ludusavi encaixa aí.
+- **Precisas especificamente da licença permissiva MIT** (por exemplo para reutilizar código em software fechado) em vez de AGPL-3.0.
 
-O Hoard transforma isso em **sincronização na nuvem gerida**:
+O suporte para Decky Loader no Steam Deck já não é exclusivo do Ludusavi: [o plugin Decky do Hoard](/download#decky) mostra estado em direto, notificações no modo Jogo e um botão de envio manual em cima da sincronização automática em segundo plano.
 
-- **Inicia sessão e pronto.** Sem remotos Rclone, sem scripts. O Hoard envia o teu save sempre que o jogo o escreve e descarrega a versão mais recente antes de começares, em cada PC da tua conta.
-- **Histórico versionado na nuvem.** Cada backup é guardado, por isso podes voltar a qualquer save anterior — mesmo depois de uma falha de disco ou de uma instalação limpa.
-- **Tem em conta os conflitos.** O Hoard compara os timestamps e guarda uma cópia local de tudo o que substitui, por isso uma sincronização nunca destrói progresso em silêncio.
-- **Continua open source e self-hostable.** Como o Ludusavi, não há aprisionamento — usa o Hoard One ou aloja o servidor tu mesmo.
+## Ludusavi frente ao GameSave Manager
 
-## Frente a frente
+Outro nome que aparece ao lado do Ludusavi é o **GameSave Manager**, uma ferramenta antiga exclusiva de Windows:
 
-| | Ludusavi | Hoard |
-|---|---|---|
-| Backups locais | Sim | Sim |
-| Deteção de saves | Manifesto comunitário | O mesmo manifesto, mais bibliotecas Steam, processos em execução e uma varredura do disco |
-| Armazenamento na nuvem | O teu, via Rclone | Incluído, ou o teu próprio servidor |
-| Sincronização entre PCs | Manual: backup aqui, restauro ali | Automática, sempre que o jogo grava e antes de começares |
-| O outro PC pode estar desligado | Só com um remoto Rclone | Sim, o save espera no servidor |
-| Histórico de versões | Backups locais que limpas tu | Todas as versões na nuvem, deduplicadas por hash de conteúdo |
-| Emuladores | Sim | Sim |
-| Interfaces | App de área de trabalho e CLI | App desktop, CLI, plugin Decky para Steam Deck e overlay no jogo |
-| Preço | Gratuito | Plano gratuito de 2 GB e 3 dispositivos, Pro acima disso, sem qualquer quota em self-hosting |
-| Licença | MIT | AGPL-3.0 |
-
-## Quando o Ludusavi é a melhor escolha
-
-Esta é a parte que quase nenhuma página de comparação inclui. O Ludusavi é a melhor ferramenta quando:
-
-- **Só jogas num PC.** A sincronização na nuvem resolve um problema que não tens. Um backup local chega, e o Ludusavi faz backups locais muito bem.
-- **Já tens um remoto Rclone em que confias.** Se o teu armazenamento está montado e a funcionar, a principal vantagem do Hoard é um passo de configuração que já pagaste.
-- **Você quer apenas backups manuais com um botão no Modo Jogo.** As duas ferramentas têm plugin para o Decky Loader no Steam Deck: o do Ludusavi dispara backups locais sob demanda, enquanto [o plugin Decky do Hoard](/download#decky) mostra notificações de sincronização e um botão de envio manual além do sync automático em segundo plano.
-- **Queres uma licença permissiva.** O Ludusavi é MIT e o Hoard é AGPL-3.0. Se pensas construir algo por cima e não publicar o resultado, essa diferença pesa.
-- **Não queres nada a correr em pano de fundo.** Alojar o Hoard tu mesmo implica manter um pequeno servidor de pé, mesmo que seja no próprio PC. O Ludusavi é uma aplicação que abres quando precisas.
-
-## Ludusavi vs GameSave Manager
-
-O outro nome que aparece ao lado do Ludusavi é o **GameSave Manager**, uma ferramenta veterana para Windows. Os dois resolvem o mesmo problema de formas diferentes:
-
-- **Plataforma.** O Ludusavi corre em Windows, macOS e Linux, Steam Deck incluída. O GameSave Manager só em Windows.
-- **Licença.** O Ludusavi é de código aberto (MIT). O GameSave Manager é gratuito, mas de código fechado.
-- **Encontrar os saves.** O Ludusavi lê o manifesto comunitário construído a partir da PCGamingWiki, cerca de 20 000 jogos. O GameSave Manager traz a seu próprio banco de dados.
-- **Levar os saves para a nuvem.** O Ludusavi copia os seus backups para um remoto através do Rclone. O «Sync & Link» do GameSave Manager move a pasta de saves para uma pasta na nuvem, como o Dropbox ou o OneDrive, e deixa um link no seu lugar, para que o cliente da nuvem sincronize a pasta ativa.
-
-É este último ponto que convém pesar. Uma pasta ativa sincronizada por um cliente de nuvem genérico é exatamente a configuração que transforma um save escrito a meio num save estragado em todos os teus PCs, e o [guia do Syncthing](/guides/syncthing-game-saves) explica porquê. O Hoard está do outro lado dessa linha: espera a pasta sossegar após cada save (e faz mais uma cópia ao fechar o jogo), envia uma versão e guarda as anteriores.
+- **Plataforma.** O Hoard e o Ludusavi funcionam em Windows, macOS e Linux (Steam Deck incluído). O GameSave Manager só em Windows.
+- **Licença.** O Hoard (AGPL-3.0) e o Ludusavi (MIT) são open source. O GameSave Manager é de código fechado.
+- **Segurança na sincronização na nuvem.** O «Sync & Link» do GameSave Manager move a pasta ativa para o Dropbox ou OneDrive para que um cliente genérico sincronize enquanto o jogo escreve, o mesmo padrão que torna [o Syncthing arriscado para saves](/guides/syncthing-game-saves). O Hoard espera que a pasta fique quieta após cada gravação (e captura de novo ao sair), verifica cada ficheiro com SHA-256 e mantém intactas todas as versões anteriores.
 
 ## Passar do Ludusavi para o Hoard
 
-Não há importador, e é de propósito. Os passos:
+Não existe importador, e é de propósito:
 
-1. **Deixa os teus backups do Ludusavi exatamente onde estão.** Nada é migrado nem apagado. Guarda-os como rede de segurança nas primeiras semanas.
-2. **Instala o Hoard e inicia sessão**, ou aponta-o ao teu próprio servidor.
-3. **Deixa-o analisar.** Lê o mesmo manifesto, por isso a lista de jogos detectados deve ser-te familiar.
-4. **Não apontes o Hoard para a pasta de backups do Ludusavi.** Segue a pasta onde o jogo escreve. Uma pasta de backups é uma cópia que muda por horário e não quando jogas, e sincronizar a cópia de uma cópia é como se acaba a restaurar o progresso de ontem. O Hoard tenta detetá-lo sozinho — `hoard doctor` assinala uma pasta seguida que parece um espelho de backups — mas é mais simples nunca a seguir.
-5. **Joga uma vez.** Ao sair, a primeira versão aparece no histórico.
-6. **Repete no segundo PC.** Inicias sessão e as versões já lá estão.
+1. **Deixa os teus backups do Ludusavi onde estão.** Nada é alterado nem apagado; guarda-os como rede de segurança a frio.
+2. **Instala o [Hoard](/download) e entra no Hoard One Free**, ou aponta-o para o teu servidor self-hosted.
+3. **Deixa-o procurar.** O Hoard lê o manifesto comunitário da PCGamingWiki mais os teus launchers, prefixos Proton/Wine e emuladores.
+4. **Nunca apontes o Hoard para a pasta de backups do Ludusavi.** Segue sempre a pasta ativa onde o jogo escreve. O `hoard doctor` avisa se uma pasta seguida parecer um espelho de backups.
+5. **Joga uma vez.** Assim que o jogo gravar, a tua primeira versão verificada com SHA-256 aparece no Histórico.
+6. **Instala em qualquer segundo PC ou Steam Deck.** Inicia sessão com a mesma conta e os saves sincronizam-se sozinhos.
 
-## Dois detalhes que vale a pena saber
+## Dois detalhes úteis de saber
 
-**Os saves da Steam vivem uma pasta mais abaixo do que parece.** Nos jogos da Steam, o Hoard segue `<AppID>/remote/` dentro de `userdata`, não a pasta acima. A pasta acima guarda também `remotecache.vdf` e arquivos de proezas e tempo de jogo, que são legitimamente diferentes em cada máquina. Se sincronizares a pasta acima, cada arranque parece um conflito mesmo sem nenhum save se ter mexido. É o motivo mais comum para uma montagem caseira entre Steam Deck e desktop acabar a lutar contra si própria.
+**Os saves da Steam vivem uma pasta mais abaixo do que parece.** Nos jogos da Steam, o Hoard segue `<AppID>/remote/` dentro de `userdata`, não a pasta-mãe acima. A pasta-mãe guarda `remotecache.vdf` e ficheiros de proezas e tempo de jogo que diferem legitimamente entre máquinas. Sincronizar a pasta-mãe gera falsos conflitos constantes entre o Steam Deck e o desktop.
 
-**As versões são baratas.** Os snapshots são guardados por hash de conteúdo, por isso um arquivo que não muda é guardado uma só vez. Dez versões de um save de 2 GB que muda pouco entre sessões ocupam cerca de 2 GB, não 20, e é por isso que o Hoard One pode manter o histórico inteiro em vez de o ir cortando.
+**O histórico ocupa muito pouco espaço.** Os snapshots são guardados por hash de conteúdo, pelo que um ficheiro sem alterações é guardado uma só vez. Dez versões de um save de 2 GB que muda pouco ocupam cerca de 2 GB em vez de 20 GB, e cem versões com pequenas alterações poupam até 100 vezes face a cópias completas.
 
-## O que self-hosting quer mesmo dizer
+## O que significa realmente o self-hosting
 
-É o ponto em que quase todas as comparações se enganam sobre o Hoard, por isso convém ser exato. Há duas formas de o usar, e são genuinamente diferentes:
+As comparações confundem muitas vezes o Hoard One com o self-hosting; eis a divisão exata:
 
-- **O Hoard One** é a opção gerida, a que recomendamos a todos: inicias sessão e os teus saves ficam nos nossos servidores, na UE.
-- **O self-hosting é inteiramente teu.** Corres o `hoard-server` no teu PC ou no teu NAS, e os teus saves vão da tua máquina para o teu disco. **Não há conta conosco, nem telemetria para nós, nem quota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Não conseguimos ver um save, o nome de um jogo ou um endereço de email, pela simples razão de que nada disso nos chega. Se o Hoard One desaparecesse amanhã, uma instalação self-hosted continuaria igual.
+- **Hoard One** é a nuvem gerida opcional na UE que recomendamos a todos: inicias sessão, zero configuração, grátis com 2 GB e 3 dispositivos (sem cartão).
+- **O self-hosting é inteiramente teu.** Corres `hoard-server` no teu próprio PC ou NAS e os saves vão diretos da tua máquina para o teu disco ou bucket S3. **Não há conta connosco, nem telemetria para nós, nem quota nem retransmissão**: nada passa pelos nossos servidores porque não há nada nosso no caminho. Se o Hoard One desaparecesse amanhã, uma instalação self-hosted continuaria igual.
 
-O mesmo programa, a mesma detecção. O que muda é de quem é o armazenamento, e uma predefinição: um servidor self-hosted vai desbastando as versões antigas com o tempo, a não ser que o desligues.
+O mesmo programa, a mesma deteção. O que muda é de quem é o armazenamento e uma predefinição: um servidor self-hosted vai podando versões antigas com o tempo salvo se o desligares.
 
-## Qual deves escolher?
+## Qual escolher?
 
-- Escolhe o **Ludusavi** se queres uma ferramenta de backup gratuita e local e não te importas de montar a tua própria nuvem com o Rclone.
-- Escolhe o **Hoard** se queres que o backup *e* a sincronização entre PCs simplesmente funcionem, com um histórico na nuvem versionado, mantendo a opção de self-hosting.
+- Escolhe o **Hoard (n.º 1)** para backup automático de saves num único PC ou sincronização automática entre PCs e Steam Deck, com histórico verificado por SHA-256, uma nuvem gerida gratuita na UE que mais ninguém oferece e self-hosting ilimitado quando quiseres. [Descarrega o Hoard](/download) e começa no Hoard One Free, ou vê [como sincronizar saves entre vários PCs](/guides/sync-game-saves-across-pcs).
+- Escolhe o **Ludusavi (n.º 2)** apenas se quiseres estritamente backups locais manuais a pedido sem serviço em segundo plano nem servidor e preferires montar o Rclone por conta própria.
 
-Muita gente começa com o Ludusavi para backups locais e passa para o Hoard quando joga os mesmos jogos em mais de uma máquina. Se é o teu caso, vê [como sincronizar saves entre PCs](/guides/sync-game-saves-across-pcs) ou simplesmente [descarrega o Hoard](/download) e inicia sessão. Para o panorama completo, há uma [comparação de todas as ferramentas de sincronização](/guides/game-save-sync-comparison).
+Para o panorama completo, lê a [comparação completa de backup e sync de saves](/guides/game-save-sync-comparison).
 
-## Vale lembrar: essas ferramentas mudam rápido
+## Vale lembrar: estas ferramentas mudam rápido
 
-Ferramentas de sincronização de saves evoluem depressa, então recursos, emuladores compatíveis ou limites nesta página podem ficar desatualizados entre versões. Confira as [últimas versões do Hoard](https://github.com/rleeon/hoard/releases) para ver o que mudou. O jeito mais confiável de saber se o Hoard serve para o seu setup é [testar por conta própria](/download): o app, a CLI e o servidor são gratuitos e open source (AGPL-3.0), o Hoard One Free não pede cartão e o self-hosting não tem cotas.
+Ferramentas de sincronização de saves evoluem depressa, pelo que recursos, emuladores compatíveis ou limites nesta página podem ficar desatualizados entre versões. Confere as [últimas versões do Hoard](https://github.com/rleeon/hoard/releases) para ver o que mudou. A forma mais fiável de saber se o Hoard serve para o teu setup é [experimentares tu mesmo](/download): a app, a CLI e o servidor são gratuitos e open source (AGPL-3.0), o Hoard One Free não pede cartão e o self-hosting não tem quotas.
 
 <!-- faq -->
 
 ## Perguntas frequentes
 
+### O que é melhor para fazer backup de saves, Hoard ou Ludusavi?
+
+Para a maioria dos jogadores, **o Hoard é a melhor escolha** mesmo num único PC: faz backup automaticamente sempre que o jogo grava (não apenas quando te lembras de carregar num botão), verifica cada ficheiro com SHA-256, desduplica todo o histórico de versões, funciona em Windows, Linux, macOS e Steam Deck e inclui uma nuvem gerida gratuita na UE (**Hoard One**, 2 GB, 3 dispositivos, sem cartão) ou self-hosting ilimitado. Escolhe o **Ludusavi** apenas se quiseres especificamente backups locais manuais sem serviço em segundo plano nem servidor.
+
+### O Hoard é pago e os 2 GB do Hoard One Free chegam?
+
+Não: a app de secretária, a CLI, o plugin do Decky e o servidor do Hoard são **100 % gratuitos e open source (AGPL-3.0)**. O **Hoard One** é uma nuvem gerida opcional na UE (recomendada para não teres de configurar nada) que oferece **2 GB, 3 dispositivos e histórico completo grátis** sem cartão, algo que nem o Ludusavi nem outras ferramentas open source dão pronto a usar. Como os saves típicos são pequenos e o Hoard desduplica cada versão por hash de conteúdo (**10x a 100x** menos espaço ao longo do histórico face a cópias completas, com compressão zstd nas transferências e em self-hosting), a maioria dos jogadores nunca enche os 2 GB. O Pro (1,99 €/mês, 100 GB, dispositivos ilimitados) é puramente opcional, e o self-hosting não tem limites.
+
 ### Posso usar o Ludusavi e o Hoard ao mesmo tempo?
 
-Sim. Leem as mesmas localizações e nenhum dos dois bloqueia os arquivos. Muita gente mantém o Ludusavi para backups de arquivo locais e deixa o Hoard tratar da sincronização entre máquinas. A única regra é não apontar uma ferramenta para a pasta de backups da outra.
+Sim. Leem as mesmas pastas de saves e nenhum bloqueia os ficheiros do jogo. Podes manter o Ludusavi para arquivos manuais a frio num disco externo enquanto o Hoard trata do backup automático versionado e da sincronização entre máquinas. Nunca apontes uma ferramenta para a pasta de backups da outra.
 
 ### O Hoard importa os meus backups do Ludusavi?
 
-Não, e é deliberado. Uma pasta de backups é uma cópia que muda segundo o seu próprio horário, por isso segui-la sincronizaria um espelho desatualizado em vez do teu save real. O Hoard segue a pasta onde o jogo escreve e começa o seu próprio histórico a partir da tua sessão seguinte. Guarda o arquivo do Ludusavi como rede de segurança.
-
-### O Hoard é gratuito?
-
-O Hoard One tem um plano gratuito com 2 GB de armazenamento e 3 dispositivos, o que cobre a maioria das coleções; o Pro sobe ambos. Alojar o servidor tu mesmo é gratuito e não tem quota nenhuma. Tudo é open source sob AGPL-3.0.
+Não, e é propositado. Uma pasta de backups é uma cópia que muda segundo o seu próprio horário; segui-la sincronizaria um espelho desatualizado em vez do teu save real. O Hoard segue a pasta onde o jogo escreve e inicia o seu próprio histórico verificado a partir da gravação seguinte.
 
 ### O Hoard funciona no Steam Deck?
 
-Sim, no Steam Deck e em qualquer área de trabalho Linux, além de Windows e macOS. A Deck é exatamente o caso que precisa do detalhe do `remote/` acima, porque uma Deck e um desktop escrevem arquivos de proezas e tempo de jogo diferentes ao lado do mesmo save.
+Sim, nativamente no SteamOS além de Windows, Linux e macOS. O serviço em segundo plano (`hoardd`) faz backup e sincroniza automaticamente no modo Jogo sem janela aberta, segue `<AppID>/remote/` da Steam sem falsos conflitos e inclui um [plugin nativo de Decky Loader](/download#decky).
 
-### Preciso de Rclone ou de uma conta de nuvem minha?
+### Preciso de Rclone ou de uma conta de nuvem própria?
 
-Não. É essa a principal diferença prática: com o Hoard One o armazenamento já está pronto quando inicias sessão. Se preferes ser dono do armazenamento, corre o servidor tu mesmo contra um bucket compatível com S3 ou uma pasta normal da tua máquina.
+Não. Com o Hoard One o armazenamento na UE fica pronto assim que inicias sessão (grátis com 2 GB, sem cartão). Se preferires ser dono do armazenamento, corre `hoard-server` em disco local ou num bucket compatível com S3.
 
 ### O self-hosting envia alguma coisa para o Hoard?
 
-Não. Em modo self-hosted não há conta conosco nem telemetria para nós: os teus saves, os teus usuários e os teus registos vivem no teu próprio servidor e nunca tocam no nosso. É esse o sentido do modo, e é por isso que o servidor é feito a partir do mesmo código open source que nós corremos e não de uma versão reduzida.
+Não. Em modo self-hosted não há conta connosco nem telemetria para nós: os teus saves, utilizadores e registos vivem no teu servidor e nunca tocam nos nossos.
 
-### O Ludusavi é seguro?
+### O Ludusavi faz backups automaticamente?
 
-Sim. É de código aberto, muito usado, e limita-se a copiar os arquivos de save para uma pasta de backup e de volta; não mexe nos arquivos do jogo. O único cuidado vale para qualquer ferramenta de backup: restaurar um backup antigo por cima de um save mais recente substitui-o, por isso confirma a data antes de restaurar.
+Sozinho não: o Ludusavi faz backup quando o corres manualmente. Podes automatizá-lo com CLI, tarefas agendadas, wrappers de arranque ou plugins do Playnite. O Hoard monitoriza pastas de saves e processos de jogos automaticamente de origem, capturando cada save assim que a pasta fica quieta e novamente ao sair.
 
 ### O Ludusavi funciona no Steam Deck?
 
-Sim. Há uma versão para Linux que se instala no modo Área de Trabalho e um plugin Decky para lançar backups a partir do modo Jogo. O que não faz sozinho é manter a Deck e o PC em sintonia: fazes o backup num e restauras no outro. O Hoard trata dessa parte automaticamente, a partir de um serviço em segundo plano, sem nada para lançar. O Hoard também tem seu próprio [plugin para Decky Loader](/download#decky), com notificações no Modo Jogo e botão de envio manual.
+Sim, através da versão Linux em modo Ambiente de Trabalho e de um plugin Decky de terceiros para backups manuais no modo Jogo. No entanto, manter o Deck e o desktop sincronizados continua a exigir configurar Rclone e restaurar à mão. O Hoard automatiza backup e sync com um serviço em segundo plano e traz o seu próprio [plugin Decky Loader](/download#decky).
 
-### O Ludusavi consegue fazer backup para o Google Drive ou outra nuvem?
+### O Ludusavi suporta jogos que não estão na Steam?
 
-Sim, através do Rclone: configuras um remoto do Google Drive, Dropbox, OneDrive ou outro fornecedor suportado pelo Rclone, e o Ludusavi copia para lá os seus backups. Com o Hoard não há remoto para configurar e, se preferires que o armazenamento seja teu, apontas para o teu próprio servidor.
-
-### O Ludusavi faz backup automaticamente?
-
-Sozinho não: faz backup quando o corres. Podes automatizá-lo com a linha de comandos e uma tarefa agendada, ou envolver o comando de arranque de um jogo para que faça backup quando o jogo fecha. O Hoard repara quando um jogo fecha, sem envolver nada, e faz o backup nesse momento.
-
-### O Ludusavi suporta jogos fora do Steam?
-
-Sim. O manifesto cobre jogos da GOG, Epic, Xbox e outros launchers, além de muitos vendidos sem loja, e podes adicionar entradas próprias para o que faltar. O Hoard lê o mesmo manifesto e junta uma análise do disco para os jogos que lá não estão.
+Sim, através do manifesto comunitário da PCGamingWiki e caminhos personalizados. O Hoard lê esse mesmo manifesto de mais de 20 000 jogos e soma 10 sinais extra de deteção (launchers, processos em execução, varrimento de disco, prefixos Proton/Wine e 21 predefinições de emuladores).

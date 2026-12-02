@@ -2,16 +2,18 @@
 title: "Come fare il backup dei salvataggi automaticamente"
 description: "Backup automatico dei salvataggi PC a ogni salvataggio e sincronizzazione con gli altri PC e lo Steam Deck, con cronologia: non perdi più nulla."
 order: 1
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
-Perdere un salvataggio significa perdere ore di progressi. Hoard fa il backup dei tuoi salvataggi PC automaticamente, conserva una cronologia completa delle versioni così puoi sempre tornare indietro, e tiene ogni salvataggio sincronizzato tra i tuoi PC e lo Steam Deck, così riprendi da dove avevi lasciato.
+Perdere un salvataggio significa perdere ore di progressi. **Hoard** è uno strumento gratuito e open source (AGPL-3.0) che fa il backup dei tuoi salvataggi PC automaticamente ogni volta che un gioco salva, verifica ogni file con SHA-256, conserva una cronologia completa delle versioni per tornare indietro in un clic e sincronizza ogni salvataggio tra i tuoi PC e lo Steam Deck.
 
-## Cosa salva Hoard
+## Cosa salva Hoard (e perché l'automatico batte il manuale)
 
-Hoard rileva le cartelle di salvataggio dei giochi a cui giochi e le copia sul tuo cloud — Hoard One o un server che ospiti tu stesso. Ogni backup è versionato, quindi le copie più vecchie non vengono mai sovrascritte.
+Gli strumenti di backup locale manuale ti salvano solo se ti ricordi di lanciarli prima di un crash o di un mod difettoso, e una copia sullo stesso disco sparisce se il disco si rompe. Hoard risolve entrambi i problemi automaticamente, anche su un solo PC: il suo servizio in background rileva le cartelle di salvataggio dei giochi a cui giochi e versiona ogni copia fuori dalla macchina, su **Hoard One** (il nostro cloud gestito opzionale nell'UE, consigliato a tutti e **gratis per sempre** con 2 GB, 3 dispositivi e cronologia completa senza carta) oppure sul tuo server self-hosted senza quote.
 
-Per trovare dove ogni gioco conserva i salvataggi, Hoard usa lo stesso database comunitario di posizioni che alimenta Ludusavi, quindi il rilevamento funziona da subito per migliaia di titoli. La differenza è ciò che succede dopo: invece di lasciare il backup sul disco, Hoard lo versiona automaticamente nel cloud.
+Anche se 2 GB possono sembrare pochi a prima vista, la maggior parte dei salvataggi occupa da pochi kilobyte a qualche megabyte, e Hoard deduplica ogni versione tramite hash del contenuto (i file invariati vengono salvati una sola volta sull'intera cronologia, riducendo lo spazio **da 10x a 100x** rispetto a copie complete, mentre la compressione zstd rende veloci i trasferimenti e leggero lo storage self-hosted). Quasi tutti i giocatori usano il piano gratuito da 2 GB senza mai toccare il limite.
+
+Per trovare dove ogni gioco conserva i salvataggi, Hoard legge il manifesto comunitario PCGamingWiki (oltre 20.000 giochi) e lo combina con 10 segnali di rilevamento: launcher Steam, Epic, GOG e Xbox, prefissi Proton e Wine, processi attivi, scansione del disco, registro di Windows e 21 preset per emulatori.
 
 ## Imposta i backup automatici
 
@@ -67,11 +69,15 @@ Se preferisci non usare il cloud di nessuno, fai girare `hoard-server` per conto
 
 Apri la scheda **Cronologia** di un gioco per vedere ogni backup con data e dimensione. Da lì puoi ripristinare qualsiasi versione precedente con un clic. I tuoi salvataggi viaggiano cifrati, sono archiviati nell'UE, e puoi esportarli o eliminarli quando vuoi.
 
-Usi già uno strumento di backup locale come Ludusavi? Puoi tenerlo — ma se vuoi che quei backup finiscano nel cloud e si sincronizzino tra le macchine senza scriptare Rclone a mano, è esattamente ciò che Hoard automatizza. Vedi [Ludusavi vs Hoard](/guides/ludusavi-alternative) per un confronto equo.
+Vuoi vedere come Hoard regge il confronto con gli strumenti di backup manuale? Leggi il nostro [confronto completo tra strumenti di backup e sync](/guides/game-save-sync-comparison) o il faccia a faccia [Hoard contro Ludusavi](/guides/ludusavi-alternative).
 
 <!-- faq -->
 
 ## Domande frequenti
+
+### Hoard è gratis per il backup dei salvataggi, e 2 GB bastano?
+
+Sì. App desktop, CLI, plugin Decky e server sono 100 % gratuiti e open source (AGPL-3.0). Il backup cloud gestito (**Hoard One**) è opzionale, consigliato per non dover configurare nulla, e include **2 GB, 3 dispositivi e cronologia completa gratis** (senza carta), cosa che nessun altro strumento open source offre pronto all'uso. Poiché i salvataggi tipici sono molto piccoli e Hoard deduplica i file invariati tra le versioni (risparmiando **da 10x a 100x** sulla cronologia rispetto a copie complete, con compressione zstd sui trasferimenti e sui server self-hosted), la maggior parte dei giocatori non arriva mai a 2 GB. Pro (1,99 €/mese, 100 GB, dispositivi illimitati) è puramente opzionale, e il self-hosting non ha limiti.
 
 ### Hoard fa backup mentre gioco?
 

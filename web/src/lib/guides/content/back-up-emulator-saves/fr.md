@@ -2,7 +2,7 @@
 title: "Sauvegarder et synchroniser ses émulateurs (PC & Deck)"
 description: "Sauvegardez et synchronisez vos sauvegardes d'émulateur entre PC et Steam Deck : RetroArch, Dolphin, PCSX2, DuckStation, avec historique et emplacements."
 order: 6
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Les sauvegardes d'émulateur se perdent facilement : fichiers de sauvegarde et save states vivent dans des dossiers éparpillés, et une réinstallation ou un nouveau PC peut effacer des années de progression. Hoard les sauvegarde automatiquement et les garde synchronisés entre vos machines, Steam Deck compris.
@@ -17,7 +17,7 @@ Hoard gère les fichiers de sauvegarde d'émulateur standard (`.srm`, `.sav`, ca
 
 mGBA (GBA) et melonDS (DS) sont reconnus aussi, mais ils rangent les sauvegardes à côté de la ROM : ce dossier-là, vous l'ajoutez une fois vous-même.
 
-Comme Hoard localise les dossiers de sauvegarde avec la même base de données communautaire que Ludusavi, beaucoup de chemins sont détectés automatiquement. Pour un emplacement personnalisé, vous pouvez indiquer un dossier à la main.
+Comme Hoard combine le manifeste communautaire PCGamingWiki (plus de 20 000 jeux) avec 21 préréglages d'émulateurs intégrés, la plupart des chemins sont détectés automatiquement. Pour un emplacement personnalisé, vous pouvez indiquer un dossier à la main.
 
 ## Configurer les sauvegardes d'émulateur
 
@@ -28,7 +28,7 @@ Comme Hoard localise les dossiers de sauvegarde avec la même base de données c
 
 ## Ludusavi pour les émulateurs ?
 
-Ludusavi peut aussi sauvegarder localement les parties d'émulateur, et c'est une excellente option gratuite pour cela. Si vous voulez en plus que ces sauvegardes se synchronisent automatiquement entre machines et gardent un historique de versions dans le cloud sans configurer Rclone, c'est là que Hoard aide — lisez la [comparaison complète Ludusavi vs Hoard](/guides/ludusavi-alternative).
+Ludusavi ne fait que des sauvegardes locales manuelles d'émulateurs à moins de monter vous-même Rclone et des scripts. Hoard automatise tout d'emblée : instantanés automatiques à chaque sauvegarde, historique dédupliqué vérifié par SHA-256 et synchro entre PC et Steam Deck sur cloud UE gratuit (Hoard One, 2 Go, sans carte) ou en auto-hébergement illimité. Lisez la [comparaison complète Hoard vs Ludusavi](/guides/ludusavi-alternative).
 
 ## Sauvegardes cloud pour chaque émulateur
 

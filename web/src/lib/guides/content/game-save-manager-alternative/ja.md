@@ -2,7 +2,7 @@
 title: "GameSave Manager の代替：自動同期・Linux にも対応"
 description: "GameSave Manager の代わりを探しているなら。Hoard はセーブを自動でバックアップし、PC と Steam Deck の間で同期し、Linux と macOS でも動きます。"
 order: 27
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Game Save Manager という名前のプログラムは 3 つあり、どれも Windows PC 1 台でセーブをバックアップするものです。自動でバックアップされ、ほかの PC や Steam Deck、Linux にもついてくるものが欲しいなら、[Hoard](/download) は無料のオープンソースで、まさにそのために作られています。
@@ -67,7 +67,7 @@ Windows PC 1 台だけで遊び、ボタンを押すのが苦にならないな�
 
 ### Ludusavi と Game Save Manager、どちらがいいですか？
 
-どちらもローカルバックアップのツールです。Ludusavi はオープンソースで、Windows、Linux、macOS で動き、コミュニティのセーブマニフェストを土台にしています。Game Save Manager 系は Windows 専用です。Rclone を自分で組まずにバックアップと同期を両方したいなら、Hoard は同じコミュニティのデータを使い、自動で同期します。詳しくは [Ludusavi との比較](/guides/ludusavi-alternative) をどうぞ。
+どちらも手動のローカルバックアップツール（Ludusavi はマルチプラットフォーム・オープンソース、Game Save Manager 系は Windows 専用）なので、自前の工夫なしではマシン外への自動バックアップや同期ができません。**Hoard** は標準で両方を上回ります。セーブごとの自動バックアップ、Windows・Linux・macOS・Steam Deck での SHA-256 重複排除履歴、無料の任意 EU クラウド（**Hoard One**、2 GB、カード不要）または無制限セルフホストを備えます。詳しくは [Hoard と Ludusavi の比較](/guides/ludusavi-alternative) をご覧ください。
 
 ### 以前のバックアップは残せますか？
 

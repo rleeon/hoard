@@ -2,7 +2,7 @@
 title: "Dove vengono salvati i giochi per PC? Tutti i percorsi"
 description: "Dove i giochi per PC tengono i salvataggi su Windows, Steam Deck, Linux e Mac, quali launcher aggiungono cartelle e come trovare quelli di ogni gioco."
 order: 11
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Non esiste un'unica cartella. Su Windows quasi ogni gioco salva in uno di sei posti: `Documents`, `Saved Games`, una delle tre cartelle `AppData`, la `userdata` di Steam o la sua cartella di installazione. Decidono il motore e lo sviluppatore, non il negozio dove l'hai comprato. Qui trovi tutti i percorsi più comuni, i launcher che aggiungono un livello proprio e un modo rapido per trovare i salvataggi di qualsiasi gioco, anche di uno che nessuno ha documentato.
@@ -55,7 +55,7 @@ Anche `~/Library` è nascosta. Nel Finder, apri il menu **Vai** tenendo premuto 
 
 Quando un gioco non è in nessun elenco, tre trucchi lo trovano in un paio di minuti:
 
-1. **Cercalo su PCGamingWiki.** Quasi ogni pagina di gioco ha una sezione "Save game data location". È la stessa fonte da cui nascono i database di salvataggi usati da Hoard e Ludusavi.
+1. **Cercalo su PCGamingWiki.** Quasi ogni pagina di gioco ha una sezione "Save game data location". È la stessa fonte comunitaria dietro al database di oltre 20.000 giochi usato da Hoard.
 2. **Guarda cosa cambia.** Salva nel gioco, esci e cerca nella tua cartella utente i file modificati negli ultimi minuti. Su Windows, cerca `datemodified:today` dentro `C:\Users\<tu>` e ordina per data. Su Linux o su un Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`.
 3. **Chiedi a Steam.** Per un gioco con Steam Cloud, [store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) elenca i file che Steam tiene per ogni gioco, con nomi e dimensioni. Una volta saputo come si chiama il file, trovare la cartella è facile.
 

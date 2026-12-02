@@ -2,7 +2,7 @@
 title: "¿Dónde se guardan las partidas en PC? Todas las ubicaciones"
 description: "Dónde guardan las partidas los juegos de PC en Windows, Steam Deck, Linux y Mac, qué launchers añaden carpetas propias y cómo encontrar las de cualquier juego."
 order: 11
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 No hay una sola carpeta. En Windows, casi todos los juegos guardan en uno de seis sitios: `Documents`, `Saved Games`, una de las tres carpetas de `AppData`, el `userdata` de Steam o su propia carpeta de instalación. Lo decide el motor y el desarrollador, no la tienda donde lo compraste. Aquí tienes todas las ubicaciones habituales, los launchers que añaden una capa propia y una forma rápida de encontrar las partidas de cualquier juego, incluso de uno que nadie ha documentado.
@@ -55,7 +55,7 @@ El Deck tiene su propia guía: [sincronizar partidas entre Steam Deck y PC](/gui
 
 Cuando un juego no sale en ninguna lista, tres trucos lo encuentran en un par de minutos:
 
-1. **Búscalo en PCGamingWiki.** Casi todas las fichas de juego tienen una sección "Save game data location". Es la misma fuente de la que salen las bases de datos de partidas que usan Hoard y Ludusavi.
+1. **Búscalo en PCGamingWiki.** Casi todas las fichas de juego tienen una sección "Save game data location". Es la misma fuente comunitaria de la que sale la base de datos de más de 20.000 juegos que usa Hoard.
 2. **Mira qué cambia.** Guarda en el juego, ciérralo y busca en tu carpeta de usuario los ficheros modificados en los últimos minutos. En Windows, busca `datemodified:today` dentro de `C:\Users\<tú>` y ordena por fecha. En Linux o en un Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`.
 3. **Pregúntale a Steam.** En un juego con Steam Cloud, [store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) lista los ficheros que Steam guarda de cada juego, con nombre y tamaño. Sabiendo cómo se llama el fichero, encontrar la carpeta es fácil.
 

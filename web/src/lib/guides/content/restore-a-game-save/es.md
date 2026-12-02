@@ -2,7 +2,7 @@
 title: "Cómo restaurar una partida guardada anterior"
 description: "¿Partida corrupta, un mod roto o una decisión que lamentas? Vuelve a una versión anterior de tu partida, paso a paso, sin perder lo que tienes ahora."
 order: 3
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
 Una mala decisión en el juego, un archivo corrupto o un mod que lo rompe todo: a veces solo necesitas volver atrás. Como Hoard guarda un historial completo de versiones de cada partida, restaurar una anterior lleva segundos. Y como ese historial vive en el servidor y lo comparten todas tus máquinas, puedes volver atrás desde cualquier PC o Steam Deck, no solo desde el que dio el problema.
@@ -20,7 +20,7 @@ Una mala decisión en el juego, un archivo corrupto o un mod que lo rompe todo: 
 2. Añade el juego a tu Biblioteca: Hoard encuentra la copia en la nube correspondiente.
 3. Restaura la última versión, o cualquiera anterior, y sigue jugando.
 
-Como Hoard localiza las carpetas de guardado con la misma base de datos comunitaria que Ludusavi, sabe dónde colocar una partida restaurada incluso en una instalación limpia, sin que busques rutas a mano.
+Como Hoard localiza las carpetas de guardado con el manifiesto comunitario de PCGamingWiki (más de 20.000 juegos) más detección de launchers y Proton/Wine, sabe dónde colocar una partida restaurada incluso en una instalación limpia, sin buscar rutas a mano.
 
 ## Cuando una partida se corrompe o un mod la rompe
 
@@ -42,7 +42,7 @@ Si levantas tu propio `hoard-server`, las restauraciones funcionan exactamente i
 
 ## Consejo
 
-Las restauraciones nunca son destructivas: la partida que reemplazas se guarda antes como una nueva versión, así que siempre puedes deshacer una restauración volviendo a la entrada anterior. Si hasta ahora solo guardabas copias en local (por ejemplo con Ludusavi), pasar a Hoard añade un historial versionado y fuera del equipo desde el que puedes restaurar incluso tras un fallo de disco.
+Las restauraciones nunca son destructivas: la partida que reemplazas se guarda antes como una nueva versión, así que siempre puedes deshacer una restauración volviendo a la entrada anterior. Pasar de copias locales manuales a Hoard añade captura automática en cada guardado más un historial versionado y verificado con SHA-256 fuera del equipo, del que puedes restaurar incluso tras un fallo de disco.
 
 <!-- faq -->
 

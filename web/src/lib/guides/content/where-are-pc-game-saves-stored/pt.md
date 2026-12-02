@@ -2,7 +2,7 @@
 title: "Onde ficam os saves dos jogos no PC? Todos os caminhos"
 description: "Onde os jogos de PC guardam os saves no Windows, Steam Deck, Linux e Mac, quais launchers criam pastas próprias e como achar os de qualquer jogo."
 order: 11
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Não há uma só pasta. No Windows, quase todos os jogos guardam num de seis sítios: `Documents`, `Saved Games`, uma das três pastas `AppData`, o `userdata` do Steam ou a própria pasta de instalação. Quem decide é o motor e o programador, não a loja onde o compraste. Esta página lista todas as localizações habituais, os launchers que acrescentam uma camada própria e uma forma rápida de encontrar os saves de qualquer jogo, mesmo de um que ninguém documentou.
@@ -55,7 +55,7 @@ A `~/Library` também está oculta. No Finder, abre o menu **Ir** com a tecla Op
 
 Quando um jogo não está em nenhuma lista, três truques encontram-no em poucos minutos:
 
-1. **Procura-o no PCGamingWiki.** Quase todas as páginas de jogos têm uma secção "Save game data location". É a mesma fonte de onde saem as bases de dados de saves usadas pelo Hoard e pelo Ludusavi.
+1. **Procura-o no PCGamingWiki.** Quase todas as páginas de jogos têm uma secção "Save game data location". É a mesma fonte comunitária por trás da base de dados de mais de 20 000 jogos usada pelo Hoard.
 2. **Vê o que muda.** Guarda no jogo, sai e procura na tua pasta de usuário os arquivos alterados nos últimos minutos. No Windows, procura `datemodified:today` dentro de `C:\Users\<tu>` e ordena por data. Em Linux ou num Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`.
 3. **Pergunta ao Steam.** Num jogo com Steam Cloud, [store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) lista os arquivos que o Steam guarda de cada jogo, com nome e tamanho. Sabendo como se chama o arquivo, encontrar a pasta é fácil.
 

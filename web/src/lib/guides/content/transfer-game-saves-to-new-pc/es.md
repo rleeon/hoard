@@ -2,7 +2,7 @@
 title: "Cómo pasar tus partidas guardadas a un PC nuevo"
 description: "¿PC nuevo o reinstalas Windows? Llévate todas tus partidas: qué cubre Steam Cloud, cómo hacerlo a mano, cómo hacerlo solo y las trampas."
 order: 13
-updated: 2026-10-09
+updated: 2026-12-02
 ---
 
 Los juegos con Steam Cloud vuelven solos cuando inicias sesión en el PC nuevo. Todo lo demás es una carpeta que tienes que llevarte tú: juegos sin partidas en la nube, emuladores, cualquier cosa fuera de Steam. Puedes copiar esas carpetas a mano, o dejar que Hoard las respalde en el PC viejo y ponga cada una en su sitio en el nuevo. Aquí van las dos formas, y las trampas que le cuestan las partidas a la gente.
@@ -34,7 +34,7 @@ Funciona. El inconveniente es que es una copia de una sola vez: tienes que acord
 
 Hoard convierte la mudanza en lo mismo que hace cada día: respaldar en una máquina y restaurar en otra.
 
-1. **En el PC viejo**, instala Hoard e inicia sesión. Abre la **Biblioteca**: Hoard lista las partidas que ha encontrado de tus juegos, con la misma base de datos comunitaria que Ludusavi. Añade lo que falte señalando su carpeta.
+1. **En el PC viejo**, instala Hoard e inicia sesión. Abre la **Biblioteca**: Hoard lista las partidas que ha encontrado de tus juegos usando el manifiesto comunitario de PCGamingWiki (más de 20.000 juegos) más detección de launchers y emuladores. Añade lo que falte señalando su carpeta.
 2. **Comprueba que cada juego tiene una versión** en su **Historial**. Esa es tu red de seguridad antes de formatear el disco viejo.
 3. **En el PC nuevo**, instala Hoard, inicia sesión con la misma cuenta e instala tus juegos. Hoard los empareja con sus copias por juego y restaura la última versión en la carpeta que espera esta máquina, aunque la ruta cambie (otro disco, otro nombre de usuario, un prefijo de Proton en un Deck).
 4. **Antes de empezar una partida nueva**, deja que Hoard termine de devolver tus partidas. La app muestra el estado de cada juego.

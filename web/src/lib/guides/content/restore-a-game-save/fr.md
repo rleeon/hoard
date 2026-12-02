@@ -2,7 +2,7 @@
 title: "Comment restaurer une ancienne sauvegarde"
 description: "Sauvegarde corrompue, mod cassé ou choix regretté ? Revenez à une version antérieure de votre partie, pas à pas, sans perdre l'état actuel."
 order: 3
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
 Une mauvaise décision en jeu, un fichier corrompu ou un mod qui casse tout — parfois, il faut juste revenir en arrière. Comme Hoard conserve un historique complet des versions de chaque sauvegarde, en restaurer une plus ancienne prend quelques secondes. Et comme cet historique vit sur le serveur et que toutes vos machines le partagent, vous pouvez revenir en arrière depuis n'importe quel PC ou Steam Deck, pas seulement celui où le problème est survenu.
@@ -20,7 +20,7 @@ Une mauvaise décision en jeu, un fichier corrompu ou un mod qui casse tout — 
 2. Ajoutez le jeu à votre Bibliothèque — Hoard trouve la sauvegarde cloud correspondante.
 3. Restaurez la dernière version, ou une plus ancienne, et continuez à jouer.
 
-Comme Hoard localise les dossiers de sauvegarde avec la même base communautaire que Ludusavi, il sait où placer une sauvegarde restaurée même sur une installation neuve — sans chasse manuelle au chemin.
+Comme Hoard localise les dossiers de sauvegarde grâce au manifeste communautaire PCGamingWiki (plus de 20 000 jeux) plus la détection des lanceurs et de Proton/Wine, il sait où placer une sauvegarde restaurée même sur une installation neuve, sans chercher le chemin à la main.
 
 ## Quand une sauvegarde est corrompue ou qu'un mod l'a cassée
 
@@ -42,7 +42,7 @@ Si vous faites tourner votre propre `hoard-server`, les restaurations fonctionne
 
 ## Astuce
 
-Les restaurations ne sont jamais destructrices : la sauvegarde remplacée est d'abord capturée comme nouvelle version, vous pouvez donc toujours annuler une restauration en restaurant l'entrée précédente. Si vous n'aviez que des sauvegardes locales (par exemple avec Ludusavi), passer à Hoard ajoute un historique versionné hors machine, depuis lequel vous pouvez restaurer même après une panne de disque.
+Les restaurations ne sont jamais destructrices : la sauvegarde remplacée est d'abord capturée comme nouvelle version, vous pouvez donc toujours annuler une restauration en restaurant l'entrée précédente. Passer de sauvegardes locales manuelles à Hoard ajoute la capture automatique à chaque sauvegarde plus un historique versionné vérifié par SHA-256 hors de la machine, depuis lequel restaurer même après une panne de disque.
 
 <!-- faq -->
 

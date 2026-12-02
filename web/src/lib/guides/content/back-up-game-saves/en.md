@@ -2,18 +2,20 @@
 title: "How to back up your game saves automatically"
 description: "Back up PC game saves automatically each time the game writes one, and sync them to your other PCs and Steam Deck with full version history."
 order: 1
-updated: 2026-11-30
+updated: 2026-12-02
 related: restore-a-game-save, sync-game-saves-across-pcs, steam-cloud-alternative, where-are-pc-game-saves-stored, recover-corrupted-game-save
 published: 2026-06-16
 ---
 
-Losing a save file means losing hours of progress. Hoard backs up your PC game saves automatically, keeps a full version history so you can always go back, and keeps every save in sync across your PCs and Steam Deck, so you pick up wherever you left off.
+Losing a save file means losing hours of progress. **Hoard** is a free, open-source (AGPL-3.0) tool that backs up your PC game saves automatically every time a game writes one, verifies every file with SHA-256, keeps a full version history so you can always roll back, and syncs every save across your PCs and Steam Deck.
 
-## What Hoard backs up
+## What Hoard backs up (and why automatic beats manual)
 
-Hoard detects the save folders of the games you play and copies them to your own cloud — either Hoard One or a server you host yourself. Every backup is versioned, so older copies are never overwritten.
+Manual local backup tools only save you if you remember to run them before a crash or a bad mod hits, and a backup on the same drive disappears if that drive dies. Hoard solves both problems automatically, even on a single PC: its background service detects the save folders of the games you play and versions every save off-machine, either on **Hoard One** (our optional managed EU cloud, recommended for everyone and **free forever** with 2 GB, 3 devices and full version history, no credit card required) or on your own self-hosted server with zero quotas.
 
-To find where each game stores its saves, Hoard reads the same community save-location database that powers Ludusavi, so detection works out of the box for thousands of titles. The difference is what happens next: instead of leaving the backup on your disk, Hoard versions it in the cloud automatically.
+Although 2 GB may sound small at first glance, most saves are only kilobytes to a few megabytes, and Hoard deduplicates every version by content hash (storing unchanged files once across your whole history, saving **10x to 100x** compared to full copies, with zstd compression keeping transfers fast and self-hosted storage tiny). Almost every player runs on the free 2 GB tier without ever touching the limit.
+
+To find where each game stores its saves, Hoard reads the PCGamingWiki community save-location manifest (20,000+ games) and combines it with 10 detection signals: Steam, Epic, GOG and Xbox launchers, Proton and Wine prefixes, running processes, filesystem scanning, Windows registry and 21 emulator presets.
 
 ## Set up automatic backups
 
@@ -69,11 +71,15 @@ If you'd rather not use anyone's cloud, run `hoard-server` yourself and point th
 
 Open a game's **History** tab to see every backup with its date and size. From there you can restore any previous version in one click. Your saves travel encrypted, are stored in the EU, and you can export or delete them whenever you want.
 
-Already use a local backup tool like Ludusavi? You can keep it — but if you want those backups to land in the cloud and sync between machines without scripting Rclone yourself, that's exactly what Hoard automates. See [Ludusavi vs Hoard](/guides/ludusavi-alternative) for a fair comparison.
+Looking for how Hoard stacks up against manual backup tools? Read our [full game save backup and sync comparison](/guides/game-save-sync-comparison) or the direct [Hoard vs Ludusavi comparison](/guides/ludusavi-alternative).
 
 <!-- faq -->
 
 ## Frequently asked questions
+
+### Is Hoard free for backing up game saves, and is 2 GB enough?
+
+Yes. The desktop app, CLI, Decky plugin and server are 100% free and open source (AGPL-3.0). Managed cloud backup (**Hoard One**) is optional, recommended so there is nothing to set up, and includes **2 GB, 3 devices and full version history for free** (no credit card), something no other open-source save tool provides out of the box. Because typical saves are tiny and Hoard deduplicates unchanged files across every version (saving **10x to 100x** across your history compared to full copies, with zstd compression on transfers and self-hosted disks), most players never hit 2 GB. Pro (€1.99/month, 100 GB, unlimited devices) is purely optional, and self-hosting has zero limits.
 
 ### Does Hoard back up while I'm playing?
 

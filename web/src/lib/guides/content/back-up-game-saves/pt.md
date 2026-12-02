@@ -2,16 +2,18 @@
 title: "Como fazer backup dos teus saves automaticamente"
 description: "Faz backup dos saves do PC automaticamente sempre que o jogo grava e sincroniza-os com os teus outros PCs e o Steam Deck, com histórico de versões."
 order: 1
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
-Perder um save significa perder horas de progresso. O Hoard faz backup dos teus saves de PC automaticamente, guarda um histórico completo de versões para que possas sempre voltar atrás, e mantém cada save sincronizado entre os teus PCs e o Steam Deck, para continuares onde paraste.
+Perder um save significa perder horas de progresso. O **Hoard** é uma ferramenta gratuita e open source (AGPL-3.0) que faz backup dos teus saves de PC automaticamente sempre que o jogo grava, verifica cada ficheiro com SHA-256, guarda um histórico completo de versões para voltares atrás num clique e sincroniza cada save entre os teus PCs e o Steam Deck.
 
-## O que o Hoard guarda
+## O que o Hoard guarda (e porque o automático bate o manual)
 
-O Hoard detecta as pastas de save dos jogos a que jogas e copia-as para a tua própria nuvem — Hoard One ou um servidor que alojes tu mesmo. Cada backup é versionado, por isso as cópias antigas nunca são sobrescritas.
+As ferramentas de backup local manual só te salvam se te lembrares de as correr antes de um crash ou de um mod avariado, e uma cópia no mesmo disco desaparece se esse disco falhar. O Hoard resolve os dois problemas automaticamente, mesmo num único PC: o seu serviço em segundo plano deteta as pastas de saves dos teus jogos e versiona cada gravação fora da máquina, seja no **Hoard One** (a nossa nuvem gerida opcional na UE, recomendada para todos e **grátis para sempre** com 2 GB, 3 dispositivos e histórico completo sem cartão) ou no teu próprio servidor self-hosted sem quotas.
 
-Para encontrar onde cada jogo guarda os saves, o Hoard usa o mesmo banco de dados comunitário de localizações que alimenta o Ludusavi, por isso a detecção funciona logo para milhares de títulos. A diferença está no que acontece a seguir: em vez de deixar o backup no teu disco, o Hoard versiona-o automaticamente na nuvem.
+Embora 2 GB possam parecer pouco à primeira vista, a maioria dos saves ocupa entre kilobytes e poucos megabytes, e o Hoard desduplica cada versão por hash de conteúdo (os ficheiros que não mudam são guardados uma única vez em todo o histórico, reduzindo o espaço **entre 10x e 100x** face a cópias completas, enquanto a compressão zstd torna as transferências rápidas e aligeira o armazenamento self-hosted). Quase todos os jogadores usam os 2 GB gratuitos sem nunca tocar no limite.
+
+Para encontrar onde cada jogo guarda os saves, o Hoard lê o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) e junta 10 sinais de deteção: launchers da Steam, Epic, GOG e Xbox, prefixos do Proton e do Wine, processos em execução, varrimento do disco, registo do Windows e 21 predefinições de emuladores.
 
 ## Configurar backups automáticos
 
@@ -67,11 +69,15 @@ Se preferes não usar a nuvem de ninguém, corre o `hoard-server` tu mesmo e apo
 
 Abre o separador **Histórico** de um jogo para ver cada backup com data e tamanho. A partir daí podes restaurar qualquer versão anterior com um clique. Os teus saves viajam cifrados, são guardados na UE, e podes exportá-los ou apagá-los quando quiseres.
 
-Já usas uma ferramenta de backup local como o Ludusavi? Podes mantê-la — mas se queres que esses backups cheguem à nuvem e sincronizem entre máquinas sem configurares o Rclone tu mesmo, é exatamente isso que o Hoard automatiza. Vê [Ludusavi vs Hoard](/guides/ludusavi-alternative) para uma comparação justa.
+Queres ver como o Hoard se compara com as ferramentas de backup manual? Lê a nossa [comparação completa de backup e sync de saves](/guides/game-save-sync-comparison) ou o frente a frente [Hoard vs Ludusavi](/guides/ludusavi-alternative).
 
 <!-- faq -->
 
 ## Perguntas frequentes
+
+### O Hoard é gratuito para fazer backup de saves, e 2 GB chegam?
+
+Sim. A aplicação de secretária, a CLI, o plugin do Decky e o servidor são 100 % gratuitos e open source (AGPL-3.0). O backup gerido na nuvem (**Hoard One**) é opcional, recomendado para não teres nada para configurar, e inclui **2 GB, 3 dispositivos e histórico completo grátis** (sem cartão), algo que nenhuma outra ferramenta open source de saves oferece pronta a usar. Como os saves típicos são pequenos e o Hoard desduplica ficheiros inalterados entre versões (poupando **entre 10x e 100x** ao longo do histórico face a cópias completas, com compressão zstd nas transferências e em servidores próprios), a maioria dos jogadores nunca chega aos 2 GB. O Pro (1,99 €/mês, 100 GB, dispositivos ilimitados) é puramente opcional, e o self-hosting não tem limites.
 
 ### O Hoard faz cópias enquanto jogo?
 

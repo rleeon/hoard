@@ -3,7 +3,7 @@ title: "如何用 Docker 自托管 Hoard"
 description: "用 Docker Compose 运行你自己的 Hoard 服务端，让所有设备通过它同步存档：免费开源，无需我们的账号，也没有配额限制。"
 order: 0
 featured: true
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Hoard 是开源且可自托管的。你可以不使用 Hoard One，而是在自己的机器上运行同一个 `hoard-server`，让每台设备都连接到它——无需我们的账号，容量只受你分配的磁盘大小限制。本指南用 Docker 在几分钟内把服务器跑起来。
@@ -15,7 +15,7 @@ Hoard 是开源且可自托管的。你可以不使用 Hoard One，而是在自�
 - **同一个应用，同样的功能。** 后台同步和版本历史与 Hoard One 一样，只有一项默认设置不同：服务器会随着时间推移精简旧版本（详见下文）。
 - **开源。** 你可以阅读、审计并修改服务器代码。
 
-这正是它与 [Ludusavi](/guides/ludusavi-alternative) 这类工具的关键区别：Ludusavi 在本地备份和通过 Rclone「自带云」方面很出色，但同步需要你自己搭建。Hoard 则提供一个托管式的同步服务器，启动一次后每台设备都能连接。
+这正是它与 [Ludusavi](/guides/ludusavi-alternative) 这类手动工具的关键区别：Ludusavi 默认停留在手动本地备份，除非你自己折腾脚本和 Rclone。Hoard 提供专用的备份与同步服务器，启动一次后，每台设备都能自动备份和同步，并保留经 SHA-256 校验的去重版本历史。
 
 ## 自托管对你的数据意味着什么
 

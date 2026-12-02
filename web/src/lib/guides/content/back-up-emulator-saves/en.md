@@ -2,7 +2,7 @@
 title: "Back up & sync emulator saves (RetroArch, Dolphin, PCSX2)"
 description: "Back up and sync emulator saves between PCs and Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation and more, with version history and where each one saves."
 order: 6
-updated: 2026-11-30
+updated: 2026-12-02
 related: sync-game-saves-across-pcs, back-up-game-saves, ludusavi-alternative, retroarch-save-sync, pcsx2-cloud-saves, dolphin-cloud-saves, duckstation-cloud-saves, emudeck-cloud-saves
 published: 2026-06-28
 ---
@@ -19,7 +19,7 @@ Hoard handles standard emulator save files (`.srm`, `.sav`, memory cards, per-ti
 
 mGBA (GBA) and melonDS (DS) are recognised too, but they keep saves next to the ROM, so you add that folder once.
 
-Because Hoard locates save folders using the same community database that powers Ludusavi, many paths are detected automatically. For anything custom, you can point Hoard at a folder by hand.
+Because Hoard combines the PCGamingWiki community save manifest (20,000+ games) with 21 built-in emulator presets, most paths are detected automatically. For anything custom, you can point Hoard at a folder by hand.
 
 ## Set up emulator save backups
 
@@ -30,7 +30,7 @@ Because Hoard locates save folders using the same community database that powers
 
 ## Ludusavi for emulators?
 
-Ludusavi can back up emulator saves locally too, and it's a great free option for that. If you also want those emulator saves to sync automatically between machines and keep a cloud version history without configuring Rclone, that's where Hoard helps — read the full [Ludusavi vs Hoard comparison](/guides/ludusavi-alternative).
+Ludusavi only takes manual local backups of emulator saves unless you wire up Rclone and scripts yourself. Hoard automates the whole process out of the box: automatic snapshots every time an emulator saves, SHA-256 verified deduplicated version history and cross-device sync between PC and Steam Deck on free EU cloud (Hoard One, 2 GB, no card) or unlimited self-hosting. Read the full [Hoard vs Ludusavi comparison](/guides/ludusavi-alternative).
 
 ## Cloud saves for each emulator
 

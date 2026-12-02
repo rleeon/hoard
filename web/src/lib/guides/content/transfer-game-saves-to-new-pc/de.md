@@ -2,7 +2,7 @@
 title: "Spielstände auf einen neuen PC übertragen"
 description: "Neuer PC oder Windows neu installieren? Nimm jeden Spielstand mit: was Steam Cloud abdeckt, der Weg von Hand, der automatische Weg und die Fallen."
 order: 13
-updated: 2026-10-09
+updated: 2026-12-02
 ---
 
 Spiele mit Steam Cloud kommen von selbst zurück, sobald du dich auf dem neuen PC anmeldest. Alles andere ist ein Ordner, den du selbst mitnehmen musst: Spiele ohne Cloud-Spielstände, Emulatoren, alles außerhalb von Steam. Du kannst diese Ordner von Hand kopieren oder Hoard sie auf dem alten PC sichern und auf dem neuen jeweils an die richtige Stelle zurücklegen lassen. Unten stehen beide Wege und die Fallen, die Leute ihre Spielstände kosten.
@@ -34,7 +34,7 @@ Das funktioniert. Der Nachteil: Es ist eine einmalige Kopie. Du musst an jeden O
 
 Hoard macht aus dem Umzug dasselbe, was es jeden Tag tut: auf einem Gerät sichern, auf einem anderen wiederherstellen.
 
-1. **Auf dem alten PC** installierst du Hoard und meldest dich an. Öffne die **Bibliothek**: Hoard listet die Spielstände, die es für deine Spiele gefunden hat, mit derselben Community-Datenbank wie Ludusavi. Ergänze Fehlendes, indem du auf den Ordner zeigst.
+1. **Auf dem alten PC** installierst du Hoard und meldest dich an. Öffne die **Bibliothek**: Hoard listet die Spielstände, die es für deine Spiele über das PCGamingWiki-Community-Manifest (über 20.000 Spiele) plus Launcher- und Emulator-Erkennung gefunden hat. Ergänze Fehlendes, indem du auf den Ordner zeigst.
 2. **Prüfe, dass jedes Spiel eine Version** in seiner **Historie** hat. Das ist dein Sicherheitsnetz, bevor du das alte Laufwerk löschst.
 3. **Auf dem neuen PC** installierst du Hoard, meldest dich mit demselben Konto an und installierst deine Spiele. Hoard ordnet sie ihren Backups pro Spiel zu und stellt die neueste Version in dem Ordner wieder her, den dieses Gerät erwartet, auch wenn der Pfad ein anderer ist (anderes Laufwerk, anderer Benutzername, ein Proton-Präfix auf einem Deck).
 4. **Bevor du ein neues Spiel anfängst**, lass Hoard deine Spielstände fertig zurücklegen. Die App zeigt den Status jedes Spiels.

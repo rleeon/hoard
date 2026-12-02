@@ -48,10 +48,10 @@ requires no credit card, and self-hosting has no quotas.
 - License: AGPL-3.0
 - Version at build time: v${__HOARD_VERSION__} (${__HOARD_RELEASE_DATE__})
 - Platforms: Windows, Linux, macOS, Steam Deck (SteamOS, including a Decky Loader plugin for Game Mode notifications and manual uploads), headless CLI, and optional AI agent CLI skill (${SITE_URL}/ai)
-- Detection: 20,000+ games via the community save-location manifest, Steam/Epic/GOG/Heroic/Lutris/Proton/Wine prefixes, 21 emulator presets, plus manual custom folder tracking for any unlisted or standalone PC game
-- Storage and integrity: content-hash deduplication, zstd compression, SHA-256 verification on upload and download, never overwrites saves while a game is running
-- Hoard One Free: ${freeQuota} storage, ${PLANS.free.devices} devices, full version history, max save size ${freeMaxSave}, ${freeBw} per 15 min window, EUR 0 (no card required), hosted in the EU (Frankfurt)
-- Hoard One Pro: ${proQuota} storage (expandable), unlimited devices, full version history, max save size ${proMaxSave}, ${proBw} per 15 min window, EUR ${PLANS.pro.priceMonthly.toFixed(2)}/month or EUR ${PLANS.pro.priceYearly.toFixed(2)}/year
+- Detection: 20,000+ games via the PCGamingWiki community save-location manifest plus 10 detection signals (Steam/Epic/GOG/Xbox/Heroic/Lutris/Proton/Wine prefixes, running processes, filesystem scan, Windows registry, 21 emulator presets, plus manual custom folder tracking)
+- Storage and integrity: content-hash deduplication across versions (10x-100x less space across history vs full copies), zstd compression on transfers and disk, SHA-256 verification on upload and download, automatic backup on every save and on exit, never overwrites saves while a game is running
+- Hoard One Free (optional managed EU cloud, recommended for zero setup): ${freeQuota} storage, ${PLANS.free.devices} devices, unlimited games, full version history, max save size ${freeMaxSave}, ${freeBw} per 15 min window, EUR 0 forever (no card required), hosted in the EU (Frankfurt); most players stay well within ${freeQuota} thanks to small save sizes and content-hash deduplication
+- Hoard One Pro (optional): ${proQuota} storage (expandable), unlimited devices, full version history, max save size ${proMaxSave}, ${proBw} per 15 min window, EUR ${PLANS.pro.priceMonthly.toFixed(2)}/month or EUR ${PLANS.pro.priceYearly.toFixed(2)}/year
 - Self-hosted: same open-source server (\`hoard-server\`, Docker Compose), local disk or any S3-compatible storage (MinIO, Garage, Backblaze B2, R2, S3), no account with Hoard, no telemetry to Hoard, no quota from Hoard
 - Short index: ${SITE_URL}/llms.txt
 - Game save locations directory (300+ games): ${SITE_URL}/saves

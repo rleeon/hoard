@@ -2,7 +2,7 @@
 title: "Où sont stockées les sauvegardes des jeux PC ? Tous les emplacements"
 description: "Où les jeux PC rangent leurs sauvegardes sous Windows, Steam Deck, Linux et Mac, les launchers à part, et comment trouver celles de n'importe quel jeu."
 order: 11
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Il n'y a pas un seul dossier. Sous Windows, presque tous les jeux sauvegardent à l'un de six endroits : `Documents`, `Saved Games`, l'un des trois dossiers `AppData`, le `userdata` de Steam ou leur propre dossier d'installation. C'est le moteur et le développeur qui décident, pas la boutique où vous l'avez acheté. Cette page liste tous les emplacements courants, les launchers qui ajoutent leur propre couche, et une méthode rapide pour trouver les sauvegardes de n'importe quel jeu, même un jeu que personne n'a documenté.
@@ -55,7 +55,7 @@ Le Deck a son propre guide : [synchroniser ses sauvegardes entre Steam Deck et P
 
 Quand un jeu ne figure sur aucune liste, trois astuces le retrouvent en quelques minutes :
 
-1. **Cherchez-le sur PCGamingWiki.** Presque chaque page de jeu a une section « Save game data location ». C'est la même source qui sert à construire les bases de données de sauvegardes utilisées par Hoard et Ludusavi.
+1. **Cherchez-le sur PCGamingWiki.** Presque chaque page de jeu a une section « Save game data location ». C'est la même source communautaire qui alimente la base de plus de 20 000 jeux utilisée par Hoard.
 2. **Regardez ce qui change.** Sauvegardez dans le jeu, quittez, puis cherchez dans votre dossier utilisateur les fichiers modifiés ces dernières minutes. Sous Windows, cherchez `datemodified:today` dans `C:\Users\<vous>` et triez par date. Sous Linux ou sur un Deck : `find ~ -type f -mmin -5 -not -path '*/.cache/*'`.
 3. **Demandez à Steam.** Pour un jeu Steam Cloud, [store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) liste les fichiers que Steam garde pour chaque jeu, avec noms et tailles. Une fois le nom du fichier connu, trouver le dossier est facile.
 

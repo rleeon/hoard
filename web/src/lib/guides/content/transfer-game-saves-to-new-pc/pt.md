@@ -2,7 +2,7 @@
 title: "Como transferir saves de jogos para um PC novo"
 description: "PC novo ou vai reinstalar o Windows? Leve todos os seus saves: o que o Steam Cloud cobre, como copiar à mão, como sincronizar sozinho e as armadilhas."
 order: 13
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Os jogos com Steam Cloud voltam sozinhos quando inicias sessão no PC novo. Tudo o resto é uma pasta que tens de levar tu: jogos sem saves na nuvem, emuladores, qualquer coisa fora do Steam. Podes copiar essas pastas à mão, ou deixar o Hoard fazer backup delas no PC antigo e pôr cada uma no sítio certo no novo. Aqui estão as duas formas, e as armadilhas que custam os saves a muita gente.
@@ -34,7 +34,7 @@ Funciona. O problema é que é uma cópia de uma só vez: tens de te lembrar de 
 
 O Hoard transforma a mudança naquilo que faz todos os dias: backup numa máquina, restauro noutra.
 
-1. **No PC antigo**, instala o Hoard e inicia sessão. Abre a **Biblioteca**: o Hoard lista os saves que encontrou para os teus jogos, com o mesmo banco de dados comunitário do Ludusavi. Acrescenta o que faltar apontando para a pasta.
+1. **No PC antigo**, instala o Hoard e inicia sessão. Abre a **Biblioteca**: o Hoard lista os saves que encontrou para os teus jogos usando o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) mais deteção de launchers e emuladores. Acrescenta o que faltar apontando para a pasta.
 2. **Confirma que cada jogo tem uma versão** no seu **Histórico**. É a tua rede de segurança antes de apagares o disco antigo.
 3. **No PC novo**, instala o Hoard, inicia sessão com a mesma conta e instala os teus jogos. O Hoard associa-os aos seus backups jogo a jogo e restaura a última versão na pasta que esta máquina espera, mesmo que o caminho seja outro (outro disco, outro nome de usuário, um prefixo do Proton num Deck).
 4. **Antes de começares um jogo novo**, deixa o Hoard acabar de repor os teus saves. A app mostra o estado de cada jogo.

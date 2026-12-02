@@ -2,7 +2,7 @@
 title: "Alternative à GameSave Manager : synchro auto & Linux"
 description: "Une alternative à GameSave Manager ? Hoard sauvegarde chaque partie tout seul, la synchronise entre vos PC et un Steam Deck, et tourne sous Linux et macOS."
 order: 27
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
 Trois programmes différents s'appellent Game Save Manager, et tous les trois sauvegardent des parties sur un seul PC Windows. Si vous voulez des sauvegardes qui se font toutes seules et vous suivent sur vos autres PC, un Steam Deck ou Linux, [Hoard](/download) est gratuit, open source et fait exactement pour ça.
@@ -67,7 +67,7 @@ Non : GameSave Manager ne tourne que sous Windows, tout comme les deux Game Save
 
 ### Ludusavi ou Game Save Manager ?
 
-Ce sont tous deux des outils de sauvegarde locale. Ludusavi est open source, tourne sous Windows, Linux et macOS et s'appuie sur le manifeste communautaire des sauvegardes ; les Game Save Manager ne tournent que sous Windows. Si vous voulez sauvegarde et synchro sans câbler Rclone vous-même, Hoard utilise les mêmes données communautaires et synchronise tout seul. Il existe une [comparaison complète avec Ludusavi](/guides/ludusavi-alternative).
+Ce sont tous deux des outils de sauvegarde locale manuelle (Ludusavi est multiplateforme et open source ; les Game Save Manager ne tournent que sous Windows), aucun n'offre donc de sauvegarde automatique hors machine ni de synchro sans bricolage. **Hoard** surpasse les deux dès l'installation : sauvegarde automatique à chaque enregistrement, historique dédupliqué vérifié en SHA-256 sur Windows, Linux, macOS et Steam Deck, plus cloud UE gratuit optionnel (**Hoard One**, 2 Go, sans carte) ou auto-hébergement illimité. Lisez la [comparaison complète Hoard vs Ludusavi](/guides/ludusavi-alternative).
 
 ### Puis-je garder mes anciennes sauvegardes ?
 

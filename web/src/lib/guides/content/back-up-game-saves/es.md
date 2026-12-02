@@ -2,16 +2,18 @@
 title: "Cómo hacer copias de seguridad de tus partidas automáticamente"
 description: "Copia tus partidas de PC automáticamente cada vez que el juego guarda y sincronízalas con tus otros PC y tu Steam Deck, con historial de versiones."
 order: 1
-updated: 2026-11-30
+updated: 2026-12-02
 ---
 
-Perder una partida guardada significa perder horas de progreso. Hoard hace copias de tus partidas de PC automáticamente, guarda un historial completo de versiones para que siempre puedas volver atrás, y mantiene cada partida sincronizada entre tus PC y tu Steam Deck, para que sigas donde lo dejaste.
+Perder una partida guardada significa perder horas de progreso. **Hoard** es una herramienta gratis y de código abierto (AGPL-3.0) que hace copias de tus partidas de PC automáticamente cada vez que el juego guarda, verifica cada fichero con SHA-256, conserva un historial completo de versiones para volver atrás en un clic y sincroniza tus partidas entre PCs y Steam Deck.
 
-## Qué guarda Hoard
+## Qué guarda Hoard (y por qué el backup automático supera al manual)
 
-Hoard detecta las carpetas de guardado de los juegos a los que juegas y las copia a tu propia nube: Hoard One o un servidor que alojes tú mismo. Cada copia está versionada, así que las versiones antiguas nunca se sobrescriben.
+Las herramientas de copia local manual solo te salvan si te acuerdas de ejecutarlas antes de un cuelgue o un mod roto, y una copia en el mismo disco desaparece si ese disco falla. Hoard resuelve ambos problemas de forma automática, incluso en un solo PC: su servicio en segundo plano detecta las carpetas de guardado de tus juegos y versiona cada partida fuera del equipo, ya sea en **Hoard One** (nuestra nube gestionada opcional en la UE, recomendada para todos y **gratis para siempre** con 2 GB, 3 dispositivos e historial completo sin tarjeta) o en tu propio servidor autoalojado sin cuotas.
 
-Para saber dónde guarda cada juego sus partidas, Hoard usa la misma base de datos comunitaria de ubicaciones que utiliza Ludusavi, así que la detección funciona desde el primer momento con miles de títulos. La diferencia está en lo que pasa después: en vez de dejar la copia en tu disco, Hoard la versiona en la nube automáticamente.
+Aunque 2 GB puedan parecer poco a primera vista, la mayoría de partidas ocupan entre kilobytes y unos pocos megas, y Hoard deduplica cada versión por hash de contenido (los ficheros que no cambian se guardan una sola vez en todo el historial, reduciendo el espacio **entre 10x y 100x** frente a copias completas, mientras la compresión zstd aligera transferencias y discos autoalojados). Casi todo el mundo funciona en el plan gratuito de 2 GB sin tocar nunca el límite.
+
+Para saber dónde guarda cada juego sus partidas, Hoard lee el manifiesto comunitario de PCGamingWiki (más de 20.000 juegos) y suma 10 señales de detección: launchers de Steam, Epic, GOG y Xbox, prefijos de Proton y Wine, procesos en ejecución, barrido de disco, registro de Windows y presets para 21 emuladores.
 
 ## Configura las copias automáticas
 
@@ -67,11 +69,15 @@ Si prefieres no usar la nube de nadie, levanta `hoard-server` tú mismo y apunta
 
 Abre la pestaña **Historial** de un juego para ver cada copia con su fecha y tamaño. Desde ahí puedes restaurar cualquier versión anterior con un clic. Tus partidas viajan cifradas, se almacenan en la UE y puedes exportarlas o borrarlas cuando quieras.
 
-¿Ya usas una herramienta de copia local como Ludusavi? Puedes seguir usándola, pero si quieres que esas copias acaben en la nube y se sincronicen entre equipos sin montar Rclone a mano, eso es justo lo que Hoard automatiza. Mira [Ludusavi frente a Hoard](/guides/ludusavi-alternative) para una comparativa justa.
+¿Quieres ver cómo se compara Hoard con las herramientas de copia manual? Lee nuestra [comparativa completa de backup y sync de partidas](/guides/game-save-sync-comparison) o el cara a cara [Hoard frente a Ludusavi](/guides/ludusavi-alternative).
 
 <!-- faq -->
 
 ## Preguntas frecuentes
+
+### ¿Hoard es gratis para hacer backup de partidas? ¿Bastan los 2 GB?
+
+Sí. La app de escritorio, la CLI, el plugin de Decky y el servidor son 100 % gratis y de código abierto (AGPL-3.0). El backup gestionado en la nube (**Hoard One**) es opcional, recomendado para no tener que montar nada, e incluye **2 GB, 3 dispositivos e historial completo gratis** (sin tarjeta), algo que ninguna otra herramienta open source de partidas ofrece lista para usar. Como las partidas suelen pesar muy poco y Hoard deduplica los ficheros sin cambios entre versiones (ahorrando **entre 10x y 100x** a lo largo del historial frente a copias completas, con compresión zstd en transferencias y en servidores propios), la mayoría de jugadores nunca llena los 2 GB. Pro (1,99 €/mes, 100 GB, dispositivos ilimitados) es puramente opcional, y autoalojarlo no tiene límites.
 
 ### ¿Hoard hace copias mientras juego?
 

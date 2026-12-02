@@ -2,7 +2,7 @@
 title: "Where are PC game saves stored? Every common location"
 description: "Where PC games keep their save files on Windows, Steam Deck, Linux and Mac, which launchers add their own folders, and how to find any game's saves fast."
 order: 11
-updated: 2026-11-30
+updated: 2026-12-02
 related: back-up-game-saves, transfer-game-saves-to-new-pc, onedrive-game-saves, sync-saves-steam-deck-pc, where-does-steam-store-saves, non-steam-game-saves
 published: 2026-10-10
 ---
@@ -57,7 +57,7 @@ The Deck has its own guide: [syncing saves between Steam Deck and PC](/guides/sy
 
 When a game isn't on any list, three tricks find it in a couple of minutes:
 
-1. **Look it up on PCGamingWiki.** Almost every game page has a "Save game data location" section. It's the same source the save databases behind Hoard and Ludusavi are built from.
+1. **Look it up on PCGamingWiki.** Almost every game page has a "Save game data location" section. It's the same community source behind the 20,000+ game save database that Hoard uses.
 2. **Watch what changes.** Save in the game, quit, and search your user folder for files changed in the last few minutes. On Windows, search for `datemodified:today` inside `C:\Users\<you>` and sort by date. On Linux or a Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`.
 3. **Ask Steam.** For a Steam Cloud game, [store.steampowered.com/account/remotestorage](https://store.steampowered.com/account/remotestorage) lists the files Steam keeps for each game, with names and sizes. Once you know what the file is called, finding the folder is easy.
 

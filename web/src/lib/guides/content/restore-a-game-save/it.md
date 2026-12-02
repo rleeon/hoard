@@ -2,7 +2,7 @@
 title: "Come ripristinare un vecchio salvataggio"
 description: "Salvataggio corrotto, mod difettosa o una scelta di cui ti penti? Torna a una versione precedente, passo dopo passo, senza perdere quella attuale."
 order: 3
-updated: 2026-10-18
+updated: 2026-12-02
 ---
 
 Una brutta decisione nel gioco, un file corrotto o una mod che rompe tutto — a volte devi solo tornare indietro. Poiché Hoard conserva una cronologia completa delle versioni di ogni salvataggio, ripristinarne uno precedente richiede pochi secondi. E poiché quella cronologia sta sul server ed è condivisa da tutte le tue macchine, puoi tornare indietro da qualsiasi PC o Steam Deck, non solo da quello dove è nato il problema.
@@ -20,7 +20,7 @@ Una brutta decisione nel gioco, un file corrotto o una mod che rompe tutto — a
 2. Aggiungi il gioco alla Libreria — Hoard trova il backup cloud corrispondente.
 3. Ripristina l'ultima versione, o una più vecchia, e continua a giocare.
 
-Poiché Hoard individua le cartelle di salvataggio con lo stesso database comunitario di Ludusavi, sa dove mettere un salvataggio ripristinato anche su un'installazione pulita — senza cercare percorsi a mano.
+Poiché Hoard individua le cartelle di salvataggio tramite il manifesto comunitario PCGamingWiki (oltre 20.000 giochi) più il rilevamento di launcher e Proton/Wine, sa dove mettere un salvataggio ripristinato anche su un'installazione pulita, senza cercare percorsi a mano.
 
 ## Quando un salvataggio è corrotto o l'ha rotto una mod
 
@@ -42,7 +42,7 @@ Se fai girare il tuo `hoard-server`, i ripristini funzionano esattamente allo st
 
 ## Suggerimento
 
-I ripristini non sono mai distruttivi: il salvataggio che sostituisci viene prima catturato come nuova versione, quindi puoi sempre annullare un ripristino ripristinando la voce precedente. Se finora hai tenuto solo backup locali (ad esempio con Ludusavi), passare a Hoard aggiunge una cronologia versionata fuori dalla macchina, da cui puoi ripristinare anche dopo un guasto del disco.
+I ripristini non sono mai distruttivi: il salvataggio che sostituisci viene prima catturato come nuova versione, quindi puoi sempre annullare un ripristino ripristinando la voce precedente. Passare dai backup locali manuali a Hoard aggiunge la cattura automatica a ogni salvataggio più una cronologia versionata e verificata con SHA-256 fuori dalla macchina, da cui ripristinare anche dopo un guasto del disco.
 
 <!-- faq -->
 
