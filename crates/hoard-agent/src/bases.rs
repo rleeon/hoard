@@ -51,11 +51,20 @@ impl BaseStore {
             .join(format!("{sha}.{}.zst.part", uuid::Uuid::new_v4().simple()))
     }
 
+    fn incoming_raw(&self, sha: &str) -> PathBuf {
+        self.dir
+            .join(format!("{sha}.{}.raw.part", uuid::Uuid::new_v4().simple()))
+    }
+
     /// Take in an already compressed copy of `sha`'s content.
     pub(crate) fn adopt(&self, sha: &str, zst: &Path) {
         let dest = self.file(sha);
         if std::fs::rename(zst, &dest).is_err() {
-            let _ = std::fs::copy(zst, &dest);
+            let tmp = self.incoming(sha);
+            let ok = std::fs::copy(zst, &tmp).is_ok() && std::fs::rename(&tmp, &dest).is_ok();
+            if !ok {
+                let _ = std::fs::remove_file(&tmp);
+            }
             let _ = std::fs::remove_file(zst);
         }
     }
@@ -88,16 +97,20 @@ impl BaseStore {
 
     /// Keep `zst`, a compressed copy of `sha`'s content held in memory.
     pub(crate) fn keep_bytes(&self, sha: &str, zst: &[u8]) {
-        let tmp = self.dir.join(format!("{sha}.zst.part"));
+        let tmp = self.incoming(sha);
         if std::fs::write(&tmp, zst).is_ok() {
             self.adopt(sha, &tmp);
+        } else {
+            let _ = std::fs::remove_file(&tmp);
         }
     }
 
     /// Keep `raw`, `sha`'s content as it is.
     pub(crate) fn keep_raw(&self, sha: &str, raw: &[u8]) {
-        let tmp = self.dir.join(format!("{sha}.raw.part"));
-        if std::fs::write(&tmp, raw).is_ok() && std::fs::rename(&tmp, self.raw_file(sha)).is_err() {
+        let tmp = self.incoming_raw(sha);
+        let ok = std::fs::write(&tmp, raw).is_ok()
+            && std::fs::rename(&tmp, self.raw_file(sha)).is_ok();
+        if !ok {
             let _ = std::fs::remove_file(&tmp);
         }
     }
@@ -105,10 +118,10 @@ impl BaseStore {
     /// Copy in a file that went up or came down raw. Not checked here: `load`
     /// checks every copy before it's used.
     pub(crate) async fn keep_file(&self, sha: &str, path: &Path) {
-        let tmp = self.dir.join(format!("{sha}.raw.part"));
-        if tokio::fs::copy(path, &tmp).await.is_ok()
-            && tokio::fs::rename(&tmp, self.raw_file(sha)).await.is_err()
-        {
+        let tmp = self.incoming_raw(sha);
+        let ok = tokio::fs::copy(path, &tmp).await.is_ok()
+            && tokio::fs::rename(&tmp, self.raw_file(sha)).await.is_ok();
+        if !ok {
             let _ = tokio::fs::remove_file(&tmp).await;
         }
     }

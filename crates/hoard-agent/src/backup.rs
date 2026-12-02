@@ -146,19 +146,19 @@ fn is_body_write_reset(e: &anyhow::Error) -> bool {
 /// the file gets re-opened and re-hashed on the way out, so a save the game
 /// rewrote mid-upload is still caught by the sha check rather than silently
 /// retried with stale bytes.
-async fn put_blob_paced<F, Fut>(
+async fn put_blob_paced<T, F, Fut>(
     relative_path: &str,
     paced_wait_ms: &AtomicU64,
     mut attempt: F,
-) -> Result<()>
+) -> Result<T>
 where
     F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<()>>,
+    Fut: std::future::Future<Output = Result<T>>,
 {
     let mut retries = 0u32;
     loop {
         let err = match attempt().await {
-            Ok(()) => return Ok(()),
+            Ok(v) => return Ok(v),
             Err(e) => e,
         };
         let Some(hint_secs) = paced_wait_hint(&err) else {
@@ -491,16 +491,23 @@ const CONTENT_SIG_V2: &str = "v2.";
 /// the file stays unreadable, which is what stops it retrying in a loop, and
 /// changes it the moment it can be read again, which is exactly when it has to be
 /// uploaded again.
+/// Sentinel cheap signature stored when a backup skipped one or more
+/// unreadable files. It never matches a real 64-hex cheap hash, so the next
+/// sweep runs the content signature check (hitting `HashCache` for readable
+/// files) and uploads the skipped file once it becomes readable again.
+const PARTIAL_CHEAP_SIG: &str = "partial";
+
 async fn compute_content_signature(
     files: &[UploadFile],
     cache: &std::sync::Mutex<crate::hashcache::HashCache>,
     legacy: bool,
-) -> (String, Option<String>) {
+) -> (String, Option<String>, bool) {
     use crate::hashcache::Stamp;
     use tokio::io::AsyncReadExt;
     let mut h = Sha256::new();
     let mut old = legacy.then(Sha256::new);
     let mut buf = vec![0u8; 128 * 1024];
+    let mut had_unreadable = false;
     for f in files {
         h.update(f.relative_path.as_bytes());
         h.update([0u8]);
@@ -564,6 +571,7 @@ async fn compute_content_signature(
         match sha {
             Ok(sha) => h.update(sha.as_bytes()),
             Err(e) => {
+                had_unreadable = true;
                 tracing::warn!(
                     path = %f.relative_path,
                     error = %format!("{e:#}"),
@@ -583,6 +591,7 @@ async fn compute_content_signature(
     (
         format!("{CONTENT_SIG_V2}{}", hex::encode(h.finalize())),
         old.map(|o| hex::encode(o.finalize())),
+        had_unreadable,
     )
 }
 
@@ -1106,6 +1115,7 @@ where
         game_slug,
         label,
         source,
+        None,
         base_version,
         head,
         origin,
@@ -1126,6 +1136,7 @@ async fn upload_directory_with<F>(
     game_slug: &str,
     label: &str,
     source: &Path,
+    prefetched_files: Option<Vec<UploadFile>>,
     base_version: Option<i64>,
     head: Option<&ServerHead>,
     origin: VersionOrigin,
@@ -1144,7 +1155,10 @@ where
         bail!("source must be a folder or a file: {}", source.display());
     }
 
-    let files = walk_source(&source, &SourceFilter::for_slug(game_slug))?;
+    let files = match prefetched_files {
+        Some(f) => f,
+        None => walk_source(&source, &SourceFilter::for_slug(game_slug))?,
+    };
     if files.is_empty() {
         return Err(EmptySource { path: source }.into());
     }
@@ -1543,7 +1557,7 @@ where
                     None => Staged::Unknown,
                 };
                 if let Staged::Zstd(tmp, stored) = &staged {
-                    put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                    let put = put_blob_paced(&f.relative_path, paced_wait_ms, || async {
                         let file = tokio::fs::File::open(tmp)
                             .await
                             .with_context(|| format!("opening {}", tmp.display()))?;
@@ -1560,7 +1574,11 @@ where
                             .with_context(|| format!("uploading {}", f.relative_path))?;
                         Ok(())
                     })
-                    .await?;
+                    .await;
+                    if let Err(e) = put {
+                        let _ = tokio::fs::remove_file(tmp).await;
+                        return Err(e);
+                    }
                     if !patching.keep_staged(f, &sha, tmp) {
                         let _ = tokio::fs::remove_file(tmp).await;
                     }
@@ -1969,7 +1987,7 @@ where
                 };
 
                 if let Staged::Zstd(tmp, stored) = &staged {
-                    put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                    let put = put_blob_paced(&f.relative_path, paced_wait_ms, || async {
                         let file = tokio::fs::File::open(tmp)
                             .await
                             .with_context(|| format!("opening {}", tmp.display()))?;
@@ -1981,18 +1999,30 @@ where
                                 *stored,
                             )
                             .await
-                            .with_context(|| format!("uploading {}", f.relative_path))?;
-                        Ok(())
+                            .with_context(|| format!("uploading {}", f.relative_path))
                     })
-                    .await?;
+                    .await;
+                    let outcome = match put {
+                        Ok(o) => o,
+                        Err(e) => {
+                            let _ = tokio::fs::remove_file(tmp).await;
+                            return Err(e);
+                        }
+                    };
                     if !patching.keep_staged(f, &blob.sha256, tmp) {
                         let _ = tokio::fs::remove_file(tmp).await;
                     }
-                    if let Ok(mut c) = compressed_shas.lock() {
-                        c.push(blob.sha256.clone());
+                    // Only declare zstd when our PUT actually stored the object.
+                    // On 412 (`AlreadyStored`), an earlier attempt may have put
+                    // raw bytes at the key, and tagging that row `zstd` would
+                    // break every future download.
+                    if matches!(outcome, PutOutcome::Stored) {
+                        if let Ok(mut c) = compressed_shas.lock() {
+                            c.push(blob.sha256.clone());
+                        }
                     }
                 } else {
-                    put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                    let outcome = put_blob_paced(&f.relative_path, paced_wait_ms, || async {
                         let file = tokio::fs::File::open(&f.absolute_path)
                             .await
                             .with_context(|| format!("opening {}", f.absolute_path.display()))?;
@@ -2012,11 +2042,12 @@ where
                         let sent = sent.lock().map_err(|_| anyhow!("upload hasher poisoned"))?;
                         match put {
                             Ok(PutOutcome::Stored) => {
-                                verify_sent(&f.relative_path, &blob.sha256, f.size_bytes, &sent)
+                                verify_sent(&f.relative_path, &blob.sha256, f.size_bytes, &sent)?;
+                                Ok(PutOutcome::Stored)
                             }
                             // Not ours to check: the bytes were already at the key, and
                             // this send may never have been read.
-                            Ok(PutOutcome::AlreadyStored) => Ok(()),
+                            Ok(PutOutcome::AlreadyStored) => Ok(PutOutcome::AlreadyStored),
                             Err(e) => {
                                 if sent.refused {
                                     verify_sent(&f.relative_path, &blob.sha256, f.size_bytes, &sent)?;
@@ -2026,7 +2057,7 @@ where
                         }
                     })
                     .await?;
-                    if matches!(staged, Staged::Raw) {
+                    if matches!(staged, Staged::Raw) && matches!(outcome, PutOutcome::Stored) {
                         if let Ok(mut r) = raw_shas.lock() {
                             r.push(blob.sha256.clone());
                         }
@@ -2605,7 +2636,7 @@ async fn prepare_compressed(dir: &Path, sha: &str, f: &UploadFile) -> Staged {
     if !sample_compresses(&f.absolute_path, f.size_bytes).await {
         return Staged::Raw;
     }
-    let dest = dir.join(format!("{sha}.zst"));
+    let dest = dir.join(format!("{sha}.{}.zst", uuid::Uuid::new_v4().simple()));
     match compress_for_upload(&f.absolute_path, &dest).await {
         Ok((raw_sha, raw_len, stored)) => {
             // Five percent or it is not worth a second copy of the bytes and a
@@ -2935,7 +2966,8 @@ where
     // the actual bytes changed before cutting a snapshot.
     let cache = std::sync::Mutex::new(crate::hashcache::HashCache::open(&canonical));
     let legacy = prev_content.is_some_and(|c| !c.starts_with(CONTENT_SIG_V2));
-    let (content, legacy_content) = compute_content_signature(&files, &cache, legacy).await;
+    let (content, legacy_content, sig_had_unreadable) =
+        compute_content_signature(&files, &cache, legacy).await;
     if let Ok(mut c) = cache.lock() {
         let seen: std::collections::HashSet<&str> =
             files.iter().map(|f| f.relative_path.as_str()).collect();
@@ -2945,8 +2977,13 @@ where
     let unchanged = prev_content.is_some()
         && (prev_content == Some(content.as_str()) || prev_content == legacy_content.as_deref());
     if !deliberate && unchanged {
+        let cheap_out = if sig_had_unreadable {
+            PARTIAL_CHEAP_SIG
+        } else {
+            cheap.as_str()
+        };
         return Ok(BackupResult::Unchanged {
-            signature: join_signature(&cheap, &content),
+            signature: join_signature(cheap_out, &content),
         });
     }
     // The bytes genuinely moved: we're about to push a real snapshot. Signal
@@ -2959,6 +2996,7 @@ where
         game_slug,
         label,
         &canonical,
+        Some(files),
         base_version,
         head,
         origin,
@@ -2970,6 +3008,12 @@ where
         c.save();
     }
     let outcome = outcome?;
+    let cheap_out = if sig_had_unreadable || !outcome.unreadable.is_empty() {
+        PARTIAL_CHEAP_SIG
+    } else {
+        cheap.as_str()
+    };
+    let signature = join_signature(cheap_out, &content);
     // The content was already up there (D.8.3): there was no upload, but there is a
     // version we are now synced to. It is kept apart from `Uploaded` because the
     // caller must NOT count it as a committing backup: moving the min-interval
@@ -2977,13 +3021,10 @@ where
     if outcome.landed {
         return Ok(BackupResult::AlreadyLanded {
             version_num: outcome.snapshot.version_num,
-            signature: join_signature(&cheap, &content),
+            signature,
         });
     }
-    Ok(BackupResult::Uploaded {
-        outcome,
-        signature: join_signature(&cheap, &content),
-    })
+    Ok(BackupResult::Uploaded { outcome, signature })
 }
 
 /// Persist (or refresh) the `(save_id → local_path)` mapping in `state.json`.
@@ -3523,7 +3564,7 @@ mod tests {
         std::fs::write(tmp.path().join("b.sav"), b"two two").unwrap();
         let files = walk_source(tmp.path(), &SourceFilter::default()).unwrap();
         let cache = std::sync::Mutex::new(crate::hashcache::HashCache::empty());
-        let (v2, legacy) = compute_content_signature(&files, &cache, true).await;
+        let (v2, legacy, _) = compute_content_signature(&files, &cache, true).await;
         assert!(v2.starts_with(CONTENT_SIG_V2));
         assert_eq!(legacy, Some(old_content_sig(&files).await));
     }
@@ -4234,5 +4275,61 @@ mod compress_upload_tests {
         assert!(walk_narrowed(tmp.path(), narrowing, || None)
             .unwrap()
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn prepare_compressed_uses_distinct_staging_files_per_call() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("big.sav");
+        let data = vec![b'A'; 200 * 1024];
+        std::fs::write(&src, &data).unwrap();
+        let sha = hex::encode(Sha256::digest(&data));
+        let f = UploadFile {
+            relative_path: "big.sav".into(),
+            absolute_path: src,
+            size_bytes: data.len() as u64,
+            modified: None,
+        };
+        let stage_dir = tmp.path().join("stage");
+        std::fs::create_dir_all(&stage_dir).unwrap();
+        let Staged::Zstd(p1, _) = prepare_compressed(&stage_dir, &sha, &f).await else {
+            panic!("expected compressible file to stage as zstd");
+        };
+        let Staged::Zstd(p2, _) = prepare_compressed(&stage_dir, &sha, &f).await else {
+            panic!("expected compressible file to stage as zstd");
+        };
+        assert_ne!(p1, p2, "concurrent uploads must not share one staging path");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn unreadable_file_flags_content_signature_and_changes_when_readable() {
+        use std::os::unix::fs::PermissionsExt;
+        // Root ignores chmod 0o000; skip if running as uid 0.
+        if std::fs::metadata("/proc/self")
+            .ok()
+            .map(|_| unsafe { libc::geteuid() == 0 })
+            .unwrap_or(false)
+        {
+            return;
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let a = tmp.path().join("a.sav");
+        let b = tmp.path().join("b.sav");
+        std::fs::write(&a, b"good").unwrap();
+        std::fs::write(&b, b"locked").unwrap();
+        std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let files = walk_source(tmp.path(), &SourceFilter::default()).unwrap();
+        let cheap = compute_set_signature(&files);
+        assert_ne!(cheap, PARTIAL_CHEAP_SIG);
+        let cache = std::sync::Mutex::new(crate::hashcache::HashCache::empty());
+        let (sig1, _, had_unreadable1) = compute_content_signature(&files, &cache, false).await;
+        assert!(had_unreadable1);
+
+        std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let (sig2, _, had_unreadable2) = compute_content_signature(&files, &cache, false).await;
+        assert!(!had_unreadable2);
+        assert_ne!(sig1, sig2);
     }
 }

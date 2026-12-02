@@ -2625,9 +2625,75 @@ impl Reconciliation {
 /// id. The version cursor and the `set_hash` are reset because they belong to the
 /// old server: the new one starts at zero, and with the `set_hash` in place the
 /// first upload would be skipped as "bytes unchanged".
+/// Re-keys local Cloud rows whose `save_id` drifted from the server's canonical
+/// id for the same `(game_slug, label)`. Happens when another device created
+/// the row first or `state.json` was rebuilt: `cas_init` resolves by
+/// `(slug, label)` so uploads keep working, but the local id is absent from the
+/// manifest, causing duplicate orphan rows and blind lookups. Returns the old
+/// local ids that were replaced so callers can detach them from a live engine.
+fn relink_cloud_ids(
+    cli_state: &mut CliState,
+    manifest: &crate::api::CloudManifest,
+) -> Vec<String> {
+    let mut by_key: std::collections::HashMap<(&str, &str), &str> =
+        std::collections::HashMap::new();
+    for entry in &manifest.saves {
+        by_key.insert(
+            (entry.game_slug.as_str(), entry.label.as_str()),
+            entry.save_id.as_str(),
+        );
+    }
+    let mut local_ids: Vec<String> = cli_state.saves.keys().cloned().collect();
+    local_ids.sort();
+    let mut relinked: Vec<(String, String)> = Vec::new();
+    for local_id in local_ids {
+        if manifest.saves.iter().any(|e| e.save_id == local_id) {
+            continue;
+        }
+        let Some(st) = cli_state.saves.get(&local_id) else {
+            continue;
+        };
+        let Some(&canonical_id) = by_key.get(&(st.game_slug.as_str(), st.label.as_str())) else {
+            continue;
+        };
+        if canonical_id == local_id || cli_state.saves.contains_key(canonical_id) {
+            continue;
+        }
+        relinked.push((local_id, canonical_id.to_string()));
+    }
+    let mut replaced = Vec::with_capacity(relinked.len());
+    for (old_id, new_id) in relinked {
+        if cli_state.saves.contains_key(&new_id) {
+            continue;
+        }
+        if let Some(st) = cli_state.saves.remove(&old_id) {
+            tracing::info!(
+                old = %old_id,
+                new = %new_id,
+                slug = %st.game_slug,
+                label = %st.label,
+                "state: re-linked diverged cloud save_id to canonical manifest id"
+            );
+            cli_state.saves.insert(new_id, st);
+            replaced.push(old_id);
+        }
+    }
+    replaced
+}
+
 pub async fn reconcile_with_server(client: &ApiClient) -> Result<Reconciliation> {
     if client.is_cloud().await {
-        return Ok(Reconciliation::default());
+        let manifest = client.cloud_sync().await?;
+        let (mut state, path) = CliState::load_default()?;
+        let replaced = relink_cloud_ids(&mut state, &manifest);
+        let out = Reconciliation {
+            relinked: replaced.len(),
+            dropped: 0,
+        };
+        if out.changed() {
+            state.save(&path)?;
+        }
+        return Ok(out);
     }
     let server = client.list_saves(None).await?;
     let (mut state, path) = CliState::load_default()?;
@@ -2742,6 +2808,7 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
             cli_state.saves.remove(id);
         }
         losers.extend(prune_poisoned_rows(&mut cli_state));
+        losers.extend(relink_cloud_ids(&mut cli_state, &manifest));
         if !losers.is_empty() {
             cli_state.save(&path)?;
             detached = losers;
@@ -4994,6 +5061,74 @@ mod playtime_list_tests {
         assert_eq!(
             json,
             serde_json::json!({ "slug": "fortnite", "display_name": "Fortnite", "excluded": false })
+        );
+    }
+
+    #[test]
+    fn relink_cloud_ids_rekeys_diverged_row_and_keeps_new_local_rows() {
+        use super::relink_cloud_ids;
+        use crate::api::{CloudManifest, CloudManifestEntry};
+
+        let mut state = CliState::default();
+        state.saves.insert(
+            "local-diverged".into(),
+            SaveState {
+                local_path: PathBuf::from("/saves/factorio"),
+                game_slug: "factorio".into(),
+                label: "main".into(),
+                last_backup_at: None,
+                last_version_num: Some(42),
+                paused: false,
+                preset: None,
+                allow_device_local: None,
+                backup_on_close: None,
+                set_hash: Some("cheap:content".into()),
+                processes: vec!["factorio".into()],
+                shared_processes: false,
+            },
+        );
+        state.saves.insert(
+            "brand-new-local".into(),
+            SaveState {
+                local_path: PathBuf::from("/saves/hades"),
+                game_slug: "hades".into(),
+                label: "main".into(),
+                last_backup_at: None,
+                last_version_num: None,
+                paused: false,
+                preset: None,
+                allow_device_local: None,
+                backup_on_close: None,
+                set_hash: None,
+                processes: Vec::new(),
+                shared_processes: false,
+            },
+        );
+
+        let manifest = CloudManifest {
+            generated_at: "2026-12-02T00:00:00Z".into(),
+            saves: vec![CloudManifestEntry {
+                save_id: "cloud-canonical".into(),
+                game_slug: "factorio".into(),
+                label: "main".into(),
+                latest_version_num: 42,
+                latest_parent_version: None,
+                latest_size_bytes: 1024,
+                latest_file_count: 1,
+                latest_sha256: String::new(),
+                updated_at: "2026-12-02T00:00:00Z".into(),
+            }],
+        };
+
+        let replaced = relink_cloud_ids(&mut state, &manifest);
+        assert_eq!(replaced, vec!["local-diverged".to_string()]);
+        assert!(!state.saves.contains_key("local-diverged"));
+        let canonical = state.saves.get("cloud-canonical").expect("relinked");
+        assert_eq!(canonical.last_version_num, Some(42));
+        assert_eq!(canonical.set_hash.as_deref(), Some("cheap:content"));
+        assert!(
+            state.saves.contains_key("brand-new-local"),
+            "unuploaded local cloud row must not be dropped"
         );
     }
 }

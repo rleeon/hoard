@@ -889,6 +889,71 @@ const BLOB_CONCURRENCY: usize = 32;
 /// keeps that honest is that compression cannot inflate. An object *larger* than
 /// the raw size it claims is lying or broken, and is refused. So the charge is
 /// never smaller than what R2 actually holds.
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+
+/// Verifies whether `reader` holds a valid zstd stream whose decompressed
+/// bytes equal `declared` in length and hash to `expected_sha`.
+///
+/// Only runs on ambiguous fresh non-patch blobs in `cas_commit` (when the
+/// client's `zstd` list disagrees with R2's stored byte count, such as after a
+/// 412 `If-None-Match` race). Reads at most `declared + 1` decompressed bytes.
+async fn verify_zstd_stream<R: tokio::io::AsyncBufRead + Unpin>(
+    mut reader: R,
+    expected_sha: &str,
+    declared: i64,
+) -> Result<bool, std::io::Error> {
+    if declared < 0 {
+        return Ok(false);
+    }
+    let declared = declared as u64;
+    let mut magic = [0u8; 4];
+    let mut got = 0usize;
+    while got < magic.len() {
+        let n = tokio::io::AsyncReadExt::read(&mut reader, &mut magic[got..]).await?;
+        if n == 0 {
+            return Ok(false);
+        }
+        got += n;
+    }
+    if magic != ZSTD_MAGIC {
+        return Ok(false);
+    }
+    let chained = tokio::io::AsyncReadExt::chain(std::io::Cursor::new(magic), reader);
+    let mut dec = async_compression::tokio::bufread::ZstdDecoder::new(tokio::io::BufReader::new(
+        chained,
+    ));
+    let mut hasher = Sha256::new();
+    let mut total: u64 = 0;
+    let mut buf = [0u8; 32 * 1024];
+    loop {
+        let n = match tokio::io::AsyncReadExt::read(&mut dec, &mut buf).await {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e)
+                if !matches!(
+                    e.kind(),
+                    std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::ConnectionAborted
+                        | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
+        };
+        total = total.saturating_add(n as u64);
+        if total > declared {
+            return Ok(false);
+        }
+        hasher.update(&buf[..n]);
+    }
+    if total != declared {
+        return Ok(false);
+    }
+    Ok(hex::encode(hasher.finalize()) == expected_sha)
+}
+
 fn charge_for_blob(
     sha: &str,
     declared: i64,
@@ -1274,7 +1339,29 @@ pub async fn cas_commit(
             .get(sha)
             .ok_or_else(|| CloudError::BadRequest(format!("blob {sha} was not uploaded")))?;
 
-        let packed = zstd_shas.contains(sha) || patch_of.contains_key(sha);
+        let is_patch = patch_of.contains_key(sha);
+        let claimed_zstd = zstd_shas.contains(sha);
+        let packed = if is_patch {
+            true
+        } else if (claimed_zstd && stored == *declared) || (!claimed_zstd && stored < *declared) {
+            // Ambiguous encoding: either an older client got 412 against a
+            // pre-existing raw blob and still tagged it zstd, or a client got
+            // 412 against an orphan zstd blob and omitted it from `zstd_shas`.
+            // Inspect the bytes in R2 so the DB row matches what is actually
+            // stored instead of corrupting future downloads or rejecting a
+            // valid orphan zstd object.
+            let key = r2::key_for_blob(user.user_id, sha);
+            let reader = state
+                .r2
+                .get_reader(&key)
+                .await
+                .map_err(CloudError::Internal)?;
+            verify_zstd_stream(reader, sha, *declared)
+                .await
+                .map_err(|e| CloudError::Internal(anyhow::anyhow!(e)))?
+        } else {
+            claimed_zstd
+        };
         let (charged, stored_bytes) = charge_for_blob(sha, *declared, stored, packed)?;
         if let Some(stored_bytes) = stored_bytes {
             stored_size.insert(sha.clone(), stored_bytes);
@@ -3019,6 +3106,61 @@ mod charge_tests {
         let (charged, stored) = charge_for_blob("dd", 4096, 4096, true).expect("accepted");
         assert_eq!(charged, 4096);
         assert_eq!(stored, Some(4096));
+    }
+
+    #[tokio::test]
+    async fn verify_zstd_stream_tells_real_zstd_from_raw_and_corrupt() {
+        let raw = b"repeated save bytes repeated save bytes repeated save bytes".repeat(64);
+        let sha = hex::encode(Sha256::digest(&raw));
+        let compressed = zstd::encode_all(&raw[..], 3).unwrap();
+
+        // Valid zstd stream matching declared size and sha.
+        assert!(verify_zstd_stream(
+            tokio::io::BufReader::new(std::io::Cursor::new(compressed.clone())),
+            &sha,
+            raw.len() as i64,
+        )
+        .await
+        .unwrap());
+
+        // Plain raw bytes (e.g. from a 412 race where an earlier client wrote raw).
+        assert!(!verify_zstd_stream(
+            tokio::io::BufReader::new(std::io::Cursor::new(raw.clone())),
+            &sha,
+            raw.len() as i64,
+        )
+        .await
+        .unwrap());
+
+        // Raw bytes that happen to start with zstd magic but are not valid zstd.
+        let mut fake_magic = ZSTD_MAGIC.to_vec();
+        fake_magic.extend_from_slice(&[0xff, 0x00, 0x11, 0x22, 0x33]);
+        let fake_sha = hex::encode(Sha256::digest(&fake_magic));
+        assert!(!verify_zstd_stream(
+            tokio::io::BufReader::new(std::io::Cursor::new(fake_magic)),
+            &fake_sha,
+            9,
+        )
+        .await
+        .unwrap());
+
+        // Valid zstd stream whose decompressed size exceeds declared size.
+        assert!(!verify_zstd_stream(
+            tokio::io::BufReader::new(std::io::Cursor::new(compressed.clone())),
+            &sha,
+            (raw.len() - 1) as i64,
+        )
+        .await
+        .unwrap());
+
+        // Valid zstd stream with mismatched sha.
+        assert!(!verify_zstd_stream(
+            tokio::io::BufReader::new(std::io::Cursor::new(compressed)),
+            &"0".repeat(64),
+            raw.len() as i64,
+        )
+        .await
+        .unwrap());
     }
 }
 
