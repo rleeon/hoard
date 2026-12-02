@@ -50,6 +50,7 @@ fn body(status: &str, uptime_secs: u64) -> Health {
         blob_zstd: true,
         blob_patch: true,
         save_version_cap: false,
+        version_counts: false,
     }
 }
 

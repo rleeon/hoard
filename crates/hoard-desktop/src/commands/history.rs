@@ -97,6 +97,17 @@ pub async fn list_save_snapshots(
     Ok(snaps.into_iter().map(snapshot_to_wire).collect())
 }
 
+/// Every save's version count in one request. `None` from a server that
+/// can't, and the Panel asks save by save.
+#[tauri::command]
+pub async fn list_version_counts(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<std::collections::HashMap<String, i64>>, String> {
+    let client = current_client(&app, &state).await?;
+    client.version_counts().await.map_err(pretty_error)
+}
+
 /// What restoring this version will do to the folder, before it is confirmed. It
 /// downloads no blobs: it crosses the version's manifest with what is at the
 /// destination. See [`hoard_agent::preview`].

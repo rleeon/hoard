@@ -176,12 +176,16 @@
   // blocking the grid. Refetched when the live session confirms a new
   // version for that save (upload committed / auto-restore landed).
   //
-  // Each one is a request to the server, and all of them used to go out at
-  // once: 1000 with the 1000-game library. Four at a time now, the page on
-  // screen first; the rest keep coming because the summary's total needs them.
+  // All of them come in one request (`listVersionCounts`). Asking save by
+  // save was 1000 requests for the 1000-game library, all at once; that is
+  // still the way with a server that can't answer in one, four at a time and
+  // the page on screen first. A new version refetches only its own save.
   let versionCounts = $state<Record<string, number | null>>({});
+  let bulkCounts = $state<"pending" | "done" | "failed">("pending");
   const countsRequested = new Set<string>();
-  const seenLiveVersion = new Map<string, number>();
+  // The live version each save had when first seen here; only a move from it
+  // is a new version this panel has not counted.
+  const seenLiveVersion = new Map<string, number | null>();
   const versionQueue = new Set<string>();
   const VERSION_FETCHES = 4;
   let versionsInFlight = 0;
@@ -220,16 +224,46 @@
     }
   }
 
+  async function loadVersionCounts() {
+    let counts: Record<string, number> | null = null;
+    try {
+      counts = await api.listVersionCounts();
+    } catch {
+      // The one request failed: the old way below still gets the numbers.
+    }
+    if (!counts) {
+      if (bulkCounts === "pending") bulkCounts = "failed";
+      else for (const s of saves) queueVersions(s.save_id);
+      return;
+    }
+    const next = { ...versionCounts };
+    for (const s of saves) {
+      // Missing is a save the server doesn't have (never uploaded): a dash,
+      // as its own listing failing gave.
+      next[s.save_id] = counts[s.save_id] ?? null;
+      countsRequested.add(s.save_id);
+    }
+    versionCounts = next;
+    bulkCounts = "done";
+  }
+
   $effect(() => {
+    const ready = bulkCounts !== "pending";
     let anyChanged = false;
     for (const s of saves) {
-      const live = $activity[s.save_id]?.last_version;
-      const changed = live != null && seenLiveVersion.get(s.save_id) !== live;
-      if (changed) seenLiveVersion.set(s.save_id, live);
-      if (!countsRequested.has(s.save_id) || changed) {
+      const live = $activity[s.save_id]?.last_version ?? null;
+      const changed =
+        seenLiveVersion.has(s.save_id) &&
+        live != null &&
+        seenLiveVersion.get(s.save_id) !== live;
+      seenLiveVersion.set(s.save_id, live);
+      if (changed) {
+        countsRequested.delete(s.save_id);
+        anyChanged = true;
+      }
+      if (ready && !countsRequested.has(s.save_id)) {
         countsRequested.add(s.save_id);
         queueVersions(s.save_id);
-        anyChanged ||= changed;
       }
     }
     // A committed version moves the footprint too. One call for the whole
@@ -450,7 +484,7 @@
     // Pruning frees server space right away, reflect it on the bar.
     refreshQuota().catch(() => {});
     // …and the stored-version counts this panel shows.
-    for (const s of saves) queueVersions(s.save_id);
+    void loadVersionCounts();
   }
 
   // ---- rename
@@ -543,6 +577,7 @@
     } finally {
       loading = false;
     }
+    void loadVersionCounts();
     void fetchFootprints();
     void loadMirrorWarnings();
   });

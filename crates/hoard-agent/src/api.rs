@@ -2,7 +2,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use hoard_core::ids::GameSlug;
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use thiserror::Error;
@@ -643,6 +643,7 @@ pub struct ApiClient {
     /// Does this server take patch blobs? Same probe, same doubt rule.
     blob_patch: Arc<OnceCell<bool>>,
     save_version_cap: Arc<OnceCell<bool>>,
+    version_counts: Arc<OnceCell<bool>>,
     /// The plan's per-save cap, learned from the last 413.
     ///
     /// It is not a probe like the ones above, which is why it is not a
@@ -743,6 +744,7 @@ impl ApiClient {
             blob_zstd: Arc::new(OnceCell::new()),
             blob_patch: Arc::new(OnceCell::new()),
             save_version_cap: Arc::new(OnceCell::new()),
+            version_counts: Arc::new(OnceCell::new()),
             plan_cap: Arc::new(RwLock::new(None)),
             sync_cache: Arc::new(std::sync::Mutex::new(None)),
         })
@@ -834,6 +836,7 @@ impl ApiClient {
                 let _ = self.blob_zstd.set(h.blob_zstd);
                 let _ = self.blob_patch.set(h.blob_patch);
                 let _ = self.save_version_cap.set(h.save_version_cap);
+                let _ = self.version_counts.set(h.version_counts);
                 Ok::<_, anyhow::Error>(h.mode)
             })
             .await
@@ -917,6 +920,39 @@ impl ApiClient {
             .await?;
         let resp = Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
         Ok(resp.json().await?)
+    }
+
+    /// Every save's version count, in one request, or `None` when this server
+    /// can't answer it that way and the caller has to ask save by save. Not
+    /// knowing which protocol it speaks is a `None` too, never a guess: the
+    /// self-hosted route does not exist on cloud.
+    pub async fn version_counts(&self) -> Result<Option<HashMap<String, i64>>> {
+        let _ = self.server_mode().await;
+        match self.probed_is_cloud() {
+            None => Ok(None),
+            Some(true) => {
+                if !self.version_counts.get().copied().unwrap_or(false) {
+                    return Ok(None);
+                }
+                #[derive(Deserialize)]
+                struct Body {
+                    counts: HashMap<String, i64>,
+                }
+                let body: Body = self.http_get("/v1/cloud/version-counts").await?.json().await?;
+                Ok(Some(body.counts))
+            }
+            // Self-hosted has carried the count in its listing all along.
+            Some(false) => {
+                let mut out = HashMap::new();
+                for save in self.list_saves(None).await? {
+                    let Some(n) = save.snapshot_count else {
+                        return Ok(None);
+                    };
+                    out.insert(save.id.to_string(), n);
+                }
+                Ok(Some(out))
+            }
+        }
     }
 
     /// Is it worth sending this server presence heartbeats? Cloud always;

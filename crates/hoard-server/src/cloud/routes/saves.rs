@@ -2127,6 +2127,48 @@ pub struct VersionEntry {
     pub insight: Option<hoard_core::kernel::insight::VersionInsight>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct VersionCounts {
+    pub counts: HashMap<String, i64>,
+}
+
+/// `GET /v1/cloud/version-counts`: how many versions each of the user's saves
+/// keeps, counted the way [`list_versions`] lists them. The Panel shows one per
+/// game and their total, and asking `list_versions` once per save was 1000
+/// requests for a 1000-game library, each of them also starting an insight
+/// backfill.
+pub async fn version_counts(
+    State(state): State<CloudState>,
+    Extension(user): Extension<CloudUser>,
+) -> Result<Json<VersionCounts>, CloudError> {
+    let counts = version_counts_for(&state.pool, user.user_id).await?;
+    Ok(Json(VersionCounts { counts }))
+}
+
+/// Every save of `user`, with no versions too: a save the server has but with
+/// nothing committed yet is a 0, the same as its empty listing.
+pub async fn version_counts_for(
+    pool: &sqlx::PgPool,
+    user: Uuid,
+) -> Result<HashMap<String, i64>, sqlx::Error> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        r#"
+        SELECT s.id, COUNT(v.version_num)
+          FROM saves s
+          LEFT JOIN save_versions v
+            ON v.save_id = s.id
+           AND v.sha256 <> ''
+           AND v.deleted_at IS NULL
+         WHERE s.user_id = $1
+      GROUP BY s.id
+        "#,
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 #[derive(Debug, Deserialize)]
 pub struct ListVersionsQuery {
     #[serde(default)]

@@ -113,6 +113,11 @@ pub struct Health {
     /// shows it starts at 10. Cloud only; absent, the app hides the control.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub save_version_cap: bool,
+    /// Every save's version count in one request (`/v1/cloud/version-counts`).
+    /// Cloud only: self-hosted has always carried `snapshot_count` in its
+    /// `/v1/saves` listing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub version_counts: bool,
 }
 
 // ---- GET /v1/auth/whoami and PUT /v1/me/max-versions

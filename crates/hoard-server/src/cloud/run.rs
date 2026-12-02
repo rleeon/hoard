@@ -207,6 +207,7 @@ pub async fn run(cfg: Config) -> Result<()> {
             "/v1/cloud/saves/:save_id/versions",
             get(saves::list_versions),
         )
+        .route("/v1/cloud/version-counts", get(saves::version_counts))
         .route(
             "/v1/cloud/saves/:save_id/max-versions",
             get(saves::get_save_max_versions).put(saves::set_save_max_versions),
@@ -615,6 +616,7 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         blob_zstd: true,
         blob_patch: crate::cloud::patches::enabled(&state),
         save_version_cap: true,
+        version_counts: true,
         log_min_level: "warn",
     })
 }
@@ -646,4 +648,7 @@ struct HealthBody {
     /// once `cloud.save_version_cap_default` is on.
     /// The app shows the control only when this is here.
     save_version_cap: bool,
+    /// `/v1/cloud/version-counts` is here; without it the Panel asks
+    /// `list_versions` once per save.
+    version_counts: bool,
 }

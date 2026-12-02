@@ -332,6 +332,7 @@ pub fn run() {
             commands::playtime::exclude_playtime_game,
             commands::playtime::include_playtime_game,
             commands::history::list_save_snapshots,
+            commands::history::list_version_counts,
             commands::history::preview_restore,
             commands::history::save_snapshot_detail,
             commands::history::delete_snapshot,

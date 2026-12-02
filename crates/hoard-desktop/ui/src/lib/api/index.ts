@@ -1416,6 +1416,12 @@ export function listSaveSnapshots(
   });
 }
 
+/** Every save's version count in one request; `null` from a server that can't,
+ *  and the caller asks save by save with `listSaveSnapshots`. */
+export function listVersionCounts(): Promise<Record<string, number> | null> {
+  return invoke<Record<string, number> | null>("list_version_counts");
+}
+
 export function saveSnapshotDetail(
   saveId: string,
   version: number,
