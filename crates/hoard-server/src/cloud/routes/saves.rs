@@ -688,7 +688,15 @@ pub async fn cas_init(
         missing: Vec::new(),
         quota: info,
     };
-    init_answer(state, user.user_id, out, missing, patches, body.conditional_put).await
+    init_answer(
+        state,
+        user.user_id,
+        out,
+        missing,
+        patches,
+        body.conditional_put,
+    )
+    .await
 }
 
 /// Above this many missing blobs the answer to `cas_init` is streamed.
@@ -937,9 +945,8 @@ async fn verify_zstd_stream<R: tokio::io::AsyncBufRead + Unpin>(
         return Ok(false);
     }
     let chained = tokio::io::AsyncReadExt::chain(std::io::Cursor::new(magic), reader);
-    let mut dec = async_compression::tokio::bufread::ZstdDecoder::new(tokio::io::BufReader::new(
-        chained,
-    ));
+    let mut dec =
+        async_compression::tokio::bufread::ZstdDecoder::new(tokio::io::BufReader::new(chained));
     let mut hasher = Sha256::new();
     let mut total: u64 = 0;
     let mut buf = [0u8; 32 * 1024];

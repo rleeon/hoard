@@ -4043,7 +4043,9 @@ fn is_bare_chromium_profile(dir: &Path, shields: &[String]) -> bool {
             .find_map(|s| lower.strip_suffix(s))
             .unwrap_or(&lower);
         if CHROMIUM_PROFILE_ENTRIES.contains(&base)
-            || CHROMIUM_PROFILE_DIRS.iter().any(|d| d.eq_ignore_ascii_case(base))
+            || CHROMIUM_PROFILE_DIRS
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(base))
         {
             continue;
         }
@@ -4257,7 +4259,9 @@ fn discover_by_install_dir_name(
             let (confidence, reason) = if bare_profile {
                 (
                     Confidence::Low,
-                    format!("the game's Electron/NW.js profile ({name}), with no save folder in it yet"),
+                    format!(
+                        "the game's Electron/NW.js profile ({name}), with no save folder in it yet"
+                    ),
                 )
             } else {
                 (
@@ -7035,8 +7039,13 @@ mod tests {
             electron_profile(&profile);
             let install = PathBuf::from("/lib/steamapps/common/Alabaster Dawn");
 
-            let found =
-                discover_by_install_dir_name(Os::Linux, "alabaster-dawn", Some(&install), None, &[]);
+            let found = discover_by_install_dir_name(
+                Os::Linux,
+                "alabaster-dawn",
+                Some(&install),
+                None,
+                &[],
+            );
             assert_eq!(found.len(), 1, "{found:?}");
             assert_eq!(found[0].path, profile);
             assert_eq!(found[0].confidence, Confidence::Low);
@@ -7061,8 +7070,13 @@ mod tests {
             std::fs::write(saves.join("Default/file1.rpgsave"), "x").unwrap();
             let install = PathBuf::from("/lib/steamapps/common/Alabaster Dawn");
 
-            let found =
-                discover_by_install_dir_name(Os::Linux, "alabaster-dawn", Some(&install), None, &[]);
+            let found = discover_by_install_dir_name(
+                Os::Linux,
+                "alabaster-dawn",
+                Some(&install),
+                None,
+                &[],
+            );
             let paths: Vec<&PathBuf> = found.iter().map(|d| &d.path).collect();
             assert_eq!(paths, vec![&saves]);
             assert_eq!(found[0].confidence, Confidence::High);
@@ -7085,8 +7099,13 @@ mod tests {
             std::fs::write(profile.join("save.json"), "{}").unwrap();
             let install = PathBuf::from("/lib/steamapps/common/Alabaster Dawn");
 
-            let found =
-                discover_by_install_dir_name(Os::Linux, "alabaster-dawn", Some(&install), None, &[]);
+            let found = discover_by_install_dir_name(
+                Os::Linux,
+                "alabaster-dawn",
+                Some(&install),
+                None,
+                &[],
+            );
             assert_eq!(found.len(), 1, "{found:?}");
             assert_eq!(found[0].path, profile);
             assert_eq!(found[0].confidence, Confidence::High);

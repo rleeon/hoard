@@ -443,9 +443,7 @@ mod tests {
     #[test]
     fn documents_steam_never_emits_wrapper_roots_or_bookkeeping_only_dirs() {
         let tmp = tempfile::tempdir().unwrap();
-        let steam = tmp
-            .path()
-            .join("drive_c/users/Public/Documents/Steam");
+        let steam = tmp.path().join("drive_c/users/Public/Documents/Steam");
         // Bookkeeping-only RUNE folder with an empty `local/` dir (Factorio's real shape).
         touch(&steam.join("RUNE/427520/stats.ini"));
         std::fs::create_dir_all(steam.join("RUNE/427520/local")).unwrap();
@@ -460,7 +458,8 @@ mod tests {
         hits.sort_by_key(|h| h.app_id);
 
         assert!(
-            hits.iter().all(|h| !matches!(h.folder.as_str(), "RUNE" | "CODEX" | "PLAZA")),
+            hits.iter()
+                .all(|h| !matches!(h.folder.as_str(), "RUNE" | "CODEX" | "PLAZA")),
             "wrapper container must never be emitted as a game: {hits:?}"
         );
         assert!(

@@ -335,9 +335,7 @@ mod tests {
     #[test]
     fn only_hoard_ones_bucket_is_relayed() {
         let relay = Relay::default();
-        let url = format!(
-            "{R2}/hoard/blobs/u/ab/abc.zp.def?x-id=PutObject&X-Amz-Signature=f%2B0"
-        );
+        let url = format!("{R2}/hoard/blobs/u/ab/abc.zp.def?x-id=PutObject&X-Amz-Signature=f%2B0");
         assert_eq!(
             relay.url_for(&url).as_deref(),
             Some(

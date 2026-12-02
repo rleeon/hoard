@@ -104,7 +104,10 @@ fn wine_image(pid: Pid, proc: &Process) -> Option<(String, PathBuf)> {
         Found((String, PathBuf)),
         /// Nothing fit, under this name. Wine renames a process once its image
         /// is mapped, so a new name is worth another look at once.
-        Missed { comm: String, at: Instant },
+        Missed {
+            comm: String,
+            at: Instant,
+        },
     }
     const RETRY_MISSED: Duration = Duration::from_secs(30);
     // By PID and start time (a PID comes back, the pair does not). The image
@@ -198,13 +201,25 @@ mod tests {
     #[test]
     fn a_cut_name_takes_the_executable_s_whole_name() {
         let exe = Path::new("/home/u/Games/Hollow Knight/hollow_knight.x86_64");
-        assert_eq!(untruncated("hollow_knight.x".into(), Some(exe)), "hollow_knight.x86_64");
+        assert_eq!(
+            untruncated("hollow_knight.x".into(), Some(exe)),
+            "hollow_knight.x86_64"
+        );
         // A name that was not cut, or that the executable does not continue,
         // stays: a script's executable is its interpreter.
-        assert_eq!(untruncated("hollow_knight".into(), Some(exe)), "hollow_knight");
+        assert_eq!(
+            untruncated("hollow_knight".into(), Some(exe)),
+            "hollow_knight"
+        );
         let py = Path::new("/usr/bin/python3.12");
-        assert_eq!(untruncated("my_long_game_sc".into(), Some(py)), "my_long_game_sc");
-        assert_eq!(untruncated("hollow_knight.x".into(), None), "hollow_knight.x");
+        assert_eq!(
+            untruncated("my_long_game_sc".into(), Some(py)),
+            "my_long_game_sc"
+        );
+        assert_eq!(
+            untruncated("hollow_knight.x".into(), None),
+            "hollow_knight.x"
+        );
         // The cut a stored name would carry.
         assert_eq!(comm_cut("hollow_knight.x86_64"), Some("hollow_knight.x"));
         assert_eq!(comm_cut("hollow_knight.x"), None);
@@ -213,7 +228,10 @@ mod tests {
     #[test]
     fn loader_names() {
         for n in ["wine", "wine64", "wine-preloader", "wine64-preloader"] {
-            assert!(is_wine_loader(&Path::new("/opt/proton/files/bin").join(n)), "{n}");
+            assert!(
+                is_wine_loader(&Path::new("/opt/proton/files/bin").join(n)),
+                "{n}"
+            );
         }
         for n in ["wineserver", "winedevice.exe", "game.exe", "wine-tkg"] {
             assert!(!is_wine_loader(&Path::new("/usr/bin").join(n)), "{n}");
@@ -264,7 +282,10 @@ mod tests {
         // Two `.exe` and neither named like the process: no guess.
         assert_eq!(image_in_maps(WINEDEVICE_MAPS, "wine64-preloader"), None);
         // Nothing mapped from a file, or the image deleted under it.
-        assert_eq!(image_in_maps("7ebce000-7ed26000 rw-p 00000000 00:00 0  [heap]\n", "x.exe"), None);
+        assert_eq!(
+            image_in_maps("7ebce000-7ed26000 rw-p 00000000 00:00 0  [heap]\n", "x.exe"),
+            None
+        );
         let gone = DDLC_MAPS.replace("DDLC.exe\n", "DDLC.exe (deleted)\n");
         assert_eq!(image_in_maps(&gone, "DDLC.exe"), None);
     }

@@ -1381,7 +1381,10 @@ mod tests {
         let home = tempdir();
         let icon = menu_icon_path(&home);
         assert!(!refresh_menu_icon_in(&home).unwrap());
-        assert!(!icon.exists(), "no AppImage install of ours: the menu is not ours");
+        assert!(
+            !icon.exists(),
+            "no AppImage install of ours: the menu is not ours"
+        );
 
         std::fs::create_dir_all(icon.parent().unwrap()).unwrap();
         std::fs::write(&icon, b"the old icon").unwrap();

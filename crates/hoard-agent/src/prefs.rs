@@ -785,14 +785,21 @@ mod tests {
 
     impl FakeService {
         fn new() -> Self {
-            Self { sent: Vec::new(), too_old: false, running: true }
+            Self {
+                sent: Vec::new(),
+                too_old: false,
+                running: true,
+            }
         }
     }
 
     impl ServiceLink for FakeService {
         async fn send(&mut self, request: Request) -> Result<bool> {
             if self.too_old && matches!(request, Request::SetManualOnly { .. }) {
-                return Err(IpcError::Unsupported { op: "set_manual_only".into() }.into());
+                return Err(IpcError::Unsupported {
+                    op: "set_manual_only".into(),
+                }
+                .into());
             }
             self.sent.push(request);
             Ok(self.running)
@@ -807,11 +814,22 @@ mod tests {
 
         // No file yet is the headless machine, which syncs both ways: all three move.
         let current = Prefs::load_for_edit_at(&path).unwrap();
-        let change = change_sync_mode(&path, current, SyncMode::Manual, &mut svc).await.unwrap();
+        let change = change_sync_mode(&path, current, SyncMode::Manual, &mut svc)
+            .await
+            .unwrap();
         assert!(matches!(change, ModeChange::Applied { live: true, .. }));
-        assert!(matches!(svc.sent[0], Request::SetManualOnly { enabled: true }));
-        assert!(matches!(svc.sent[1], Request::SetGlobalSync { enabled: false }));
-        assert!(matches!(svc.sent[2], Request::SetAutoRestore { enabled: false }));
+        assert!(matches!(
+            svc.sent[0],
+            Request::SetManualOnly { enabled: true }
+        ));
+        assert!(matches!(
+            svc.sent[1],
+            Request::SetGlobalSync { enabled: false }
+        ));
+        assert!(matches!(
+            svc.sent[2],
+            Request::SetAutoRestore { enabled: false }
+        ));
         assert_eq!(Prefs::load(&path).unwrap().sync_mode(), SyncMode::Manual);
     }
 
@@ -822,24 +840,41 @@ mod tests {
         let mut prefs = Prefs::default();
         prefs.set_sync_mode(SyncMode::FullSync);
         prefs.save(&path).unwrap();
-        let mut svc = FakeService { too_old: true, ..FakeService::new() };
+        let mut svc = FakeService {
+            too_old: true,
+            ..FakeService::new()
+        };
 
-        let change = change_sync_mode(&path, prefs, SyncMode::Manual, &mut svc).await.unwrap();
+        let change = change_sync_mode(&path, prefs, SyncMode::Manual, &mut svc)
+            .await
+            .unwrap();
         assert!(matches!(change, ModeChange::ServiceTooOld));
         assert_eq!(Prefs::load(&path).unwrap().sync_mode(), SyncMode::FullSync);
-        assert!(svc.sent.is_empty(), "nothing else was pushed: {:?}", svc.sent);
+        assert!(
+            svc.sent.is_empty(),
+            "nothing else was pushed: {:?}",
+            svc.sent
+        );
     }
 
     #[tokio::test]
     async fn no_service_running_still_writes_the_mode() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("prefs.json");
-        let mut svc = FakeService { running: false, ..FakeService::new() };
+        let mut svc = FakeService {
+            running: false,
+            ..FakeService::new()
+        };
 
         let current = Prefs::load_for_edit_at(&path).unwrap();
-        let change = change_sync_mode(&path, current, SyncMode::BackupOnly, &mut svc).await.unwrap();
+        let change = change_sync_mode(&path, current, SyncMode::BackupOnly, &mut svc)
+            .await
+            .unwrap();
         assert!(matches!(change, ModeChange::Applied { live: false, .. }));
-        assert_eq!(Prefs::load(&path).unwrap().sync_mode(), SyncMode::BackupOnly);
+        assert_eq!(
+            Prefs::load(&path).unwrap().sync_mode(),
+            SyncMode::BackupOnly
+        );
     }
 
     #[tokio::test]
@@ -851,15 +886,22 @@ mod tests {
         prefs.save(&path).unwrap();
         let mut svc = FakeService::new();
 
-        change_automatic_mode(&path, prefs.clone(), true, &mut svc).await.unwrap();
+        change_automatic_mode(&path, prefs.clone(), true, &mut svc)
+            .await
+            .unwrap();
         let after = Prefs::load(&path).unwrap();
         assert!(after.automatic_mode && after.auto_restore);
-        assert!(matches!(svc.sent[..], [Request::SetAutoRestore { enabled: true }]));
+        assert!(matches!(
+            svc.sent[..],
+            [Request::SetAutoRestore { enabled: true }]
+        ));
 
         prefs.set_sync_mode(SyncMode::Manual);
         prefs.save(&path).unwrap();
         let mut svc = FakeService::new();
-        change_automatic_mode(&path, prefs, true, &mut svc).await.unwrap();
+        change_automatic_mode(&path, prefs, true, &mut svc)
+            .await
+            .unwrap();
         let after = Prefs::load(&path).unwrap();
         assert!(after.automatic_mode && !after.auto_restore);
         assert!(svc.sent.is_empty());

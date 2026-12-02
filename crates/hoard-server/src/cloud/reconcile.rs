@@ -202,7 +202,8 @@ async fn account(
     // the listing must not read as an orphan.
     let all_rows = rows_of(&state.pool, user, false).await?;
     let rows: HashSet<&str> = all_rows.iter().map(|r| r.sha.as_str()).collect();
-    let row_patches: HashSet<&PatchKey> = all_rows.iter().filter_map(|r| r.patch.as_ref()).collect();
+    let row_patches: HashSet<&PatchKey> =
+        all_rows.iter().filter_map(|r| r.patch.as_ref()).collect();
 
     for o in overwritten(&listed, &all_rows) {
         match charge_overwrite(&state.pool, user, &o).await {
@@ -401,7 +402,11 @@ async fn rows_of(pool: &sqlx::PgPool, user: Uuid, live: bool) -> Result<Vec<Row>
 /// them to it would turn the charge into a credit. A raw blob is filed as
 /// `raw`: there is nothing for the compression sweep to gain from reading
 /// gigabytes that no longer hash to their name.
-async fn charge_overwrite(pool: &sqlx::PgPool, user: Uuid, o: &Overwrite) -> Result<i64, sqlx::Error> {
+async fn charge_overwrite(
+    pool: &sqlx::PgPool,
+    user: Uuid,
+    o: &Overwrite,
+) -> Result<i64, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let row: Option<(i64, i64)> = sqlx::query_as(
         "SELECT size_bytes, refcount FROM cloud_blobs

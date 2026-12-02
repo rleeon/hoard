@@ -486,7 +486,9 @@ pub fn is_named_like_game(name: &str, exe: Option<&Path>) -> bool {
 fn is_non_game_name(lower: &str, exact: bool) -> bool {
     NON_GAME_PROCESS.iter().any(|bad| lower.contains(bad))
         || (exact && NON_GAME_PROCESS_EXACT.contains(&lower))
-        || NON_GAME_PROCESS_PREFIX.iter().any(|bad| lower.starts_with(bad))
+        || NON_GAME_PROCESS_PREFIX
+            .iter()
+            .any(|bad| lower.starts_with(bad))
         || is_installer_like(lower)
 }
 
@@ -984,7 +986,10 @@ mod tests {
         assert!(is_game_like("seven.exe", Some(p)));
         // A program installed into the prefix's System32 is the system's too.
         let pfx = "/home/u/.local/share/Steam/steamapps/compatdata/1/pfx/drive_c";
-        for exe in ["windows/system32/tabtip.exe", "windows/syswow64/rundll32.exe"] {
+        for exe in [
+            "windows/system32/tabtip.exe",
+            "windows/syswow64/rundll32.exe",
+        ] {
             let p = Path::new(pfx).join(exe);
             let name = p.file_name().unwrap().to_str().unwrap();
             assert!(!is_game_like(name, Some(&p)), "{exe}");
@@ -993,7 +998,9 @@ mod tests {
         assert!(is_game_like("game.exe", Some(&game)));
         assert!(is_game_like(
             "game.exe",
-            Some(Path::new("/home/u/.local/share/Steam/steamapps/common/Game/Game.exe"))
+            Some(Path::new(
+                "/home/u/.local/share/Steam/steamapps/common/Game/Game.exe"
+            ))
         ));
     }
 
@@ -1043,27 +1050,49 @@ mod tests {
     fn a_steam_game_folder_lifts_only_the_exact_names() {
         let lib = Path::new("/home/u/.local/share/Steam/steamapps/common");
         // `chrome.exe` is the game Chrome there, under Proton or on Windows.
-        assert!(is_game_like("chrome.exe", Some(&lib.join("Chrome/chrome.exe"))));
+        assert!(is_game_like(
+            "chrome.exe",
+            Some(&lib.join("Chrome/chrome.exe"))
+        ));
         assert!(is_game_like(
             "cargo.exe",
-            Some(Path::new(r"D:\SteamLibrary\steamapps\common\Leviathan The Cargo\cargo.exe"))
+            Some(Path::new(
+                r"D:\SteamLibrary\steamapps\common\Leviathan The Cargo\cargo.exe"
+            ))
         ));
-        assert!(is_game_like("electron", Some(&lib.join("We Know the Devil/electron"))));
+        assert!(is_game_like(
+            "electron",
+            Some(&lib.join("We Know the Devil/electron"))
+        ));
         // The browser and the tool elsewhere are still what they always were.
         assert!(!is_game_like(
             "chrome.exe",
-            Some(Path::new(r"C:\Program Files\Google\Chrome\Application\chrome.exe"))
+            Some(Path::new(
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+            ))
         ));
-        assert!(!is_game_like("cargo", Some(Path::new("/home/u/.cargo/bin/cargo"))));
+        assert!(!is_game_like(
+            "cargo",
+            Some(Path::new("/home/u/.cargo/bin/cargo"))
+        ));
         // Steam's own tools keep every rule, and so does what ships next to a game
         // that only the substring, prefix or installer rules catch.
-        assert!(!is_game_like("proton", Some(&lib.join("Proton - Experimental/proton"))));
+        assert!(!is_game_like(
+            "proton",
+            Some(&lib.join("Proton - Experimental/proton"))
+        ));
         assert!(!is_game_like(
             "steam.exe",
             Some(&lib.join("SteamLinuxRuntime_sniper/steam.exe"))
         ));
-        assert!(!is_game_like("setup.exe", Some(&lib.join("Mafia/setup.exe"))));
-        assert!(!is_game_like("crashpad_handler", Some(&lib.join("Game/crashpad_handler"))));
+        assert!(!is_game_like(
+            "setup.exe",
+            Some(&lib.join("Mafia/setup.exe"))
+        ));
+        assert!(!is_game_like(
+            "crashpad_handler",
+            Some(&lib.join("Game/crashpad_handler"))
+        ));
         assert!(!is_game_like("chrome.exe", Some(&lib.join("chrome.exe"))));
     }
 
@@ -1083,7 +1112,11 @@ mod tests {
         // Experimental, 01-12-2026.
         let root = Path::new("/home/u/.steam/debian-installation");
         let tools = root.join("steamrt64/pv-runtime/steam-runtime-steamrt/pressure-vessel/libexec/steam-runtime-tools-0");
-        for n in ["srt-logger", "srt-client-container", "x86_64-linux-gnu-srt-launcher-service"] {
+        for n in [
+            "srt-logger",
+            "srt-client-container",
+            "x86_64-linux-gnu-srt-launcher-service",
+        ] {
             assert!(!is_game_like(n, Some(&tools.join(n))), "{n}");
             assert!(!is_game_like(n, None), "{n} by name");
         }
@@ -1097,10 +1130,12 @@ mod tests {
         ] {
             assert!(!is_game_like("thing", Some(&root.join(p))), "{p}");
         }
-        let custom = Path::new("/home/u/.steam/root/compatibilitytools.d/GE-Proton9-20/files/xalia.exe");
+        let custom =
+            Path::new("/home/u/.steam/root/compatibilitytools.d/GE-Proton9-20/files/xalia.exe");
         assert!(!is_game_like("xalia.exe", Some(custom)));
         // The game, and a game whose folder only starts like Proton's.
-        let ddlc = root.join("steamapps/common/Doki Doki Literature Club/lib/windows-i686/DDLC.exe");
+        let ddlc =
+            root.join("steamapps/common/Doki Doki Literature Club/lib/windows-i686/DDLC.exe");
         assert!(is_game_like("DDLC.exe", Some(&ddlc)));
         let protonwar = root.join("steamapps/common/Protonwar/protongame.exe");
         assert!(is_game_like("protongame.exe", Some(&protonwar)));

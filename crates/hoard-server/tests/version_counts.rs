@@ -127,8 +127,14 @@ async fn counts_what_the_history_lists() {
 
     let counts = version_counts_for(&pool, me).await.expect("counts");
     assert_eq!(counts.len(), 2, "another user's save leaked in: {counts:?}");
-    assert_eq!(counts[&busy], 3, "trash and uncommitted uploads are not versions");
-    assert_eq!(counts[&empty], 0, "a save with nothing committed is a 0, not missing");
+    assert_eq!(
+        counts[&busy], 3,
+        "trash and uncommitted uploads are not versions"
+    );
+    assert_eq!(
+        counts[&empty], 0,
+        "a save with nothing committed is a 0, not missing"
+    );
 
     cleanup(&pool, me).await;
     cleanup(&pool, other).await;

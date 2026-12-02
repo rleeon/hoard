@@ -108,8 +108,8 @@ impl BaseStore {
     /// Keep `raw`, `sha`'s content as it is.
     pub(crate) fn keep_raw(&self, sha: &str, raw: &[u8]) {
         let tmp = self.incoming_raw(sha);
-        let ok = std::fs::write(&tmp, raw).is_ok()
-            && std::fs::rename(&tmp, self.raw_file(sha)).is_ok();
+        let ok =
+            std::fs::write(&tmp, raw).is_ok() && std::fs::rename(&tmp, self.raw_file(sha)).is_ok();
         if !ok {
             let _ = std::fs::remove_file(&tmp);
         }

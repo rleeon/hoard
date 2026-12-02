@@ -6305,10 +6305,7 @@ fn process_poll(
         // code-named and abbreviated exes that neither the name nor the folder gives
         // away, with no catalogue and no Steam. Only for processes that look like
         // games, to bound the cost of reading `/proc/<pid>/fd`.
-        if !defunct
-            && !save_folders.is_empty()
-            && crate::correlation::is_game_like(&name, exe)
-        {
+        if !defunct && !save_folders.is_empty() && crate::correlation::is_game_like(&name, exe) {
             for id in open_paths_matching(*pid, &save_folders) {
                 matched_tracked = true;
                 running.insert(id);
@@ -6403,9 +6400,7 @@ fn process_poll(
             // than "hollow_knight.x86_64". The real name is still on the log line next
             // to it for diagnostics.
             let raw = image.name().to_string();
-            let exe_name = exe
-                .and_then(|e| e.file_name())
-                .and_then(|e| e.to_str());
+            let exe_name = exe.and_then(|e| e.file_name()).and_then(|e| e.to_str());
             // An emulator gets its own name. The manifest knows some of their
             // executables as other games' (`eden.exe` is PixelJunk Eden's, Oct 2026),
             // and the saves it writes are `emu-<id>` rows: one of those tracked
@@ -6843,8 +6838,10 @@ mod tests {
         );
         assert!(!cands.contains(&"libreoffice".to_string()));
         // A system daemon stays out entirely, as does anything under Windows.
-        assert!(identity_candidates_for("gsd-color", Some(Path::new("/usr/libexec/gsd-color")))
-            .is_empty());
+        assert!(
+            identity_candidates_for("gsd-color", Some(Path::new("/usr/libexec/gsd-color")))
+                .is_empty()
+        );
         assert!(identity_candidates_for(
             "tabtip.exe",
             Some(Path::new("C:\\Windows\\System32\\tabtip.exe"))
@@ -7859,7 +7856,10 @@ mod tests {
         })
         .await;
 
-        handle.backup_now("manual-1").await.expect("ask for a backup");
+        handle
+            .backup_now("manual-1")
+            .await
+            .expect("ask for a backup");
         let asked = tokio::time::timeout(Duration::from_secs(10), async {
             while let Some(evt) = events_rx.recv().await {
                 if let AgentEvent::BackupStarted { save_id, .. } = evt {

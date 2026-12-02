@@ -1821,12 +1821,14 @@ async fn init(
         base_version: None,
         files: files
             .iter()
-            .map(|(seed, size)| hoard_server::cloud::routes::saves::CasFileEntry {
-                relative_path: format!("f{seed}.sav"),
-                sha256: sha(*seed),
-                size_bytes: *size,
-                modified_at: None,
-            })
+            .map(
+                |(seed, size)| hoard_server::cloud::routes::saves::CasFileEntry {
+                    relative_path: format!("f{seed}.sav"),
+                    sha256: sha(*seed),
+                    size_bytes: *size,
+                    modified_at: None,
+                },
+            )
             .collect(),
         patch_from: Vec::new(),
         conditional_put: conditional,
@@ -1884,7 +1886,11 @@ async fn a_conditional_link_writes_once() {
     };
     let user = Uuid::new_v4();
     let key = r2::key_for_blob(user, &sha(1));
-    let link = state.r2.presign_put(&key, None, true).await.expect("presign");
+    let link = state
+        .r2
+        .presign_put(&key, None, true)
+        .await
+        .expect("presign");
     assert_eq!(
         link.headers.get("if-none-match").map(String::as_str),
         Some("*")
@@ -1922,7 +1928,11 @@ async fn a_put_cut_short_stores_nothing() {
         return;
     };
     let key = r2::key_for_blob(Uuid::new_v4(), &sha(1));
-    let link = state.r2.presign_put(&key, None, true).await.expect("presign");
+    let link = state
+        .r2
+        .presign_put(&key, None, true)
+        .await
+        .expect("presign");
     let chunks: Vec<std::io::Result<bytes::Bytes>> = vec![
         Ok(bytes::Bytes::from_static(b"half")),
         Err(std::io::Error::other("the file changed")),

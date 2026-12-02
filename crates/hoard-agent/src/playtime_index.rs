@@ -65,8 +65,14 @@ impl SteamPlaytimeIndex {
         if stale {
             let apps = steam::list_installed_steam_games(Os::current()).unwrap_or_default();
             let built = build_entries(apps);
-            self.by_app_id = built.iter().map(|(id, _, slug)| (*id, slug.clone())).collect();
-            self.entries = built.into_iter().map(|(_, dir, slug)| (dir, slug)).collect();
+            self.by_app_id = built
+                .iter()
+                .map(|(id, _, slug)| (*id, slug.clone()))
+                .collect();
+            self.entries = built
+                .into_iter()
+                .map(|(_, dir, slug)| (dir, slug))
+                .collect();
             self.refreshed_at = Some(Instant::now());
         }
     }

@@ -99,7 +99,8 @@ impl SteamLog {
     }
 
     fn rediscover(&mut self, found: Vec<(PathBuf, Option<PathBuf>)>) {
-        self.logs.retain(|l| found.iter().any(|(p, _)| *p == l.path));
+        self.logs
+            .retain(|l| found.iter().any(|(p, _)| *p == l.path));
         for (p, pipe) in found {
             if let Some(log) = self.logs.iter_mut().find(|l| l.path == p) {
                 log.pipe = pipe;
@@ -151,7 +152,10 @@ fn pipe_of(root: &Path) -> Option<PathBuf> {
         .then(|| root.ancestors().nth(3))
         .flatten()
         .map(|h| h.join(".steam/steam.pipe"));
-    [beside_link, home].into_iter().flatten().find(|p| is_fifo(p))
+    [beside_link, home]
+        .into_iter()
+        .flatten()
+        .find(|p| is_fifo(p))
 }
 
 #[cfg(unix)]
@@ -252,7 +256,10 @@ impl LogFile {
         let Some(pipe) = &self.pipe else {
             return;
         };
-        if self.probed_at.is_some_and(|t| t.elapsed() < PIPE_PROBE_EVERY) {
+        if self
+            .probed_at
+            .is_some_and(|t| t.elapsed() < PIPE_PROBE_EVERY)
+        {
             return;
         }
         self.probed_at = Some(Instant::now());
@@ -418,7 +425,10 @@ mod tests {
                 "/home/u/.steam/debian-installation/steamapps/compatdata/2623485156/pfx/drive_c/Games/Cyberpunk 2077/bin/x64/Cyberpunk2077.exe"
             ))
         );
-        assert_eq!(parse_line(REMOVED), Some(Event::Removed { app_id: 4252986850 }));
+        assert_eq!(
+            parse_line(REMOVED),
+            Some(Event::Removed { app_id: 4252986850 })
+        );
         assert_eq!(
             parse_line("[2026-11-03 13:50:25] Client version: 1792618285"),
             Some(Event::SteamStarted)
@@ -545,7 +555,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut l = log(dir.path());
         append(&l.path, &format!("{ADDED}\n"));
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         l.refresh(now + 60);
         assert!(l.by_app.is_empty());
         l.refresh(0);

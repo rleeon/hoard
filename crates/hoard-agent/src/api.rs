@@ -951,7 +951,11 @@ impl ApiClient {
                 struct Body {
                     counts: HashMap<String, i64>,
                 }
-                let body: Body = self.http_get("/v1/cloud/version-counts").await?.json().await?;
+                let body: Body = self
+                    .http_get("/v1/cloud/version-counts")
+                    .await?
+                    .json()
+                    .await?;
                 Ok(Some(body.counts))
             }
             // Self-hosted has carried the count in its listing all along.

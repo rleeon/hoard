@@ -67,7 +67,11 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
             );
             println!(
                 "backup.when = \"{}\"",
-                if prefs.backup_on_close { "closing" } else { "saving" }
+                if prefs.backup_on_close {
+                    "closing"
+                } else {
+                    "saving"
+                }
             );
             println!(
                 "detection.scan_interval = \"{}\"",
@@ -136,7 +140,9 @@ impl ServiceLink for CliLink {
         let Some(client) = self.0.as_mut() else {
             return Ok(false);
         };
-        crate::commands::link::ask(client, request).await.map(|_| true)
+        crate::commands::link::ask(client, request)
+            .await
+            .map(|_| true)
     }
 }
 
@@ -184,7 +190,8 @@ async fn set_detection_auto(value: &str) -> Result<()> {
     };
     let (current, path) = Prefs::load_for_cli_edit()?;
     let mut link = CliLink(crate::commands::link::attached("config").await);
-    let (_, live) = hoard_agent::prefs::change_automatic_mode(&path, current, on, &mut link).await?;
+    let (_, live) =
+        hoard_agent::prefs::change_automatic_mode(&path, current, on, &mut link).await?;
     let said = if on { "on" } else { "off" };
     println!("automatic detection: {said} ({})", applied(live));
     Ok(())

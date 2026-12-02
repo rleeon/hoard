@@ -2631,10 +2631,7 @@ impl Reconciliation {
 /// `(slug, label)` so uploads keep working, but the local id is absent from the
 /// manifest, causing duplicate orphan rows and blind lookups. Returns the old
 /// local ids that were replaced so callers can detach them from a live engine.
-fn relink_cloud_ids(
-    cli_state: &mut CliState,
-    manifest: &crate::api::CloudManifest,
-) -> Vec<String> {
+fn relink_cloud_ids(cli_state: &mut CliState, manifest: &crate::api::CloudManifest) -> Vec<String> {
     let mut by_key: std::collections::HashMap<(&str, &str), &str> =
         std::collections::HashMap::new();
     for entry in &manifest.saves {

@@ -2052,7 +2052,12 @@ where
                             Ok(PutOutcome::AlreadyStored) => Ok(PutOutcome::AlreadyStored),
                             Err(e) => {
                                 if sent.refused {
-                                    verify_sent(&f.relative_path, &blob.sha256, f.size_bytes, &sent)?;
+                                    verify_sent(
+                                        &f.relative_path,
+                                        &blob.sha256,
+                                        f.size_bytes,
+                                        &sent,
+                                    )?;
                                 }
                                 Err(e.context(format!("uploading {}", f.relative_path)))
                             }

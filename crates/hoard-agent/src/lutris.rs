@@ -54,7 +54,10 @@ mod tests {
             Some("Doki Doki Literature Club!")
         );
         // Left behind before the boot: nothing runs.
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
         assert_eq!(read_now_playing(&path, now + 60), None);
         std::fs::write(&path, "\n").unwrap();
         assert_eq!(read_now_playing(&path, 0), None);
