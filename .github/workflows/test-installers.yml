@@ -7,7 +7,10 @@ name: Test installers
 # RuntimeInformation, TLS 1.0 default, byte[] response bodies).
 
 on:
+  # Restricted to `main` so pushing a release tag never runs this workflow
+  # against the previous release while the new tag is still building as a draft.
   push:
+    branches: [main]
     paths:
       - 'web/static/install.sh'
       - 'web/static/install.ps1'

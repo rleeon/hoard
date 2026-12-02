@@ -23,12 +23,22 @@ set -euo pipefail
 
 HOARD="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DESK="$HOARD/crates/hoard-desktop"
-triple="$(rustc -Vv | awk '/^host:/ { print $2 }')"
+target=""
+if [ "${1:-}" = "--target" ] && [ -n "${2:-}" ]; then
+  target="$2"
+fi
+triple="${target:-$(rustc -Vv | awk '/^host:/ { print $2 }')}"
 
 case "$triple" in
   *windows*) ext=".exe" ;;
   *)         ext="" ;;
 esac
+
+if [ -n "$target" ]; then
+  bin_dir="$HOARD/target/$target/release"
+else
+  bin_dir="$HOARD/target/release"
+fi
 
 # Place each sidecar in the src-tauri root (next to tauri.conf.json), NOT a
 # `binaries/` subdir: the bundler flattens externalBin adjacent to the app exe,
@@ -52,21 +62,19 @@ esac
 place() {
   local name="$1"
   local dest="$DESK/$name-$triple$ext"
-  install -m 0755 "$HOARD/target/release/$name$ext" "$dest"
+  install -m 0755 "$bin_dir/$name$ext" "$dest"
   [ -x "$dest" ] || { echo "ERROR: $dest isn't executable" >&2; exit 1; }
   echo "Placed sidecar: $dest"
 }
 
-# The sync service. It's also what the per-user autostart unit execs, so the copy
-# that ships next to the app is the one the OS runs at login, the client
-# resolves the daemon as its own sibling first and only then falls back to PATH.
-echo "Building hoardd sidecar ($triple)"
-cargo build --manifest-path "$HOARD/Cargo.toml" --release -p hoardd
+# Build both sidecars in one cargo invocation so shared workspace crates are
+# resolved once. `hoardd` owns the sync engine (ADR 0021); `hoard` rides along
+# so installing the desktop app installs the CLI at the exact same version.
+echo "Building hoardd and hoard sidecars ($triple)"
+if [ -n "$target" ]; then
+  cargo build --manifest-path "$HOARD/Cargo.toml" --release --target "$target" -p hoardd -p hoard-cli
+else
+  cargo build --manifest-path "$HOARD/Cargo.toml" --release -p hoardd -p hoard-cli
+fi
 place hoardd
-
-# The terminal face. It rides in the bundle so installing the app installs the whole
-# of Hoard and not "the app, and the CLI separately if you find out", the same
-# treatment the terminal installer gives the app.
-echo "Building hoard CLI sidecar ($triple)"
-cargo build --manifest-path "$HOARD/Cargo.toml" --release -p hoard-cli
 place hoard

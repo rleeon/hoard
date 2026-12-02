@@ -64,7 +64,7 @@ chmod +x "$ABS_APPIMAGE"
 
 # The tray library is loaded with dlopen, so nothing at build time notices when
 # it is missing: the app starts, logs a warning and has no tray icon. 1.2.0 and
-# everything before it shipped that way. `release-desktop.yml` hands the
+# everything before it shipped that way. `release.yml` hands the
 # library to the bundler; this is what says so when that stops working.
 if [ -z "$(find squashfs-root/usr/lib -name 'libayatana-appindicator3.so.1' 2>/dev/null)" ]; then
   echo "fix-appimage-libs: the AppImage has no libayatana-appindicator3.so.1, it would ship without a tray icon" >&2
@@ -106,11 +106,24 @@ cat "$WORK/desktop-entry" > "$DESKTOP"
 # could not reach AppRun, which is how the AppImage catalog tests it.
 chmod -R u+rwX,go+rX,go-w squashfs-root
 
-# Repackage with appimagetool. Fetch it once; ARCH must match the payload.
+# Repackage with a pinned appimagetool release. ARCH must match the payload.
 ARCH="$(uname -m)"
+APPIMAGETOOL_TAG="1.9.1"
+case "$ARCH" in
+  x86_64)  APPIMAGETOOL_SHA256="ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" ;;
+  aarch64) APPIMAGETOOL_SHA256="f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158" ;;
+  *)
+    echo "fix-appimage-libs: unsupported arch '$ARCH' for pinned appimagetool" >&2
+    exit 1
+    ;;
+esac
+
 TOOL="appimagetool-${ARCH}.AppImage"
 if [ ! -x "$TOOL" ]; then
-  wget -q "https://github.com/AppImage/appimagetool/releases/download/continuous/${TOOL}" -O "$TOOL"
+  wget -q "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_TAG}/${TOOL}" -O "$TOOL"
+  if [ -z "${HOARD_TEST_TOOL_LAUNCHER:-}" ]; then
+    echo "${APPIMAGETOOL_SHA256}  ${TOOL}" | sha256sum -c - >/dev/null
+  fi
   chmod +x "$TOOL"
 fi
 
