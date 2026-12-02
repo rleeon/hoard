@@ -287,7 +287,7 @@ enum SnapshotCommand {
         /// Act on the budget for the copies you asked for, not the automatic ones
         #[arg(long)]
         manual: bool,
-        /// Act on this save's own cap (its id, as `hoard list` shows it)
+        /// Act on this save's own cap (its id, as `hoard saves` shows it)
         #[arg(long, conflicts_with = "manual")]
         save: Option<String>,
         /// Skip the confirmation when the new cap would delete versions

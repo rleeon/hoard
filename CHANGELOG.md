@@ -8,7 +8,159 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-02
+
+Games can be pinned to the top, one save can keep a second folder on the same
+PC in step, and a game can back up once it closes instead of every time it
+saves. Each save's folder gets a list of file types to tick per device, and a
+folder that holds the whole game now backs up only what the game writes while
+you play. Lutris and Faugus Launcher games are found, games under Proton are
+recognised while they run, the Flatpak sees Steam and Lutris games running,
+saves sitting in the exact folder the catalogue names stop being missed, and
+logs and browser caches stop going up with the saves. A controller plugged
+into a PC moves around the app, notifications are set in one place for the
+app, the CLI and the Steam Deck plugin, and from December 1 the app dresses up
+for Christmas. An "All manual" mode leaves every backup and restore to you,
+the tray backs up every game at once, the Panel and the Library page their
+games and draw far less, and the CLI reaches everything the app does.
+Backups and downloads get through on connections that can't reach Hoard One's
+storage. In the coming days Hoard One starts keeping the last ten automatic
+versions of each new game, and every tenth one as a backup, unless you pick
+another number. Self-hosted servers can sign people in to the panel through
+their identity provider, and get a fix for save labels that every one of them
+should take.
+
 ### Added
+- **Pin games to the top.** A pin next to each game in the Library, and in
+  the three-dot menu of each Panel card, keeps it ahead of the rest. Pinned
+  games carry a number you can type to set their order.
+- **A second folder for the same save.** When one game saves in two places on
+  this PC (the same game in two emulators, say), History can add the other
+  folder and Hoard keeps the two identical, copying locally without using
+  the network or your quota. If both changed since they last matched, it
+  asks which one to keep, and whatever it replaces goes to the conflict
+  copies first.
+- **Back up when the game closes.** Settings has a switch, and each game in
+  History its own choice, to upload once you quit instead of every time the
+  game saves. It needs Hoard to see the game running; when it can't, it
+  backs up as the game saves. A game Hoard believes open for hours still
+  gets a copy every four hours. The CLI has it too: `hoard config set
+  backup.when closing` and `hoard save backup-when <id> closing`.
+- **Choose which file types a save backs up.** In History, "Restore
+  settings" is now a **File types** button. It lists every type in the save's
+  folder with what Hoard does with it, and a box per type: a ticked type is
+  backed up and syncs between the devices where it is ticked too, an unticked
+  one stays out. It goes per folder and per device, so a PC and a laptop on
+  the same monitor can share `graphics.ini` while the Steam Deck keeps its
+  own. Telemetry folders stay out whatever is ticked. From a terminal: `hoard
+  save files <id>` lists them, and `--include`, `--exclude`, `--auto` and
+  `--reset` change them.
+- **A folder that holds the whole game backs up only its saves.** When the
+  folder tracked for a game is its installation, or keeps its mods,
+  screenshots or caches beside the saves, Hoard uploads what the catalogue
+  names plus the files it sees the game write while you play, not the whole
+  folder. History lists them, and files can be added or taken out by hand. A
+  folder that was backed up whole before keeps everything it uploaded except
+  mods, screenshots and caches; a new one waits until you play once, and the
+  app says so. On a self-hosted server, automatic mode offers a catalogue
+  folder bigger than 3 GB instead of adding it on its own; the limit is in
+  Settings, next to the server.
+- **All manual.** A new operating mode, above "Backup only" in Settings:
+  nothing is uploaded or downloaded on its own, and backups and restores
+  happen only when you ask. Games are still detected (that is Automatic Mode,
+  apart), and the Sync switch leaves the sidebar while it is on.
+- **Back up everything from the tray.** "Back up everything now" asks the
+  sync service to back up every game it syncs on this computer, and one notice
+  says how many went and which couldn't. `hoard sync backup --all` does the
+  same from a terminal.
+- **A version cap per game on Hoard One, with a backup every ten versions.**
+  History shows how many automatic versions of a game are kept and lets you
+  change or remove it; past the cap the oldest automatic one goes, except every
+  tenth, which stays as a backup (the last ten of them), so the history still
+  reaches about a hundred versions back. Manual copies and pinned versions
+  don't count. When your account has a cap too, the stricter one wins. Games
+  new to your account will start at ten once Hoard One switches it on in the
+  coming days; games you already had keep every version they have. The
+  number is the app's, and the server keeps one per game, so every device
+  sees the same. The CLI sets it with `hoard snapshots max-versions <n|off>
+  --save <id>`, and `hoard snapshots list` marks the backups.
+- **Controllers on a PC.** A controller that Steam isn't translating into
+  keys, such as one plugged into a desktop, now moves around the app: the
+  d-pad and left stick move, the bottom button presses, the right one goes
+  back and the bumpers change page. On Linux it is read from the system's
+  input devices, because WebKitGTK has no Gamepad API; on Windows and macOS
+  the page reads it itself. Arrow navigation also goes in layers now: Enter
+  steps into a group (the Panel's toolbar, a game card), Escape steps back
+  out.
+- **Lutris and Faugus Launcher games are found.** Hoard reads Lutris's games
+  and Faugus Launcher's `games.json` (Flatpak installs too), finds each
+  game's Wine prefix wherever it lives and matches it against the catalogue,
+  so their saves are detected like any other launcher's.
+- **Saves kept inside a game's own folder are found for games no launcher
+  installed.** A game copied into `D:\Games`, unpacked from an archive or set up
+  by an offline installer had no install folder Hoard knew of, so the saves it
+  keeps next to its executable were never found. Hoard now learns the folder the
+  first time it sees the game running, and looks one level inside the usual
+  games folders (`Games`, `Juegos`, `GOG Games` and Program Files, on every
+  internal drive and in your home), where a folder only counts when it is named
+  like the game and holds its executable. Network drives stay out.
+- **The Flatpak sees Steam and Lutris games running.** Its sandbox hides the
+  rest of the machine's processes, so no game ever read as running there, and
+  backing up once the game closes fell back to backing up as it saves. It now
+  follows what Steam writes to its log about every game it starts and stops,
+  and the file Lutris keeps while a game runs. If Steam dies with a game open,
+  the game reads as closed within 30 seconds. A Steam or Lutris installed as a
+  Flatpak stays out of reach, and so do other launchers; Settings says so
+  under the switch.
+- **Logs stay out of the backup.** A game that rewrites its log every few
+  seconds while it runs cut a new version every minute and uploaded the log
+  with it (one Unreal game: about 200 versions in four hours). `.log` files,
+  rotated ones (`game.log.1`, `latest.log.gz`) and text files inside a `Logs`
+  folder are no longer uploaded. Anything else in that folder still is, and
+  so are a database's write-ahead log (`000003.log`, where Electron and
+  Bedrock games keep their latest writes) and the logs that a game's
+  catalogue entry names as its save. The first backup after updating cuts
+  one version per affected game, the same save without its logs; nothing is
+  uploaded again.
+- **Browser caches stay out of the backup.** Games built on Electron keep
+  Chromium's caches next to the save (`GPUCache`, `Code Cache`,
+  `GraphiteDawnCache` and others); they change while the game runs, made
+  uploads fail with "changed while it was being uploaded" and are no longer
+  uploaded. `Local Storage` and `IndexedDB`, where those games keep the
+  save, still are.
+- **One set of notification switches for the app, the CLI and the Steam
+  Deck plugin.** The sync service keeps them, so turning one off anywhere
+  turns it off everywhere; `hoard notifications on|off <switch>` changes
+  them from a terminal. Each notice goes out once, through Decky in Game
+  Mode or through the system elsewhere, a problem that keeps happening is
+  repeated at most every six hours, and notices name the game. Two new
+  switches: games starting and stopping (off) and updates. Windows
+  notifications now show Hoard's name and icon.
+- **Games get their real name more often.** A folder named after the studio
+  or the engine, or a process name cut short (`WebKitWebProces`), no longer
+  names a game: Hoard recognises it by the catalogue path the folder sits in,
+  and the helper processes of web engines never name one.
+- **Covers for more games.** Emulator saves get their emulator's cover, and
+  games Steam keeps no art for get one from Hoard's own list.
+- **Live activity can float inside the window.** Drag it by its header,
+  resize it from any edge, and double-click it or drop it by the corner to
+  dock it again. Where you leave it is remembered per device.
+- **The CLI reaches everything the app does.** `hoard sync backup <id>` is
+  the app's "Back up now", with the same rules (file types, second folders,
+  the plan's cap); `hoard scan --refresh` and `scan --folder`, `hoard games
+  diagnose`, `games played` and `games catalog`, `hoard upgrade --snooze`,
+  `hoard config set detection.scan_interval` and `detection.backup_interval`
+  (the same ranges as the sliders) and `hoard cloud max-save-size`. The new
+  read commands speak `--json`, and a `not_found` exits 3 as the server's
+  does.
+- **Christmas.** From December 1 to January 6 the app dresses up: a penguin
+  in the sidebar, lights on the title bar, snow, fireworks on New Year's Eve
+  and New Year's Day, the Kings' star on the night of January 5, and a hat
+  on the tray icon. Settings > Appearance > Special mode chooses it at any
+  time.
+- **Sign in to Hoard One with Discord, GitHub or Twitch**, besides Google and
+  email. And when a device you haven't used before signs in to your account,
+  Hoard One sends an email saying so, with a link to stop those emails.
 - **Sign in to the panel through your identity provider.** Behind Authelia,
   Authentik, oauth2-proxy or another authenticating reverse proxy, set
   `panel.trusted_header` (for example `"Remote-User"`) and the panel opens
@@ -29,24 +181,32 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
   with PKCE, ID tokens checked against the provider's published keys, and the
   same opt-in account options as the header login: matching without minding
   case, accounts created on first sign-in, admin rights from a groups claim.
-- **Saves kept inside a game's own folder are found for games no launcher
-  installed.** A game copied into `D:\Games`, unpacked from an archive or set up
-  by an offline installer had no install folder Hoard knew of, so the saves it
-  keeps next to its executable were never found. Hoard now learns the folder the
-  first time it sees the game running, and looks one level inside the usual
-  games folders (`Games`, `Juegos`, `GOG Games` and Program Files, on every
-  internal drive and in your home), where a folder only counts when it is named
-  like the game and holds its executable. Network drives stay out.
-- **The Flatpak sees Steam and Lutris games running.** Its sandbox hides the
-  rest of the machine's processes, so no game ever read as running there, and
-  backing up once the game closes fell back to backing up as it saves. It now
-  follows what Steam writes to its log about every game it starts and stops,
-  and the file Lutris keeps while a game runs. If Steam dies with a game open,
-  the game reads as closed within 30 seconds. A Steam or Lutris installed as a
-  Flatpak stays out of reach, and so do other launchers; Settings says so
-  under the switch.
+  The first sign-in links the account to that person at the provider, and
+  from then on nobody else gets in under its name, even with the same
+  username there (`hoard-admin user unlink` frees it). Accounts named by
+  `email` need the provider to say the address is verified.
 
 ### Changed
+- **Unlinking a device signs it out of Hoard One.** Removing a device from
+  your account let it go on syncing until its session ran out; now its session
+  ends at once and it has to sign in again. The app also stops renewing a
+  session the server has ended, which left an unlinked machine retrying with a
+  dead token for about a minute.
+- **The Panel and the Library show games a page at a time, and draw less.**
+  With a thousand games the Library drew at 10 to 15 frames a second on Linux,
+  where WebKitGTK paints on the CPU with NVIDIA drivers (#105). Pages hold 36
+  tiles, the first one the pager, and coming back from a game's history lands
+  on the page it was on. Covers load only near the screen, the blurred
+  background behind a wide cover is made once in Rust, card shadows no longer
+  animate, the "uploading" pulse runs only while something uploads, the clock
+  ticks once a minute unless there is a countdown, and if WebKit's renderer
+  dies on Linux the window reloads instead of staying blank.
+- **A new icon,** with rounded corners, in the app, the tray, the installer
+  and the menu. An update puts it over the old one in the menu of an AppImage
+  install and on Windows shortcuts.
+- **The "Free up space" dialog on Hoard One opens in about three seconds**
+  instead of fifteen or more, and the Panel asks for it less often.
+- **The game catalogue is updated** to 30 November 2026, 22,250 entries.
 - **The per-IP rate limit only believes `X-Forwarded-For` from a trusted
   proxy.** Without `server.rate_limit.client_ip_header` it took the leftmost
   `X-Forwarded-For` entry from whoever sent it, so a client changing it on
@@ -60,24 +220,43 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
   sees that. The reverse-proxy section of the self-hosting guide shows what
   to add, Docker included. Hoard One is unchanged: it keys on
   `fly-client-ip`.
+- **The Panel gets every game's version count in one request.** It asked once
+  per game, a thousand requests at once for a library of a thousand games.
+  Self-hosted servers already sent the count with each save and the app uses
+  it now; a server that can't answer in one is still asked game by game.
+- **The email saying your storage is full comes once a week** while backups
+  keep being refused, instead of only once. A link in it turns the repeats off,
+  leaving one email each time you run out of room.
 
 ### Fixed
-- **"Continue to sign in" could open nothing and say nothing.** On DroidDeck,
-  SteamOS inside an Android app, no browser came up and the app gave no sign
-  of it. The app now waits to hear whether the browser opened: if it didn't,
-  it tries the phone's browser, and failing that shows the link to open by
-  hand, also when the sign-in hasn't come back after 20 seconds. A browser
-  started from the AppImage no longer inherits the app's GTK theme, input
-  modules or X11 fallback.
-- **Sync on machines where systemd isn't running.** Having `systemctl` was
-  taken for having systemd, so in DroidDeck's proot or a container the switch
-  to sync in the background at login failed with a D-Bus error instead of
-  saying it can't, and the unit it left behind passed for login start: after
-  an update the engine stopped to wait for a restart that never came.
-  `hoard sync start` and `restart` now start the sync anyway and say it won't
-  come back at the next login. On DroidDeck the window's login entry goes
-  through DroidDeck's own launcher, and the Steam Deck plugin starts the
-  engine in Game Mode, where nothing else would.
+- **The app froze on its first scan with a network drive attached.** The
+  window asked for the Steam libraries while the sync service was sweeping
+  the same NAS, and waited on it. The window now asks the service, every
+  drive is swept on its own with a 20-second limit, and NAS recycle bins
+  (`#recycle`, `@eaDir`) are skipped. Network drives are still searched.
+- **A new PC could overwrite a self-hosted save as if it were newer.** Its
+  first upload of a game that already had versions became the next version,
+  and the other PCs downloaded it over their progress, parking theirs in
+  the conflict copies. The server now treats it as starting from nothing,
+  the way Hoard One already did.
+- **"Backup in 0s" stayed on screen.** When a backup found nothing to upload
+  the app never heard back. And "this device v7, cloud v9" could stay
+  forever after a restore that found the files already identical, and come
+  back after a restart.
+- **Saves in the exact folder the catalogue names were missed.** A
+  catalogue folder whose name doesn't sound like saves was dropped, and a
+  path ending in a store user id climbed one folder too high, so those games
+  needed a folder picked by hand. `**` in a catalogue path now also matches
+  no folder at all, and a folder the catalogue tags as both config and save
+  (a campaign kept in `.cfg` files) is backed up and restored as a save.
+- **A version taken one folder up or down is no longer restored.** Restoring
+  it nested a copy of the save inside itself; automatic and manual restores
+  now refuse it.
+- **Restoring with a safety copy failed on Hoard One** with "non-fast-forward
+  (head N, base 0)" on any game with history, before anything was downloaded.
+  The safety copy now goes up on top of the latest version, and in manual mode
+  the restored files are backed up after it, so another device doesn't pull
+  the safety copy as the newest.
 - **Games under Proton and Wine are recognised while they run.** On Linux the
   system names Wine's own loader as the executable of every Windows program,
   and Hoard never takes that loader for a game. So a Proton game read as
@@ -99,6 +278,137 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
   as the game Chrome's `chrome.exe`, counts as the game. And macOS's own
   programs in `/System` were never filtered out: the check compared a
   lowercase path with an uppercase folder.
+- **System processes taken for games.** Busy background programs on Linux
+  (`udisksd`, `snapd`, `apport`, `unattended-upgr`) and a few others could
+  read as a game running.
+- **Steam emulator folders taken for games.** Folders such as `RUNE` or
+  `CODEX` in `Public/Documents/Steam` hold an emulator's bookkeeping for every
+  game it runs, and one could be offered as a game of its own and backed up
+  over and over. Only the numbered folders inside are read as Steam games now,
+  their `.ini` and `playtime.txt` bookkeeping doesn't count as a save, and the
+  container itself can't be tracked, inside Wine and Proton prefixes too.
+- **A game found twice on disk no longer reads as certain.** Two finds from
+  scanning the disk, in two prefixes or for two users of one, raised a game to
+  high confidence as if a launcher had vouched for it. Only a launcher does
+  that now.
+- **Saves in a subfolder, and folders of screenshots.** A folder whose saves
+  sit in a subfolder such as `autosave/` could be dismissed as holding only
+  logs or images, and a folder of screenshots could be taken for a save
+  because a game wrote to it while it ran.
+- **The warning that one tracked folder copies another** could pair two
+  different games that only shared a name. They have to sit side by side, or
+  one inside the other, now.
+- **Busy system programs no longer start a scan.** A root process whose
+  executable can't be read, such as `dpkg` or `postgres`, counted as a heavy
+  game starting. Catalogue patterns match without minding case and stop after
+  a bounded number of folders, and what Hoard learns about running programs is
+  written whole and at most every 15 seconds per save.
+- **Electron games no longer offer a bare browser profile as the save.** A
+  game built on Electron keeps Chromium's files in its folder, and when the
+  folder held nothing else it was offered as the save. Hoard now offers the
+  folder inside the profile that holds the save when there is one, stops
+  putting a bare profile forward, and leaves Chromium's own state (`Local
+  State`, `Network Persistent State`, `TransportSecurity` and the like) out of
+  the backup.
+- **A backup could start while the game was still writing.** The check that
+  runs every two seconds didn't wait out the pause Hoard leaves after a write,
+  so a save could go up halfway through a burst of writes. It waits now; "Back
+  up now" doesn't.
+- **Three backups in a row every ten minutes.** With a game saving without
+  pause, the limit on bursts reset when its ten-minute window ran out and let
+  three uploads through back to back. It carries on across the window now.
+- **A save could stop backing up until the service restarted.** After too many
+  conflicts in a row, or with the engine's queue full, the end of a backup
+  could go missing and the save stayed marked as uploading.
+- **Updates waited on the wrong upload, or skipped one.** The service counts
+  the transfers in flight per save, so a repeated or unmatched end no longer
+  lets an update replace it during another save's upload.
+- **On Windows, a file the game holds locked** no longer goes up mid-session,
+  and a tracked single file is matched without minding case. When one tracked
+  folder sits inside another, a change goes to the inner one.
+- **A file that couldn't be read is picked up later.** If a file was locked or
+  unreadable during a backup, the version went up without it, and as its size
+  and date didn't change it was never read again. Hoard now keeps checking it
+  until it can.
+- **A save whose id on this computer differed from Hoard One's** logged "cloud
+  save id diverged" on every backup. It is linked to Hoard One's id, matched
+  by game and label, and saves not uploaded yet are left alone.
+- **Temporary upload files** get names of their own and are removed when an
+  upload fails.
+- **Saves get through when Hoard One's storage can't be reached.** Some
+  internet providers stop routing to the storage that keeps Hoard One's saves
+  for hours at a time while everything else works, and every backup and
+  download failed until it came back. The app gives that connection five
+  seconds and, when it can't open one, sends the same request through
+  `blobs.hoard.services` for the next five minutes, then tries the direct way
+  again.
+- **An account could go past its storage.** Backups finishing at the same
+  moment were each checked against the same figure, so together they could go
+  over the limit. Only the one that fits gets in now, and what the others
+  uploaded is removed.
+- **"Continue to sign in" could open nothing and say nothing.** On DroidDeck,
+  SteamOS inside an Android app, no browser came up and the app gave no sign
+  of it. The app now waits to hear whether the browser opened: if it didn't,
+  it tries the phone's browser, and failing that shows the link to open by
+  hand, also when the sign-in hasn't come back after 20 seconds. A browser
+  started from the AppImage no longer inherits the app's GTK theme, input
+  modules or X11 fallback.
+- **Signing in from the AppImage on Linux.** The `hoard://` link that brings
+  the sign-in back to the app is registered by the app itself, since the
+  plugin that did it stopped before registering it inside an AppImage.
+- **Sync on machines where systemd isn't running.** Having `systemctl` was
+  taken for having systemd, so in DroidDeck's proot or a container the switch
+  to sync in the background at login failed with a D-Bus error instead of
+  saying it can't, and the unit it left behind passed for login start: after
+  an update the engine stopped to wait for a restart that never came.
+  `hoard sync start` and `restart` now start the sync anyway and say it won't
+  come back at the next login. On DroidDeck the window's login entry goes
+  through DroidDeck's own launcher, and the Steam Deck plugin starts the
+  engine in Game Mode, where nothing else would.
+- **A locked keyring on Linux could heat the machine.** On a PC that keeps
+  Hoard running with nobody logged in, the app asked the keyring every
+  minute for a session the service already had on disk, and each ask was an
+  unlock prompt that failed and leaked a file descriptor in gnome-keyring
+  until it spun at full CPU. The session on disk is used without asking, a
+  locked keyring is noticed without raising a prompt, and a call that hangs
+  no longer queues others behind it.
+- **The window could crash on exit on Linux.** WebKit's renderer aborted
+  while closing its graphics device as the app quit; it is now closed first.
+- **Console windows flashing up on Windows.** Opening Settings, Hoard Setup
+  and the service each started a command that showed a console for a moment.
+- **Notifications and the tray menu in the system's language.** With no
+  language picked in Settings, the service took it from variables Windows
+  doesn't set and spoke English while the window spoke yours.
+- **Arrows and controllers in the sidebar and History.** Enter on the sidebar
+  no longer steps into the page, and Escape at the top of History goes back to
+  the page and the card you came from.
+- **`hoard login --token` with the service stopped left the app signed
+  out**, asking to sign in while the engine synced.
+- **`hoard --json` said 1 when the server could not be reached** from
+  `whoami` and `snapshots list`. They now exit with 6, the code for network
+  errors, like the other commands.
+- **`hoard track` rejected long hand-typed names.** It made the game's id its
+  own way, without the length cap the rest of Hoard uses.
+
+### Security
+- **Self-hosted: a save's label could reach outside its folder.** A label
+  with `..` or an absolute path pointed a save's old folder anywhere, and
+  deleting that save removed what was there, up to the server's whole data
+  directory. Labels that leave their folder are now ignored for that, and a
+  session whose expiry can't be read counts as expired. Update self-hosted
+  servers.
+- **Upload links on Hoard One can no longer overwrite a stored file.** The
+  app sends the headers a link is signed with and reads "already there" as
+  stored, so the server can give it links that only write a file that isn't
+  there yet. Older apps keep the old links for now. When two devices upload
+  the same file at once, the app records only what it stored itself, and
+  Hoard One checks the doubtful ones against the bucket before confirming the
+  version, so a file is never read back with the wrong compression.
+- **Restores no longer use `tokio-tar`.** It could be made to read hidden
+  entries from an archive through a PAX size header (RUSTSEC-2025-0111).
+  Hoard now uses the maintained fork that fixes it.
+- **`url` 2.5.9.** The earlier version could overflow the stack on a URL with
+  thousands of nested `blob:` prefixes (RUSTSEC-2026-0592).
 
 ## [1.3.0] - 2026-10-25
 
