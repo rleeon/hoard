@@ -9,7 +9,7 @@ name: Reship Hoard Setup
 # update to an identical app.
 #
 # The build and package steps repeat the two Hoard Setup steps in
-# `release-desktop.yml`. A change to one belongs in the other.
+# `release.yml`. A change to one belongs in the other.
 
 on:
   workflow_dispatch:
@@ -39,6 +39,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   SQLX_OFFLINE: "true"
+  RUST_TOOLCHAIN: "1.99.1"
 
 jobs:
   plan:
@@ -65,7 +66,7 @@ jobs:
             exit 1
           fi
 
-      # Same runners as `release-desktop.yml`: 22.04 for the older glibc, and
+      # Same runners as `release.yml`: 22.04 for the older glibc, and
       # the two optional entries stay optional.
       - name: Matrix
         id: matrix
@@ -101,14 +102,14 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
         with:
-          toolchain: stable
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: setup-${{ matrix.label }}
 
-      # The list `release-desktop.yml` installs, minus `xdg-utils`, which only
+      # The list `release.yml` installs, minus `xdg-utils`, which only
       # Tauri's AppImage step needs.
       - name: System deps (Linux)
         if: runner.os == 'Linux'

@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1.7
+# Runtime-only image for tagged releases.
+#
+# Reuses the prebuilt `hoard-server` and `hoard-admin` binaries produced by the
+# Linux release matrix (Ubuntu 22.04, glibc 2.35) instead of recompiling Rust
+# inside Docker. Source builds (`docker build -f deploy/docker/Dockerfile .`)
+# continue to use `deploy/docker/Dockerfile` untouched.
+
+FROM debian:bookworm-slim AS runtime
+
+ARG BIN_DIR=.docker-bins
+
+# ca-certificates: outbound TLS; tini: PID 1 reaping; wget: HEALTHCHECK probe.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates tini wget \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 hoard \
+    && useradd --system --uid 10001 --gid 10001 \
+               --home-dir /var/lib/hoard --shell /usr/sbin/nologin hoard \
+    && mkdir -p /var/lib/hoard/data /var/lib/hoard/tmp /var/lib/hoard/trash \
+               /etc/hoard /usr/share/hoard \
+    && chown -R hoard:hoard /var/lib/hoard
+
+COPY ${BIN_DIR}/hoard-server /usr/local/bin/hoard-server
+COPY ${BIN_DIR}/hoard-admin  /usr/local/bin/hoard-admin
+COPY deploy/docker/entrypoint.sh /usr/local/bin/entrypoint.sh
+# Kept outside /etc/hoard so an empty bind mount there can still bootstrap itself.
+COPY deploy/config.toml.example /usr/share/hoard/config.toml.example
+RUN chmod +x /usr/local/bin/hoard-server /usr/local/bin/hoard-admin /usr/local/bin/entrypoint.sh
+
+WORKDIR /var/lib/hoard
+EXPOSE 12421
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -qO- http://localhost:12421/v1/health >/dev/null 2>&1 || exit 1
+
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint.sh"]
+CMD ["hoard-server", "--config", "/etc/hoard/config.toml"]

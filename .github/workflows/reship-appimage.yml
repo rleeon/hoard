@@ -11,7 +11,7 @@ name: Reship AppImage
 # that is how the AppImage catalog tests an app.
 #
 # The repack is `scripts/fix-appimage-libs.sh` from the ref this is dispatched
-# on, the same script `release-desktop.yml` runs on a fresh build.
+# on, the same script `release.yml` runs on a fresh build.
 
 on:
   workflow_dispatch:

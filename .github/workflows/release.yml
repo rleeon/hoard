@@ -1,210 +1,368 @@
 name: Release
 
+# Unified release workflow for core tarballs, desktop bundles, Hoard Setup,
+# Decky plugin, and candidate multi-arch container images.
+#
+# Each platform compiles `hoard` and `hoardd` (+ `hoard-server` and
+# `hoard-admin` on Linux) ONCE on a native runner, reuses those binaries for
+# both the core tarball and Tauri sidecars, builds the desktop app and Hoard
+# Setup with the same target directory, runs fast smoke checks on every
+# artifact, and hands everything to an isolated signing job (ADR 0017).
+#
+# Always leaves the GitHub Release in DRAFT mode and publishes container images
+# only under `:candidate-<version>` so the exact CI artifacts can be verified
+# before anything is exposed to users. Publishing the draft triggers
+# `publish-image.yml` (instant multi-arch tag promotion) and `deploy-web.yml`.
+
 on:
   push:
-    tags: ["v*.*.*"]
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
   SQLX_OFFLINE: "true"
+  # Pinned to match ci.yml: Rust 1.100 changed OUT_DIR layout and tauri-build
+  # 2.6.3 panics copying sidecars over target/debug/build/hoardd.
+  RUST_TOOLCHAIN: "1.99.1"
 
 permissions:
-  contents: write   # needed to create the GitHub Release
+  contents: write
+  packages: write
 
 jobs:
   build:
-    name: build (${{ matrix.artifact }})
+    name: build (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Linux keeps the full self-host bundle (CLI + server + admin). The
-          # other platforms ship the `hoard` CLI only, the server/admin are
-          # meant to run on a Linux box. Every target builds on a NATIVE runner
-          # so we never cross-compile the dbus/keyring/OpenSSL C deps.
-          #
-          # 22.04, not `ubuntu-latest`, and the version is the point. On 24.04
-          # these binaries came out needing GLIBC 2.39, for exactly two symbols
-          # std reaches for when the headers offer them (`pidfd_spawnp`,
-          # `pidfd_getpid`), and then refused to start on anything older:
-          # Debian 12, Ubuntu 22.04, Mint 21. The same `hoard` and `hoardd`
-          # inside the desktop bundle ask for 2.34, because
-          # `release-desktop.yml` has always built on 22.04, so one release
-          # shipped one pair of binaries at two different floors, and which one
-          # you got depended on whether you installed the package or the
-          # tarball. `install.sh`, `hoard upgrade` and Hoard Setup all take the
-          # tarball, so they were the broken half.
+          # Ubuntu 22.04 keeps the glibc floor at 2.35 so both the core tarball
+          # and the AppImage run on Debian 12, Ubuntu 22.04, and Mint 21.
           - os: ubuntu-22.04
+            label: linux-x86_64
             target: x86_64-unknown-linux-gnu
-            artifact: linux-x86_64
+            platform_os: linux
+            setup_arch: x86_64
+            docker_arch: amd64
             full: true
           - os: ubuntu-22.04-arm
+            label: linux-aarch64
             target: aarch64-unknown-linux-gnu
-            artifact: linux-aarch64
+            platform_os: linux
+            setup_arch: aarch64
+            docker_arch: arm64
             full: true
-          - os: macos-latest # Apple Silicon runner
-            target: aarch64-apple-darwin
-            artifact: macos-aarch64
-            full: false
-          # Intel macOS (macos-13) is being retired by GitHub, the runner
-          # queues forever and never picks the job up, pinning `sign`/`publish`
-          # open (they `needs: build`). The Apple-silicon dmg covers Mac; drop
-          # the x86_64 tarball rather than block the whole release, matching
-          # release-desktop.yml which already ships only macos-aarch64.
           - os: windows-latest
+            label: windows-x86_64
             target: x86_64-pc-windows-msvc
-            artifact: windows-x86_64
+            platform_os: windows
+            setup_arch: x86_64
+            legacy_arch: x64
             full: false
           - os: windows-11-arm
+            label: windows-aarch64
             target: aarch64-pc-windows-msvc
-            artifact: windows-aarch64
+            platform_os: windows
+            setup_arch: aarch64
+            legacy_arch: arm64
             full: false
+            optional: true
+          - os: macos-14
+            label: macos-aarch64
+            target: aarch64-apple-darwin
+            platform_os: macos
+            setup_arch: aarch64
+            full: false
+            optional: true
     runs-on: ${{ matrix.os }}
-    # Safety net: a runner that never gets picked up (as macos-13 did) should
-    # fail after a bounded wait instead of hanging the release for hours.
-    timeout-minutes: 45
+    continue-on-error: ${{ matrix.optional == true }}
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: System deps
-        # libdbus-1-dev is needed by `libdbus-sys`, pulled in transitively via
-        # hoard-cli → hoard-agent → keyring (its `sync-secret-service` feature).
-        # Linux only, macOS (Keychain) and Windows (DPAPI) use native stores
-        # with no C dependency.
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libdbus-1-dev
 
-      - name: Build release binaries
-        # `-p hoardd` is neither optional nor an extra: `hoard` is a thin client of
-        # the service (ADR 0021), so a tarball with `hoard` and no `hoardd` installs a
-        # face with no engine, which starts and can sync nothing. `hoard-cli` depends
-        # on `hoardd` as a *lib*, and cargo does not build a dependency's binary, so
-        # it has to be asked for.
+      - name: Verify tag matches Cargo.toml
+        if: github.ref_type == 'tag'
         shell: bash
         run: |
+          set -euo pipefail
+          tag_ver="${GITHUB_REF_NAME#v}"
+          cargo_ver="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"$/\1/p}' Cargo.toml)"
+          if [ "$tag_ver" != "$cargo_ver" ]; then
+            echo "::error::tag v$tag_ver does not match Cargo.toml workspace version $cargo_ver"
+            exit 1
+          fi
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: 12
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: crates/hoard-desktop/ui/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: release-${{ matrix.label }}
+
+      - name: System deps (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libssl-dev \
+            pkg-config \
+            libdbus-1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libwayland-dev \
+            libxkbcommon-dev \
+            clang \
+            xdg-utils \
+            squashfs-tools \
+            xvfb \
+            dbus-x11
+
+      # Build core binaries once per platform into target/<triple>/release and
+      # reuse them for both the core tarball and Tauri's externalBin sidecars.
+      - name: Build core binaries
+        shell: bash
+        run: |
+          set -euo pipefail
           if [ "${{ matrix.full }}" = "true" ]; then
             cargo build --release --target ${{ matrix.target }} \
               -p hoard-server -p hoard-admin -p hoard-cli -p hoardd
           else
-            cargo build --release --target ${{ matrix.target }} -p hoard-cli -p hoardd
+            cargo build --release --target ${{ matrix.target }} \
+              -p hoard-cli -p hoardd
           fi
 
-      - name: Package
-        id: package
+      - name: Place sidecars for Tauri
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          ARTIFACT="hoard-${VERSION}-${{ matrix.artifact }}"
+          set -euo pipefail
           BIN="target/${{ matrix.target }}/release"
           EXT=""
           [ "${{ runner.os }}" = "Windows" ] && EXT=".exe"
-          mkdir -p "dist/$ARTIFACT"
-          # El componente `core` de `hoard_agent::install`: las dos piezas viajan
-          # juntas siempre. Si una falta, el tarball se queda sin publicar en vez
-          # de instalar media cosa.
-          cp "$BIN/hoard$EXT"  "dist/$ARTIFACT/"
-          cp "$BIN/hoardd$EXT" "dist/$ARTIFACT/"
+          for name in hoardd hoard; do
+            dest="crates/hoard-desktop/${name}-${{ matrix.target }}${EXT}"
+            install -m 0755 "${BIN}/${name}${EXT}" "$dest"
+            test -x "$dest" || { echo "::error::$dest is not executable"; exit 1; }
+          done
+
+      - name: Package core tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          [ "${{ github.ref_type }}" = "tag" ] || VERSION="dev"
+          ARTIFACT="hoard-${VERSION}-${{ matrix.label }}"
+          BIN="target/${{ matrix.target }}/release"
+          EXT=""
+          [ "${{ runner.os }}" = "Windows" ] && EXT=".exe"
+          mkdir -p "core-dist/$ARTIFACT"
+          cp "$BIN/hoard$EXT"  "core-dist/$ARTIFACT/"
+          cp "$BIN/hoardd$EXT" "core-dist/$ARTIFACT/"
           for REQUIRED in hoard hoardd; do
-            test -x "dist/$ARTIFACT/$REQUIRED$EXT" \
+            test -x "core-dist/$ARTIFACT/$REQUIRED$EXT" \
               || { echo "::error::$REQUIRED$EXT missing or not executable in the core tarball"; exit 1; }
           done
           if [ "${{ matrix.full }}" = "true" ]; then
-            cp "$BIN/hoard-server$EXT" "dist/$ARTIFACT/"
-            cp "$BIN/hoard-admin$EXT"  "dist/$ARTIFACT/"
-            cp deploy/config.toml.example "dist/$ARTIFACT/"
+            cp "$BIN/hoard-server$EXT" "core-dist/$ARTIFACT/"
+            cp "$BIN/hoard-admin$EXT"  "core-dist/$ARTIFACT/"
+            cp deploy/config.toml.example "core-dist/$ARTIFACT/"
           fi
-          cp README.md CHANGELOG.md LICENSE "dist/$ARTIFACT/"
-          tar -C dist -czf "dist/$ARTIFACT.tar.gz" "$ARTIFACT"
-          ( cd dist && sha256sum "$ARTIFACT.tar.gz" > "$ARTIFACT.tar.gz.sha256" )
-          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
+          cp README.md CHANGELOG.md LICENSE "core-dist/$ARTIFACT/"
+          tar -C core-dist -czf "core-dist/$ARTIFACT.tar.gz" "$ARTIFACT"
 
-      # NOTE: signing happens in the isolated `sign` job below, NOT here. This
-      # `build` job compiles untrusted third-party code (cargo deps + build
-      # scripts) and so must never see MINISIGN_SECRET_KEY, a malicious dep
-      # could otherwise exfiltrate the release-signing key. We only emit the
-      # unsigned tarball + checksum as artifacts.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.package.outputs.artifact }}
-          path: |
-            dist/${{ steps.package.outputs.artifact }}.tar.gz
-            dist/${{ steps.package.outputs.artifact }}.tar.gz.sha256
-          if-no-files-found: warn
-
-  sign:
-    name: Sign artifacts (minisign)
-    needs: build
-    runs-on: ubuntu-latest
-    # Isolated signing job: no checkout, no cargo, no build scripts, the only
-    # code that runs is the trusted `minisign` package and this script, so the
-    # MINISIGN_SECRET_KEY is never exposed to third-party code (ADR 0017). The
-    # secret lives only in repo secrets and only touches this runner's disk for
-    # the lifetime of the step. If the signing secret isn't configured we skip
-    # and warn loudly, the release just won't be auto-upgradable (the client
-    # fails closed on the missing/invalid signature).
-    #
-    # Recommended hardening: gate this job behind a protected GitHub Environment
-    # with required reviewers so the signing key can't be used by an
-    # unreviewed workflow run.
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Sign tarballs
-        env:
-          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
-          MINISIGN_KEY_PASSWORD: ${{ secrets.MINISIGN_KEY_PASSWORD }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tray library for the AppImage (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
-          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
-            echo "::warning::MINISIGN_SECRET_KEY not set — skipping signature. This release will NOT be installable via the in-app server upgrade."
-            exit 0
+          lib="$(pkg-config --variable=libdir ayatana-appindicator3-0.1)/libayatana-appindicator3.so.1"
+          test -f "$lib"
+          printf '{"bundle":{"linux":{"appimage":{"files":{"/usr/lib/libayatana-appindicator3.so.1":"%s"}}}}}\n' \
+            "$lib" > "$RUNNER_TEMP/appimage-tray.json"
+          echo "TAURI_LINUX_ARGS=--config $RUNNER_TEMP/appimage-tray.json" >> "$GITHUB_ENV"
+
+      - name: Install frontend deps
+        run: pnpm --dir crates/hoard-desktop/ui install --frozen-lockfile
+
+      # Pass --target on every platform so Tauri reuses the exact
+      # target/<triple>/release cache warmed by `Build core binaries`.
+      - name: Build desktop bundle
+        if: runner.os != 'Windows'
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: crates/hoard-desktop
+          args: --target ${{ matrix.target }} ${{ env.TAURI_LINUX_ARGS }}
+          tagName: ""
+          releaseName: ""
+
+      - name: Build the app (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: crates/hoard-desktop
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle --target ${{ matrix.target }}
+
+      # Hoard Setup: graphical installer. `reship-setup.yml` mirrors this step.
+      - name: Build Hoard Setup
+        shell: bash
+        env:
+          HOARD_SETUP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$HOARD_SETUP_VERSION" ]; then
+            V="${HOARD_SETUP_VERSION#v}"
+            perl -0pi -e "s/^version = \"[^\"]+\"/version = \"$V\"/m" \
+              crates/hoard-installer/Cargo.toml
           fi
-          sudo apt-get update && sudo apt-get install -y minisign
-          printf '%s' "$MINISIGN_SECRET_KEY" > minisign.key
-          for TARBALL in dist/*.tar.gz; do
-            # minisign reads the key password from stdin when stdin isn't a TTY.
-            printf '%s\n' "${MINISIGN_KEY_PASSWORD:-}" | \
-              minisign -S -s minisign.key -m "$TARBALL"
-            test -f "$TARBALL.minisig" || { echo "::error::signing produced no .minisig for $TARBALL"; exit 1; }
-          done
+          cargo build -p hoard-installer --release --target ${{ matrix.target }}
 
-          # Also sign the desktop installers (.msi/.exe/.dmg/.AppImage/.deb).
-          # They're built+uploaded by the private hoard-build workflow, whose
-          # `gh release create` is what pushed this tag and triggered us, so by
-          # now they already exist on the release. Without a `<installer>.minisig`
-          # the in-app updater treats the build as Unsigned and only DOWNLOADS it
-          # instead of running the installer (see MINISIGN_PUBKEY +
-          # verify_installer_signature in hoard-desktop/.../updates.rs). We sign
-          # here, in the same isolated key-holding job, rather than copying the
-          # secret into hoard-build (ADR 0017).
-          mkdir -p inst
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir inst \
-            --pattern '*.msi' --pattern '*-setup.exe' --pattern '*.dmg' \
-            --pattern '*.AppImage' --pattern '*.deb' || true
-          for f in inst/*; do
-            [ -f "$f" ] || continue
-            printf '%s\n' "${MINISIGN_KEY_PASSWORD:-}" | minisign -S -s minisign.key -m "$f"
-            test -f "$f.minisig" || { echo "::error::signing produced no .minisig for $f"; exit 1; }
-            cp "$f.minisig" dist/
-          done
+      - name: Package Hoard Setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p setup
+          BIN="target/${{ matrix.target }}/release/hoard-installer"
+          [ -f "$BIN" ] || [ -f "$BIN.exe" ] || BIN="target/release/hoard-installer"
+          ARCH="${{ matrix.setup_arch }}"
+          case "${{ runner.os }}" in
+            Windows)
+              cp "$BIN.exe" "setup/HoardSetup-$ARCH.exe"
+              if [ "${{ github.ref_type }}" = "tag" ]; then
+                V="${GITHUB_REF_NAME#v}"
+                cp "$BIN.exe" "setup/Hoard_${V}_${{ matrix.legacy_arch }}-setup.exe"
+              fi
+              ;;
+            Linux)
+              install -m 0755 "$BIN" "setup/HoardSetup-$ARCH"
+              ;;
+            macOS)
+              APP="setup/Hoard Setup.app"
+              mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+              install -m 0755 "$BIN" "$APP/Contents/MacOS/HoardSetup"
+              cp crates/hoard-installer/icons/icon.icns "$APP/Contents/Resources/HoardSetup.icns"
+              cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Hoard Setup</string>
+            <key>CFBundleDisplayName</key><string>Hoard Setup</string>
+            <key>CFBundleIdentifier</key><string>dev.hoard.setup</string>
+            <key>CFBundleExecutable</key><string>HoardSetup</string>
+            <key>CFBundleIconFile</key><string>HoardSetup</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+          </dict></plist>
+          PLIST
+              ( cd setup && ditto -c -k --keepParent "Hoard Setup.app" "HoardSetup-$ARCH.zip" \
+                && rm -rf "Hoard Setup.app" )
+              ;;
+          esac
+          ls -la setup/
 
-          rm -f minisign.key
+      - name: Strip host libs from AppImage (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/fix-appimage-libs.sh "target/${{ matrix.target }}/release/bundle"
+
+      - name: Collect all platform artifacts and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          V="${GITHUB_REF_NAME#v}"
+          [ "${{ github.ref_type }}" = "tag" ] || V="dev"
+          OS_ARCH="${{ matrix.setup_arch }}"
+          BUNDLE_ROOT="target/${{ matrix.target }}/release/bundle"
+          if [ ! -d "$BUNDLE_ROOT" ]; then
+            BUNDLE_ROOT="target/release/bundle"
+          fi
+          cp -v core-dist/*.tar.gz dist/
+          case "${{ runner.os }}" in
+            Linux)
+              find "$BUNDLE_ROOT" -type f \( -name '*.deb' -o -name '*.rpm' \) \
+                -exec cp -v {} dist/ \;
+              APPIMAGE="$(find "$BUNDLE_ROOT" -type f -name '*.AppImage' | head -1)"
+              cp -v "$APPIMAGE" "dist/hoard-desktop-$V-linux-$OS_ARCH.AppImage"
+              ;;
+            Windows)
+              EXE="target/${{ matrix.target }}/release/hoard-desktop.exe"
+              cp -v "$EXE" "dist/hoard-desktop-$V-windows-$OS_ARCH.exe"
+              ;;
+            macOS)
+              DMG="$(find "$BUNDLE_ROOT" -type f -name '*.dmg' | head -1)"
+              cp -v "$DMG" "dist/hoard-desktop-$V-macos-$OS_ARCH.dmg"
+              ;;
+          esac
+          cp -v setup/* dist/
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256_cmd() { sha256sum "$1"; }
+          else
+            sha256_cmd() { shasum -a 256 "$1"; }
+          fi
+          ( cd dist && for f in *; do sha256_cmd "$f" > "$f.sha256"; done )
+          ls -la dist/
+
+      - name: Smoke test freshly built artifacts
+        shell: bash
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          IS_TAG="false"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            IS_TAG="true"
+          else
+            V="dev"
+          fi
+          bash scripts/verify-release-artifacts.sh \
+            "${{ matrix.platform_os }}" "${{ matrix.setup_arch }}" "$V" dist "$IS_TAG"
+
+      - name: Stage Linux server binaries for container image
+        if: matrix.full == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p server-bins
+          install -m 0755 "target/${{ matrix.target }}/release/hoard-server" server-bins/hoard-server
+          install -m 0755 "target/${{ matrix.target }}/release/hoard-admin"  server-bins/hoard-admin
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: signatures
-          path: dist/*.minisig
-          if-no-files-found: warn
+          name: release-${{ matrix.label }}
+          path: dist/*
+          if-no-files-found: error
 
-  # The Decky Loader plugin (`decky/`). Not on Decky's store: it goes out with
-  # each release and `decky-install.sh` puts it in place, from the extracted
-  # tarball or by fetching this asset from the latest release. The asset name
-  # carries no version so `releases/latest/download/` keeps working.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.full == true
+        with:
+          name: server-bins-${{ matrix.docker_arch }}
+          path: server-bins/*
+          if-no-files-found: error
+          retention-days: 1
+
   decky:
     name: Decky plugin
     runs-on: ubuntu-latest
@@ -232,25 +390,80 @@ jobs:
           (cd ../dist && sha256sum hoard-decky.tar.gz > hoard-decky.tar.gz.sha256)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: decky
+          name: release-decky
           path: |
             dist/hoard-decky.tar.gz
             dist/hoard-decky.tar.gz.sha256
           if-no-files-found: error
 
-  release:
-    name: GitHub Release
-    needs: [build, sign, decky]
+  # Isolated signing and draft release creation (ADR 0017).
+  # No checkout, no cargo, no node: MINISIGN_SECRET_KEY never shares a runner
+  # with third-party build code.
+  #
+  # Requires `success()` so a failed mandatory build (linux-x86_64,
+  # linux-aarch64, windows-x86_64, or decky) blocks the draft release. Optional
+  # targets (`continue-on-error: true`) still allow the release to proceed.
+  sign-and-draft:
+    name: Sign and create draft release
+    needs: [build, decky]
     runs-on: ubuntu-latest
+    if: ${{ success() && startsWith(github.ref, 'refs/tags/') }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
+          pattern: release-*
           merge-multiple: true
-      - name: List artifacts
-        run: ls -la dist/
-      - name: Create release
+
+      - name: Verify mandatory assets are present
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          REQUIRED=(
+            "hoard-${V}-linux-x86_64.tar.gz"
+            "hoard-desktop-${V}-linux-x86_64.AppImage"
+            "HoardSetup-x86_64"
+            "hoard-${V}-linux-aarch64.tar.gz"
+            "hoard-desktop-${V}-linux-aarch64.AppImage"
+            "HoardSetup-aarch64"
+            "hoard-${V}-windows-x86_64.tar.gz"
+            "hoard-desktop-${V}-windows-x86_64.exe"
+            "HoardSetup-x86_64.exe"
+            "Hoard_${V}_x64-setup.exe"
+            "hoard-decky.tar.gz"
+          )
+          for f in "${REQUIRED[@]}"; do
+            test -f "dist/$f" || { echo "::error::missing mandatory release artifact: $f"; exit 1; }
+            test -f "dist/$f.sha256" || { echo "::error::missing checksum sidecar: $f.sha256"; exit 1; }
+          done
+          ls -la dist/
+
+      - name: Sign all release artifacts (minisign)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_KEY_PASSWORD: ${{ secrets.MINISIGN_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
+            echo "::error::MINISIGN_SECRET_KEY is not set; refusing to publish an unsigned draft release"
+            exit 1
+          fi
+          sudo apt-get update && sudo apt-get install -y minisign
+          printf '%s' "$MINISIGN_SECRET_KEY" > minisign.key
+          shopt -s nullglob
+          for f in dist/*; do
+            case "$f" in
+              *.sha256|*.minisig) continue ;;
+            esac
+            [ -f "$f" ] || continue
+            printf '%s\n' "${MINISIGN_KEY_PASSWORD:-}" | \
+              minisign -S -s minisign.key -m "$f"
+            test -f "$f.minisig" || { echo "::error::signing produced no .minisig for $f"; exit 1; }
+          done
+          rm -f minisign.key
+          ls -la dist/
+
+      - name: Create draft GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ github.ref_name }}
@@ -262,19 +475,241 @@ jobs:
 
             ```sh
             sha256sum -c hoard-*.tar.gz.sha256
-            # Signature (same key the in-app server upgrade trusts):
+            # Signature (same key the in-app updater trusts):
             minisign -Vm hoard-*.tar.gz -P <hoard-public-key>
             ```
-          # Born as a draft, published by `release-desktop.yml` once it has
-          # attached the bundles. These tarballs are ready about half an hour
-          # before those are, and a release is `latest` the instant it is
-          # published: in between, the website offered the raw NSIS bundle
-          # instead of Hoard Setup and `hoard install` failed with "release
-          # X publishes no deb package", because both ask GitHub what the
-          # latest release is and both got one that was still uploading.
+          # Always stays in draft until local/agentic verification passes and
+          # the maintainer explicitly publishes it (`gh release edit <tag> --draft=false`).
           draft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
-            dist/*.tar.gz
-            dist/*.sha256
-            dist/*.minisig
+            dist/*
+
+  # Dry-run summary for manual workflow_dispatch runs without a tag.
+  dry-run-summary:
+    name: Dry-run artifact summary
+    needs: [build, decky]
+    runs-on: ubuntu-latest
+    if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref_type != 'tag' }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: release-*
+          merge-multiple: true
+      - name: List generated artifacts
+        run: ls -lh dist/
+
+  # Packages the already-compiled Linux server binaries into debian:bookworm-slim,
+  # smoke-tests `/v1/health` inside a real container, and pushes a `:candidate-<v>`
+  # multi-arch image without touching `:latest`. Publishing the draft promotes
+  # those exact digests via `publish-image.yml`.
+  image-candidate:
+    name: container candidate (${{ matrix.arch }})
+    needs: build
+    if: ${{ success() }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            os: ubuntu-latest
+          - arch: arm64
+            platform: linux/arm64
+            os: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-bins-${{ matrix.arch }}
+          path: .docker-bins
+
+      - name: Check shared library links
+        run: |
+          set -euo pipefail
+          chmod +x .docker-bins/hoard-server .docker-bins/hoard-admin
+          for bin in .docker-bins/hoard-server .docker-bins/hoard-admin; do
+            ldd "$bin"
+            if ldd "$bin" | grep -q "not found"; then
+              echo "::error::missing shared library in $bin"
+              exit 1
+            fi
+          done
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build local image for smoke test
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.release
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: hoard-smoke:${{ matrix.arch }}
+
+      - name: Smoke test container (/v1/health + migrations)
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'docker rm -f hoard-smoke >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+          mkdir -p "$tmp/data" "$tmp/cfg"
+          docker run -d --name hoard-smoke \
+            -e PUID="$(id -u)" \
+            -e PGID="$(id -g)" \
+            -p 12421:12421 \
+            -v "$tmp/data:/var/lib/hoard" \
+            -v "$tmp/cfg:/etc/hoard" \
+            "hoard-smoke:${{ matrix.arch }}"
+          ok=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:12421/v1/health; then
+              ok=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ok" != 1 ]; then
+            docker logs hoard-smoke || true
+            echo "::error::hoard-server container failed /v1/health smoke test"
+            exit 1
+          fi
+          docker exec hoard-smoke hoard-admin --version
+
+      - name: Log in to GHCR
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decide registries
+        if: startsWith(github.ref, 'refs/tags/')
+        id: registries
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          repo="${GITHUB_REPOSITORY,,}"
+          names="ghcr.io/${repo}"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            names="$names,docker.io/${DOCKERHUB_USERNAME}/hoard"
+          fi
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+          {
+            echo "images<<IMAGES_EOF"
+            echo "$names" | tr ',' '\n'
+            echo "IMAGES_EOF"
+          } >> "$GITHUB_OUTPUT"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            echo "hub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hub=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        if: startsWith(github.ref, 'refs/tags/') && steps.registries.outputs.hub == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Derive labels
+        if: startsWith(github.ref, 'refs/tags/')
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.registries.outputs.images }}
+
+      - name: Push candidate image by digest
+        if: startsWith(github.ref, 'refs/tags/')
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/docker/Dockerfile.release
+          platforms: ${{ matrix.platform }}
+          labels: ${{ steps.meta.outputs.labels }}
+          outputs: 'type=image,"name=${{ steps.registries.outputs.names }}",push-by-digest=true,name-canonical=true,push=true'
+
+      - name: Export digest
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          mkdir -p /tmp/digests
+          digest='${{ steps.push.outputs.digest }}'
+          test -n "$digest" || { echo "::error::push produced no digest"; exit 1; }
+          touch "/tmp/digests/${digest#sha256:}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: candidate-digest-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  image-candidate-index:
+    name: tag container candidate
+    needs: image-candidate
+    if: ${{ success() && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: /tmp/digests
+          pattern: candidate-digest-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decide registries
+        id: registries
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          repo="${GITHUB_REPOSITORY,,}"
+          names="ghcr.io/${repo}"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            names="$names,docker.io/${DOCKERHUB_USERNAME}/hoard"
+          fi
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            echo "hub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hub=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.registries.outputs.hub == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Create candidate multi-arch tag
+        env:
+          NAMES: ${{ steps.registries.outputs.names }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          V="${VERSION#v}"
+          digests=$(ls /tmp/digests)
+          test -n "$digests" || { echo "::error::no digests to merge"; exit 1; }
+          echo "$NAMES" | tr ',' '\n' | while read -r name; do
+            [ -n "$name" ] || continue
+            srcs=""
+            for d in $digests; do srcs="$srcs $name@sha256:$d"; done
+            # shellcheck disable=SC2086
+            docker buildx imagetools create --tag "${name}:candidate-${V}" $srcs
+          done

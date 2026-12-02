@@ -1,31 +1,108 @@
 name: Publish container image
 
-# Builds the self-hosted server image and pushes it to GitHub Container
-# Registry and Docker Hub so operators can `docker pull` it (and update with
-# Dockge/dockhand/Watchtower) instead of building from source on their NAS.
+# Promotes the already-built `:candidate-<version>` multi-arch server image to
+# `:<version>`, `:<major>.<minor>`, and `:latest` once a draft release is
+# actually published (no Rust recompilation).
 #
-# Runs only on a version tag, same cadence as the desktop/server release
-# workflows, so it never spends Actions minutes on routine pushes.
-#
-# Each architecture builds on a runner of its own architecture and pushes what
-# it built by digest; a last job ties the digests together into one multi-arch
-# tag. It used to be a single job building both under QEMU, and emulating a
-# Rust release build cost between 1h15 and 2h42 against the ~30 min the desktop
-# bundles take on native runners. That gap is why the image landed long after
-# the release it belongs to.
+# Also supports manual `workflow_dispatch` runs off a branch to publish `:edge`
+# from source via `deploy/docker/Dockerfile`, and falls back to building from
+# source if a published release has no candidate image waiting.
+
 on:
-  push:
-    tags:
-      - "v*.*.*"
+  release:
+    types: [published]
   workflow_dispatch:
 
 concurrency:
-  group: publish-image-${{ github.ref }}
+  group: publish-image-${{ github.event.release.tag_name || github.ref }}
   cancel-in-progress: false
 
 jobs:
+  # Fast path on `release: published`: promote the verified `:candidate-<v>`
+  # index created during the tag build instead of recompiling Rust.
+  promote:
+    name: promote candidate image
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      promoted: ${{ steps.promote.outputs.promoted }}
+    steps:
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Decide registries
+        id: registries
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          repo="${GITHUB_REPOSITORY,,}"
+          names="ghcr.io/${repo}"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            names="$names,docker.io/${DOCKERHUB_USERNAME}/hoard"
+          fi
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+          if [ -n "$DOCKERHUB_USERNAME" ]; then
+            echo "hub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hub=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.registries.outputs.hub == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Promote candidate tags
+        id: promote
+        env:
+          NAMES: ${{ steps.registries.outputs.names }}
+          TAG: ${{ github.event.release.tag_name }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          MAJOR_MINOR="$(echo "$V" | awk -F. '{print $1 "." $2}')"
+          primary="ghcr.io/${GITHUB_REPOSITORY,,}:candidate-${V}"
+          if ! docker buildx imagetools inspect "$primary" >/dev/null 2>&1; then
+            echo "No candidate image at $primary; falling back to source build."
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "$NAMES" | tr ',' '\n' | while read -r name; do
+            [ -n "$name" ] || continue
+            src="${name}:candidate-${V}"
+            if ! docker buildx imagetools inspect "$src" >/dev/null 2>&1; then
+              echo "::warning::candidate $src missing in $name; skipping this registry"
+              continue
+            fi
+            args="--tag ${name}:${V}"
+            if [ "$PRERELEASE" != "true" ]; then
+              args="$args --tag ${name}:${MAJOR_MINOR} --tag ${name}:latest"
+            fi
+            echo "==> promoting $src -> $args"
+            # shellcheck disable=SC2086
+            docker buildx imagetools create $args "$src"
+          done
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
+
+  # Fallback / manual `:edge` build from source via `deploy/docker/Dockerfile`.
   build:
-    name: build ${{ matrix.arch }}
+    name: build ${{ matrix.arch }} (source)
+    needs: promote
+    if: ${{ always() && (github.event_name == 'workflow_dispatch' || needs.promote.outputs.promoted != 'true') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -42,8 +119,9 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
 
-      # No QEMU: each arch is native here.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to GHCR
@@ -53,25 +131,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Docker Hub mirror, enabled by adding the DOCKERHUB_USERNAME and
-      # DOCKERHUB_TOKEN repository secrets. Until then only GHCR gets the
-      # image, so a release never fails for want of a token.
-      #
-      # Two shapes of the same list. `images` is newline-separated because
-      # metadata-action reads it with ignoreComma, a comma being how an entry
-      # carries its own options (`name=...,enable=...`); comma-joining two
-      # registries there yields one image called `a,b` and buildx rejects the
-      # reference. `names` is the comma-separated form the image exporter
-      # wants, quoted at the point of use for the same reason.
-      #
-      # The Hub namespace is the login user, so one secret cannot disagree with
-      # the other.
       - name: Decide registries
         id: registries
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          names="ghcr.io/${GITHUB_REPOSITORY}"
+          repo="${GITHUB_REPOSITORY,,}"
+          names="ghcr.io/${repo}"
           if [ -n "$DOCKERHUB_USERNAME" ]; then
             names="$names,docker.io/${DOCKERHUB_USERNAME}/hoard"
           fi
@@ -95,16 +161,12 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Labels only. The tags are put on in `merge`, where the multi-arch index
-      # they belong to is the thing that exists.
       - name: Derive labels
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ steps.registries.outputs.images }}
 
-      # Pushed by digest into every configured registry, so the blobs `merge`
-      # points a tag at are already sitting where that tag will live.
       - name: Build + push by digest
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -114,13 +176,9 @@ jobs:
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: 'type=image,"name=${{ steps.registries.outputs.names }}",push-by-digest=true,name-canonical=true,push=true'
-          # Scoped per arch: one shared scope has the two builds evicting each
-          # other's layers on every run.
           cache-from: type=gha,scope=${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
 
-      # The file name is the digest; the file itself is empty. `merge` only
-      # needs to learn which digests exist.
       - name: Export digest
         run: |
           mkdir -p /tmp/digests
@@ -136,7 +194,7 @@ jobs:
           retention-days: 1
 
   merge:
-    name: merge + tag
+    name: merge + tag (source)
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -163,7 +221,8 @@ jobs:
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
         run: |
-          names="ghcr.io/${GITHUB_REPOSITORY}"
+          repo="${GITHUB_REPOSITORY,,}"
+          names="ghcr.io/${repo}"
           if [ -n "$DOCKERHUB_USERNAME" ]; then
             names="$names,docker.io/${DOCKERHUB_USERNAME}/hoard"
           fi
@@ -192,23 +251,12 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ steps.registries.outputs.images }}
-          # v1.2.3 -> :1.2.3, :1.2, and :latest (default flavor latest=auto).
-          #
-          # `semver` only matches on a tag ref, so a manual `workflow_dispatch`
-          # used to derive NO tags at all and push an image nobody could pull.
-          # `:edge` gives the run off a branch somewhere to land, the point of
-          # dispatching by hand is shipping a server fix to a self-hoster to
-          # diagnose with, without cutting a release or moving the `:latest`
-          # everyone else's compose is pinned to.
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=edge,enable=${{ github.ref_type != 'tag' }}
+            type=semver,pattern={{version}},value=${{ github.event.release.tag_name || '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ github.event.release.tag_name || '' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
+            type=raw,value=edge,enable=${{ github.event_name == 'workflow_dispatch' }}
 
-      # One index per registry, built from the digests that registry already
-      # holds. Doing it per registry rather than in one call keeps every source
-      # in the same repository as the tag being written, which is the case
-      # `imagetools` handles without copying blobs between hosts.
       - name: Create the multi-arch tags
         env:
           NAMES: ${{ steps.registries.outputs.names }}
@@ -233,12 +281,3 @@ jobs:
             # shellcheck disable=SC2086
             docker buildx imagetools create $args $srcs
           done
-
-      - name: Show what landed
-        env:
-          TAGS: ${{ steps.meta.outputs.tags }}
-        run: |
-          while read -r tag; do
-            [ -n "$tag" ] || continue
-            docker buildx imagetools inspect "$tag" || true
-          done <<< "$TAGS"
