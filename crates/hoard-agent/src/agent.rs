@@ -819,6 +819,10 @@ struct SaveSlot {
     /// When the currently-pending backup will fire (UTC). `None` if no
     /// backup is scheduled. Recomputed in `schedule_backup`.
     next_scheduled_backup_at: Option<OffsetDateTime>,
+    /// Earliest instant the current fs debounce window settles (UTC). Passed to
+    /// [`kernel::State::debounce_until`] so periodic poll ticks respect the
+    /// debounce instead of launching the upload 2 s after a write.
+    debounce_until: Option<OffsetDateTime>,
     /// When the *oldest* un-flushed change in the current debounce window
     /// arrived (UTC). The notify debounce resets `next_scheduled_backup_at`
     /// on every write, so a game that autosaves every second (OpenTTD,
@@ -1089,6 +1093,7 @@ fn state_from_slot(slot: &SaveSlot, config: &AgentConfig, now: OffsetDateTime) -
         running_since: slot.running_since,
         has_pending: slot.has_pending,
         last_fs_event_at: slot.last_fs_event_at,
+        debounce_until: slot.debounce_until,
         last_restore_at: slot.last_restore_at,
         known_version: slot.known_version,
         synced_fingerprint: slot.synced_fingerprint,
@@ -1113,6 +1118,7 @@ fn state_from_slot(slot: &SaveSlot, config: &AgentConfig, now: OffsetDateTime) -
 fn apply_state_to_slot(slot: &mut SaveSlot, next: kernel::State) {
     slot.has_pending = next.has_pending;
     slot.last_fs_event_at = next.last_fs_event_at;
+    slot.debounce_until = next.debounce_until;
     slot.last_restore_at = next.last_restore_at;
     slot.known_version = next.known_version;
     slot.synced_fingerprint = next.synced_fingerprint;
@@ -1489,7 +1495,11 @@ async fn observe_cloud_heads(api: ApiClient, cmd_tx: mpsc::Sender<AgentCommand>)
 /// (ADR 0021 C.1). L0 (the folder's own mtime plus emptiness) is cheap every tick;
 /// L1 (the fingerprint) is only computed when L0 moved, the watcher set `needs_l1`,
 /// or a sweep or manual copy forced it, never re-hashing everything every tick.
-fn observe_slot(slot: &mut SaveSlot, cloud: &CloudHeads) -> kernel::Observation {
+fn observe_slot(
+    slot: &mut SaveSlot,
+    cloud: &CloudHeads,
+    config: &AgentConfig,
+) -> kernel::Observation {
     let folder_mtime = folder_own_mtime(&slot.save.local_path);
     let local_empty = is_path_empty_or_missing(&slot.save.local_path);
     let volume_offline = local_empty && crate::roots::volume_offline(&slot.save.local_path);
@@ -1529,13 +1539,12 @@ fn observe_slot(slot: &mut SaveSlot, cloud: &CloudHeads) -> kernel::Observation 
         // here it is a passthrough for the kernel's stickiness.
         process_alive: slot.is_running,
         // The lock probe: "the game is writing the save NOW", said by the filesystem
-        // rather than by matching a process. It is only paid for when it can really
-        // change a decision: if the slot is already running, the veto fires earlier
-        // and probing would be an `open()` per file every two seconds for nothing.
-        // On POSIX it is always `false` (there is no mandatory locking); see
-        // `crate::locks`.
-        save_files_locked: !slot.is_running
-            && !slot.save.track_only
+        // rather than by matching a process. Probe when the game is not known to be
+        // running (for restore vetoes and untracked processes), or when a mid-session
+        // backup is pending with `backup_on_close` disabled so Windows does not try
+        // to upload a file the game still holds locked. On POSIX this is always false.
+        save_files_locked: !slot.save.track_only
+            && (!slot.is_running || (slot.has_pending && !backs_up_on_close(slot, config)))
             && crate::locks::any_file_locked(&slot.save.local_path),
         cloud_version: cloud.version_for(&slot.save),
         // The stamp belongs to the *feed*, not to the save: the manifest arrives
@@ -1631,7 +1640,7 @@ fn reconcile_all(
             now,
             seed: seed_for(&id),
         };
-        let obs = observe_slot(slot, cloud);
+        let obs = observe_slot(slot, cloud, config);
         let state = state_from_slot(slot, config, now);
         let (next, decisions) = kernel::reconcile::reconcile(&state, &obs, world);
         // Read before the state is moved into the slot: it is when the copy can
@@ -1748,6 +1757,7 @@ fn reconcile_all(
                 let due = slot.next_scheduled_backup_at.is_some_and(|t| t <= now);
                 if due && slot.in_flight.is_none() {
                     slot.next_scheduled_backup_at = None;
+                    slot.debounce_until = None;
                     slot.first_pending_event_at = None;
                     let _ = events_tx.try_send(AgentEvent::BackupUnchanged {
                         save_id: id.clone(),
@@ -2610,6 +2620,11 @@ async fn run_agent(
                             slot.first_pending_event_at = Some(now);
                         }
                         slot.next_scheduled_backup_at = Some(now + delay);
+                        slot.debounce_until = if delay > Duration::ZERO {
+                            Some(now + delay)
+                        } else {
+                            None
+                        };
                         // (Re)arms the debounce timer: on settling it fires a nudge
                         // that runs `reconcile_all` without waiting for the poll tick.
                         // Cancelling the previous one restarts the debounce, as
@@ -2621,7 +2636,9 @@ async fn run_agent(
                         let nudge = nudge_tx.clone();
                         slot.pending = Some(tokio::spawn(async move {
                             if delay > Duration::ZERO {
-                                tokio::time::sleep(delay).await;
+                                // Small slack so wall-clock `now >= debounce_until`
+                                // holds on the nudge tick without waiting for a poll.
+                                tokio::time::sleep(delay + Duration::from_millis(50)).await;
                             }
                             let _ = nudge.send(()).await;
                         }));
@@ -2808,6 +2825,7 @@ async fn run_agent(
                 // it is in the kernel (D.8.2), where C.5's replay reproduces it.
                 if let Some(slot) = slots.get_mut(&done.save_id) {
                     slot.next_scheduled_backup_at = None;
+                    slot.debounce_until = None;
                     slot.first_pending_event_at = None;
                     if let Some(h) = &done.new_set_hash {
                         slot.last_set_hash = Some(h.clone());
@@ -2943,6 +2961,7 @@ fn handle_add(
         last_fs_event_at: None,
         last_restore_at: None,
         next_scheduled_backup_at: None,
+        debounce_until: None,
         first_pending_event_at: None,
         last_backup_at: None,
         in_flight: None,
@@ -4616,7 +4635,16 @@ fn build_watcher(
                 // have to be discarded: otherwise any other save in the same folder
                 // would wake this one.
                 let relevant = match &want_name {
-                    Some(name) => events.iter().any(|e| e.path.file_name() == Some(name)),
+                    Some(name) => events.iter().any(|e| {
+                        e.path.file_name().is_some_and(|n| {
+                            if cfg!(windows) {
+                                n.to_string_lossy()
+                                    .eq_ignore_ascii_case(&name.to_string_lossy())
+                            } else {
+                                n == name.as_os_str()
+                            }
+                        })
+                    }),
                     None => events
                         .iter()
                         .any(|e| wakes_engine(&watch_root, &e.path, &shields)),
@@ -4678,9 +4706,11 @@ fn wakes_engine(root: &Path, path: &Path, shields: &[String]) -> bool {
     }
 }
 
-/// Find which save a path event belongs to. The fs watcher emits the root
-/// it was registered for, so this is a direct lookup by canonical prefix.
+/// Find which save a path event belongs to. Picks the most specific (longest)
+/// matching path deterministically so nested tracked folders resolve to the
+/// inner save rather than depending on `HashMap` iteration order.
 fn match_save_for_path(slots: &HashMap<String, SaveSlot>, path: &Path) -> Option<String> {
+    let mut best: Option<(&str, usize)> = None;
     for slot in slots.values() {
         // Playtime-only slots own no folder; their sentinel path is empty,
         // which `starts_with` would treat as a prefix of *every* path.
@@ -4688,10 +4718,20 @@ fn match_save_for_path(slots: &HashMap<String, SaveSlot>, path: &Path) -> Option
             continue;
         }
         if slot.save.local_path == path || path.starts_with(&slot.save.local_path) {
-            return Some(slot.save.save_id.clone());
+            let depth = slot.save.local_path.as_os_str().len();
+            let better = match best {
+                None => true,
+                Some((best_id, best_depth)) => {
+                    depth > best_depth
+                        || (depth == best_depth && slot.save.save_id.as_str() < best_id)
+                }
+            };
+            if better {
+                best = Some((slot.save.save_id.as_str(), depth));
+            }
         }
     }
-    None
+    best.map(|(id, _)| id.to_string())
 }
 
 /// Sums the byte size of every regular file under `root`, recursively. It reads
@@ -4778,13 +4818,15 @@ async fn run_backup_with_retry(
         // tick (the `local_empty` branch), with no duplicated execution paths. The
         // "backup skipped: empty folder" toast only when restore is disabled
         // (otherwise the reducer fills it).
-        let _ = done_tx.try_send(BackupDone {
-            save_id: save.save_id.clone(),
-            new_set_hash: None,
-            committed: false,
-            version_num: None,
-            landed: false,
-        });
+        let _ = done_tx
+            .send(BackupDone {
+                save_id: save.save_id.clone(),
+                new_set_hash: None,
+                committed: false,
+                version_num: None,
+                landed: false,
+            })
+            .await;
         if !auto_restore {
             let _ = events_tx
                 .send(AgentEvent::BackupSkippedEmpty {
@@ -4854,13 +4896,15 @@ async fn run_backup_with_retry(
                 let _ = events_tx.try_send(AgentEvent::BackupUnchanged {
                     save_id: save.save_id.clone(),
                 });
-                let _ = done_tx.try_send(BackupDone {
-                    save_id: save.save_id.clone(),
-                    new_set_hash: None,
-                    committed: false,
-                    version_num: None,
-                    landed: false,
-                });
+                let _ = done_tx
+                    .send(BackupDone {
+                        save_id: save.save_id.clone(),
+                        new_set_hash: None,
+                        committed: false,
+                        version_num: None,
+                        landed: false,
+                    })
+                    .await;
                 return;
             }
             Ok(BackupResult::Unchanged { signature }) => {
@@ -4875,13 +4919,15 @@ async fn run_backup_with_retry(
                 let _ = events_tx.try_send(AgentEvent::BackupUnchanged {
                     save_id: save.save_id.clone(),
                 });
-                let _ = done_tx.try_send(BackupDone {
-                    save_id: save.save_id.clone(),
-                    new_set_hash: Some(signature),
-                    committed: false,
-                    version_num: None,
-                    landed: false,
-                });
+                let _ = done_tx
+                    .send(BackupDone {
+                        save_id: save.save_id.clone(),
+                        new_set_hash: Some(signature),
+                        committed: false,
+                        version_num: None,
+                        landed: false,
+                    })
+                    .await;
                 return;
             }
             // The content was already on the server (ADR 0021 D.8.3): the upload a
@@ -4914,16 +4960,18 @@ async fn run_backup_with_retry(
                         deliberate: origin.is_deliberate(),
                     })
                     .await;
-                let _ = done_tx.try_send(BackupDone {
-                    save_id: save.save_id.clone(),
-                    new_set_hash: Some(signature),
-                    // NOT a commit: nothing reached the server on this pass, and
-                    // moving the min-interval anchor with a no-op is the R.E.P.O.
-                    // regression (D.8.2). The version is adopted, though.
-                    committed: false,
-                    version_num: Some(version_num),
-                    landed: true,
-                });
+                let _ = done_tx
+                    .send(BackupDone {
+                        save_id: save.save_id.clone(),
+                        new_set_hash: Some(signature),
+                        // NOT a commit: nothing reached the server on this pass, and
+                        // moving the min-interval anchor with a no-op is the R.E.P.O.
+                        // regression (D.8.2). The version is adopted, though.
+                        committed: false,
+                        version_num: Some(version_num),
+                        landed: true,
+                    })
+                    .await;
                 return;
             }
             Ok(BackupResult::Uploaded {
@@ -4987,17 +5035,18 @@ async fn run_backup_with_retry(
                         })
                         .await;
                 }
-                // Tell the agent loop to clear has_pending and cache the new
-                // signature. If the channel is full or the agent is shutting down we
-                // just drop the signal; worst case we re-upload an unchanged snapshot
-                // on the next GameStopped, which is a soft failure.
-                let _ = done_tx.try_send(BackupDone {
-                    save_id: save.save_id.clone(),
-                    new_set_hash: Some(signature),
-                    committed: true,
-                    version_num: Some(o.snapshot.version_num),
-                    landed: false,
-                });
+                // Tell the agent loop to clear `in_flight` and `has_pending`
+                // and cache the new signature. Always await so a full channel
+                // never drops completion and leaves `in_flight` wedged.
+                let _ = done_tx
+                    .send(BackupDone {
+                        save_id: save.save_id.clone(),
+                        new_set_hash: Some(signature),
+                        committed: true,
+                        version_num: Some(o.snapshot.version_num),
+                        landed: false,
+                    })
+                    .await;
                 return;
             }
             Err(e) => {
@@ -5047,6 +5096,9 @@ async fn run_backup_with_retry(
                                 error: chain,
                                 will_retry: false,
                             })
+                            .await;
+                        let _ = cmd_tx
+                            .send(AgentCommand::RetryBackupAfterFailure(save.save_id.clone()))
                             .await;
                         return;
                     }
@@ -5299,30 +5351,29 @@ async fn run_backup_with_retry(
                 // guard already existed but only ran on adding, and a row poisoned
                 // before that never went through it again. Reported aug-2026 (a Steam
                 // Deck uploading the `pfx`).
-                if let Some(unsafe_src) = e
+                let unsafe_src = e
                     .chain()
                     .find_map(|c| c.downcast_ref::<crate::backup::UnsafeSource>())
-                {
+                    .map(|src| (src.path.clone(), src.reason.clone()));
+                if let Some((path, reason)) = unsafe_src {
                     tracing::warn!(
                         save_id = %save.save_id,
                         game_slug = %save.game_slug,
-                        path = %unsafe_src.path.display(),
-                        reason = %unsafe_src.reason,
+                        path = %path.display(),
+                        reason = %reason,
                         "agent: refusing to back up this save, the tracked folder can't be a \
                          game's save folder; re-point it at the folder inside"
                     );
-                    crate::telemetry::rejected_root(
-                        &save.game_slug,
-                        &unsafe_src.path,
-                        &unsafe_src.reason,
-                    );
-                    let _ = done_tx.try_send(BackupDone {
-                        save_id: save.save_id.clone(),
-                        new_set_hash: None,
-                        committed: false,
-                        version_num: None,
-                        landed: false,
-                    });
+                    crate::telemetry::rejected_root(&save.game_slug, &path, &reason);
+                    let _ = done_tx
+                        .send(BackupDone {
+                            save_id: save.save_id.clone(),
+                            new_set_hash: None,
+                            committed: false,
+                            version_num: None,
+                            landed: false,
+                        })
+                        .await;
                     return;
                 }
                 // Empty source (no regular files to upload): not a failure.
@@ -5368,13 +5419,15 @@ async fn run_backup_with_retry(
                             "agent: backup skipped, the source has no files to upload"
                         );
                     }
-                    let _ = done_tx.try_send(BackupDone {
-                        save_id: save.save_id.clone(),
-                        new_set_hash: None,
-                        committed: false,
-                        version_num: None,
-                        landed: false,
-                    });
+                    let _ = done_tx
+                        .send(BackupDone {
+                            save_id: save.save_id.clone(),
+                            new_set_hash: None,
+                            committed: false,
+                            version_num: None,
+                            landed: false,
+                        })
+                        .await;
                     let _ = events_tx
                         .send(AgentEvent::BackupSkippedEmpty {
                             save_id: save.save_id.clone(),
@@ -5443,13 +5496,20 @@ async fn run_backup_with_retry(
                         game_slug = %save.game_slug,
                         "agent: backup skipped, the game is archived on the server"
                     );
-                    let _ = done_tx.try_send(BackupDone {
-                        save_id: save.save_id.clone(),
-                        new_set_hash: None,
-                        committed: false,
-                        version_num: None,
-                        landed: false,
-                    });
+                    let _ = events_tx
+                        .send(AgentEvent::BackupUnchanged {
+                            save_id: save.save_id.clone(),
+                        })
+                        .await;
+                    let _ = done_tx
+                        .send(BackupDone {
+                            save_id: save.save_id.clone(),
+                            new_set_hash: None,
+                            committed: false,
+                            version_num: None,
+                            landed: false,
+                        })
+                        .await;
                     return;
                 }
                 // A 404 on upload: the server does not know this `save_id`. Retrying
@@ -5470,13 +5530,20 @@ async fn run_backup_with_retry(
                         game_slug = %save.game_slug,
                         "agent: backup abandoned, the server doesn't know this save; it'll be re-linked on the next engine start"
                     );
-                    let _ = done_tx.try_send(BackupDone {
-                        save_id: save.save_id.clone(),
-                        new_set_hash: None,
-                        committed: false,
-                        version_num: None,
-                        landed: false,
-                    });
+                    let _ = events_tx
+                        .send(AgentEvent::BackupUnchanged {
+                            save_id: save.save_id.clone(),
+                        })
+                        .await;
+                    let _ = done_tx
+                        .send(BackupDone {
+                            save_id: save.save_id.clone(),
+                            new_set_hash: None,
+                            committed: false,
+                            version_num: None,
+                            landed: false,
+                        })
+                        .await;
                     return;
                 }
                 // Per-save size cap (413 `save_too_large`): the upload can never
@@ -5510,13 +5577,15 @@ async fn run_backup_with_retry(
                         detail = %detail.human(),
                         "agent: backup rejected, the upload was refused as too large"
                     );
-                    let _ = done_tx.try_send(BackupDone {
-                        save_id: save.save_id.clone(),
-                        new_set_hash: None,
-                        committed: false,
-                        version_num: None,
-                        landed: false,
-                    });
+                    let _ = done_tx
+                        .send(BackupDone {
+                            save_id: save.save_id.clone(),
+                            new_set_hash: None,
+                            committed: false,
+                            version_num: None,
+                            landed: false,
+                        })
+                        .await;
                     let _ = events_tx
                         .send(AgentEvent::BackupTooLarge {
                             save_id: save.save_id.clone(),
@@ -7051,6 +7120,7 @@ mod tests {
             last_fs_event_at: None,
             last_restore_at: None,
             next_scheduled_backup_at: None,
+            debounce_until: None,
             first_pending_event_at: None,
             last_backup_at: None,
             in_flight: None,
@@ -7213,14 +7283,14 @@ mod tests {
             HoldState::Released
         );
 
-        let slot = slots.get_mut("s1").unwrap();
-        assert!(slot.held_until.is_none());
-        let obs = observe_slot(slot, &heads);
-        assert_eq!(obs.adopted_head, Some(6));
         let config = AgentConfig {
             min_snapshot_interval_secs: 0,
             ..AgentConfig::default()
         };
+        let slot = slots.get_mut("s1").unwrap();
+        assert!(slot.held_until.is_none());
+        let obs = observe_slot(slot, &heads, &config);
+        assert_eq!(obs.adopted_head, Some(6));
         let wall = OffsetDateTime::now_utc();
         let state = state_from_slot(slot, &config, wall);
         let (next, decisions) =
@@ -7295,7 +7365,7 @@ mod tests {
         heads: &CloudHeads,
         config: &AgentConfig,
     ) -> Vec<kernel::Decision> {
-        let obs = observe_slot(slot, heads);
+        let obs = observe_slot(slot, heads, config);
         let wall = OffsetDateTime::now_utc();
         let state = state_from_slot(slot, config, wall);
         let (next, decisions) =
@@ -8468,5 +8538,25 @@ mod tests {
 
         let shields = vec!["*.log".to_string()];
         assert!(wakes_engine(root, &root.join("journal.log"), &shields));
+    }
+
+    #[test]
+    fn match_save_for_path_prefers_most_specific_slot() {
+        let mut outer = tracked("outer", "game-outer", "main");
+        outer.local_path = PathBuf::from("/tmp/saves");
+        let mut inner = tracked("inner", "game-inner", "main");
+        inner.local_path = PathBuf::from("/tmp/saves/sub");
+        let mut slots = HashMap::new();
+        slots.insert("outer".into(), test_slot(outer));
+        slots.insert("inner".into(), test_slot(inner));
+
+        assert_eq!(
+            match_save_for_path(&slots, Path::new("/tmp/saves/sub/slot1.sav")),
+            Some("inner".to_string())
+        );
+        assert_eq!(
+            match_save_for_path(&slots, Path::new("/tmp/saves/top.sav")),
+            Some("outer".to_string())
+        );
     }
 }

@@ -154,8 +154,11 @@ struct Inner {
     /// the counter stuck at 1 for ever and the updater would never apply anything
     /// again. Starting a new engine zeroes it (see [`Engine::transfers_reset`]),
     /// which is the truth: whatever was in flight went with the previous process.
-    in_flight: usize,
-    /// Since when something has been in flight. What makes the counter expire.
+    /// Saves with a transfer currently in flight (keyed by `save_id` so two
+    /// terminal events for the same save or an unmatched `BackupUnchanged`
+    /// cannot decrement another save's active upload).
+    in_flight: HashSet<String>,
+    /// Since when something has been in flight. What makes the guard expire.
     in_flight_since: Option<Instant>,
 }
 
@@ -213,22 +216,22 @@ impl Engine {
         self.lock().status.watched = count;
     }
 
-    /// Starts a transfer (a backup or a restore).
-    pub fn transfer_started(&self) {
+    /// Starts a transfer (a backup or a restore) for `save_id`.
+    pub fn transfer_started(&self, save_id: &str) {
         let mut guard = self.lock();
-        if guard.in_flight == 0 {
+        if guard.in_flight.is_empty() {
             guard.in_flight_since = Some(Instant::now());
         }
-        guard.in_flight += 1;
+        guard.in_flight.insert(save_id.to_string());
     }
 
-    /// Ends a transfer, well or badly. It saturates at 0: an outcome with no start
-    /// (the engine came up with an upload already in flight, D.8.3) must not leave
-    /// the counter negative and block the updater for ever.
-    pub fn transfer_finished(&self) {
+    /// Ends a transfer for `save_id`, well or badly. Removing an absent id is a
+    /// no-op, so duplicate or unmatched terminal events never disturb another
+    /// save's in-flight transfer.
+    pub fn transfer_finished(&self, save_id: &str) {
         let mut guard = self.lock();
-        guard.in_flight = guard.in_flight.saturating_sub(1);
-        if guard.in_flight == 0 {
+        guard.in_flight.remove(save_id);
+        if guard.in_flight.is_empty() {
             guard.in_flight_since = None;
         }
     }
@@ -237,22 +240,19 @@ impl Engine {
     /// engine: anything halfway through died with the previous one.
     pub fn transfers_reset(&self) {
         let mut guard = self.lock();
-        guard.in_flight = 0;
+        guard.in_flight.clear();
         guard.in_flight_since = None;
     }
 
     /// Is anything halfway through right now?
     ///
-    /// **It expires.** The counter is kept by pairing events, and pairing events is
-    /// exactly the kind of tally that goes out of balance the moment somebody adds a
-    /// terminal variant and does not count it here. Being out by one would block the
-    /// updater **for ever**, in silence, the same failure as the poller's gate with
-    /// no RAII (D.10), so past [`TRANSFER_STALE`] whatever it was is taken as
-    /// finished. No legitimate backup lasts that long.
+    /// **It expires.** Pairing events can still go out of balance if a future
+    /// terminal variant is missed, so past [`TRANSFER_STALE`] whatever it was is
+    /// taken as finished. No legitimate backup lasts that long.
     pub fn transfers_in_flight(&self) -> bool {
         let guard = self.lock();
         match guard.in_flight_since {
-            Some(since) if guard.in_flight > 0 => since.elapsed() < TRANSFER_STALE,
+            Some(since) if !guard.in_flight.is_empty() => since.elapsed() < TRANSFER_STALE,
             _ => false,
         }
     }
@@ -298,7 +298,7 @@ impl Engine {
         // Lo que estuviera a medias se fue con el motor anterior. Sin esto, un
         // motor que rebota en mitad de una subida deja el contador clavado y el
         // updater no vuelve a aplicar nada.
-        guard.in_flight = 0;
+        guard.in_flight.clear();
         guard.in_flight_since = None;
     }
 
@@ -932,15 +932,24 @@ pub async fn pump(
         // It is counted here, the one place **all** the transfers pass through, for
         // the same reason the notifying happens here and not in each branch (D.7).
         match &event {
-            AgentEvent::BackupStarted { .. } => engine.transfer_started(),
-            AgentEvent::BackupSuccess { .. }
-            | AgentEvent::BackupFailed { .. }
-            | AgentEvent::BackupThrottled { .. }
-            | AgentEvent::BackupTooLarge { .. }
-            | AgentEvent::BackupQuotaFull { .. }
-            | AgentEvent::BackupSkippedEmpty { .. }
-            | AgentEvent::SaveAutoRestored { .. }
-            | AgentEvent::SaveAutoRestoreFailed { .. } => engine.transfer_finished(),
+            AgentEvent::BackupStarted { save_id, .. } => engine.transfer_started(save_id),
+            AgentEvent::BackupSuccess { save_id, .. }
+            | AgentEvent::BackupFailed { save_id, .. }
+            | AgentEvent::BackupThrottled { save_id, .. }
+            | AgentEvent::BackupTooLarge { save_id, .. }
+            | AgentEvent::BackupQuotaFull { save_id, .. }
+            | AgentEvent::BackupSkippedEmpty { save_id, .. }
+            | AgentEvent::BackupUnchanged { save_id }
+            | AgentEvent::SaveSynced { save_id, .. }
+            | AgentEvent::SaveAutoRestored { save_id, .. }
+            | AgentEvent::SaveAutoRestoreFailed { save_id, .. } => {
+                engine.transfer_finished(save_id);
+            }
+            AgentEvent::BackupFilesUnreadable {
+                save_id,
+                uploaded: false,
+                ..
+            } => engine.transfer_finished(save_id),
             _ => {}
         }
         persist(&event);
@@ -1275,5 +1284,24 @@ mod tests {
     fn anything_else_stays_other() {
         let err = anyhow::anyhow!("the server hung up").context("arrancando el motor");
         assert_eq!(classify(&err), EngineDownReason::Other);
+    }
+
+    #[test]
+    fn transfers_in_flight_tracks_per_save_id() {
+        let engine = Engine::new();
+        assert!(!engine.transfers_in_flight());
+
+        engine.transfer_started("save-a");
+        engine.transfer_started("save-b");
+        assert!(engine.transfers_in_flight());
+
+        // Finishing an unknown save or finishing save-a twice must not clear save-b.
+        engine.transfer_finished("save-unknown");
+        engine.transfer_finished("save-a");
+        engine.transfer_finished("save-a");
+        assert!(engine.transfers_in_flight());
+
+        engine.transfer_finished("save-b");
+        assert!(!engine.transfers_in_flight());
     }
 }

@@ -216,6 +216,11 @@ pub struct State {
     pub running_since: Option<OffsetDateTime>,
     pub has_pending: bool,
     pub last_fs_event_at: Option<OffsetDateTime>,
+    /// Earliest instant the current filesystem debounce window settles. Set by
+    /// the shell when an fs event arrives with a non-zero debounce delay so a
+    /// periodic poll tick does not start the upload before the write burst
+    /// finishes settling. Cleared once the upload launches.
+    pub debounce_until: Option<OffsetDateTime>,
     /// Last time *this* device restored into the folder. Its own touch, which
     /// must not veto the next pull.
     pub last_restore_at: Option<OffsetDateTime>,

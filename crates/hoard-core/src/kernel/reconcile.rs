@@ -407,6 +407,13 @@ fn decide_backup(
             HOLD_BACKUP_BURST
         }));
     }
+    // Wait out the filesystem debounce window before uploading, so a 2 s poll
+    // tick cannot launch an upload while the game is still mid-write. Manual
+    // "back up now" bypasses it.
+    if !obs.backup_requested && next.debounce_until.is_some_and(|t| now < t) {
+        return Some(hold(HOLD_BACKUP_DEBOUNCE));
+    }
+    next.debounce_until = None;
     next.in_flight = Some(Op::Backup);
     Some(Decision::Act(Action::Backup))
 }
@@ -419,6 +426,8 @@ fn decide_backup(
 /// attempt had to be reverted.
 pub const HOLD_BACKUP_MIN_INTERVAL: &str = "backup min-interval";
 pub const HOLD_BACKUP_BURST: &str = "backup autosave burst";
+/// The filesystem debounce window has not settled yet.
+pub const HOLD_BACKUP_DEBOUNCE: &str = "backup debounce";
 /// The save backs up when the game closes and the game is open. Not a wait with
 /// a time on it: the shell drops the countdown instead of showing it.
 pub const HOLD_BACKUP_UNTIL_CLOSE: &str = "backup waits for the game to close";
@@ -509,9 +518,8 @@ pub fn backup_floor(state: &State) -> Option<OffsetDateTime> {
 }
 
 /// Counts this commit into the burst window, opening a fresh one if the previous
-/// has expired. Called ONLY with a real commit, for the same reason as
-/// `last_backup_at`: a no-op is not the game being active and cannot push a quiet
-/// save onto the adaptive floor.
+/// has expired. Called ONLY with a real commit, right before `last_backup_at`
+/// advances so we can tell a sustained burst from a quiet interval.
 fn count_burst(state: &mut State, now: OffsetDateTime) {
     let open = state
         .burst_since
@@ -519,8 +527,18 @@ fn count_burst(state: &mut State, now: OffsetDateTime) {
     if open {
         state.burst_backups = state.burst_backups.saturating_add(1);
     } else {
+        // When the 10-minute window expires during a continuous autosave storm
+        // (the previous commit was still recent relative to the burst floor),
+        // roll the window forward without dropping the floor back to 0 for
+        // another 3 back-to-back uploads. Once the game calms down, reset to 1.
+        let sustained = state.burst_backups >= BURST_THRESHOLD
+            && state.last_backup_at.is_some_and(|prev| {
+                let elapsed = now - prev;
+                elapsed >= Duration::ZERO
+                    && elapsed <= Duration::seconds((BURST_FLOOR_SECS as i64) * 3)
+            });
         state.burst_since = Some(now);
-        state.burst_backups = 1;
+        state.burst_backups = if sustained { BURST_THRESHOLD } else { 1 };
     }
 }
 
@@ -756,11 +774,11 @@ fn ingest_op_result(
                     next.manual_lifts = ManualLifts::default();
                     if wrote {
                         // A real commit moves the min-interval anchor (ADR 0018).
-                        // The floor derives from it ([`backup_floor`]); there is
-                        // no need, and no benefit, to writing it into
-                        // `next_backup_at`, which is the error backoff lane.
-                        next.last_backup_at = Some(now);
+                        // Count the burst before updating `last_backup_at` so a
+                        // window rollover can check how recent the previous commit
+                        // was.
                         count_burst(next, now);
+                        next.last_backup_at = Some(now);
                     } else {
                         // A no-op (skipped by signature, empty, archived, too
                         // large, the 409 settled onto the head, or an upload that
@@ -2397,6 +2415,66 @@ mod tests {
         assert_eq!(effective_min_interval(&state), 0);
     }
 
+    #[test]
+    fn a_sustained_burst_keeps_its_floor_across_the_window_rollover() {
+        let mut state = State {
+            min_backup_interval_secs: 0,
+            ..State::default()
+        };
+        let mut now = 0i64;
+        // 3 rapid commits open burst mode (60 s floor).
+        for _ in 0..3 {
+            count_burst(&mut state, at(now));
+            state.last_backup_at = Some(at(now));
+            now += 6;
+        }
+        assert_eq!(effective_min_interval(&state), BURST_FLOOR_SECS);
+        // Keep committing every BURST_FLOOR_SECS past the 10-minute window boundary.
+        while now <= BURST_WINDOW_SECS + 180 {
+            now += BURST_FLOOR_SECS as i64;
+            count_burst(&mut state, at(now));
+            state.last_backup_at = Some(at(now));
+            assert_eq!(
+                effective_min_interval(&state),
+                BURST_FLOOR_SECS,
+                "burst floor dropped to 0 at t={now}"
+            );
+        }
+    }
+
+    #[test]
+    fn debounce_holds_periodic_ticks_until_settled_while_manual_bypasses_it() {
+        let state = State {
+            has_pending: true,
+            debounce_until: Some(at(15)),
+            synced_fingerprint: Some(1),
+            ..base_state()
+        };
+        let obs = Observation {
+            local_fingerprint: Some(2),
+            ..Observation::default()
+        };
+        let (s1, d1) = reconcile(&state, &obs, world(12));
+        assert!(d1.contains(&Decision::Hold {
+            reason: HOLD_BACKUP_DEBOUNCE
+        }));
+        assert!(s1.in_flight.is_none());
+
+        // Manual backup bypasses debounce immediately.
+        let manual_obs = Observation {
+            backup_requested: true,
+            ..obs.clone()
+        };
+        let (sm, dm) = reconcile(&state, &manual_obs, world(12));
+        assert!(dm.contains(&Decision::Act(Action::Backup)));
+        assert!(sm.debounce_until.is_none());
+
+        // Once the debounce deadline is reached, a normal tick uploads.
+        let (s2, d2) = reconcile(&s1, &obs, world(15));
+        assert!(d2.contains(&Decision::Act(Action::Backup)));
+        assert!(s2.debounce_until.is_none());
+    }
+
     /// The preset the user chose beats the adaptive floor in both directions:
     /// `short_session` keeps its 30 s even mid-burst (it is a game that wipes its
     /// folder between rounds, and losing one round is losing the run), and
@@ -2965,6 +3043,7 @@ mod tests {
             manual_only in any::<bool>(),
             // Wide enough to cross the close-wait ceiling both ways.
             running_since in prop::option::of(-20_000i64..100),
+            debounce_until in prop::option::of(-100i64..100),
         ) -> State {
             State {
                 track_only,
@@ -2974,6 +3053,7 @@ mod tests {
                 running_since: running_since.map(at),
                 has_pending,
                 last_fs_event_at: fs_at.map(at),
+                debounce_until: debounce_until.map(at),
                 last_restore_at: restore_at.map(at),
                 known_version,
                 synced_fingerprint: synced_fp,
@@ -3147,7 +3227,8 @@ mod tests {
                 && (state.has_pending || obs.fs_event)
                 && local_diverged(&state, &obs)
                 && state.next_backup_at.is_none_or(|t| w.now >= t)
-                && backup_floor(&state).is_none_or(|t| w.now >= t);
+                && backup_floor(&state).is_none_or(|t| w.now >= t)
+                && (obs.backup_requested || state.debounce_until.is_none_or(|t| w.now >= t));
             if eligible {
                 prop_assert!(
                     acts(&ds).contains(&&Action::Backup),
