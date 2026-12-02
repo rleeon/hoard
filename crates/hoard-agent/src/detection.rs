@@ -8205,6 +8205,9 @@ mod tests {
     /// than the whole profile proposed.
     #[test]
     fn a_file_in_a_too_broad_folder_is_tracked_on_its_own() {
+        let _guard = crate::test_lock::ENV
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Some(home) = directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()) else {
             return;
         };
@@ -8233,6 +8236,9 @@ mod tests {
     /// Documents, or mixing every RenPy game together.
     #[test]
     fn a_profile_or_engine_root_is_never_merged_as_a_save() {
+        let _guard = crate::test_lock::ENV
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Some(home) = directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()) else {
             return;
         };
@@ -8261,6 +8267,9 @@ mod tests {
     /// The walk cannot rescue it by score either.
     #[test]
     fn the_walk_refuses_to_classify_a_blocked_root() {
+        let _guard = crate::test_lock::ENV
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let Some(home) = directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()) else {
             return;
         };

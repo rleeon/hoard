@@ -1354,6 +1354,9 @@ mod tests {
 
     #[test]
     fn blocked_roots_cover_the_profile_but_not_a_game_inside_it() {
+        let _guard = crate::test_lock::ENV
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let roots = blocked_roots(Os::current());
         if let Some(home) = directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()) {
             assert!(roots.contains(&home), "el home debe estar bloqueado");

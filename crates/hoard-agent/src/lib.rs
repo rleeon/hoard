@@ -76,7 +76,9 @@ pub(crate) mod test_lock {
     //! variables (`HOME`, `XDG_*`). Cargo runs tests in parallel by default,
     //! so two unrelated tests poking `HOME` in different threads will
     //! corrupt each other's view. Hold this lock for the entire body of
-    //! any env-mutating test.
+    //! any env-mutating test, and of any test that reads the real `HOME` and
+    //! expects the code under test to see the same one: without it, a test
+    //! pointing `HOME` at a temp dir in another thread can land in between.
     use std::sync::Mutex;
     pub(crate) static ENV: Mutex<()> = Mutex::new(());
 }
