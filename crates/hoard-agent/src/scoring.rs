@@ -175,6 +175,10 @@ pub struct ScoreBreakdown {
     /// `.sav` does not corroborate: the conservative case (capped at `Medium`
     /// without correlation) stands.
     pub corroborated_by_content: bool,
+    /// `true` when the folder contains only images (screenshots) and no save
+    /// evidence. Used by correlation scoring so screenshots never get promoted
+    /// to a save folder just because a game wrote into them.
+    pub screenshots_only: bool,
 }
 
 /// The "autosave deque" threshold: a directory (or its immediate `autosave/` or
@@ -421,11 +425,16 @@ pub fn score_dir(path: &Path, name: &str) -> ScoreBreakdown {
 
     // Content negatives plus the hard rule: a folder of nothing but images, or
     // nothing but noise (config, logs), NEVER self-confirms, however well the name
-    // matches.
-    let only_images = content.files > 0 && content.image == content.files;
+    // matches. Nested strong saves (`strong_subdir`) and save-like archives
+    // disqualify both negatives.
+    let only_images = content.files > 0
+        && content.image == content.files
+        && strong_total == 0
+        && content.archive_save == 0;
     let only_noisy = content.files > 0
         && content.noisy == content.files
-        && content.strong == 0
+        && strong_total == 0
+        && content.archive_save == 0
         && content.weak == 0;
     if only_images {
         score -= 0.40;
@@ -455,6 +464,7 @@ pub fn score_dir(path: &Path, name: &str) -> ScoreBreakdown {
         score,
         reasons,
         corroborated_by_content,
+        screenshots_only: only_images,
     }
 }
 
@@ -728,6 +738,37 @@ mod backup_suffix_tests {
                 scored.score
             );
         }
+    }
+
+    #[test]
+    fn nested_strong_saves_disqualify_only_noisy_and_only_images() {
+        let noisy_dir = tempfile::tempdir().unwrap();
+        std::fs::write(noisy_dir.path().join("meta.json"), b"{}").unwrap();
+        std::fs::create_dir_all(noisy_dir.path().join("autosave")).unwrap();
+        for i in 0..3 {
+            std::fs::write(
+                noisy_dir.path().join(format!("autosave/slot{i}.sav")),
+                b"save",
+            )
+            .unwrap();
+        }
+        let b = score_dir(noisy_dir.path(), "Saves");
+        assert!(
+            b.score >= SCORE_CONFIRMED,
+            "nested saves must not be clamped by top-level json: {b:?}"
+        );
+        assert!(b.corroborated_by_content);
+        assert!(!b.screenshots_only);
+
+        let img_dir = tempfile::tempdir().unwrap();
+        std::fs::write(img_dir.path().join("thumb.png"), b"png").unwrap();
+        std::fs::create_dir_all(img_dir.path().join("slots")).unwrap();
+        for i in 0..3 {
+            std::fs::write(img_dir.path().join(format!("slots/s{i}.sav")), b"save").unwrap();
+        }
+        let b2 = score_dir(img_dir.path(), "Saves");
+        assert!(b2.score >= SCORE_CONFIRMED, "{b2:?}");
+        assert!(!b2.screenshots_only);
     }
 }
 

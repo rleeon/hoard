@@ -2037,6 +2037,7 @@ async fn run_agent(
         .as_deref()
         .map(crate::correlation::CorrelationStore::load)
         .unwrap_or_default();
+    let mut last_corr_sample: HashMap<String, tokio::time::Instant> = HashMap::new();
 
     // Playtime: real hours per local day. It is fed on every poll tick with the saves
     // whose game process is still alive (see `process_poll`). It adopts the legacy
@@ -2651,23 +2652,32 @@ async fn run_agent(
 
                     // Detection (phase 3, ADR 0020): the folder was rewritten, so
                     // sample the live game processes and record the process-to-write
-                    // correlation. It feeds attribution and scoring's +0.50 signal for
-                    // future discoveries.
-                    sys.refresh_processes_specifics(
-                        ProcessesToUpdate::All,
-                        true,
-                        proc_refresh_kind(),
-                    );
-                    let games = crate::correlation::sample_game_processes(&sys);
-                    if !games.is_empty() {
-                        let dir = slots
-                            .get(&save_id)
-                            .map(|s| s.save.local_path.clone())
-                            .unwrap_or_else(|| path.clone());
-                        corr_store.record(&dir, &games);
-                        if let Some(p) = &corr_path {
-                            if let Err(e) = corr_store.save(p) {
-                                tracing::debug!(error = %e, "agent: failed to persist correlation store");
+                    // correlation. Throttled per save so a chatty game writing every
+                    // couple of seconds doesn't refresh `/proc` and rewrite
+                    // `correlation.json` on every single write.
+                    const CORR_SAMPLE_MIN_INTERVAL: Duration = Duration::from_secs(15);
+                    let corr_now = tokio::time::Instant::now();
+                    let should_sample = last_corr_sample
+                        .get(&save_id)
+                        .is_none_or(|t| corr_now.duration_since(*t) >= CORR_SAMPLE_MIN_INTERVAL);
+                    if should_sample {
+                        last_corr_sample.insert(save_id.clone(), corr_now);
+                        sys.refresh_processes_specifics(
+                            ProcessesToUpdate::All,
+                            true,
+                            proc_refresh_kind(),
+                        );
+                        let games = crate::correlation::sample_game_processes(&sys);
+                        if !games.is_empty() {
+                            let dir = slots
+                                .get(&save_id)
+                                .map(|s| s.save.local_path.clone())
+                                .unwrap_or_else(|| path.clone());
+                            corr_store.record(&dir, &games);
+                            if let Some(p) = &corr_path {
+                                if let Err(e) = corr_store.save(p) {
+                                    tracing::debug!(error = %e, "agent: failed to persist correlation store");
+                                }
                             }
                         }
                     }
@@ -6185,10 +6195,12 @@ fn process_poll(
         // cannot be killed and a force quit generates no transition. See the PoP 2008
         // incident, jul-2026.
         let defunct = is_defunct(proc.status());
+        let mut matched_tracked = false;
         // Name match: works on every storefront on Windows, and on
         // Proton/Wine where the wineprefix process keeps the .exe name.
         if !defunct && !name_index.is_empty() {
             if let Some(ids) = by_process_name(&name_index, &name) {
+                matched_tracked = true;
                 running.extend(ids.iter().map(|id| id.to_string()));
             }
         }
@@ -6198,6 +6210,7 @@ fn process_poll(
         // their own branch below.
         if !defunct && !shared_name_index.is_empty() {
             if let Some(ids) = by_process_name(&shared_name_index, &name) {
+                matched_tracked = true;
                 running.extend(
                     ids.iter()
                         .filter(|id| shared_fs_active.contains(*id))
@@ -6213,6 +6226,7 @@ fn process_poll(
         if !defunct && !token_index.is_empty() {
             for cand in identity_candidates_for(&name, exe) {
                 if let Some(ids) = token_index.get(&cand) {
+                    matched_tracked = true;
                     running.extend(ids.iter().map(|id| id.to_string()));
                 }
             }
@@ -6227,6 +6241,7 @@ fn process_poll(
             && crate::correlation::is_game_like(&name, exe)
         {
             for id in open_paths_matching(*pid, &save_folders) {
+                matched_tracked = true;
                 running.insert(id);
             }
         }
@@ -6239,6 +6254,7 @@ fn process_poll(
         // discards it when another game runs on a strong signal (see below).
         if !defunct && !corr_index.is_empty() {
             if let Some(ids) = by_process_name(&corr_index, &name) {
+                matched_tracked = true;
                 let st = proc.start_time();
                 for id in ids {
                     match corr_running.get(*id) {
@@ -6266,6 +6282,7 @@ fn process_poll(
             if let Some(exe) = exe {
                 for (id, dir) in &dir_slots {
                     if exe.starts_with(dir) {
+                        matched_tracked = true;
                         running.insert(id.to_string());
                     }
                 }
@@ -6300,7 +6317,10 @@ fn process_poll(
         // via `name_index` (their launch is already handled by the barrier).
         // Not a thread either: Linux lists every thread as a task, and a busy
         // `tokio-rt-worker` in some server passed for a game.
-        if proc.cpu_usage() >= HEAVY_PROCESS_CPU_PCT
+        if !defunct
+            && !matched_tracked
+            && exe.is_some()
+            && proc.cpu_usage() >= HEAVY_PROCESS_CPU_PCT
             && proc.thread_kind().is_none()
             && by_process_name(&name_index, &name).is_none()
             && by_process_name(&shared_name_index, &name).is_none()

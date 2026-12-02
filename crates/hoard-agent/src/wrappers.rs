@@ -28,11 +28,15 @@ use crate::pathexpand::{expand_path, expand_path_in_prefix_as_user};
 
 /// A known wrapper: where it lives and what it is called in the UI.
 struct Wrapper {
-    /// Plantilla estilo Ludusavi, resuelta igual en el host y dentro de un
-    /// prefijo Wine.
+    /// Ludusavi-style template, resolved the same on the host and inside a
+    /// Wine prefix.
     template: &'static str,
     /// Label for the log and for naming a find with no AppID.
     label: &'static str,
+    /// When `true`, only numeric AppID subfolders are accepted. Used on generic
+    /// shared roots like `<winPublic>/Documents/Steam` that also hold named
+    /// emulator subfolders (`CODEX`, `RUNE`, `PLAZA`, ...).
+    numeric_only: bool,
 }
 
 /// The Steam emulators and repacks that group saves by AppID.
@@ -44,69 +48,85 @@ const WRAPPERS: &[Wrapper] = &[
     Wrapper {
         template: "<winAppData>/Goldberg SteamEmu Saves",
         label: "Goldberg",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winAppData>/GSE Saves",
         label: "Goldberg (GSE)",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winPublic>/Documents/Steam/CODEX",
         label: "CODEX",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winPublic>/Documents/Steam/RUNE",
         label: "RUNE",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winDocuments>/Steam/TENOKE",
         label: "TENOKE",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winPublic>/Documents/EMPRESS",
         label: "EMPRESS",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winPublic>/Documents/OnlineFix",
         label: "Online-Fix",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winPublic>/Documents/CPY_SAVES",
         label: "CPY",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winAppData>/SmartSteamEmu",
         label: "SmartSteamEmu",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winAppData>/SKIDROW",
         label: "SKIDROW",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winLocalAppData>/SKIDROW",
         label: "SKIDROW",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winPublic>/Documents/3DMGAME",
         label: "3DM",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winAppData>/FLT",
         label: "Fairlight",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winAppData>/ALi",
         label: "ALi",
+        numeric_only: false,
     },
     Wrapper {
         template: "<winProgramData>/Steam/RLD!",
         label: "RELOADED",
+        numeric_only: false,
     },
-    // The generic one goes last: `%PUBLIC%/Documents/Steam` contains CODEX and
-    // RUNE as subfolders, and whoever looks first wins (see `is_app_id`, which
-    // discards those names for not being numeric).
+    // The generic one goes last: `%PUBLIC%/Documents/Steam` contains CODEX,
+    // RUNE and other emulators as subfolders, so only numeric AppID folders
+    // are accepted here.
     Wrapper {
         template: "<winPublic>/Documents/Steam",
         label: "Steam emu",
+        numeric_only: true,
     },
 ];
 
@@ -135,7 +155,10 @@ pub fn discover_wrappers(os: Os) -> Vec<WrapperHit> {
     let mut seen: Vec<PathBuf> = Vec::new();
     for w in WRAPPERS {
         for root in expand_path(w.template, os) {
-            collect(&root, w.label, &mut out, &mut seen);
+            if !seen.iter().any(|s| s == &root) {
+                seen.push(root.clone());
+            }
+            collect(&root, w.label, w.numeric_only, &mut out, &mut seen);
         }
     }
     out
@@ -149,15 +172,25 @@ pub fn discover_wrappers_in_prefix(prefix_root: &Path, user: &str) -> Vec<Wrappe
     let mut seen: Vec<PathBuf> = Vec::new();
     for w in WRAPPERS {
         for root in expand_path_in_prefix_as_user(w.template, prefix_root, user) {
-            collect(&root, w.label, &mut out, &mut seen);
+            if !seen.iter().any(|s| s == &root) {
+                seen.push(root.clone());
+            }
+            collect(&root, w.label, w.numeric_only, &mut out, &mut seen);
         }
     }
     out
 }
 
 /// Lists a wrapper's games. `seen` stops the generic `.../Documents/Steam`
-/// wrapper re-offering what CODEX and RUNE already gave.
-fn collect(root: &Path, label: &'static str, out: &mut Vec<WrapperHit>, seen: &mut Vec<PathBuf>) {
+/// wrapper re-offering wrapper roots (`CODEX`, `RUNE`) or already-collected
+/// containers.
+fn collect(
+    root: &Path,
+    label: &'static str,
+    numeric_only: bool,
+    out: &mut Vec<WrapperHit>,
+    seen: &mut Vec<PathBuf>,
+) {
     let Ok(read) = std::fs::read_dir(root) else {
         return;
     };
@@ -176,6 +209,10 @@ fn collect(root: &Path, label: &'static str, out: &mut Vec<WrapperHit>, seen: &m
         {
             continue;
         }
+        let app_id = folder.parse::<u64>().ok().filter(|_| is_app_id(folder));
+        if numeric_only && app_id.is_none() {
+            continue;
+        }
         let container = entry.path();
         // A subdirectory already covered by a more specific wrapper (CODEX or
         // RUNE inside `Documents/Steam`) is not repeated.
@@ -188,7 +225,7 @@ fn collect(root: &Path, label: &'static str, out: &mut Vec<WrapperHit>, seen: &m
         }
         seen.push(container);
         out.push(WrapperHit {
-            app_id: folder.parse::<u64>().ok().filter(|_| is_app_id(folder)),
+            app_id,
             path,
             folder: folder.to_string(),
             wrapper: label,
@@ -234,13 +271,19 @@ fn dir_non_empty(p: &Path) -> bool {
 /// all appear on their own the first time the game runs, saved or not.
 const WRAPPER_BOOKKEEPING_FILES: &[&str] = &[
     "achievements.json",
+    "achievements.ini",
     "remotecache.vdf",
+    "steam_autocloud.vdf",
     "stats.txt",
     "stats.bin",
+    "stats.ini",
     "leaderboards.json",
+    "leaderboards.ini",
+    "steam_emu.ini",
     "subscribed_groups.json",
     "subscribed_groups_clans.json",
     "time.txt",
+    "playtime.txt",
 ];
 
 /// `true` if the folder holds anything that could be a saved game.
@@ -251,16 +294,38 @@ const WRAPPER_BOOKKEEPING_FILES: &[&str] = &[
 /// (`Documents/Paradox Interactive/Stellaris/save games`). That folder isn't
 /// empty, so it was offered as the game's save on every sweep: a log line every
 /// ten minutes, forever, about a directory with no game in it.
-/// known emulator bookkeeping. One unknown file, one subdirectory, anything off
-/// the list, and the folder passes: missing a real save is far worse than one
-/// spurious offer.
+///
+/// Subdirectories are checked recursively (bounded) so an empty `local/` or
+/// `remote/` sitting beside `stats.ini` does not pass for a real save either.
 fn holds_anything_but_bookkeeping(p: &Path) -> bool {
+    let mut budget = 512usize;
+    holds_anything_but_bookkeeping_depth(p, 4, &mut budget)
+}
+
+fn holds_anything_but_bookkeeping_depth(p: &Path, depth: usize, budget: &mut usize) -> bool {
     let Ok(read) = std::fs::read_dir(p) else {
         return false;
     };
     for entry in read.flatten() {
-        if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
+        if *budget == 0 {
             return true;
+        }
+        *budget -= 1;
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
+            if depth == 0 {
+                if dir_non_empty(&entry.path()) {
+                    return true;
+                }
+            } else if holds_anything_but_bookkeeping_depth(&entry.path(), depth - 1, budget) {
+                return true;
+            }
+            continue;
         }
         let name = entry.file_name();
         let lower = name.to_string_lossy().to_lowercase();
@@ -355,7 +420,7 @@ mod tests {
 
         let mut out = Vec::new();
         let mut seen = Vec::new();
-        collect(&root, "GSE", &mut out, &mut seen);
+        collect(&root, "GSE", false, &mut out, &mut seen);
         out.sort_by(|a, b| a.folder.cmp(&b.folder));
 
         assert_eq!(out.len(), 2, "{out:?}");
@@ -373,5 +438,36 @@ mod tests {
         assert!(!is_app_id(""));
         // An absurdly long name is not an AppID even when it is numeric.
         assert!(!is_app_id("12345678901234"));
+    }
+
+    #[test]
+    fn documents_steam_never_emits_wrapper_roots_or_bookkeeping_only_dirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let steam = tmp
+            .path()
+            .join("drive_c/users/Public/Documents/Steam");
+        // Bookkeeping-only RUNE folder with an empty `local/` dir (Factorio's real shape).
+        touch(&steam.join("RUNE/427520/stats.ini"));
+        std::fs::create_dir_all(steam.join("RUNE/427520/local")).unwrap();
+        // Real saves under RUNE, CODEX, and numeric Steam emu.
+        touch(&steam.join("RUNE/1091500/remote/save.dat"));
+        touch(&steam.join("CODEX/413150/remote/farm.sav"));
+        touch(&steam.join("620/remote/portal.sav"));
+        // Unknown named emulator container under Public/Documents/Steam.
+        touch(&steam.join("PLAZA/999/save.dat"));
+
+        let mut hits = discover_wrappers_in_prefix(tmp.path(), "insider");
+        hits.sort_by_key(|h| h.app_id);
+
+        assert!(
+            hits.iter().all(|h| !matches!(h.folder.as_str(), "RUNE" | "CODEX" | "PLAZA")),
+            "wrapper container must never be emitted as a game: {hits:?}"
+        );
+        assert!(
+            hits.iter().all(|h| h.app_id != Some(427520)),
+            "stats.ini + empty subdir must not be treated as a save: {hits:?}"
+        );
+        let ids: Vec<Option<u64>> = hits.iter().map(|h| h.app_id).collect();
+        assert_eq!(ids, vec![Some(620), Some(413150), Some(1091500)]);
     }
 }

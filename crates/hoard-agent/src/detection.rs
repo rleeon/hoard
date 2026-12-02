@@ -900,9 +900,14 @@ where
             } else {
                 wine_prefixes::list_wine_prefixes(os)
             };
+            let mut seen_paths: HashSet<PathBuf> = hits.iter().map(|h| h.path.clone()).collect();
             for p in &prefixes {
                 for user in roots::prefix_windows_users(&p.prefix_root) {
-                    hits.extend(wrappers::discover_wrappers_in_prefix(&p.prefix_root, &user));
+                    for hit in wrappers::discover_wrappers_in_prefix(&p.prefix_root, &user) {
+                        if seen_paths.insert(hit.path.clone()) {
+                            hits.push(hit);
+                        }
+                    }
                 }
             }
         }
@@ -2104,9 +2109,16 @@ fn merge_fs_hit(
     }
     match by_slug.get_mut(&slug) {
         Some(existing) => {
-            // Both signals: the strongest possible match.
-            existing.source = DetectionSource::Both;
-            existing.confidence = Confidence::High;
+            // Only Steam library + filesystem cross-reference promotes to
+            // Both/High. Two filesystem hits (for example two Wine prefixes)
+            // remain filesystem evidence.
+            if matches!(
+                existing.source,
+                DetectionSource::SteamLibrary | DetectionSource::Both
+            ) {
+                existing.source = DetectionSource::Both;
+                existing.confidence = Confidence::High;
+            }
             for h in hits {
                 if !existing.found_paths.contains(&h) {
                     existing.found_paths.push(h);
@@ -2158,9 +2170,8 @@ fn merge_fs_hit_graded(
         })
         .map(|d| d.confidence)
         .max_by_key(|c| confidence_rank(*c));
-    let existed = by_slug.contains_key(&slug);
     merge_fs_hit(by_slug, slug.clone(), display_name, hits);
-    if !existed && graded == Some(Confidence::High) {
+    if graded == Some(Confidence::High) {
         if let Some(g) = by_slug.get_mut(&slug) {
             g.confidence = Confidence::High;
         }
@@ -5850,9 +5861,8 @@ fn collect_file_basenames(
 /// `false`: this function gates a demotion, so its false-positive cost is the
 /// expensive one. A `-bak` sibling without the content relation stays exactly
 /// where it was.
-pub(crate) fn is_backup_mirror(copy: &Path, original: &Path) -> bool {
+fn has_backup_name_relation(copy: &Path, original: &Path) -> bool {
     use crate::junkdirs::{ends_with_backup_suffix, normalize_dir_name};
-    // Cheap gate first: no backup suffix on the copy, nothing to talk about.
     if !ends_with_backup_suffix(
         copy.file_name()
             .and_then(|s| s.to_str())
@@ -5872,20 +5882,22 @@ pub(crate) fn is_backup_mirror(copy: &Path, original: &Path) -> bool {
     // Deepest ancestor of `original` whose parent is `copy`'s parent and
     // whose name (normalized) is a strict prefix of `copy`'s.
     let mut anc = Some(original);
-    let mut name_related = false;
     while let Some(a) = anc {
         if a.parent() == Some(copy_parent) {
             if let Some(an) = a.file_name().and_then(|s| s.to_str()) {
                 let an = normalize_dir_name(an);
                 if !an.is_empty() && copy_norm.len() > an.len() && copy_norm.starts_with(&an) {
-                    name_related = true;
-                    break;
+                    return true;
                 }
             }
         }
         anc = a.parent();
     }
-    if !name_related {
+    false
+}
+
+pub(crate) fn is_backup_mirror(copy: &Path, original: &Path) -> bool {
+    if !has_backup_name_relation(copy, original) {
         return false;
     }
 
@@ -5941,28 +5953,9 @@ fn detect_tracked_mirrors(state: &CliState, games: &[DetectedGame]) -> Vec<Mirro
                 best_strict = Some(cand);
                 break; // sorted: deterministic pick
             }
-            // Name-only relation: the suffix half of the rule without the
-            // superset. Weaker evidence, kept separately.
-            use crate::junkdirs::{ends_with_backup_suffix, normalize_dir_name};
-            let tn = tracked
-                .file_name()
-                .and_then(|s| s.to_str())
-                .map(normalize_dir_name)
-                .unwrap_or_default();
-            let cn = cand
-                .file_name()
-                .and_then(|s| s.to_str())
-                .map(normalize_dir_name)
-                .unwrap_or_default();
-            if ends_with_backup_suffix(
-                tracked
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or_default(),
-            ) && !cn.is_empty()
-                && tn.starts_with(&cn)
-                && tn.len() > cn.len()
-            {
+            // Name-only relation: same sibling/ancestor name rule as
+            // `is_backup_mirror` without the content superset check.
+            if best_name_only.is_none() && has_backup_name_relation(tracked, cand) {
                 best_name_only = Some(cand);
             }
         }
@@ -6291,6 +6284,30 @@ mod tests {
         assert_eq!(g.source, DetectionSource::FilesystemHeuristic);
         assert_eq!(g.confidence, Confidence::Medium);
         assert!(g.steam_app_id.is_none());
+    }
+
+    #[test]
+    fn merge_fs_hit_does_not_promote_two_fs_hits_to_both() {
+        let mut map = HashMap::new();
+        merge_fs_hit(
+            &mut map,
+            "rune".to_string(),
+            "Rune".to_string(),
+            vec![PathBuf::from("/pfx1/RUNE")],
+        );
+        merge_fs_hit(
+            &mut map,
+            "rune".to_string(),
+            "Rune".to_string(),
+            vec![PathBuf::from("/pfx2/RUNE")],
+        );
+        let g = &map["rune"];
+        assert_eq!(g.source, DetectionSource::FilesystemHeuristic);
+        assert_eq!(g.confidence, Confidence::Medium);
+        assert_eq!(
+            g.found_paths,
+            vec![PathBuf::from("/pfx1/RUNE"), PathBuf::from("/pfx2/RUNE")]
+        );
     }
 
     /// A hit whose last path segment is already a save-named folder is
@@ -9437,6 +9454,31 @@ mod tests {
         let state = tracked_state("factorio", "main", &real);
         let warnings = detect_tracked_mirrors(&state, &[]);
         assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn mirror_name_only_does_not_match_across_unrelated_games() {
+        let tmp = tempfile::tempdir().unwrap();
+        let game_a_backup = tmp.path().join("GameA").join("SavesBackup");
+        let game_b_saves = tmp.path().join("GameB").join("Saves");
+        write_saves(&game_a_backup, &["a.sav"]);
+        write_saves(&game_b_saves, &["b.sav"]);
+        let state = tracked_state("game-a", "main", &game_a_backup);
+        let games = vec![DetectedGame {
+            slug: "game-b".into(),
+            display_name: "Game B".into(),
+            found_paths: vec![game_b_saves],
+            path_confidences: vec![Confidence::High],
+            path_reasons: Vec::new(),
+            confidence: Confidence::High,
+            source: DetectionSource::FilesystemHeuristic,
+            steam_app_id: None,
+            install_dir: None,
+            needs_folder: false,
+            steam_cloud: false,
+            catalog_exact: Vec::new(),
+        }];
+        assert!(detect_tracked_mirrors(&state, &games).is_empty());
     }
 }
 

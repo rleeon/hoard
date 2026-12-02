@@ -686,12 +686,9 @@ impl CorrelationStore {
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
-        }
         let text = serde_json::to_string_pretty(self).context("serializing correlation store")?;
-        std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))?;
+        crate::atomic_write::write_atomic(path, text.as_bytes())
+            .with_context(|| format!("writing {}", path.display()))?;
         Ok(())
     }
 
@@ -861,10 +858,12 @@ pub fn score_with_correlation(
     store: &CorrelationStore,
 ) -> crate::scoring::ScoreBreakdown {
     let mut b = crate::scoring::score_dir(path, name);
-    if let Some(obs) = store.signal_for(path) {
-        b.score = (b.score + CORRELATION_BONUS).clamp(0.0, 1.0);
-        b.reasons
-            .push(format!("process correlation ({})", obs.process_name));
+    if !b.screenshots_only {
+        if let Some(obs) = store.signal_for(path) {
+            b.score = (b.score + CORRELATION_BONUS).clamp(0.0, 1.0);
+            b.reasons
+                .push(format!("process correlation ({})", obs.process_name));
+        }
     }
     b
 }
@@ -1530,5 +1529,35 @@ mod tests {
         assert_eq!(store.launched.len(), MAX_LAUNCHED);
         assert!(!store.launched.contains_key(Path::new("/g/0.exe")));
         assert!(store.launched.contains_key(Path::new("/g/new.exe")));
+    }
+
+    #[test]
+    fn correlation_does_not_promote_screenshots_only_but_still_helps_json_saves() {
+        let shots = tempfile::tempdir().unwrap();
+        std::fs::write(shots.path().join("shot01.png"), b"png").unwrap();
+        let json_dir = tempfile::tempdir().unwrap();
+        std::fs::write(json_dir.path().join("progress.json"), b"{}").unwrap();
+
+        let mut store = CorrelationStore::default();
+        let proc = [GameProcess {
+            name: "mygame.exe".into(),
+            exe: Some(PathBuf::from("/games/mygame.exe")),
+        }];
+        store.record(shots.path(), &proc);
+        store.record(json_dir.path(), &proc);
+
+        let shots_score = score_with_correlation(shots.path(), "Saves", &store);
+        assert!(shots_score.screenshots_only);
+        assert!(
+            shots_score.score < crate::scoring::SCORE_POSSIBLE,
+            "screenshots-only folder must stay below candidate floor: {shots_score:?}"
+        );
+
+        let json_score = score_with_correlation(json_dir.path(), "Saves", &store);
+        assert!(!json_score.screenshots_only);
+        assert!(
+            json_score.score >= crate::scoring::SCORE_CONFIRMED,
+            "json save folder with real process correlation should still confirm: {json_score:?}"
+        );
     }
 }

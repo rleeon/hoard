@@ -237,10 +237,14 @@ fn is_absolute_literal(s: &str) -> bool {
             && (b[2] == b'\\' || b[2] == b'/'))
 }
 
-/// Maximum number of directory entries to consider per glob segment.
+/// Maximum number of matched entries to expand per glob segment.
 /// Caps the fan-out so a wildcard in a path like `<home>/Downloads/*/Saves`
-/// doesn't enumerate thousands of entries on a busy folder.
+/// doesn't branch across thousands of folders.
 const MAX_GLOB_FANOUT: usize = 64;
+/// Upper bound on raw directory entries inspected while searching for matches
+/// in one directory, so a game install folder with >64 DLLs/assets still finds
+/// its matching saves without scanning unbounded trees.
+const MAX_GLOB_SCAN: usize = 4096;
 
 /// True if `s` contains a glob wildcard (`*` or `?`).
 fn has_glob(s: &str) -> bool {
@@ -248,14 +252,15 @@ fn has_glob(s: &str) -> bool {
 }
 
 /// Match a single path segment against a simple glob pattern (`*` = any
-/// run of chars, `?` = exactly one char). No brace expansion, no `**`.
+/// run of chars, `?` = exactly one char). ASCII case-insensitive so Windows
+/// and Wine/Proton catalog patterns like `*.sav` still match `SAVE01.SAV`.
 fn glob_match(pattern: &str, name: &str) -> bool {
     let p = pattern.as_bytes();
     let n = name.as_bytes();
     let (mut pi, mut ni) = (0, 0);
     let (mut star_pi, mut star_ni): (Option<usize>, usize) = (None, 0);
     while ni < n.len() {
-        if pi < p.len() && (p[pi] == b'?' || p[pi] == n[ni]) {
+        if pi < p.len() && (p[pi] == b'?' || p[pi].eq_ignore_ascii_case(&n[ni])) {
             pi += 1;
             ni += 1;
         } else if pi < p.len() && p[pi] == b'*' {
@@ -374,11 +379,16 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
         // Glob in the last segment, written as a folder (`…/<storeUserId>/`):
         // the matching folders themselves.
         if let Ok(rd) = std::fs::read_dir(base) {
-            for e in rd.take(MAX_GLOB_FANOUT).flatten() {
+            let mut matched = 0;
+            for e in rd.take(MAX_GLOB_SCAN).flatten() {
                 let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
                 if let (true, Some(name)) = (is_dir, e.file_name().to_str()) {
                     if glob_match(first, name) && looks_like_account_id(name) {
                         out.push(base.join(name));
+                        matched += 1;
+                        if matched >= MAX_GLOB_FANOUT {
+                            break;
+                        }
                     }
                 }
             }
@@ -393,7 +403,7 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
             return;
         }
         if let Ok(rd) = std::fs::read_dir(base) {
-            for e in rd.take(MAX_GLOB_FANOUT).flatten() {
+            for e in rd.take(MAX_GLOB_SCAN).flatten() {
                 if let Some(name) = e.file_name().to_str() {
                     if glob_match(first, name) {
                         out.push(base.to_path_buf());
@@ -406,13 +416,13 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
     }
 
     // Glob in an INTERMEDIATE segment: expand via read_dir, continue on
-    // each match. Capped at MAX_GLOB_FANOUT entries per segment.
+    // each match. Capped at MAX_GLOB_FANOUT matches per segment.
     if !base.is_dir() {
         return;
     }
     if let Ok(rd) = std::fs::read_dir(base) {
         let mut count = 0;
-        for entry in rd {
+        for entry in rd.take(MAX_GLOB_SCAN) {
             if count >= MAX_GLOB_FANOUT {
                 break;
             }
@@ -1593,5 +1603,17 @@ mod tests {
                 );
             },
         );
+    }
+
+    #[test]
+    fn glob_matches_case_insensitively_past_64_non_matching_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        for i in 0..80 {
+            std::fs::write(tmp.path().join(format!("asset_{i:03}.dll")), b"x").unwrap();
+        }
+        std::fs::write(tmp.path().join("SAVE01.SAV"), b"save").unwrap();
+        let mut out = Vec::new();
+        expand_glob_tail(tmp.path(), "*.sav", &mut out);
+        assert_eq!(out, vec![tmp.path().to_path_buf()]);
     }
 }

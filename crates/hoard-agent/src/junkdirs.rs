@@ -448,6 +448,25 @@ pub fn blocked_roots(os: Os) -> HashSet<PathBuf> {
         "<xdgData>/renpy",
         "<xdgData>/godot",
         "<xdgData>/love",
+        // Steam-emulator / repack wrapper containers. Real saves live one
+        // level down per AppID (usually under `<appid>/remote`).
+        "<winAppData>/Goldberg SteamEmu Saves",
+        "<winAppData>/GSE Saves",
+        "<winPublic>/Documents/Steam",
+        "<winPublic>/Documents/Steam/CODEX",
+        "<winPublic>/Documents/Steam/RUNE",
+        "<winDocuments>/Steam/TENOKE",
+        "<winPublic>/Documents/EMPRESS",
+        "<winPublic>/Documents/OnlineFix",
+        "<winPublic>/Documents/CPY_SAVES",
+        "<winAppData>/SmartSteamEmu",
+        "<winAppData>/SKIDROW",
+        "<winLocalAppData>/SKIDROW",
+        "<winPublic>/Documents/3DMGAME",
+        "<winAppData>/FLT",
+        "<winAppData>/ALi",
+        "<winProgramData>/Steam",
+        "<winProgramData>/Steam/RLD!",
     ] {
         add(tmpl);
     }
@@ -561,6 +580,30 @@ fn dangerous_windows_root(rest: &[&str]) -> Option<String> {
             ) =>
         {
             Some(format!("it is the whole {only} folder"))
+        }
+        ["users", _, "appdata", "roaming", wrapper]
+            if matches!(
+                *wrapper,
+                "goldberg steamemu saves"
+                    | "gse saves"
+                    | "smartsteamemu"
+                    | "skidrow"
+                    | "flt"
+                    | "ali"
+            ) =>
+        {
+            say("it is a shared Steam-emulator save container, not one game's save folder")
+        }
+        ["users", _, "appdata", "local", "skidrow"] => {
+            say("it is a shared Steam-emulator save container, not one game's save folder")
+        }
+        ["users", "public", "documents", "steam"]
+        | ["users", "public", "documents", "steam", "codex" | "rune"]
+        | ["users", _, "documents", "steam", "tenoke"]
+        | ["users", "public", "documents", "empress" | "onlinefix" | "cpy_saves" | "3dmgame"]
+        | ["programdata", "steam"]
+        | ["programdata", "steam", "rld!"] => {
+            say("it is a shared Steam-emulator save container, not one game's save folder")
         }
         _ => None,
     }
@@ -1126,6 +1169,35 @@ mod tests {
         assert!(dangerous_sync_root(Path::new("C:/Users/jacka")).is_some());
         assert!(dangerous_sync_root(Path::new("/home/insider/")).is_some());
         assert!(dangerous_sync_root(Path::new("")).is_some());
+    }
+
+    #[test]
+    fn wrapper_containers_are_rejected_while_game_children_pass() {
+        for bad in [
+            "C:\\Users\\Public\\Documents\\Steam",
+            "C:\\Users\\Public\\Documents\\Steam\\RUNE",
+            "C:\\Users\\Public\\Documents\\Steam\\CODEX",
+            "C:\\Users\\jacka\\AppData\\Roaming\\GSE Saves",
+            "C:\\Users\\jacka\\AppData\\Roaming\\Goldberg SteamEmu Saves",
+            "C:\\ProgramData\\Steam\\RLD!",
+            "/home/insider/.wine64/drive_c/users/Public/Documents/Steam/RUNE",
+            "/home/insider/.steam/steam/steamapps/compatdata/123/pfx/drive_c/users/Public/Documents/Steam/CODEX",
+        ] {
+            assert!(
+                dangerous_sync_root(Path::new(bad)).is_some(),
+                "{bad} must be rejected as a wrapper container"
+            );
+        }
+        for ok in [
+            "/home/insider/.wine64/drive_c/users/Public/Documents/Steam/RUNE/427520/remote",
+            "C:\\Users\\Public\\Documents\\Steam\\CODEX\\1091500\\remote",
+            "C:\\ProgramData\\Steam\\RLD!\\271590",
+        ] {
+            assert!(
+                dangerous_sync_root(Path::new(ok)).is_none(),
+                "{ok} is a game folder inside a wrapper and must pass"
+            );
+        }
     }
 
     #[test]
