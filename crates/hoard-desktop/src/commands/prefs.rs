@@ -201,7 +201,7 @@ pub async fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String
     result.map_err(|e| format!("Couldn't update autostart: {e}"))?;
     #[cfg(target_os = "linux")]
     if enabled {
-        route_autostart_through_launcher(&app.package_info().name);
+        settle_autostart_entry(&app.package_info().name);
     }
 
     // Re-query rather than trusting our own input: the plugin sometimes
@@ -473,6 +473,17 @@ pub(crate) fn ensure_autostart_dir() {
 /// What the window's login entry starts it with (the plugin's `init` in
 /// `lib.rs`): at login it stays in the tray.
 pub(crate) const AUTOSTART_ARGS: [&str; 1] = ["--silent"];
+
+/// What follows every `enable()`, which writes the login entry with the path of
+/// whichever copy is running: the entry goes to the installed app (the copy
+/// updates replace), then through DroidDeck's launcher if that started us.
+#[cfg(target_os = "linux")]
+pub(crate) fn settle_autostart_entry(app_name: &str) {
+    if let Some(installed) = hoard_agent::install::recorded_app() {
+        hoard_agent::install::fetch::repoint_app_autostart(&installed);
+    }
+    route_autostart_through_launcher(app_name);
+}
 
 /// How DroidDeck (SteamOS inside an Android app) starts an AppImage.
 #[cfg(target_os = "linux")]

@@ -479,9 +479,7 @@ pub fn run() {
                     match app.autolaunch().enable() {
                         Ok(()) => {
                             #[cfg(target_os = "linux")]
-                            commands::prefs::route_autostart_through_launcher(
-                                &app.package_info().name,
-                            );
+                            commands::prefs::settle_autostart_entry(&app.package_info().name);
                             tracing::info!("autostart entry re-asserted at startup")
                         }
                         Err(e) => {

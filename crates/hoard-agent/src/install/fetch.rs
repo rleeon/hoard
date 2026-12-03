@@ -834,7 +834,6 @@ pub fn repoint_app_autostart(app: &Path) {
 
 #[cfg(target_os = "linux")]
 fn repointed_autostart(text: &str, app: &Path) -> Option<String> {
-    const APP: &str = "hoard-desktop";
     if text.contains("flatpak") {
         return None;
     }
@@ -842,11 +841,18 @@ fn repointed_autostart(text: &str, app: &Path) -> Option<String> {
     for line in text.split_inclusive('\n') {
         let body = line.trim_end_matches('\n');
         let new = body.strip_prefix("Exec=").and_then(|value| {
-            let at = value.rfind(APP)?;
-            let args = value[at + APP.len()..].trim_start_matches('"').trim();
+            let (program, args) = exec_program(value)?;
+            // Ours by the program's own name, which an AppImage may carry with
+            // the release in it (`hoard-desktop-1.3.1-linux-x86_64.AppImage`).
+            // Looking for the name anywhere in the line read that version as
+            // arguments, and took a launcher handed our path for us.
+            let name = Path::new(program).file_name()?.to_str()?;
+            if !name.starts_with("hoard-desktop") {
+                return None;
+            }
             // The same shape the app writes, so its own rewrite at the next
             // start changes nothing.
-            let exec = format!("Exec={} {args}", app.display());
+            let exec = format!("Exec={} {}", app.display(), args.trim());
             Some(exec.trim_end().to_string())
         });
         match new {
@@ -858,6 +864,17 @@ fn repointed_autostart(text: &str, app: &Path) -> Option<String> {
         }
     }
     (out != text).then_some(out)
+}
+
+/// An `Exec` value split into its program, quoted when the path has a space in
+/// it, and the arguments as written.
+#[cfg(target_os = "linux")]
+fn exec_program(value: &str) -> Option<(&str, &str)> {
+    let value = value.trim_start();
+    match value.strip_prefix('"') {
+        Some(quoted) => quoted.split_once('"'),
+        None => Some(value.split_once(char::is_whitespace).unwrap_or((value, ""))),
+    }
 }
 
 // ---- the core: `hoardd` plus `hoard`, with no shell installer
@@ -1410,8 +1427,30 @@ mod tests {
             repointed_autostart("Exec=\"/opt/hoard-desktop\"\n", app).as_deref(),
             Some("Exec=/home/u/.local/bin/hoard-desktop\n")
         );
-        // Somebody else's entry, or the Flatpak's.
+        // An AppImage opened from wherever it was downloaded, with the release
+        // in its name.
+        assert_eq!(
+            repointed_autostart(
+                "Exec=/home/u/Downloads/hoard-desktop-1.3.1-linux-x86_64.AppImage --silent\n",
+                app
+            )
+            .as_deref(),
+            Some("Exec=/home/u/.local/bin/hoard-desktop --silent\n")
+        );
+        assert_eq!(
+            repointed_autostart("Exec=\"/home/u/My Apps/hoard-desktop\" --silent\n", app)
+                .as_deref(),
+            Some("Exec=/home/u/.local/bin/hoard-desktop --silent\n")
+        );
+        // Somebody else's entry, a launcher handed our path, or the Flatpak's.
         assert_eq!(repointed_autostart("Exec=/usr/bin/other --x\n", app), None);
+        assert_eq!(
+            repointed_autostart(
+                "Exec=/usr/local/bin/droiddeck-appimage-run /data/hoard-desktop --silent\n",
+                app
+            ),
+            None
+        );
         assert_eq!(
             repointed_autostart("Exec=flatpak run services.hoard.saves\n", app),
             None

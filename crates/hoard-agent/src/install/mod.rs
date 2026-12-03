@@ -353,6 +353,20 @@ impl Manifest {
     }
 }
 
+/// The app this machine's install names, when it is on disk.
+///
+/// Not necessarily the copy that is running. 03-12-2026: the 1.3.1 AppImage
+/// opened from `~/Downloads` pointed the login entry and the `hoard://` handler
+/// at itself, though `install.json` named `~/.local/bin/hoard-desktop`; that
+/// copy is the one updates replace, the other one stays at 1.3.1 forever.
+pub fn recorded_app() -> Option<PathBuf> {
+    Manifest::load()
+        .ok()
+        .flatten()?
+        .desktop_path
+        .filter(|p| p.is_file())
+}
+
 /// The manifest for this machine, or one for the install we are running from
 /// when there is none.
 ///

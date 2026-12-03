@@ -21,9 +21,14 @@ const ENTRY: &str = "hoard-desktop-handler.desktop";
 const MIME: &str = "x-scheme-handler/hoard";
 
 pub async fn register(app: &AppHandle) -> Result<()> {
-    let exec = match app.env().appimage {
-        Some(image) => PathBuf::from(image),
-        None => tauri::utils::platform::current_exe()?,
+    // The installed copy when there is one, as for the login entry: a sign-in
+    // that starts it while another copy is open is handed to that one.
+    let exec = match hoard_agent::install::recorded_app() {
+        Some(installed) => installed,
+        None => match app.env().appimage {
+            Some(image) => PathBuf::from(image),
+            None => tauri::utils::platform::current_exe()?,
+        },
     };
     let dir = app.path().data_dir()?.join("applications");
     tokio::fs::create_dir_all(&dir)
