@@ -397,6 +397,13 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 /// then downloading a ~100 MB AppImage on a slow line) and still be short enough
 /// that a machine which crashed mid-swap isn't left unable to start its own
 /// service for long. Ten minutes is both.
+///
+/// The marker also names the process that wrote it, and once that process is
+/// gone the marker is debris at once. 03-12-2026: GNOME Shell crashed five
+/// seconds into a reinstall and took the session, Setup included, with it; the
+/// new session's app said "Hoard is being updated right now" for the full ten
+/// minutes. The window still caps a marker without a pid (older releases) and a
+/// pid the system has since handed to some other program.
 const SWAP_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// **The binaries are being replaced right now, so don't launch one.**
@@ -430,7 +437,7 @@ impl Swap {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            std::fs::write(path, b"").is_ok()
+            std::fs::write(path, std::process::id().to_string()).is_ok()
         });
         if path.is_none() {
             tracing::debug!(
@@ -442,20 +449,7 @@ impl Swap {
 
     /// Is someone replacing the binaries right now?
     pub fn in_progress() -> bool {
-        let Ok(path) = Self::path() else {
-            return false;
-        };
-        let Ok(meta) = std::fs::metadata(&path) else {
-            return false;
-        };
-        match meta.modified().map(|at| at.elapsed()) {
-            // A marker from the future (clock jump, a copied home directory) is
-            // still a marker: the safe reading is "wait", because the worst case
-            // is a client that waits for a service it could have started,
-            // against a corrupted install.
-            Ok(Err(_)) | Err(_) => true,
-            Ok(Ok(age)) => age < SWAP_WINDOW,
-        }
+        Self::path().is_ok_and(|path| swapping(&path))
     }
 
     /// Drop the marker without holding a guard. This is what a starting
@@ -474,6 +468,47 @@ impl Drop for Swap {
             let _ = std::fs::remove_file(path);
         }
     }
+}
+
+fn swapping(marker: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(marker) else {
+        return false;
+    };
+    let fresh = match meta.modified().map(|at| at.elapsed()) {
+        // A marker from the future (clock jump, a copied home directory) is
+        // still a marker: the safe reading is "wait", because the worst case
+        // is a client that waits for a service it could have started,
+        // against a corrupted install.
+        Ok(Err(_)) | Err(_) => true,
+        Ok(Ok(age)) => age < SWAP_WINDOW,
+    };
+    fresh && writer_alive(marker)
+}
+
+/// A marker that names no process (written empty by an older release, or read
+/// halfway through being written) is believed: the window alone decides.
+fn writer_alive(marker: &Path) -> bool {
+    let Some(pid) = std::fs::read_to_string(marker)
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+    else {
+        return true;
+    };
+    let pid = sysinfo::Pid::from_u32(pid);
+    let mut sys = sysinfo::System::new();
+    sys.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[pid]),
+        true,
+        sysinfo::ProcessRefreshKind::new(),
+    );
+    // An installer that died under a parent that never reaps it lingers as a
+    // zombie, and a zombie swaps nothing.
+    sys.process(pid).is_some_and(|p| {
+        !matches!(
+            p.status(),
+            sysinfo::ProcessStatus::Zombie | sysinfo::ProcessStatus::Dead
+        )
+    })
 }
 
 // ---- making the terminal typable
@@ -709,6 +744,40 @@ mod tests {
             graphical: true,
             sandboxed: false,
         }
+    }
+
+    #[test]
+    fn a_swap_marker_lasts_as_long_as_whoever_wrote_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("swapping-binaries");
+        assert!(!swapping(&marker));
+
+        std::fs::write(&marker, std::process::id().to_string()).unwrap();
+        assert!(swapping(&marker), "its writer is alive");
+
+        let mut gone = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/C", "exit"])
+                .spawn()
+        } else {
+            std::process::Command::new("true").spawn()
+        }
+        .unwrap();
+        let pid = gone.id();
+        gone.wait().unwrap();
+        std::fs::write(&marker, pid.to_string()).unwrap();
+        assert!(!swapping(&marker), "its writer is gone");
+
+        std::fs::write(&marker, b"").unwrap();
+        assert!(swapping(&marker), "an older release's marker names nobody");
+
+        std::fs::write(&marker, std::process::id().to_string()).unwrap();
+        let stale = std::time::SystemTime::now() - SWAP_WINDOW - std::time::Duration::from_secs(1);
+        filetime::set_file_mtime(&marker, filetime::FileTime::from_system_time(stale)).unwrap();
+        assert!(
+            !swapping(&marker),
+            "past the window not even a live pid counts"
+        );
     }
 
     #[test]
