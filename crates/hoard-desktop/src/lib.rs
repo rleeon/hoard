@@ -393,6 +393,9 @@ pub fn run() {
             commands::cloud_feed::notification_dismiss,
         ])
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            graphics::guard_cursor_size();
+
             // Who draws the title bar (`titlebar.rs`). Here, before the window
             // is ever shown, so it is never seen wearing a bar that is then taken
             // off it. The frontend asks what came of it rather than sniffing the

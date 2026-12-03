@@ -154,6 +154,81 @@ pub fn log(choice: &Choice) {
     }
 }
 
+// ---- a cursor size of 0
+
+/// The AppImage carries GTK 3.24.33 (it is built on Ubuntu 22.04 for its glibc),
+/// and so does Ubuntu 22.04 itself.
+const CURSOR_SIZE_FIXED_IN: (u32, u32, u32) = (3, 24, 38);
+/// What GTK uses in place of 0 from 3.24.38 on.
+const CURSOR_SIZE: i32 = 24;
+
+/// A desktop whose cursor size reads 0 brings the app down the first time the
+/// pointer enters the window. GTK before 3.24.38 hands the 0 to libwayland,
+/// which can't map a zero-byte pool, so no theme loads ("Failed to load cursor
+/// theme") and GDK aborts on `assertion failed: (display_wayland->cursor_theme_name)`.
+/// Seen 03-12-2026 on a GNOME desktop dressed as Xfce (`cursor-size=0`,
+/// `cursor-theme=''`): 1.3.1 died right after `app.opened` while every native
+/// GTK app on it was fine.
+///
+/// This does what newer GTK does on its own, once, after GTK is up and before
+/// the event loop delivers a pointer. A later switch back to 0 is harmless: a
+/// theme that fails to load leaves the loaded one in place.
+pub fn guard_cursor_size() {
+    use gtk::prelude::*;
+
+    let (Some(display), Some(settings)) = (gtk::gdk::Display::default(), gtk::Settings::default())
+    else {
+        return;
+    };
+    let version = (
+        gtk::major_version(),
+        gtk::minor_version(),
+        gtk::micro_version(),
+    );
+    let wayland = display.type_().name() == "GdkWaylandDisplay";
+    let name = settings.gtk_cursor_theme_name();
+    let Some(theme) = cursor_theme_to_load(
+        version,
+        wayland,
+        settings.gtk_cursor_theme_size(),
+        name.as_deref(),
+    ) else {
+        return;
+    };
+    let Ok(c_theme) = std::ffi::CString::new(theme) else {
+        return;
+    };
+    // SAFETY: `display` is a live GdkWaylandDisplay, checked by type above, and
+    // GDK copies the name before returning.
+    unsafe {
+        gdk_wayland_sys::gdk_wayland_display_set_cursor_theme(
+            display.as_ptr().cast(),
+            c_theme.as_ptr(),
+            CURSOR_SIZE,
+        );
+    }
+    tracing::info!(
+        theme,
+        gtk = ?version,
+        "graphics: the desktop's cursor size is 0, which this GTK can't load; using {CURSOR_SIZE}"
+    );
+}
+
+/// The theme to load at [`CURSOR_SIZE`], or `None` when GTK copes by itself.
+/// The name can't be left empty: GDK keeps whatever it's given and checks it
+/// is there, and "default" is what it falls back to when nothing is set.
+fn cursor_theme_to_load(
+    gtk: (u32, u32, u32),
+    wayland: bool,
+    size: i32,
+    name: Option<&str>,
+) -> Option<&str> {
+    if !wayland || size != 0 || gtk >= CURSOR_SIZE_FIXED_IN {
+        return None;
+    }
+    Some(name.filter(|n| !n.is_empty()).unwrap_or("default"))
+}
+
 fn read_level(path: &Path) -> u8 {
     std::fs::read_to_string(path)
         .ok()
@@ -216,6 +291,24 @@ mod tests {
         assert!(is_gamescope(false, Some("Gamescope:KDE")));
         assert!(!is_gamescope(false, Some("KDE")));
         assert!(!is_gamescope(false, None));
+    }
+
+    #[test]
+    fn a_cursor_size_of_zero_is_loaded_at_the_default_only_where_gtk_cant() {
+        let old = (3, 24, 33);
+        assert_eq!(
+            cursor_theme_to_load(old, true, 0, Some("")),
+            Some("default")
+        );
+        assert_eq!(cursor_theme_to_load(old, true, 0, None), Some("default"));
+        assert_eq!(
+            cursor_theme_to_load(old, true, 0, Some("Yaru")),
+            Some("Yaru")
+        );
+        assert_eq!(cursor_theme_to_load(old, true, 24, Some("Yaru")), None);
+        assert_eq!(cursor_theme_to_load(old, false, 0, Some("")), None);
+        assert_eq!(cursor_theme_to_load((3, 24, 38), true, 0, Some("")), None);
+        assert_eq!(cursor_theme_to_load((3, 24, 52), true, 0, None), None);
     }
 
     #[test]

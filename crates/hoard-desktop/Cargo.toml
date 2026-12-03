@@ -40,6 +40,10 @@ evdev = "0.13"
 # To reload the page when its web process dies (`window.rs`). The version Tauri
 # already pulls in.
 webkit2gtk = "2.0"
+# A cursor size of 0 that older GTK can't load (`graphics.rs`). Both already in
+# the tree through Tauri.
+gtk = "0.18"
+gdkwayland-sys = "0.18"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
