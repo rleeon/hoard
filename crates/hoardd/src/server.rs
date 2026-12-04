@@ -473,6 +473,16 @@ impl Daemon {
                     Err(err) => internal(err.into()),
                 }
             }
+            Request::SteamCloudGames { slugs } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::catalog::steam_cloud_slugs(&slugs)
+                })
+                .await
+                {
+                    Ok(slugs) => Reply::Ok(Payload::SteamCloudGames { slugs }),
+                    Err(err) => internal(err.into()),
+                }
+            }
             // Blocking for seconds on a NAS: it sweeps the disks for Steam libraries.
             Request::PlaytimeGames => {
                 match tokio::task::spawn_blocking(hoard_agent::library::playtime_games).await {

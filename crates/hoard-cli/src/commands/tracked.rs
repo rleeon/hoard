@@ -7,9 +7,11 @@ use anyhow::Result;
 use serde::Serialize;
 use time::format_description::well_known::Rfc3339;
 
+use hoard_agent::catalog::SteamCloudFilter;
 use hoard_agent::session;
 use hoard_agent::state::CliState;
 
+use crate::commands::games::steam_cloud_games;
 use crate::output;
 
 /// One tracked save as agents and scripts see it. Declared here on purpose:
@@ -26,6 +28,8 @@ pub struct SaveRow {
     /// RFC3339, or null when this save has never been backed up.
     pub last_backup_at: Option<String>,
     pub preset: Option<String>,
+    /// The catalogue says Steam Cloud syncs this game too.
+    pub steam_cloud: bool,
 }
 
 #[derive(Serialize)]
@@ -34,10 +38,12 @@ pub struct SavesOut {
     pub state_file: String,
 }
 
-pub async fn run() -> Result<()> {
+pub async fn run(steam_cloud: Option<SteamCloudFilter>) -> Result<()> {
     // No network: pin the active account's context via the stored JWT/URL.
     session::set_context_offline();
     let (state, path) = CliState::load_default()?;
+    let synced_by_steam =
+        steam_cloud_games(state.saves.values().map(|s| s.game_slug.clone()).collect()).await?;
 
     // Stable order by game name + label for deterministic output.
     let mut rows: Vec<_> = state.saves.iter().collect();
@@ -59,7 +65,9 @@ pub async fn run() -> Result<()> {
                 last_version_num: s.last_version_num,
                 last_backup_at: s.last_backup_at.and_then(|t| t.format(&Rfc3339).ok()),
                 preset: s.preset.clone(),
+                steam_cloud: synced_by_steam.contains(&s.game_slug),
             })
+            .filter(|row| steam_cloud.is_none_or(|f| f.keeps(row.steam_cloud)))
             .collect(),
         state_file: path.display().to_string(),
     };

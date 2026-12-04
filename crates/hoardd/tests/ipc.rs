@@ -274,6 +274,25 @@ async fn probe_candidates_need_an_engine_and_say_so() {
     assert!(err.to_string().contains("no engine"), "{err}");
 }
 
+/// The catalogue answers without an engine, since nobody has to be signed in to
+/// ask it. Only a slug no catalogue holds, so the test doesn't hang on upstream
+/// data: what a known game says is the catalogue's business.
+#[tokio::test]
+async fn steam_cloud_games_answer_without_an_engine() {
+    let fx = Fixture::start();
+    let mut client = fx.client().await;
+    let answer = client
+        .request(Request::SteamCloudGames {
+            slugs: vec!["no-such-game-in-any-catalogue".into()],
+        })
+        .await
+        .unwrap();
+    assert!(
+        matches!(&answer, Payload::SteamCloudGames { slugs } if slugs.is_empty()),
+        "{answer:?}"
+    );
+}
+
 /// The status is served with an empty journal: it is the snapshot a client paints
 /// from without having seen a single event.
 #[tokio::test]

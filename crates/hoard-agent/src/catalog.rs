@@ -145,6 +145,63 @@ pub fn steam_app_id(slug: &str) -> Option<u64> {
     hoard_manifest::ludusavi::find_by_slug(slug).and_then(|e| e.steam_app_id)
 }
 
+/// The catalogue says Steam Cloud already syncs this game. A slug it does not
+/// know (a folder picked by hand, an emulator) is `false`.
+pub fn steam_cloud(slug: &str) -> bool {
+    hoard_manifest::ludusavi::find_by_slug(slug).is_some_and(|e| e.cloud_steam)
+}
+
+/// The slugs among `slugs` that [`steam_cloud`] says yes to, once each and
+/// sorted. The Library asks for all its games in one go: only a detected game
+/// carries the flag, and tracked, cloud-only and played ones would otherwise
+/// cost a question each.
+pub fn steam_cloud_slugs<S: AsRef<str>>(slugs: &[S]) -> Vec<String> {
+    slugs
+        .iter()
+        .map(AsRef::as_ref)
+        .filter(|slug| steam_cloud(slug))
+        .map(str::to_owned)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// The Library's Steam Cloud filter, asked for in Hoard-help: people want to see
+/// which games have no copy anywhere but this machine.
+///
+/// It only narrows a list. The flag is the catalogue's word and can be wrong for
+/// one game (Steam Cloud switched off for it, an entry out of date), so nothing
+/// that tracks, backs up or restores reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SteamCloudFilter {
+    /// Leave out the games Steam Cloud syncs.
+    Hide,
+    /// Keep only those.
+    Only,
+}
+
+impl SteamCloudFilter {
+    pub fn keeps(self, steam_cloud: bool) -> bool {
+        match self {
+            Self::Hide => !steam_cloud,
+            Self::Only => steam_cloud,
+        }
+    }
+}
+
+impl std::str::FromStr for SteamCloudFilter {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "hide" => Ok(Self::Hide),
+            "only" => Ok(Self::Only),
+            other => Err(format!("expected `hide` or `only`, got `{other}`")),
+        }
+    }
+}
+
 /// The catalogue as a search, for Cloud, which serves none: it is the same
 /// Ludusavi data a self-hosted server loads into `/v1/games`, and this answers
 /// the way that route does (substring of slug or name ignoring case, by slug,
@@ -185,5 +242,31 @@ pub fn facts(slug: &str) -> hoard_core::ipc::GameFacts {
         steam_app_id: steam_app_id(slug),
         shields: crate::savefilter::shields_for_slug(slug),
         install_saves: crate::savefilter::install_save_patterns(slug),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SteamCloudFilter;
+
+    #[test]
+    fn the_steam_cloud_filter_hides_or_keeps_only_those_games() {
+        assert!(SteamCloudFilter::Hide.keeps(false));
+        assert!(!SteamCloudFilter::Hide.keeps(true));
+        assert!(SteamCloudFilter::Only.keeps(true));
+        assert!(!SteamCloudFilter::Only.keeps(false));
+    }
+
+    /// The CLI flag and the wire spell it the same way.
+    #[test]
+    fn the_filter_reads_the_way_it_serializes() {
+        for filter in [SteamCloudFilter::Hide, SteamCloudFilter::Only] {
+            let wire = serde_json::to_value(filter).unwrap();
+            assert_eq!(
+                wire.as_str().unwrap().parse::<SteamCloudFilter>(),
+                Ok(filter)
+            );
+        }
+        assert!("Hide".parse::<SteamCloudFilter>().is_err());
     }
 }

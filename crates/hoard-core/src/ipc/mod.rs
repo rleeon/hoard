@@ -478,6 +478,13 @@ pub enum Request {
     GameFacts {
         slug: String,
     },
+    /// Which of these games Steam Cloud already syncs, by the catalogue. Answers
+    /// [`Payload::SteamCloudGames`]. The Library sends every slug it shows in
+    /// one go (tracked, cloud-only, detected, played) to hide those games or
+    /// keep only them; a detected game carries the flag already, the rest don't.
+    SteamCloudGames {
+        slugs: Vec<String>,
+    },
     /// The "Played, no backup" list. Answers [`Payload::PlaytimeGames`].
     /// Knowing what is installed sweeps the disks, network shares included, so
     /// the service works it out and no window waits on it.
@@ -625,6 +632,11 @@ pub enum Payload {
         trace: serde_json::Value,
     },
     GameFacts(GameFacts),
+    /// The slugs of a [`Request::SteamCloudGames`] that Steam Cloud syncs,
+    /// sorted.
+    SteamCloudGames {
+        slugs: Vec<String>,
+    },
     /// `Vec<hoard_agent::library::PlaytimeGameInfo>`, as JSON.
     PlaytimeGames {
         games: serde_json::Value,
@@ -1168,6 +1180,10 @@ mod tests {
             // 1.3.0's service has detection but not this one: its `Unsupported`
             // is what sends the desktop to work the list out off its window.
             Request::PlaytimeGames,
+            // Nor this one, in 1.3.1: the caller asks the catalogue itself.
+            Request::SteamCloudGames {
+                slugs: vec!["celeste".into()],
+            },
         ] {
             let json = serde_json::to_value(&request).unwrap();
             #[derive(Deserialize)]

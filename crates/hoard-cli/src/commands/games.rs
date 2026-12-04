@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 use anyhow::{bail, Result};
@@ -27,6 +28,9 @@ const PLAYED_LIMIT: Duration = Duration::from_secs(2 * 60);
 /// A 17 MB download and its conversion, on a slow line.
 const CATALOG_REFRESH_LIMIT: Duration = Duration::from_secs(5 * 60);
 
+/// The service's first question loads the catalogue; after that it is a lookup.
+const STEAM_CLOUD_LIMIT: Duration = Duration::from_secs(60);
+
 #[derive(Subcommand)]
 pub enum GameCommand {
     /// List or search games in the catalog
@@ -54,6 +58,14 @@ pub enum GameCommand {
         #[arg(long, value_name = "SLUG")]
         include: Vec<String>,
     },
+    /// Which games Steam Cloud already syncs, by the catalog. With no slugs,
+    /// the ones in the Library: the saves tracked here and the last scan's
+    /// list. `--steam-cloud hide` on `hoard saves` and `hoard scan` leaves
+    /// them out.
+    SteamCloud {
+        /// Game slugs to ask about instead of the Library's
+        slugs: Vec<String>,
+    },
     /// The game catalog in use: how many games it knows and when it was last
     /// updated. The sync service refreshes it once a day on its own.
     Catalog {
@@ -69,6 +81,7 @@ pub async fn run(cmd: GameCommand) -> Result<()> {
         GameCommand::Show { slug } => show(slug).await,
         GameCommand::Diagnose { slug } => diagnose(slug).await,
         GameCommand::Played { exclude, include } => played(exclude, include).await,
+        GameCommand::SteamCloud { slugs } => steam_cloud(slugs).await,
         GameCommand::Catalog { refresh } => catalog_status(refresh).await,
     }
 }
@@ -339,6 +352,79 @@ async fn played_games() -> Result<Vec<PlaytimeGameInfo>> {
     }
     session::set_context_offline();
     tokio::task::spawn_blocking(library::playtime_games).await?
+}
+
+// ---- steam cloud
+
+#[derive(Serialize)]
+pub struct SteamCloudOut {
+    /// How many games were asked about.
+    pub asked: usize,
+    /// The ones Steam Cloud syncs, sorted.
+    pub steam_cloud: Vec<String>,
+}
+
+async fn steam_cloud(slugs: Vec<String>) -> Result<()> {
+    let slugs = if slugs.is_empty() {
+        library_slugs().await?
+    } else {
+        slugs
+    };
+    let asked = slugs.len();
+    let out = SteamCloudOut {
+        asked,
+        steam_cloud: steam_cloud_games(slugs).await?.into_iter().collect(),
+    };
+    output::emit(&out, |out| {
+        for slug in &out.steam_cloud {
+            println!("{slug}");
+        }
+        println!(
+            "\n{} of {} game(s) also sync through Steam Cloud",
+            out.steam_cloud.len(),
+            out.asked
+        );
+    })
+}
+
+/// The Library as this machine knows it without the network: what it tracks and
+/// what the last scan found, each slug once.
+async fn library_slugs() -> Result<Vec<String>> {
+    session::set_context_offline();
+    tokio::task::spawn_blocking(|| -> Result<Vec<String>> {
+        let (state, _) = CliState::load_default()?;
+        let mut slugs: BTreeSet<String> =
+            state.saves.values().map(|s| s.game_slug.clone()).collect();
+        if let Some(cached) = library::load_detection_from_disk() {
+            slugs.extend(cached.report.games.into_iter().map(|g| g.slug));
+        }
+        Ok(slugs.into_iter().collect())
+    })
+    .await?
+}
+
+/// Which of `slugs` Steam Cloud syncs. Asked of the service when it keeps the
+/// catalogue, which has it loaded already; worked out here otherwise, or when
+/// it can't answer.
+pub async fn steam_cloud_games(slugs: Vec<String>) -> Result<BTreeSet<String>> {
+    if slugs.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    if let Some(mut client) = link::detecting("steam-cloud").await {
+        let request = Request::SteamCloudGames {
+            slugs: slugs.clone(),
+        };
+        match link::ask_within(&mut client, request, STEAM_CLOUD_LIMIT).await {
+            Ok(Payload::SteamCloudGames { slugs }) => return Ok(slugs.into_iter().collect()),
+            Ok(other) => tracing::warn!(?other, "unexpected answer about Steam Cloud"),
+            Err(e) => tracing::info!(
+                error = %format!("{e:#}"),
+                "the service can't say which games have Steam Cloud; asking the catalog here"
+            ),
+        }
+    }
+    let found = tokio::task::spawn_blocking(move || catalog::steam_cloud_slugs(&slugs)).await?;
+    Ok(found.into_iter().collect())
 }
 
 // ---- catalog
