@@ -413,42 +413,52 @@ pub(crate) fn watch_engine(window: &WebviewWindow) {
     let app = window.app_handle().clone();
     let label = window.label().to_string();
     let watched = window.with_webview(move |webview| {
-        webview
-            .inner()
-            .connect_web_process_terminated(move |_, reason| {
-                // Ours: `end_web_process`, on the way out.
-                if reason == WebProcessTerminationReason::TerminatedByApi {
-                    tracing::debug!(window = %label, "webkit: web process ended");
+        let view = webview.inner();
+        if label == MAIN_LABEL {
+            crate::graphics::watch_paint(&view, app.clone());
+        }
+        view.connect_web_process_terminated(move |_, reason| {
+            // Ours: `end_web_process`, on the way out.
+            if reason == WebProcessTerminationReason::TerminatedByApi {
+                tracing::debug!(window = %label, "webkit: web process ended");
+                return;
+            }
+            tracing::warn!(window = %label, ?reason, "webkit: the web process died");
+            if label != MAIN_LABEL {
+                return;
+            }
+            let crashed = reason == WebProcessTerminationReason::Crashed;
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let life = app.state::<WindowLife>();
+                let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+                    return;
+                };
+                if life.releasing.load(Ordering::SeqCst) {
                     return;
                 }
-                tracing::warn!(window = %label, ?reason, "webkit: the web process died");
-                if label != MAIN_LABEL {
+                // Twice on the NVIDIA GPU path: off it, through a restart.
+                if crashed
+                    && crate::graphics::crash_counts()
+                    && crate::graphics::fail_over(&app, "the web process crashed twice").await
+                {
                     return;
                 }
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let life = app.state::<WindowLife>();
-                    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
-                        return;
-                    };
-                    if life.releasing.load(Ordering::SeqCst) {
-                        return;
+                if !life.recoveries.take(Instant::now()) {
+                    tracing::error!(
+                        "webkit: the web process keeps dying, leaving the window as it is"
+                    );
+                    return;
+                }
+                life.reopened.store(true, Ordering::SeqCst);
+                match window.reload() {
+                    Ok(()) => {
+                        tracing::info!("webkit: page reloaded after its web process died")
                     }
-                    if !life.recoveries.take(Instant::now()) {
-                        tracing::error!(
-                            "webkit: the web process keeps dying, leaving the window as it is"
-                        );
-                        return;
-                    }
-                    life.reopened.store(true, Ordering::SeqCst);
-                    match window.reload() {
-                        Ok(()) => {
-                            tracing::info!("webkit: page reloaded after its web process died")
-                        }
-                        Err(e) => tracing::error!(error = %e, "webkit: couldn't reload the page"),
-                    }
-                });
+                    Err(e) => tracing::error!(error = %e, "webkit: couldn't reload the page"),
+                }
             });
+        });
     });
     if let Err(e) = watched {
         tracing::warn!(error = %e, "webkit: couldn't reach the webview to watch it");

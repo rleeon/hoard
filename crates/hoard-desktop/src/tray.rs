@@ -258,7 +258,7 @@ fn build_menu(app: &AppHandle, text: &TrayText) -> tauri::Result<Menu<tauri::Wry
     let sign_out = MenuItem::with_id(app, "tray::sign-out", text.sign_out, true, None::<&str>)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "tray::quit", text.quit, true, None::<&str>)?;
-    Menu::with_items(
+    let menu = Menu::with_items(
         app,
         &[
             &show,
@@ -269,7 +269,21 @@ fn build_menu(app: &AppHandle, text: &TrayText) -> tauri::Result<Menu<tauri::Wry
             &sep2,
             &quit,
         ],
-    )
+    )?;
+    // Only on the NVIDIA GPU path, the one that can leave a window blank. The
+    // tray is native, so it still works when the window doesn't.
+    #[cfg(target_os = "linux")]
+    if crate::graphics::gpu_path() {
+        let safe = MenuItem::with_id(
+            app,
+            "tray::safe-graphics",
+            text.safe_graphics,
+            true,
+            None::<&str>,
+        )?;
+        menu.insert(&safe, 6)?;
+    }
+    Ok(menu)
 }
 
 /// Map a menu click to a Tauri event the rest of the app can listen for.
@@ -297,6 +311,13 @@ fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         "tray::sign-out" => {
             // The frontend confirms and calls `signOut()` from auth.ts.
             crate::commands::window::send_intent(app, "sign-out");
+        }
+        #[cfg(target_os = "linux")]
+        "tray::safe-graphics" => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                crate::graphics::restart_safe(&app).await;
+            });
         }
         "tray::quit" => {
             // Properly tear down rather than just app.exit so the agent gets
