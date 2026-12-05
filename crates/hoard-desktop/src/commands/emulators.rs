@@ -25,6 +25,8 @@ pub struct EmulatorPreset {
     /// True when this emulator's save root can be split into one folder per game.
     /// The UI then offers picking titles instead of adding the whole tree.
     pub splits_per_title: bool,
+    /// See [`emulators::shares_executable`].
+    pub shares_executable: bool,
 }
 
 /// The emulator catalogue with its folders resolved against the host. It feeds the
@@ -53,6 +55,7 @@ pub async fn list_emulator_presets() -> Result<Vec<EmulatorPreset>, String> {
                     processes: def.processes.to_vec(),
                     save_paths,
                     splits_per_title: def.title_layout.is_some(),
+                    shares_executable: emulators::shares_executable(def),
                 }
             })
             .collect()

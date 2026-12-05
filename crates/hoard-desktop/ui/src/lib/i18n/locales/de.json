@@ -233,6 +233,7 @@
   "emulators.folder_placeholder": "Pfad zum Ordner der nativen Spielstände",
   "emulators.browse": "Durchsuchen…",
   "emulators.folder_hint": "Auf den Ordner zeigen, in den der Emulator speichert (Memory Cards, Speicherordner). Die States von RetroArch haben einen eigenen Eintrag: RetroArch States.",
+  "emulators.other_folders": "Weitere Ordner auf diesem Computer:",
   "emulators.processes_label": "Emulator-Prozess(e)",
   "emulators.processes_hint": "Markieren, wann du spielst. Öffne den Emulator und klicke auf Erkennen, oder tippe den Namen.",
   "emulators.process_placeholder": "name.exe",

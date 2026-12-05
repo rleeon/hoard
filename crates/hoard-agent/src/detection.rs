@@ -4927,13 +4927,34 @@ fn emulator_candidates(dir: &Path, store: &CorrelationStore) -> Option<Vec<Attri
         // are. What gets offered is the title's folder, with the same name it would
         // have had if the root had been entered.
         let (def, title) = emulators::save_root_above(dir)?;
-        return Some(vec![emulator_title_save(def, &title)]);
+        if def.title_layout.is_none() {
+            let title_id = title
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            return Some(vec![emulator_title_save(def, title_id, &title)]);
+        }
+        // With a layout, the level right below the root is the console's plumbing
+        // (`title`, an account), not a game: the games are the root's titles below
+        // `dir`, or the one `dir` is inside. None of them (a Wii's `sys`) is a
+        // refusal, not a reason to name the folder after itself.
+        let root = title.parent()?;
+        return Some(
+            emulators::titles_in(def, root)
+                .into_iter()
+                .filter(|t| t.path.starts_with(dir) || dir.starts_with(&t.path))
+                .map(|t| emulator_title_save(def, &t.title_id, &t.path))
+                .collect(),
+        );
     };
     let titles = emulators::titles_in(def, dir);
 
     if titles.is_empty() {
-        if emulators::has_direct_file(dir) {
-            // A flat save: the folder IS the save, it was just badly named.
+        // A flat save: the folder IS the save, it was just badly named. Never for
+        // a root with a known layout, where a loose file is the console's own (the
+        // `sd.raw` older Dolphin builds keep in the Wii NAND) and offering the root
+        // whole is exactly what the layout is there to prevent.
+        if def.title_layout.is_none() && emulators::has_direct_file(dir) {
             let graded = classify_dir_as_save_like(dir, def.display_name, store);
             return Some(vec![AttributedSave {
                 slug: format!("emu-{}", def.id),
@@ -4959,19 +4980,21 @@ fn emulator_candidates(dir: &Path, store: &CorrelationStore) -> Option<Vec<Attri
     Some(
         titles
             .iter()
-            .map(|t| emulator_title_save(def, &t.path))
+            .map(|t| emulator_title_save(def, &t.title_id, &t.path))
             .collect(),
     )
 }
 
 /// A title folder inside `def`'s save root, with the name and slug the "add
 /// emulator" dialog would give it: the title's ID rather than its name, because it
-/// is the only thing both machines call the same.
-fn emulator_title_save(def: &'static emulators::EmulatorDef, title: &Path) -> AttributedSave {
-    let title_id = title
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
+/// is the only thing both machines call the same. The id is passed in rather than
+/// read off the folder: in the 3DS and Wii trees every game's save is a folder
+/// called `data`, and named after it they all came out as one slug.
+fn emulator_title_save(
+    def: &'static emulators::EmulatorDef,
+    title_id: &str,
+    title: &Path,
+) -> AttributedSave {
     AttributedSave {
         slug: format!("emu-{}-{}", def.id, ludusavi::slugify(title_id)),
         display_name: format!("{}: {}", def.display_name, title_id),
@@ -8394,6 +8417,47 @@ mod tests {
         );
         assert_eq!(found[0].slug, "emu-rpcs3-blus30443-autosave");
         assert_eq!(found[0].path, title);
+    }
+
+    /// A Wii NAND is filed by game, named by the title id rather than by the
+    /// `data` folder every game's save ends in (which gave them all the same
+    /// slug), and the loose `sd.raw` older Dolphin builds keep at its root does
+    /// not turn the whole console into one save under the GameCube slug.
+    #[test]
+    fn a_wii_nand_is_filed_by_game_even_with_a_loose_file_at_its_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wii = tmp.path().join("dolphin-emu/Wii");
+        let data = wii.join("title/00010000/52534245/data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("RSBE.dat"), b"x").unwrap();
+        std::fs::create_dir_all(wii.join("sys")).unwrap();
+        std::fs::write(wii.join("sys/uid.sys"), b"x").unwrap();
+        std::fs::write(wii.join("sd.raw"), b"x").unwrap();
+
+        let expected = vec![("emu-dolphin-wii-0001000052534245".to_string(), data.clone())];
+        for entered in [wii.clone(), wii.join("title"), data.clone()] {
+            let found = discover_in_folder(&entered, &CorrelationStore::default(), &HashSet::new());
+            let rows: Vec<(String, PathBuf)> =
+                found.into_iter().map(|a| (a.slug, a.path)).collect();
+            assert_eq!(rows, expected, "entered at {}", entered.display());
+        }
+    }
+
+    /// And with no game saved yet it offers nothing: what is left is the
+    /// console's own state, nothing of the player's.
+    #[test]
+    fn a_wii_nand_without_saves_is_refused_even_with_a_loose_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wii = tmp.path().join("dolphin-emu/Wii");
+        std::fs::create_dir_all(wii.join("shared2/sys")).unwrap();
+        std::fs::write(wii.join("shared2/sys/SYSCONF"), b"x").unwrap();
+        std::fs::write(wii.join("sd.raw"), b"x").unwrap();
+
+        let found = discover_in_folder(&wii, &CorrelationStore::default(), &HashSet::new());
+        assert!(
+            found.is_empty(),
+            "nothing of the player's to back up: {found:?}"
+        );
     }
 
     /// The names production actually minted saves under, plus the ones a walk

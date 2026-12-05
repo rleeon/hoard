@@ -233,6 +233,7 @@
   "emulators.folder_placeholder": "Path to the native-save folder",
   "emulators.browse": "Browse…",
   "emulators.folder_hint": "Point at the folder the emulator saves to (memory cards, save folder). RetroArch's states have their own entry: RetroArch States.",
+  "emulators.other_folders": "Other folders found on this computer:",
   "emulators.processes_label": "Emulator process(es)",
   "emulators.processes_hint": "These mark when you're playing. Open the emulator and hit Detect, or type the name.",
   "emulators.process_placeholder": "name.exe",

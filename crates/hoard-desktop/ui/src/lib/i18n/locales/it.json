@@ -233,6 +233,7 @@
   "emulators.folder_placeholder": "Percorso della cartella dei salvataggi nativi",
   "emulators.browse": "Sfoglia…",
   "emulators.folder_hint": "Punta alla cartella in cui salva l'emulatore (memory card, cartella salvataggi). Gli state di RetroArch hanno una voce a parte: RetroArch States.",
+  "emulators.other_folders": "Altre cartelle trovate su questo computer:",
   "emulators.processes_label": "Processo/i dell'emulatore",
   "emulators.processes_hint": "Indicano quando stai giocando. Apri l'emulatore e premi Rileva, oppure digita il nome.",
   "emulators.process_placeholder": "nome.exe",

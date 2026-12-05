@@ -233,6 +233,7 @@
   "emulators.folder_placeholder": "原生存档文件夹的路径",
   "emulators.browse": "浏览…",
   "emulators.folder_hint": "指向模拟器保存数据的文件夹（记忆卡、存档文件夹）。RetroArch 的即时存档有单独的条目：RetroArch States。",
+  "emulators.other_folders": "在此电脑上找到的其他文件夹：",
   "emulators.processes_label": "模拟器进程",
   "emulators.processes_hint": "用于标记你何时在游玩。打开模拟器并点击“检测”，或手动输入名称。",
   "emulators.process_placeholder": "name.exe",

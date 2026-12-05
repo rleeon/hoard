@@ -233,6 +233,7 @@
   "emulators.folder_placeholder": "Caminho da pasta de saves nativos",
   "emulators.browse": "Procurar…",
   "emulators.folder_hint": "Aponte para a pasta onde o emulador salva (memory cards, pasta de saves). Os states do RetroArch têm entrada própria: RetroArch States.",
+  "emulators.other_folders": "Outras pastas encontradas neste computador:",
   "emulators.processes_label": "Processo(s) do emulador",
   "emulators.processes_hint": "Marcam quando você está jogando. Abra o emulador e clique em Detectar, ou digite o nome.",
   "emulators.process_placeholder": "nome.exe",

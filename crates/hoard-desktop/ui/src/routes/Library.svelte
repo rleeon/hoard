@@ -99,6 +99,7 @@
     duckstation: "DuckStation",
     ppsspp: "PPSSPP",
     dolphin: "Dolphin",
+    "dolphin-wii": "Dolphin (Wii)",
     cemu: "Cemu",
     ryujinx: "Ryujinx",
     citra: "Citra",

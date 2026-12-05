@@ -233,6 +233,7 @@
   "emulators.folder_placeholder": "ネイティブセーブフォルダーのパス",
   "emulators.browse": "参照…",
   "emulators.folder_hint": "エミュレーターが保存するフォルダー（メモリーカード、セーブフォルダー）を指定してください。RetroArch のステートセーブは専用の項目「RetroArch States」があります。",
+  "emulators.other_folders": "このコンピューターで見つかったほかのフォルダー：",
   "emulators.processes_label": "エミュレーターのプロセス",
   "emulators.processes_hint": "プレイ中かどうかを判定します。エミュレーターを起動して「検出」を押すか、名前を入力してください。",
   "emulators.process_placeholder": "name.exe",

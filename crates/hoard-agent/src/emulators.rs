@@ -42,6 +42,10 @@ pub enum TitleLayout {
     /// Azahar. `id0` and `id1` derive from the emulated console's keys, so they
     /// are per-install too.
     Citra3ds,
+    /// `.../Wii/title/<hi>/<lo>/data/`, Dolphin's copy of a Wii's internal memory.
+    /// Nothing here is per install; the root is just the whole console (settings,
+    /// Miis, tickets, the System Menu) and only a game's `data` is the player's.
+    WiiNand,
 }
 
 /// A catalogue entry. Kept separate from the type that goes over the wire so the
@@ -65,6 +69,8 @@ pub struct EmulatorDef {
     /// The per-title tree's shape, when offering the whole root breaks sync.
     pub title_layout: Option<TitleLayout>,
 }
+
+const DOLPHIN_PROCESSES: &[&str] = &["Dolphin.exe", "dolphin-emu", "dolphin-emu-qt2"];
 
 /// The curated set. Conservative on purpose: a wrong suggested path is worse than
 /// none (the user would end up backing up an empty folder), so only folders the
@@ -169,20 +175,34 @@ pub const CATALOG: &[EmulatorDef] = &[
         ],
         title_layout: None,
     },
+    // Two entries for one emulator, on purpose. Dolphin keeps GameCube and Wii
+    // saves in two folders that both exist once both consoles have been played,
+    // and as a single entry the dialog offered the first one and dropped the
+    // other without a word (issue #123). They also differ in shape: `GC` holds
+    // memory cards, `Wii` a whole console that has to be split per game.
     EmulatorDef {
         id: "dolphin",
         display_name: "Dolphin",
-        system: "GameCube / Wii",
-        processes: &["Dolphin.exe", "dolphin-emu", "dolphin-emu-qt2"],
+        system: "GameCube",
+        processes: DOLPHIN_PROCESSES,
         save_templates: &[
             "<winDocuments>/Dolphin Emulator/GC",
-            "<winDocuments>/Dolphin Emulator/Wii",
             "<xdgData>/dolphin-emu/GC",
-            "<xdgData>/dolphin-emu/Wii",
             "<home>/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/GC",
-            "<home>/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/Wii",
         ],
         title_layout: None,
+    },
+    EmulatorDef {
+        id: "dolphin-wii",
+        display_name: "Dolphin (Wii)",
+        system: "Wii",
+        processes: DOLPHIN_PROCESSES,
+        save_templates: &[
+            "<winDocuments>/Dolphin Emulator/Wii",
+            "<xdgData>/dolphin-emu/Wii",
+            "<home>/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/Wii",
+        ],
+        title_layout: Some(TitleLayout::WiiNand),
     },
     EmulatorDef {
         id: "cemu",
@@ -749,6 +769,7 @@ pub fn split_per_title(root: &Path, layout: TitleLayout) -> Vec<TitleSave> {
     match layout {
         TitleLayout::SwitchNand => split_switch_nand(root),
         TitleLayout::Citra3ds => split_citra_sdmc(root),
+        TitleLayout::WiiNand => split_wii_nand(root),
     }
 }
 
@@ -822,6 +843,53 @@ fn split_citra_sdmc(root: &Path) -> Vec<TitleSave> {
     out.sort_by(|a, b| a.title_id.cmp(&b.title_id));
     out.dedup_by(|a, b| a.path == b.path);
     out
+}
+
+/// The title types under a Wii's `title/` that are games: discs, downloads
+/// (WiiWare, Virtual Console) and the channels some discs install. The rest
+/// belong to the console: the System Menu and IOS (`00000001`), its built-in
+/// channels (`00010002`), and types that never hold a save.
+const WII_GAME_TITLE_TYPES: &[&str] = &["00010000", "00010001", "00010004"];
+
+/// `<Wii>/title/<hi>/<lo>/data/`, named `<hi><lo>`, the 16-digit id the console
+/// itself gives the title.
+fn split_wii_nand(root: &Path) -> Vec<TitleSave> {
+    let mut out = Vec::new();
+    for hi in WII_GAME_TITLE_TYPES {
+        for lo in read_dirs(&root.join("title").join(hi)) {
+            let data = lo.join("data");
+            if !data.is_dir() || !has_any_file(&data) {
+                continue;
+            }
+            let Some(lo_name) = lo.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            out.push(TitleSave {
+                title_id: format!("{hi}{lo_name}"),
+                path: data,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.title_id.cmp(&b.title_id));
+    out
+}
+
+/// Does an entry for ANOTHER system run on one of this entry's executables?
+///
+/// Then seeing the process running does not say which of the two is being
+/// played, and a save added whole has to be marked as sharing it (see
+/// [`crate::state::SaveState::shared_processes`]), or a Wii session counts as
+/// playing the GameCube cards too. RetroArch's saves and states are left out on
+/// purpose: they are the same games, so whichever is running, both are in play.
+pub fn shares_executable(def: &EmulatorDef) -> bool {
+    CATALOG.iter().any(|other| {
+        other.id != def.id
+            && other.system != def.system
+            && other
+                .processes
+                .iter()
+                .any(|p| def.processes.iter().any(|q| q.eq_ignore_ascii_case(p)))
+    })
 }
 
 // ---- an emulator's root, as detection sees it
@@ -1090,7 +1158,11 @@ mod tests {
                 Some("ryujinx"),
             ),
             ("/home/u/.local/share/dolphin-emu/GC", Some("dolphin")),
-            ("/home/u/.local/share/dolphin-emu/Wii", Some("dolphin")),
+            ("/home/u/.local/share/dolphin-emu/Wii", Some("dolphin-wii")),
+            (
+                "/mnt/c/Users/u/Documents/Dolphin Emulator/Wii",
+                Some("dolphin-wii"),
+            ),
             ("/home/u/.local/share/yuzu/nand/user/save", Some("yuzu")),
             ("/home/u/.local/share/Cemu/mlc01/usr/save", Some("cemu")),
             // And what no emulator may claim: the folder of ONE title inside
@@ -1282,6 +1354,66 @@ mod tests {
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].title_id, "0004000000055d00");
         assert_eq!(found[0].path, data);
+    }
+
+    /// Dolphin's `Wii` folder is a whole console's internal memory: `shared2`,
+    /// `sys`, `ticket` and `title` side by side, and only `title/<hi>/<lo>/data`
+    /// holds a game's save. Split the generic way it came out as four "games"
+    /// named after the console's own folders (issue #123).
+    #[test]
+    fn a_wii_nand_offers_each_games_data_folder_and_nothing_else() {
+        let dir = tempdir().unwrap();
+        let wii = dir.path().join("dolphin-emu/Wii");
+        let file = |rel: &str| {
+            let p = wii.join(rel);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, b"x").unwrap();
+        };
+        // A disc game and a downloaded one, each with a save.
+        file("title/00010000/52534245/data/RSBE.dat");
+        file("title/00010001/57414145/data/save.bin");
+        // Launched once, never saved; and the System Menu's own data.
+        fs::create_dir_all(wii.join("title/00010000/534d4e45/data")).unwrap();
+        file("title/00000001/00000002/data/cdb.vff");
+        file("shared2/sys/SYSCONF");
+        file("sys/uid.sys");
+        file("ticket/00010000/52534245.tik");
+
+        let def = save_root_at(&wii).expect("a Dolphin root");
+        let found: Vec<(String, PathBuf)> = titles_in(def, &wii)
+            .into_iter()
+            .map(|t| (t.title_id, t.path))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "0001000052534245".to_string(),
+                    wii.join("title/00010000/52534245/data")
+                ),
+                (
+                    "0001000157414145".to_string(),
+                    wii.join("title/00010001/57414145/data")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_two_consoles_on_one_executable_share_it() {
+        let shares = |id: &str| shares_executable(find(id).unwrap());
+        assert!(shares("dolphin"));
+        assert!(shares("dolphin-wii"));
+        assert!(!shares("retroarch"));
+        assert!(!shares("retroarch-states"));
+        assert!(!shares("pcsx2"));
+        // The whole catalogue: a new pair should be a decision, not an accident.
+        let sharing: Vec<&str> = CATALOG
+            .iter()
+            .filter(|d| shares_executable(d))
+            .map(|d| d.id)
+            .collect();
+        assert_eq!(sharing, ["dolphin", "dolphin-wii"]);
     }
 
     #[test]

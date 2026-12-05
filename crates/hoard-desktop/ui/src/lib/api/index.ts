@@ -505,6 +505,9 @@ export interface EmulatorPreset {
    *  the whole thing leaves the save hanging off a profile the other machine's
    *  emulator has never heard of. */
   splits_per_title: boolean;
+  /** Another catalogue entry runs on the same executable (Dolphin's GameCube
+   *  and Wii saves), so the whole-folder add has to pin `shared_processes`. */
+  shares_executable: boolean;
 }
 
 /** One game found inside an emulator's save tree. */
