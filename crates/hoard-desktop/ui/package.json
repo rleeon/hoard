@@ -15,9 +15,9 @@
     "i18n:check": "node scripts/check-i18n-keys.mjs"
   },
   "dependencies": {
-    "@lucide/svelte": "^1.72.0",
-    "@tauri-apps/api": "^2.12.4",
-    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@lucide/svelte": "^1.87.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-global-shortcut": "^2.4.1",
     "@tauri-apps/plugin-notification": "^2.8.1",
     "@tauri-apps/plugin-shell": "^2.6.0",
@@ -26,15 +26,15 @@
     "svelte-spa-router": "^5.1.1"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@tsconfig/svelte": "^5.0.9",
-    "svelte": "^5.57.3",
-    "svelte-check": "^4.7.8",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
     "tailwindcss": "^4.3.5",
     "tslib": "^2.9.1",
     "typescript": "^6.0.3",
-    "vite": "^8.3.8",
+    "vite": "^8.4.1",
     "vitest": "^4.1.12"
   }
 }
