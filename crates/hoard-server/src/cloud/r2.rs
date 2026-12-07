@@ -30,6 +30,11 @@ impl R2Store {
         if cfg.endpoint.is_empty() || cfg.bucket.is_empty() {
             anyhow::bail!("cloud.r2.endpoint and cloud.r2.bucket are required");
         }
+        // The secret also keys the blob proxy's link signatures
+        // (`routes::blob_proxy`): an empty one would let anybody forge them.
+        if cfg.access_key_id.is_empty() || cfg.secret_access_key.is_empty() {
+            anyhow::bail!("cloud.r2.access_key_id and cloud.r2.secret_access_key are required");
+        }
         let inner = S3::connect(S3Params {
             endpoint: cfg.endpoint.clone(),
             bucket: cfg.bucket.clone(),

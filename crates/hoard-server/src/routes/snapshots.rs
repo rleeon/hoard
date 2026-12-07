@@ -221,16 +221,6 @@ pub async fn create(
         .map_err(|e| internal_logged("ownership lookup", e))?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "save not found"))?;
 
-    // Quota check setup. The usage is read again under the user's lock, below.
-    let (quota, _): (i64, i64) = sqlx::query!(
-        "SELECT storage_quota_bytes, storage_used_bytes FROM users WHERE id=?",
-        user_id
-    )
-    .fetch_one(&state.pool)
-    .await
-    .map(|r| (r.storage_quota_bytes, r.storage_used_bytes))
-    .map_err(|e| internal_logged("quota lookup", e))?;
-
     let max_per_snapshot = (state.config.storage.max_snapshot_size_mb as i64) * 1024 * 1024;
     // Per-file multipart keeps its modest cap (each file is a round-trip and a
     // row). The packed mode (a single `pack` tar field, ADR 0019) lifts it:
@@ -498,18 +488,19 @@ pub async fn create(
 
     // From here to the commit nothing else may create or remove this user's
     // objects (see `blobs::lock_user`), so what the lookups below find is still
-    // true when the rows go in. The usage is read again under it: the figure
-    // from before the upload streamed in may be stale by now, and it is written
-    // back as an absolute.
+    // true when the rows go in. Quota and usage are read under it, together: a
+    // figure from before the upload streamed in may be stale by now, the usage
+    // is written back as an absolute, and an admin may have moved the quota.
     let _objects = crate::blobs::lock_user(&user_id).await;
-    let used: i64 = sqlx::query_scalar("SELECT storage_used_bytes FROM users WHERE id=?")
-        .bind(&user_id)
-        .fetch_one(&state.pool)
-        .await
-        .map_err(|e| {
-            cleanup_tmp();
-            internal_logged("quota lookup", e)
-        })?;
+    let (quota, used): (i64, i64) =
+        sqlx::query_as("SELECT storage_quota_bytes, storage_used_bytes FROM users WHERE id=?")
+            .bind(&user_id)
+            .fetch_one(&state.pool)
+            .await
+            .map_err(|e| {
+                cleanup_tmp();
+                internal_logged("quota lookup", e)
+            })?;
 
     // New bytes = distinct content (whole-file blobs for small files, per-chunk
     // for chunked ones) not already stored for this user. `new_blobs`/`new_chunks`

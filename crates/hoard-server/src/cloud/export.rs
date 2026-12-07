@@ -19,7 +19,6 @@ use crate::cloud::state::CloudState;
 use crate::cloud::{email, r2};
 use std::io::Write;
 use std::time::Duration;
-use tempfile::NamedTempFile;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -155,12 +154,8 @@ async fn reap_stale(state: &CloudState) -> Result<u64, sqlx::Error> {
 }
 
 async fn run_job(state: &CloudState, job_id: Uuid, user_id: Uuid) -> anyhow::Result<()> {
-    let (tmp, size, file_count) = build_export_zip(state, user_id).await?;
-
     let key = r2::key_for_export(user_id, job_id);
-    state.r2.put_file(&key, tmp.path()).await?;
-    // ZIP is safely in R2 now; the local temp file can go.
-    drop(tmp);
+    let (size, file_count) = stream_export_zip(state, user_id, &key).await?;
 
     let expires = OffsetDateTime::now_utc() + time::Duration::days(EXPORT_TTL_DAYS);
     sqlx::query(
@@ -185,16 +180,56 @@ async fn run_job(state: &CloudState, job_id: Uuid, user_id: Uuid) -> anyhow::Res
     Ok(())
 }
 
-/// Build the ZIP on a temp file on disk. Every blob is streamed from R2 through
-/// a fixed buffer straight into the archive, so peak heap is that buffer and not
-/// a whole file: the bucket holds objects past 800 MB against a 512 MB machine,
-/// and a compressed one would need its decoded copy resident at the same time.
-/// Returns the temp file (kept alive for upload), the archive size in bytes, and
-/// the number of entries written.
-async fn build_export_zip(
+/// Build the ZIP and upload it to `key` in the same pass. The archive never
+/// lands on disk: the machine's root had 7.4 GB free on 07-12-2026 and three
+/// accounts held more than that, so a temp file put a ceiling on who could
+/// export at all. Returns the archive size in bytes and the number of entries.
+async fn stream_export_zip(
     state: &CloudState,
     user_id: Uuid,
-) -> anyhow::Result<(NamedTempFile, i64, i64)> {
+    key: &str,
+) -> anyhow::Result<(i64, i64)> {
+    let (mut out, body) = zip_pipe();
+    let build = async move {
+        let written = write_export_zip(state, user_id, &mut out).await;
+        seal(out, written).await
+    };
+    joined(tokio::join!(build, state.r2.put_from_reader(key, body)))
+}
+
+/// Close the archive once its entries are `written`: whole when they all went
+/// in, or as an error the upload aborts on.
+async fn seal(out: ZipOut, written: anyhow::Result<i64>) -> anyhow::Result<i64> {
+    match written {
+        Ok(count) => out.finish().await.map(|()| count),
+        Err(e) => {
+            out.fail(&e).await;
+            Err(e)
+        }
+    }
+}
+
+/// The archive size and entry count, or the error that explains the failure:
+/// when the upload dies first, the build only knows that it stopped reading.
+fn joined(
+    (built, uploaded): (anyhow::Result<i64>, anyhow::Result<i64>),
+) -> anyhow::Result<(i64, i64)> {
+    match (built, uploaded) {
+        (Ok(file_count), Ok(size)) => Ok((size, file_count)),
+        (Err(e), Err(up)) if e.is::<UploadStopped>() => Err(up),
+        (Err(e), _) | (Ok(_), Err(e)) => Err(e),
+    }
+}
+
+/// Every blob is streamed from R2 through a fixed buffer straight into the
+/// archive, so peak heap is that buffer and not a whole file: the bucket holds
+/// objects past 800 MB, and a compressed one would need its decoded copy
+/// resident at the same time. Returns the number of entries written.
+async fn write_export_zip(
+    state: &CloudState,
+    user_id: Uuid,
+    zip: &mut ZipOut,
+) -> anyhow::Result<i64> {
     let saves: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT id, game_slug, label FROM saves
            WHERE user_id = $1 ORDER BY game_slug, label",
@@ -203,21 +238,12 @@ async fn build_export_zip(
     .fetch_all(&state.pool)
     .await?;
 
-    let tmp = NamedTempFile::new()?;
-    // Independent fd on the same inode: the ZipWriter writes through this, the
-    // upload later re-opens `tmp.path()`. `tmp` itself keeps the file alive.
-    let handle = tmp.as_file().try_clone()?;
-    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(handle));
-    let opts = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored)
-        .large_file(true);
-
     let mut file_count: i64 = 0;
 
     // A short README so an empty export (or a partial one after blob-fetch
     // failures) is never a confusing zero-byte download.
-    zip.start_file("README.txt", opts)?;
-    zip.write_all(EXPORT_README.as_bytes())?;
+    zip.start_file("README.txt").await?;
+    zip.write(EXPORT_README.as_bytes()).await?;
 
     for (save_id, game_slug, label) in &saves {
         let dir = entry_dir(game_slug, label);
@@ -233,12 +259,12 @@ async fn build_export_zip(
         .fetch_optional(&state.pool)
         .await?;
         let Some((version_num, content_addressed, legacy_key)) = ver else {
-            continue; // no live version — nothing to export for this save
+            continue; // no live version, nothing to export for this save
         };
 
         if content_addressed {
-            let files: Vec<(String, String)> = sqlx::query_as(
-                "SELECT relative_path, encode(sha256, 'hex') FROM manifest_files
+            let files: Vec<(String, String, i64)> = sqlx::query_as(
+                "SELECT relative_path, encode(sha256, 'hex'), size_bytes FROM manifest_files
                    WHERE save_id = $1 AND version_num = $2",
             )
             .bind(save_id)
@@ -246,14 +272,14 @@ async fn build_export_zip(
             .fetch_all(&state.pool)
             .await?;
 
-            for (rel, sha) in files {
+            for (rel, sha, size) in files {
                 if let Some(base) = patch_base(state, user_id, &sha).await {
                     match rebuild_patch(state, user_id, &sha, &base).await {
                         Ok((_dir, out)) => {
                             let file = tokio::fs::File::open(&out).await?;
-                            zip.start_file(format!("{dir}/{}", sanitize_rel(&rel)), opts)?;
-                            stream_into_zip(tokio::io::BufReader::new(file), false, &mut zip)
+                            zip.start_file(format!("{dir}/{}", sanitize_rel(&rel)))
                                 .await?;
+                            copy_entry(tokio::io::BufReader::new(file), false, None, zip).await?;
                             file_count += 1;
                         }
                         Err(e) => {
@@ -284,8 +310,8 @@ async fn build_export_zip(
                 // rule as the blob proxy (`stored_bytes` set).
                 let compressed = blob_is_compressed(state, user_id, &sha).await;
                 let name = format!("{dir}/{}", sanitize_rel(&rel));
-                zip.start_file(name, opts)?;
-                stream_into_zip(reader, compressed, &mut zip).await?;
+                zip.start_file(name).await?;
+                copy_entry(reader, compressed, Some(size), zip).await?;
                 file_count += 1;
             }
         } else if !legacy_key.is_empty() {
@@ -294,8 +320,8 @@ async fn build_export_zip(
             match state.r2.get_reader(&legacy_key).await {
                 Ok(reader) => {
                     let name = format!("{dir}_v{version_num}.tar.zst");
-                    zip.start_file(name, opts)?;
-                    stream_into_zip(reader, false, &mut zip).await?;
+                    zip.start_file(name).await?;
+                    copy_entry(reader, false, None, zip).await?;
                     file_count += 1;
                 }
                 Err(e) => {
@@ -305,12 +331,7 @@ async fn build_export_zip(
         }
     }
 
-    let mut writer = zip.finish()?;
-    writer.flush()?;
-    drop(writer); // release the cloned fd before we stat the path
-
-    let size = tmp.as_file().metadata()?.len() as i64;
-    Ok((tmp, size, file_count))
+    Ok(file_count)
 }
 
 /// Presign a download link and email it to the account holder.
@@ -498,13 +519,18 @@ async fn blob_is_compressed(state: &CloudState, user_id: Uuid, sha: &str) -> boo
     .unwrap_or(false)
 }
 
-/// A patch blob's base, whether that base is stored as zstd, and whether the
-/// patch is an inflated one.
-async fn patch_base(state: &CloudState, user_id: Uuid, sha: &str) -> Option<(String, bool, bool)> {
-    sqlx::query_as::<_, (String, bool, bool)>(
+/// A patch blob's base, whether that base is stored as zstd, whether the
+/// patch is an inflated one, and the base's size.
+async fn patch_base(
+    state: &CloudState,
+    user_id: Uuid,
+    sha: &str,
+) -> Option<(String, bool, bool, i64)> {
+    sqlx::query_as::<_, (String, bool, bool, i64)>(
         "SELECT encode(p.base_sha256, 'hex'),
                 coalesce(b.encoding = 'zstd' AND b.stored_bytes IS NOT NULL, false),
-                p.encoding = $3
+                p.encoding = $3,
+                b.size_bytes
            FROM cloud_blobs p
            JOIN cloud_blobs b ON b.user_id = p.user_id AND b.sha256 = p.base_sha256
           WHERE p.user_id = $1 AND p.sha256 = decode($2, 'hex') AND p.base_sha256 IS NOT NULL",
@@ -525,7 +551,7 @@ async fn rebuild_patch(
     state: &CloudState,
     user_id: Uuid,
     sha: &str,
-    base: &(String, bool, bool),
+    base: &(String, bool, bool, i64),
 ) -> anyhow::Result<(tempfile::TempDir, std::path::PathBuf)> {
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncReadExt;
@@ -539,6 +565,7 @@ async fn rebuild_patch(
         state,
         &r2::key_for_blob(user_id, &base.0),
         base.1,
+        Some(base.3),
         &base_path,
     )
     .await?;
@@ -546,6 +573,7 @@ async fn rebuild_patch(
         state,
         &r2::key_for_patch(user_id, sha, &base.0, base.2),
         false,
+        None,
         &patch_path,
     )
     .await?;
@@ -589,48 +617,195 @@ async fn fetch_to(
     state: &CloudState,
     key: &str,
     zstd: bool,
+    limit: Option<i64>,
     dest: &std::path::Path,
 ) -> anyhow::Result<()> {
     let reader = state.r2.get_reader(key).await?;
-    let mut src: Box<dyn tokio::io::AsyncRead + Unpin + Send> = if zstd {
-        Box::new(async_compression::tokio::bufread::ZstdDecoder::new(reader))
-    } else {
-        Box::new(reader)
-    };
+    let mut src = capped(decoded(reader, zstd), limit);
     let mut file = tokio::fs::File::create(dest).await?;
-    tokio::io::copy(&mut src, &mut file).await?;
-    Ok(())
+    let n = tokio::io::copy(&mut src, &mut file).await?;
+    check_cap(key, n, limit)
 }
 
-/// Copy one R2 object into the open ZIP entry, decoding the at-rest zstd frame
-/// on the way when `compressed`. The buffer is the whole memory cost.
+type Source<'a> = Box<dyn tokio::io::AsyncRead + Unpin + Send + 'a>;
+
+/// The object's raw bytes, decoded when it is stored as zstd.
 ///
-/// `ZipWriter` is a blocking writer over the temp file, which is what lets a
-/// plain `write_all` sit in this loop: it is a local disk write, not a network
-/// one, and the awaits either side of it are where the time actually goes.
-async fn stream_into_zip<W: std::io::Write + std::io::Seek>(
-    reader: impl tokio::io::AsyncBufRead + Unpin + Send,
-    compressed: bool,
-    zip: &mut zip::ZipWriter<W>,
-) -> anyhow::Result<()> {
-    use tokio::io::AsyncReadExt;
-    // `Send` is not decoration: this runs inside the worker's `tokio::spawn`,
-    // and boxing drops the auto trait the concrete readers carry.
-    let mut src: Box<dyn tokio::io::AsyncRead + Unpin + Send> = if compressed {
+/// `Send` is not decoration: this runs inside the worker's `tokio::spawn`, and
+/// boxing drops the auto trait the concrete readers carry.
+fn decoded<'a>(reader: impl tokio::io::AsyncBufRead + Unpin + Send + 'a, zstd: bool) -> Source<'a> {
+    if zstd {
         Box::new(async_compression::tokio::bufread::ZstdDecoder::new(reader))
     } else {
         Box::new(reader)
-    };
+    }
+}
+
+/// At most one byte past `limit`: enough to tell that an object decodes to
+/// more than it was charged for, without decoding the rest of what it claims.
+fn capped(src: Source<'_>, limit: Option<i64>) -> tokio::io::Take<Source<'_>> {
+    use tokio::io::AsyncReadExt;
+    src.take(limit.map_or(u64::MAX, |n| n.max(0) as u64 + 1))
+}
+
+fn check_cap(what: &str, read: u64, limit: Option<i64>) -> anyhow::Result<()> {
+    match limit {
+        Some(limit) if read > limit.max(0) as u64 => {
+            anyhow::bail!("{what} decodes past the {limit} bytes it was charged for")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Copy one object into the open ZIP entry, decoding the at-rest zstd frame on
+/// the way when `compressed`, and never past `limit` bytes.
+///
+/// The limit is what makes it safe to decode here at all. `cas_commit` takes
+/// the client's word that an object smaller than its declared size is zstd,
+/// and a few hundred KB of zstd can decode to terabytes (audit of 06-12-2026).
+/// Checking every upload at commit would read each one back on the server;
+/// capping where the bytes are decoded costs a counter.
+async fn copy_entry(
+    reader: impl tokio::io::AsyncBufRead + Unpin + Send,
+    compressed: bool,
+    limit: Option<i64>,
+    zip: &mut ZipOut,
+) -> anyhow::Result<()> {
+    use tokio::io::AsyncReadExt;
+    let mut src = capped(decoded(reader, compressed), limit);
     let mut buf = vec![0u8; 64 * 1024];
+    let mut read = 0u64;
     loop {
         let n = src.read(&mut buf).await?;
         if n == 0 {
-            break;
+            return Ok(());
         }
-        zip.write_all(&buf[..n])?;
+        read += n as u64;
+        check_cap("a blob", read, limit)?;
+        zip.write(&buf[..n]).await?;
     }
-    Ok(())
 }
+
+// ---- streaming archive
+
+/// How much of the archive collects before it goes to the upload, and how many
+/// of those may wait in line. The upload fills its own 8 MiB parts on the other
+/// side, so the whole pipe holds a few MiB at most.
+const PIPE_CHUNK: usize = 1 << 20;
+const PIPE_DEPTH: usize = 4;
+
+/// What the archive has written and the pipe has not taken yet. Shared because
+/// `ZipWriter` owns its writer and does not hand it back until `finish`.
+#[derive(Clone, Default)]
+struct Spool(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Spool {
+    fn bytes(&self) -> std::sync::MutexGuard<'_, Vec<u8>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
+impl Write for Spool {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.bytes().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The writing end of an export: a ZIP whose bytes go to the upload as they are
+/// produced. The zip crate writes synchronously, so every call writes into the
+/// spool and then waits, if it has to, for the upload to catch up.
+struct ZipOut {
+    zip: zip::ZipWriter<zip::write::StreamWriter<Spool>>,
+    spool: Spool,
+    tx: tokio::sync::mpsc::Sender<std::io::Result<bytes::Bytes>>,
+}
+
+/// A `ZipOut` and the reader the upload drains it through.
+fn zip_pipe() -> (ZipOut, impl tokio::io::AsyncRead + Unpin + Send) {
+    let spool = Spool::default();
+    let (tx, rx) = tokio::sync::mpsc::channel(PIPE_DEPTH);
+    let chunks = futures::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|chunk| (chunk, rx))
+    });
+    let out = ZipOut {
+        zip: zip::ZipWriter::new_stream(spool.clone()),
+        spool,
+        tx,
+    };
+    (out, tokio_util::io::StreamReader::new(Box::pin(chunks)))
+}
+
+impl ZipOut {
+    async fn start_file(&mut self, name: impl ToString) -> anyhow::Result<()> {
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .large_file(true);
+        self.zip.start_file(name, opts)?;
+        self.drain(PIPE_CHUNK).await
+    }
+
+    async fn write(&mut self, buf: &[u8]) -> anyhow::Result<()> {
+        self.zip.write_all(buf)?;
+        self.drain(PIPE_CHUNK).await
+    }
+
+    /// Write the central directory and close the pipe. The close is what tells
+    /// the upload the archive is whole.
+    async fn finish(self) -> anyhow::Result<()> {
+        let ZipOut { zip, spool, tx } = self;
+        zip.finish()?;
+        send_spool(&tx, &spool, 0).await
+    }
+
+    /// Hand the upload an error instead of an end, so it aborts the multipart
+    /// rather than completing it with half an archive.
+    async fn fail(self, e: &anyhow::Error) {
+        let ZipOut { zip, tx, .. } = self;
+        // Closed here so that its `Drop` doesn't try to, and complain on stderr.
+        let _ = zip.finish();
+        let _ = tx.send(Err(std::io::Error::other(format!("{e:#}")))).await;
+    }
+
+    async fn drain(&mut self, at_least: usize) -> anyhow::Result<()> {
+        send_spool(&self.tx, &self.spool, at_least).await
+    }
+}
+
+async fn send_spool(
+    tx: &tokio::sync::mpsc::Sender<std::io::Result<bytes::Bytes>>,
+    spool: &Spool,
+    at_least: usize,
+) -> anyhow::Result<()> {
+    let chunk = {
+        let mut bytes = spool.bytes();
+        if bytes.is_empty() || bytes.len() < at_least {
+            return Ok(());
+        }
+        std::mem::take(&mut *bytes)
+    };
+    tx.send(Ok(chunk.into()))
+        .await
+        .map_err(|_| UploadStopped.into())
+}
+
+/// The upload went away mid-archive. Its own error is the one worth keeping.
+#[derive(Debug)]
+struct UploadStopped;
+
+impl std::fmt::Display for UploadStopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the upload stopped reading the archive")
+    }
+}
+
+impl std::error::Error for UploadStopped {}
 
 fn entry_dir(game_slug: &str, label: &str) -> String {
     let g = sanitize_component(game_slug);
@@ -687,3 +862,203 @@ content-addressed storage format — decompress with `zstd -d` then `tar -xf`.
 
 Generated by Hoard One.
 ";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+    use tokio::io::AsyncReadExt;
+
+    async fn zstd_of(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        async_compression::tokio::bufread::ZstdEncoder::new(bytes)
+            .read_to_end(&mut out)
+            .await
+            .unwrap();
+        out
+    }
+
+    fn noise(len: usize) -> Vec<u8> {
+        (0..len as u64)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+            .collect()
+    }
+
+    async fn drained(mut body: impl tokio::io::AsyncRead + Unpin) -> std::io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        body.read_to_end(&mut bytes).await.map(|_| bytes)
+    }
+
+    fn entries(archive: Vec<u8>) -> Vec<(String, Vec<u8>)> {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(archive)).expect("a valid zip");
+        (0..zip.len())
+            .map(|i| {
+                let mut f = zip.by_index(i).unwrap();
+                let name = f.name().unwrap().to_string();
+                let mut body = Vec::new();
+                f.read_to_end(&mut body).unwrap();
+                (name, body)
+            })
+            .collect()
+    }
+
+    /// 64 MiB of zeros pack into a few KB of zstd. Charged as 1 MiB, the copy
+    /// has to stop right past that MiB instead of decoding all 64.
+    #[tokio::test]
+    async fn a_blob_that_decodes_past_its_size_is_refused() {
+        let bomb = zstd_of(&vec![0u8; 64 << 20]).await;
+        assert!(bomb.len() < 64 << 10, "{} bytes of zstd", bomb.len());
+
+        let (mut out, body) = zip_pipe();
+        let build = async move {
+            out.start_file("bomb").await?;
+            let copied = copy_entry(&bomb[..], true, Some(1 << 20), &mut out).await;
+            out.finish().await?;
+            copied
+        };
+        let (copied, archive) = tokio::join!(build, drained(body));
+        let err = copied.expect_err("the bomb must be refused");
+        assert!(err.to_string().contains("decodes past"), "{err:#}");
+        let archive = archive.unwrap();
+        assert!(
+            archive.len() < (1 << 20) + (128 << 10),
+            "{} bytes",
+            archive.len()
+        );
+    }
+
+    /// Several drains' worth of entries, raw and zstd, through the same pipe the
+    /// worker uploads from: what comes out has to open as an ordinary ZIP.
+    #[tokio::test]
+    async fn the_streamed_archive_opens_with_the_raw_files() {
+        let raw = noise(3 << 20);
+        let save = b"inventory: sword, shield, 12 potions\n".repeat(60_000);
+        let packed = zstd_of(&save).await;
+
+        let (mut out, body) = zip_pipe();
+        let (raw2, save_len) = (raw.clone(), save.len() as i64);
+        let build = async move {
+            let written = async {
+                out.start_file("README.txt").await?;
+                out.write(EXPORT_README.as_bytes()).await?;
+                out.start_file("game/raw.bin").await?;
+                copy_entry(&raw2[..], false, Some(raw2.len() as i64), &mut out).await?;
+                out.start_file("game/slot/packed.sav").await?;
+                copy_entry(&packed[..], true, Some(save_len), &mut out).await?;
+                Ok(3)
+            }
+            .await;
+            seal(out, written).await
+        };
+        let (count, archive) = tokio::join!(build, drained(body));
+        assert_eq!(count.unwrap(), 3);
+
+        let got = entries(archive.unwrap());
+        let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            ["README.txt", "game/raw.bin", "game/slot/packed.sav"]
+        );
+        assert_eq!(got[0].1, EXPORT_README.as_bytes());
+        assert_eq!(got[1].1, raw);
+        assert_eq!(got[2].1, save);
+    }
+
+    /// A build that fails has to reach the upload as an error. An end of stream
+    /// would let it complete the multipart and publish half an archive.
+    #[tokio::test]
+    async fn a_failed_build_reaches_the_upload_as_an_error() {
+        let (mut out, body) = zip_pipe();
+        let build = async move {
+            let written = async {
+                out.start_file("half.sav").await?;
+                out.write(&noise(3 << 20)).await?;
+                anyhow::bail!("blob gone mid-export")
+            }
+            .await;
+            seal(out, written).await
+        };
+        let (built, read) = tokio::join!(build, drained(body));
+        assert!(built.is_err());
+        let err = read.expect_err("the reader must see the failure");
+        assert!(err.to_string().contains("blob gone mid-export"), "{err}");
+    }
+
+    #[test]
+    fn the_upload_error_wins_over_the_build_noticing_it() {
+        let stopped = anyhow::Error::new(UploadStopped);
+        let err = joined((Err(stopped), Err(anyhow::anyhow!("r2 said 503")))).unwrap_err();
+        assert_eq!(err.to_string(), "r2 said 503");
+
+        let err = joined((
+            Err(anyhow::anyhow!("bomb")),
+            Err(anyhow::anyhow!("aborted")),
+        ))
+        .unwrap_err();
+        assert_eq!(err.to_string(), "bomb");
+    }
+
+    /// Against a real S3 endpoint, `None` (skip) unless `HOARD_R2_TEST_ENDPOINT`
+    /// names one: the MinIO recipe in `tests/blob_accounting.rs`.
+    async fn bucket() -> Option<r2::R2Store> {
+        let endpoint = std::env::var("HOARD_R2_TEST_ENDPOINT").ok()?;
+        let cfg = crate::config::R2Config {
+            endpoint,
+            bucket: "hoard-test".into(),
+            region: "us-east-1".into(),
+            access_key_id: "hoardtest".into(),
+            secret_access_key: "hoardtest-secret".into(),
+            presign_ttl_secs: 3600,
+        };
+        Some(r2::R2Store::from_config(&cfg).await.expect("r2 client"))
+    }
+
+    async fn upload(
+        r2: &r2::R2Store,
+        key: &str,
+        entry: Vec<u8>,
+        fail: bool,
+    ) -> anyhow::Result<(i64, i64)> {
+        let (mut out, body) = zip_pipe();
+        let build = async move {
+            let written = async {
+                out.start_file("big.sav").await?;
+                for chunk in entry.chunks(64 << 10) {
+                    out.write(chunk).await?;
+                }
+                anyhow::ensure!(!fail, "blob gone mid-export");
+                Ok(1)
+            }
+            .await;
+            seal(out, written).await
+        };
+        joined(tokio::join!(build, r2.put_from_reader(key, body)))
+    }
+
+    /// 20 MiB is three 8 MiB parts, so this goes through the multipart path.
+    #[tokio::test]
+    async fn a_multipart_export_lands_whole() {
+        let Some(r2) = bucket().await else { return };
+        let key = format!("exports/test/{}.zip", Uuid::new_v4());
+        let entry = noise(20 << 20);
+
+        let (size, count) = upload(&r2, &key, entry.clone(), false).await.unwrap();
+        assert_eq!(count, 1);
+        let archive = r2.get_object(&key).await.unwrap();
+        assert_eq!(size, archive.len() as i64);
+        assert_eq!(entries(archive), [("big.sav".to_string(), entry)]);
+        r2.delete_object(&key).await.unwrap();
+    }
+
+    /// Failing after the first part went up: the multipart has to be aborted,
+    /// not completed, so no object appears.
+    #[tokio::test]
+    async fn a_failed_multipart_export_leaves_nothing() {
+        let Some(r2) = bucket().await else { return };
+        let key = format!("exports/test/{}.zip", Uuid::new_v4());
+
+        let err = upload(&r2, &key, noise(12 << 20), true).await.unwrap_err();
+        assert!(err.to_string().contains("blob gone mid-export"), "{err:#}");
+        assert_eq!(r2.head(&key).await.unwrap(), None);
+    }
+}

@@ -125,7 +125,13 @@ pub async fn download(
     })?;
 
     let body = if encoding.as_deref() == Some("zstd") && stored_bytes.is_some() {
-        let decoder = async_compression::tokio::bufread::ZstdDecoder::new(reader);
+        // Capped at what was charged rather than left to the Content-Length
+        // below: hyper stops there today, but that is its behaviour, not a
+        // promise, and past it this would decode whatever the object claims.
+        let decoder = tokio::io::AsyncReadExt::take(
+            async_compression::tokio::bufread::ZstdDecoder::new(reader),
+            size_bytes.max(0) as u64,
+        );
         Body::from_stream(tokio_util::io::ReaderStream::new(decoder))
     } else {
         Body::from_stream(tokio_util::io::ReaderStream::new(reader))
