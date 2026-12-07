@@ -83,6 +83,14 @@ const MIN_BLOB_BYTES: i64 = 1 << 20;
 /// a blob that is genuinely broken stops after ~25 minutes.
 const MAX_ATTEMPTS: i16 = 5;
 
+/// zstd window, as a power of two: 2 MiB. Streaming from R2 the encoder never
+/// learns the blob's size, so at level 9 it took the full 4 MiB window, and
+/// every download of the blob then held 4.7 MB in the proxy's decoder for as
+/// long as it streamed. At 2 MiB the decoder holds 2.5 MB and the encoder
+/// 12.8 MB instead of 15; over ten real save and registry files (12 MB) the
+/// output was the same size, where 1 MiB cost 5%.
+const WINDOW_LOG: u32 = 21;
+
 pub fn spawn(state: CloudState) {
     let Some(cfg) = state.config.cloud.as_ref().map(|c| c.compression.clone()) else {
         return;
@@ -197,36 +205,43 @@ async fn sweep_once(state: &CloudState, cfg: &CompressionConfig) -> anyhow::Resu
 /// Two branches rather than one `OR` across the states: the `OR` kept the
 /// planner off both partial indexes and read the whole table every sweep (see
 /// migration 0061).
+///
+/// The size floor is spelled into the SQL, not bound: a partial index only
+/// serves a query whose predicate implies the index's, and a `$1` can't imply
+/// `size_bytes >= 1048576` once Postgres settles on a generic plan. Without
+/// it the raw branch walked every small blob that will never qualify, 143,157
+/// of them for 2 hits, 34.6 s a sweep (migration 0079).
 #[doc(hidden)]
 pub async fn eligible(
     pool: &sqlx::PgPool,
     cfg: &CompressionConfig,
 ) -> sqlx::Result<Vec<(Uuid, String, i64)>> {
-    const FILTERS: &str = "
-           AND compress_attempts < $5
-           AND size_bytes >= $1
+    let filters = format!(
+        "
+           AND compress_attempts < $4
+           AND size_bytes >= {MIN_BLOB_BYTES}
            AND refcount > 0
            AND purge_after IS NULL
-           AND created_at < now() - make_interval(hours => $2)
+           AND created_at < now() - make_interval(hours => $1)
            AND (last_presigned_at IS NULL
-                OR last_presigned_at < now() - make_interval(hours => $3))
+                OR last_presigned_at < now() - make_interval(hours => $2))
          ORDER BY created_at
-         LIMIT $4";
+         LIMIT $3"
+    );
     let sql = format!(
         "SELECT user_id, sha256, size_bytes FROM (
             (SELECT user_id, encode(sha256, 'hex') AS sha256, size_bytes, created_at
                FROM cloud_blobs
-              WHERE encoding IS NULL {FILTERS})
+              WHERE encoding IS NULL {filters})
             UNION ALL
             (SELECT user_id, encode(sha256, 'hex'), size_bytes, created_at
                FROM cloud_blobs
-              WHERE encoding = 'zstd' AND stored_bytes IS NULL {FILTERS})
+              WHERE encoding = 'zstd' AND stored_bytes IS NULL {filters})
          ) e
          ORDER BY created_at
-         LIMIT $4"
+         LIMIT $3"
     );
     sqlx::query_as(&sql)
-        .bind(MIN_BLOB_BYTES)
         .bind(cfg.min_age_hours as i32)
         .bind(cfg.idle_hours as i32)
         .bind(cfg.batch as i64)
@@ -310,7 +325,11 @@ async fn compress_one(
     // Phase 2: compress into the sibling tmp object. The raw object is not
     // touched yet.
     let reader = state.r2.get_reader(key).await?;
-    let encoder = ZstdEncoder::with_quality(reader, Level::Precise(cfg.level));
+    let encoder = ZstdEncoder::with_quality_and_params(
+        reader,
+        Level::Precise(cfg.level),
+        &[async_compression::zstd::CParameter::window_log(WINDOW_LOG)],
+    );
     let stored = state.r2.put_from_reader(&tmp_key, encoder).await?;
 
     // Not worth it? Plenty of game saves are already-compressed formats and

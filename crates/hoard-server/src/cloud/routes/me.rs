@@ -539,22 +539,39 @@ async fn upsert_profile_for(
     // ever wrote the email). COALESCE keeps any value already on the row when
     // a later token happens to omit the metadata, so the picture (and the
     // canonical email) doesn't flicker away on a refresh whose token lacks it.
-    let res = sqlx::query(
+    //
+    // A returning user's token almost always says what the row already holds,
+    // and writing it anyway cost a row version, its index entries and WAL
+    // every time: 513k upserts in four days of December, 1.5 a second, each
+    // one a dead tuple for autovacuum. So an existing row is only written when
+    // something on it would change.
+    let sql = if exists {
+        "UPDATE profiles SET
+             email           = $2,
+             email_canonical = COALESCE($3, email_canonical),
+             display_name    = COALESCE($4, display_name),
+             avatar_url      = COALESCE($5, avatar_url)
+          WHERE user_id = $1
+            AND (email, email_canonical, display_name, avatar_url) IS DISTINCT FROM
+                ($2, COALESCE($3, email_canonical), COALESCE($4, display_name),
+                 COALESCE($5, avatar_url))"
+    } else {
         "INSERT INTO profiles (user_id, email, email_canonical, display_name, avatar_url)
              VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (user_id) DO UPDATE SET
              email           = EXCLUDED.email,
              email_canonical = COALESCE(EXCLUDED.email_canonical, profiles.email_canonical),
              display_name    = COALESCE(EXCLUDED.display_name, profiles.display_name),
-             avatar_url      = COALESCE(EXCLUDED.avatar_url, profiles.avatar_url)",
-    )
-    .bind(user.user_id)
-    .bind(&user.email)
-    .bind(&canonical)
-    .bind(&user.display_name)
-    .bind(&user.avatar_url)
-    .execute(&state.pool)
-    .await;
+             avatar_url      = COALESCE(EXCLUDED.avatar_url, profiles.avatar_url)"
+    };
+    let res = sqlx::query(sql)
+        .bind(user.user_id)
+        .bind(&user.email)
+        .bind(&canonical)
+        .bind(&user.display_name)
+        .bind(&user.avatar_url)
+        .execute(&state.pool)
+        .await;
 
     // The pre-check above closes the common case; this catches the tiny race
     // where two new accounts claim the same canonical concurrently. Surface it

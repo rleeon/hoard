@@ -1017,3 +1017,63 @@ async fn a_blocked_install_is_refused_before_anything_is_minted() {
 
     cleanup(&pool, user).await;
 }
+
+// `/v1/me` runs on every app start and refresh. For a profile that already
+// holds what the token says, it must not write the row at all; `xmin` moves on
+// any write, a no-op update included.
+#[tokio::test]
+async fn me_writes_the_profile_only_when_it_changes() {
+    let Some(pool) = pool().await else { return };
+    let state = state_for(pool.clone()).await;
+    let (user, _) = seed(&pool, 1, 0).await;
+    let call = |avatar: Option<&str>| {
+        let state = state.clone();
+        let avatar = avatar.map(str::to_string);
+        async move {
+            hoard_server::cloud::routes::me::get_me(
+                axum::extract::State(state),
+                axum::Extension(hoard_server::cloud::auth::CloudUser {
+                    user_id: user,
+                    email: format!("{user}@test.invalid"),
+                    role: "authenticated".into(),
+                    avatar_url: avatar,
+                    display_name: None,
+                }),
+                None,
+                axum::http::HeaderMap::new(),
+            )
+            .await
+            .expect("get_me runs")
+        }
+    };
+    let xmin = || async {
+        sqlx::query_scalar::<_, String>("SELECT xmin::text FROM profiles WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .expect("profile row")
+    };
+
+    let _ = call(None).await;
+    let settled = xmin().await;
+    let _ = call(None).await;
+    assert_eq!(settled, xmin().await, "an unchanged profile was rewritten");
+
+    let me = call(Some("https://example.invalid/a.png")).await;
+    assert_ne!(settled, xmin().await, "a new avatar was not written");
+    assert_eq!(
+        me.0.avatar_url.as_deref(),
+        Some("https://example.invalid/a.png")
+    );
+
+    // A token without the avatar keeps the one on the row, as before.
+    let kept = xmin().await;
+    let me = call(None).await;
+    assert_eq!(kept, xmin().await);
+    assert_eq!(
+        me.0.avatar_url.as_deref(),
+        Some("https://example.invalid/a.png")
+    );
+
+    cleanup(&pool, user).await;
+}

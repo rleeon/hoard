@@ -307,3 +307,152 @@ async fn an_unchanged_list_answers_304() {
 
     cleanup(&pool, user).await;
 }
+
+#[tokio::test]
+async fn deletes_move_the_fingerprint_only_when_the_list_changes() {
+    let Some(pool) = pool().await else { return };
+    let (user, save) = seed(&pool).await;
+    run(
+        &pool,
+        "INSERT INTO save_versions
+           (save_id, version_num, size_bytes, sha256, r2_key, file_count, content_addressed)
+         VALUES ($1, 2, 1000, 'c', '', 1, TRUE)",
+        &save,
+    )
+    .await;
+    run(
+        &pool,
+        "UPDATE saves SET latest_version_num = 2 WHERE id = $1",
+        &save,
+    )
+    .await;
+
+    // Version 1 is history now: pruning it leaves the list as it was.
+    let before = fingerprint(&pool, user).await.expect("fingerprint");
+    run(
+        &pool,
+        "DELETE FROM save_versions WHERE save_id = $1 AND version_num = 1",
+        &save,
+    )
+    .await;
+    assert_eq!(
+        before,
+        fingerprint(&pool, user).await.expect("fingerprint"),
+        "an old version is not part of the poll"
+    );
+
+    // The latest one is.
+    run(
+        &pool,
+        "DELETE FROM save_versions WHERE save_id = $1 AND version_num = 2",
+        &save,
+    )
+    .await;
+    let after_head = fingerprint(&pool, user).await.expect("fingerprint");
+    assert_ne!(
+        before, after_head,
+        "deleting the latest version went unseen"
+    );
+
+    // So is the save going away, versions and all.
+    run(&pool, "DELETE FROM saves WHERE id = $1", &save).await;
+    assert_ne!(
+        after_head,
+        fingerprint(&pool, user).await.expect("fingerprint"),
+        "a deleted save went unseen"
+    );
+
+    cleanup(&pool, user).await;
+}
+
+// Ids are taken at insert and seen at commit. A change committing after a later
+// one must still move the fingerprint, which a newest-id fingerprint would miss.
+#[tokio::test]
+async fn a_change_that_commits_late_still_moves_the_fingerprint() {
+    let Some(pool) = pool().await else { return };
+    let (user, first) = seed(&pool).await;
+    // `add_save` always names its save the same; move the first one aside.
+    run(
+        &pool,
+        "UPDATE saves SET game_slug = 'first' WHERE id = $1",
+        &first,
+    )
+    .await;
+    let second = Uuid::new_v4().to_string();
+    add_save(&pool, user, &second).await;
+
+    let mut slow = pool.begin().await.expect("slow transaction");
+    sqlx::query("UPDATE save_versions SET sha256 = 'slow' WHERE save_id = $1")
+        .bind(&first)
+        .execute(&mut *slow)
+        .await
+        .expect("slow change");
+    run(
+        &pool,
+        "UPDATE save_versions SET sha256 = 'fast' WHERE save_id = $1",
+        &second,
+    )
+    .await;
+
+    let seen = fingerprint(&pool, user).await.expect("fingerprint");
+    slow.commit().await.expect("commit the slow change");
+    assert_ne!(
+        seen,
+        fingerprint(&pool, user).await.expect("fingerprint"),
+        "the late commit went unseen"
+    );
+
+    cleanup(&pool, user).await;
+}
+
+#[tokio::test]
+async fn pruning_keeps_the_fingerprint_working() {
+    let Some(pool) = pool().await else { return };
+    let (user, save) = seed(&pool).await;
+    for sha in ["p1", "p2", "p3"] {
+        sqlx::query("UPDATE save_versions SET sha256 = $2 WHERE save_id = $1")
+            .bind(&save)
+            .bind(sha)
+            .execute(&pool)
+            .await
+            .expect("change");
+    }
+    let rows = |pool: PgPool| async move {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM save_list_changes WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .expect("count")
+    };
+    assert!(rows(pool.clone()).await > 1);
+
+    hoard_server::cloud::routes::sync::prune_changes(&pool, Some(user))
+        .await
+        .expect("prune");
+    assert_eq!(
+        rows(pool.clone()).await,
+        1,
+        "the newest row per account stays"
+    );
+
+    let pruned = fingerprint(&pool, user).await.expect("fingerprint");
+    assert_ne!(pruned, "", "an account with saves keeps a fingerprint");
+    run(
+        &pool,
+        "UPDATE save_versions SET sha256 = 'after' WHERE save_id = $1",
+        &save,
+    )
+    .await;
+    assert_ne!(
+        pruned,
+        fingerprint(&pool, user).await.expect("fingerprint"),
+        "a change after pruning went unseen"
+    );
+
+    // An account that is gone leaves nothing behind.
+    cleanup(&pool, user).await;
+    hoard_server::cloud::routes::sync::prune_changes(&pool, Some(user))
+        .await
+        .expect("prune");
+    assert_eq!(rows(pool.clone()).await, 0);
+}

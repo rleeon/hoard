@@ -15,6 +15,9 @@ use axum::{
     Json,
 };
 use sqlx::PgPool;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 const FUNCTIONS: [&str; 5] = [
@@ -25,6 +28,45 @@ const FUNCTIONS: [&str; 5] = [
     "admin_product_events",
 ];
 
+// ---- metrics cache
+//
+// `admin_metrics()` averaged 4.9 minutes in early December (six calls, the
+// longest 10.8), holding one of the pool's six connections and most of the
+// machine's one CPU throughout. The panel calls it on every open and again on
+// a timeout, so the same numbers were being worked out side by side. Now one
+// computation per function and caller runs at a time, and its answer serves
+// for a few minutes. Feedback and events are cheap and get acted on, so they
+// always come fresh.
+
+const FRESH_FOR: Duration = Duration::from_secs(5 * 60);
+
+type Slot = Arc<tokio::sync::Mutex<Option<(Instant, String)>>>;
+
+/// Keyed by caller as well: a function decides inside who may read it, so an
+/// answer only ever goes back to whoever it was computed for.
+static RESULTS: LazyLock<Mutex<HashMap<(Uuid, &'static str), Slot>>> =
+    LazyLock::new(Default::default);
+
+fn slot(user_id: Uuid, func: &'static str) -> Slot {
+    RESULTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry((user_id, func))
+        .or_default()
+        .clone()
+}
+
+fn json_response(json: String, age: Duration) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "application/json".to_string()),
+            (header::AGE, age.as_secs().to_string()),
+        ],
+        json,
+    )
+        .into_response()
+}
+
 /// `POST /v1/admin/rpc/:name`. Errors keep the SQLSTATE in `code` the way the
 /// REST layer did, because the panel tells a timeout (57014, worth a retry)
 /// from a refusal by reading it.
@@ -33,11 +75,28 @@ pub async fn rpc(
     Extension(user): Extension<CloudUser>,
     Path(name): Path<String>,
 ) -> Result<Response, CloudError> {
-    let Some(func) = FUNCTIONS.iter().find(|f| **f == name) else {
+    let Some(&func) = FUNCTIONS.iter().find(|f| **f == name) else {
         return Err(CloudError::NotFound("no such function"));
     };
+    let slot = func
+        .starts_with("admin_metrics")
+        .then(|| slot(user.user_id, func));
+    let mut held = match &slot {
+        Some(s) => Some(s.lock().await),
+        None => None,
+    };
+    if let Some(Some((at, json))) = held.as_deref() {
+        if at.elapsed() < FRESH_FOR {
+            return Ok(json_response(json.clone(), at.elapsed()));
+        }
+    }
     match call_as(&state.pool, user.user_id, func).await {
-        Ok(json) => Ok(([(header::CONTENT_TYPE, "application/json")], json).into_response()),
+        Ok(json) => {
+            if let Some(held) = held.as_deref_mut() {
+                *held = Some((Instant::now(), json.clone()));
+            }
+            Ok(json_response(json, Duration::ZERO))
+        }
         Err(e) => match e.as_database_error().and_then(|d| d.code()).as_deref() {
             Some("42501") => Err(CloudError::Forbidden("not authorized")),
             Some("57014") => Ok((

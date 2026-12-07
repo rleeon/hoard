@@ -558,6 +558,9 @@ fn spawn_background_tasks(state: &CloudState) {
     // sync_log rows past 60 days, folded into one per account, day and kind.
     sync_log_rollup::spawn(state.clone());
 
+    // The sync poll's change log, down to one row per account.
+    super::routes::sync::spawn_prune(pool.clone());
+
     // Device-pairing sweep. Approved/expired rows are deleted inline on
     //     poll, but a pairing that's started and never polled (or approved and
     //     never collected) would linger. Drop anything past its expiry every
