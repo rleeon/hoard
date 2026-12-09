@@ -1600,7 +1600,7 @@ fn found_install_dirs(
             out.entry(entry.slug.clone()).or_default().push(dir);
         }
     }
-    for (slug, dir) in install_dirs_in_games_folders(catalog, &roots::game_install_roots(os), os) {
+    for (slug, dir) in install_dirs_in_games_folders(catalog, &roots::game_install_roots(os)) {
         let dirs = out.entry(slug).or_default();
         if !dirs.contains(&dir) {
             dirs.push(dir);
@@ -1661,7 +1661,6 @@ fn install_root_from_exe(entry: &LudusaviEntry, exe: &Path, os: Os) -> Option<Pa
 fn install_dirs_in_games_folders(
     catalog: &[LudusaviEntry],
     roots: &[PathBuf],
-    os: Os,
 ) -> Vec<(String, PathBuf)> {
     let mut by_name: HashMap<String, PathBuf> = HashMap::new();
     for root in roots {
@@ -1691,10 +1690,7 @@ fn install_dirs_in_games_folders(
         else {
             continue;
         };
-        let uses_base = paths_for_os(entry, os)
-            .iter()
-            .any(|t| t.starts_with("<base>"));
-        if uses_base && holds_launch_exe(dir, entry) {
+        if holds_launch_exe(dir, entry) {
             out.push((entry.slug.clone(), dir.clone()));
         }
     }
@@ -9601,7 +9597,7 @@ mod found_install_tests {
         let catalog = vec![
             game("hades", "Hades", "hades.exe", Some("<base>/Saves")),
             game("data-game", "Data", "datagame.exe", Some("<base>/Saves")),
-            // Saves outside its folder: knowing the install changes nothing.
+            // Saves outside its folder, still recorded so the launcher knows its install dir.
             game(
                 "celeste",
                 "Celeste",
@@ -9610,10 +9606,15 @@ mod found_install_tests {
             ),
         ];
 
-        let found =
-            install_dirs_in_games_folders(&catalog, std::slice::from_ref(&games), Os::Linux);
+        let found = install_dirs_in_games_folders(&catalog, std::slice::from_ref(&games));
 
-        assert_eq!(found, vec![("hades".to_string(), games.join("Hades"))]);
+        assert_eq!(
+            found,
+            vec![
+                ("hades".to_string(), games.join("Hades")),
+                ("celeste".to_string(), games.join("Celeste")),
+            ]
+        );
     }
 
     #[test]
