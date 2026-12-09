@@ -30,6 +30,9 @@ pub struct RunningProcess {
     /// Peak CPU usage across live instances (100.0 = one fully-used core).
     /// Sorting by it puts the emulator the user just launched at the top.
     pub cpu: f32,
+    /// Executable path of the highest-CPU live instance, for linking a game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<String>,
 }
 
 /// Sample currently-running, game-like processes, deduplicated by name and
@@ -47,7 +50,7 @@ pub fn list_game_like_processes() -> Vec<RunningProcess> {
     std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
 
-    let mut by_name: HashMap<String, f32> = HashMap::new();
+    let mut by_name: HashMap<String, (f32, String)> = HashMap::new();
     for (pid, proc) in sys.processes() {
         // Same hard filters as `sample_game_processes`: a game is a process,
         // not a thread, and always has a binary on disk (kernel threads don't).
@@ -62,13 +65,25 @@ pub fn list_game_like_processes() -> Vec<RunningProcess> {
         if !is_game_like(&name, Some(&exe)) {
             continue;
         }
-        let slot = by_name.entry(name).or_insert(0.0);
-        *slot = slot.max(proc.cpu_usage());
+        let cpu = proc.cpu_usage();
+        let exe_str = exe.to_string_lossy().into_owned();
+        by_name
+            .entry(name)
+            .and_modify(|slot| {
+                if cpu > slot.0 {
+                    *slot = (cpu, exe_str.clone());
+                }
+            })
+            .or_insert((cpu, exe_str));
     }
 
     let mut out: Vec<RunningProcess> = by_name
         .into_iter()
-        .map(|(name, cpu)| RunningProcess { name, cpu })
+        .map(|(name, (cpu, exe))| RunningProcess {
+            name,
+            cpu,
+            exe: Some(exe),
+        })
         .collect();
     out.sort_by(|a, b| {
         b.cpu
