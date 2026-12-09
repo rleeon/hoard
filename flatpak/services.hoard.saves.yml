@@ -48,6 +48,9 @@ finish-args:
   # binding wherever the distro keeps it. If a report ever shows /var/home
   # missing too, that is one more entry here, not a different fix.
   - --filesystem=/var/mnt
+  # Needed to launch host games outside the Flatpak sandbox via
+  # `flatpak-spawn --host`. Remove if targeting Flathub without this grant.
+  - --talk-name=org.freedesktop.Flatpak
 
 modules:
   - shared-modules/libappindicator/libappindicator-gtk3-12.10.json
