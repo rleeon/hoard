@@ -19,6 +19,12 @@ mod zlib;
 
 pub use zlib::Wrap;
 
+/// Decompresses a gzip buffer up to `limit` output bytes, returning `None` if
+/// invalid or larger than the budget.
+pub fn gunzip(data: &[u8], limit: usize) -> Option<Vec<u8>> {
+    zlib::inflate(data, Wrap::Gzip, limit).map(|(out, _)| out)
+}
+
 pub const ENCODING: &str = "zstd-patch-inflated";
 
 /// Inflated bytes allowed per file: a zip bomb stops here.

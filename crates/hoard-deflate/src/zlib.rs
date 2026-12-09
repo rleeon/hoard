@@ -11,6 +11,7 @@ pub enum Wrap {
     /// Bare deflate, as in a zip entry.
     Raw,
     Zlib,
+    Gzip,
 }
 
 impl Wrap {
@@ -18,6 +19,7 @@ impl Wrap {
         match self {
             Wrap::Raw => -15,
             Wrap::Zlib => 15,
+            Wrap::Gzip => 15 + 16,
         }
     }
 }
@@ -86,7 +88,6 @@ impl Drop for Inflater {
 
 /// Inflate the stream `data` starts with: its bytes and how much of `data` it
 /// took. `None` if it isn't one, or if it inflates past `budget`.
-#[cfg(test)]
 pub fn inflate(data: &[u8], wrap: Wrap, budget: usize) -> Option<(Vec<u8>, usize)> {
     let mut out = Vec::new();
     match inflate_into(data, wrap, budget, false, |p| out.extend_from_slice(p))? {
