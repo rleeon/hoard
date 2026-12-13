@@ -629,6 +629,12 @@ pub struct CloudConfig {
     /// `HOARD__CLOUD__SAVE_VERSION_CAP_DEFAULT`.
     #[serde(default)]
     pub save_version_cap_default: bool,
+    /// Accounts whose new saves take the cap while `save_version_cap_default`
+    /// is still off, as comma-separated user ids, so the default can be lived
+    /// with on a few accounts before everyone gets it. Empty by default.
+    /// `HOARD__CLOUD__SAVE_VERSION_CAP_USERS`.
+    #[serde(default)]
+    pub save_version_cap_users: String,
     /// Saves whose tracked folder is a game's install rather than its saves,
     /// as comma-separated save ids. A big push for one of them is turned away
     /// at `cas_init` before a single URL is minted; see `blocked_install` in

@@ -143,6 +143,17 @@ pub fn blocked_install(blocked_saves: &str, save_id: &str, files: &[CasFileEntry
     files.len() >= BLOCKED_INSTALL_MIN_FILES || bytes >= BLOCKED_INSTALL_MIN_BYTES
 }
 
+/// Whether a save `user` creates now starts with the cap its app asks for:
+/// anyone's once `cloud.save_version_cap_default` is on, and before that only
+/// the accounts in `cloud.save_version_cap_users`.
+pub fn caps_new_saves(cloud: &crate::config::CloudConfig, user: Uuid) -> bool {
+    cloud.save_version_cap_default
+        || cloud
+            .save_version_cap_users
+            .split(',')
+            .any(|id| id.trim().parse::<Uuid>().is_ok_and(|id| id == user))
+}
+
 /// Answered as an archived game on purpose: it is the refusal every shipped
 /// client settles quietly, with no retry and no red row, until the folder
 /// changes. A new code would land in their generic failure path instead.
@@ -425,13 +436,13 @@ pub async fn cas_init(
     // several devices or sweeps fire at once.
     let mut tx = state.pool.begin().await?;
     // A save this upload creates starts with the cap its app asked for, once
-    // `cloud.save_version_cap_default` is on. Only a new row takes it; every
-    // device reads the stored one afterwards, whatever its own app would pick.
+    // `caps_new_saves` says so. Only a new row takes it; every device reads
+    // the stored one afterwards, whatever its own app would pick.
     let default_cap = state
         .config
         .cloud
         .as_ref()
-        .is_some_and(|c| c.save_version_cap_default)
+        .is_some_and(|c| caps_new_saves(c, user.user_id))
         .then_some(body.initial_version_cap)
         .flatten()
         .filter(|n| (1..=10_000).contains(n))
@@ -3486,5 +3497,50 @@ mod blocked_install_tests {
         assert!(!blocked_install(LIST, "ddd", &files(15_626, 1 << 20)));
         assert!(!blocked_install("", "", &files(15_626, 1 << 20)));
         assert!(!blocked_install("aaa,,", "", &files(15_626, 1 << 20)));
+    }
+}
+
+#[cfg(test)]
+mod caps_new_saves_tests {
+    use super::*;
+    use crate::config::CloudConfig;
+
+    const LISTED: &str = "0b9a3c1e-5d2f-4e7a-9c11-2f6d8e4a7b30";
+    const OTHER: &str = "f1e2d3c4-b5a6-4978-8a1b-c2d3e4f50617";
+
+    fn uuid(s: &str) -> Uuid {
+        s.parse().unwrap()
+    }
+
+    /// Arrives as a secret, through figment's environment provider, like
+    /// `blocked_saves`: a list it reshaped would keep the server from booting.
+    #[test]
+    fn the_list_caps_only_its_accounts_while_the_switch_is_off() {
+        use figment::{providers::Env, Figment};
+
+        let list = format!(" {}, ,{} ", LISTED.to_uppercase(), "not-a-uuid");
+        std::env::set_var("HOARDTESTCAPUSERS__CLOUD__SAVE_VERSION_CAP_USERS", &list);
+        #[derive(serde::Deserialize)]
+        struct Root {
+            cloud: CloudConfig,
+        }
+        let root: Root = Figment::new()
+            .merge(Env::prefixed("HOARDTESTCAPUSERS__").split("__"))
+            .extract()
+            .expect("config parses");
+        assert!(!root.cloud.save_version_cap_default);
+        assert!(caps_new_saves(&root.cloud, uuid(LISTED)));
+        assert!(!caps_new_saves(&root.cloud, uuid(OTHER)));
+    }
+
+    #[test]
+    fn the_switch_caps_everyone_and_an_empty_list_nobody() {
+        let off = CloudConfig::default();
+        assert!(!caps_new_saves(&off, uuid(OTHER)));
+        let on = CloudConfig {
+            save_version_cap_default: true,
+            ..CloudConfig::default()
+        };
+        assert!(caps_new_saves(&on, uuid(OTHER)));
     }
 }
