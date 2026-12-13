@@ -79,7 +79,7 @@ pub async fn purge_due(state: &CloudState) -> Result<usize, sqlx::Error> {
 /// R2: an object that fails to delete is logged and skipped rather than
 /// blocking the DB purge: a leaked blob is a storage-cost nuisance, but a
 /// half-purged account that keeps its DB rows is a correctness bug.
-async fn purge_account(state: &CloudState, user_id: Uuid) -> Result<(), sqlx::Error> {
+pub(crate) async fn purge_account(state: &CloudState, user_id: Uuid) -> Result<(), sqlx::Error> {
     let mut keys = r2_keys_for(&state.pool, user_id).await?;
     // Plus what no row names (an upload that never committed, a patch that
     // lost a race): it is still this account's data.

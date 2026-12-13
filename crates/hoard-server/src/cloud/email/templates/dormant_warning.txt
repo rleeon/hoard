@@ -1,0 +1,30 @@
+Your Hoard account gets deleted on {{delete_on}}
+
+No Hoard signed in to your account has been seen since {{last_seen}}.
+Hoard One deletes Free accounts that go three months unused, and yours gets
+there on {{delete_on}}. Everything in it goes too, every save and every
+version, and no one can bring it back.
+
+The rule has been in the terms since {{in_terms_since}}:
+https://hoard.services/legal/terms
+
+{{#saves}}
+  Deleted on: {{delete_on}}
+  What goes:  {{games}} games, {{versions}} versions, {{size}}
+{{/saves}}
+{{#no_saves}}
+  Deleted on: {{delete_on}}
+  What goes:  the account (it holds no saves)
+{{/no_saves}}
+
+To keep it, before {{delete_on}} do either of these:
+
+  - open Hoard on a computer signed in to this account
+  - sign in at https://hoard.services/account
+
+One is enough, and the three months start over from that day.
+
+Not coming back? Download your saves first: https://hoard.services/account
+
+Only the copy in the cloud is deleted. The saves on your own computers stay
+where they are.

@@ -185,6 +185,33 @@ pub async fn sign_out_session(
     bail!("supabase logout answered {status}: {body}")
 }
 
+/// Remove a login from Supabase Auth: the last step of deleting an unused
+/// account, after its data. One that is already gone counts as done. The copy
+/// in `auth.users` follows on the mirror's next pass.
+pub async fn delete_user(
+    base_url: &str,
+    service_role_key: &str,
+    user_id: uuid::Uuid,
+) -> Result<()> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .build()?;
+    let base = base_url.trim_end_matches('/');
+    let resp = http
+        .delete(format!("{base}/auth/v1/admin/users/{user_id}"))
+        .header("apikey", service_role_key)
+        .bearer_auth(service_role_key)
+        .send()
+        .await
+        .context("supabase delete user request failed")?;
+    let status = resp.status();
+    if status.is_success() || status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(());
+    }
+    let body = resp.text().await.unwrap_or_default();
+    bail!("supabase delete user answered {status}: {body}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

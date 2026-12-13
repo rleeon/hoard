@@ -30,6 +30,7 @@ pub mod compress;
 pub mod db;
 pub mod device_prune;
 pub mod discord;
+pub mod dormant;
 pub mod email;
 pub mod entitlements;
 pub mod errors;

@@ -1,0 +1,23 @@
+Unused Free accounts are now deleted after three months
+
+Since {{effective_on}}, Hoard One deletes Free accounts that go three months
+without being used, together with the saves stored in them.
+
+If you use Hoard, nothing changes for you. Any of these counts as using it:
+
+  - Hoard running on a computer signed in to your account, even on days it
+    has nothing to sync
+  - signing in at https://hoard.services/account
+
+A month before deleting an account we write to this address with the date,
+and opening Hoard once before then keeps it. Accounts on a paid plan are never
+deleted for this.
+
+Why: every save kept in the cloud is paid for every month, and more and more
+of them belong to people who left long ago. Clearing those is what lets the
+Free plan stay free for everyone who uses it.
+
+The updated terms: https://hoard.services/legal/terms
+
+If you do not agree with them, you can download your saves and delete your
+account at any time at https://hoard.services/account

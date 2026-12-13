@@ -4,9 +4,9 @@
 use crate::cloud::{
     abandoned, account_purge, archive,
     auth::{require_active_account, require_cloud_auth, JwksCache},
-    auth_mirror, bandwidth, catalog_gc, compress, db, device_prune, discord, export, feedback,
-    incidents, integrity, maintenance, memwatch, notify, polar, pollguard, product_events, r2,
-    reconcile,
+    auth_mirror, bandwidth, catalog_gc, compress, db, device_prune, discord, dormant, export,
+    feedback, incidents, integrity, maintenance, memwatch, notify, polar, pollguard,
+    product_events, r2, reconcile,
     routes::{
         admin as admin_routes, blob_proxy, checkout, device as device_routes,
         entitlements as ent_routes, events as event_routes, feedback as feedback_routes,
@@ -507,6 +507,10 @@ fn spawn_background_tasks(state: &CloudState) {
     //     cadence; deletes R2 objects then cascades the DB rows. Detached like
     //     the sweepers above.
     account_purge::spawn(state.clone());
+    // Free accounts nobody uses: warned at two months, deleted at three. Only
+    // counts until `cloud.dormant_mode` and `cloud.dormant_effective_on` say
+    // otherwise.
+    dormant::spawn(state.clone());
     // Picks up after uploads that started and never committed: their manifest
     // rows, and the blobs they left in the bucket with nothing referencing them.
     abandoned::spawn(state.clone());

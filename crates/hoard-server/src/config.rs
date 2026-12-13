@@ -622,6 +622,22 @@ pub struct CloudConfig {
     /// `HOARD__CLOUD__CATALOG_GC_DELETE`.
     #[serde(default)]
     pub catalog_gc_delete: bool,
+    /// What the unused-account sweep (`cloud/dormant.rs`) does: `count`, the
+    /// default and anything it does not recognise, only logs; `warn` also
+    /// emails the month's notice; `delete` also deletes.
+    /// `HOARD__CLOUD__DORMANT_MODE`.
+    #[serde(default)]
+    pub dormant_mode: String,
+    /// The day that rule came in, `YYYY-MM-DD`. Each warning still gives its
+    /// account 30 days. Empty, the rule is off, whatever the mode says.
+    /// `HOARD__CLOUD__DORMANT_EFFECTIVE_ON`.
+    #[serde(default)]
+    pub dormant_effective_on: String,
+    /// Email the rule, once, to the Free accounts in use that were opened
+    /// before `dormant_effective_on`, with what the day's warnings leave.
+    /// `HOARD__CLOUD__DORMANT_ANNOUNCE`.
+    #[serde(default)]
+    pub dormant_announce: bool,
     /// Let a save start with the cap on automatic versions that the app which
     /// creates it asks for (0076). Off, saves are born with none, as before;
     /// the control in History and the caps people set by hand work either way.

@@ -81,6 +81,8 @@ const DEVICES_FULL: Template = template!("devices_full", "/notices/devices-full"
 const PASS_EXPIRING: Template = template!("pass_expiring", "/notices/pass-expiring");
 const PASS_ENDED: Template = template!("pass_ended", "/notices/pass-ended");
 const NEW_DEVICE: Template = template!("new_device", "/notices/new-device");
+const DORMANT_POLICY: Template = template!("dormant_policy", "/notices/unused-accounts");
+const DORMANT_WARNING: Template = template!("dormant_warning", "/notices/unused-account");
 
 /// True when the config has enough to actually send (key + from address).
 pub fn is_configured(cfg: &EmailConfig) -> bool {
@@ -334,6 +336,55 @@ pub async fn send_new_device(
                 &format!("{SITE}/notices/mute?t={mute_token}&k=new-device"),
             ),
         ],
+    )
+    .await
+}
+
+/// "Free accounts nobody uses get deleted after three months, since this
+/// date." Once, to the Free accounts in use when the rule came in: the ones
+/// already gone hear of it in their warning. No offer: a pitch inside a change
+/// of terms reads as the reason for it.
+pub async fn send_dormant_policy(cfg: &EmailConfig, to: &str, effective_on: &str) -> Result<bool> {
+    send_with(
+        cfg,
+        to,
+        None,
+        DORMANT_POLICY,
+        &[("effective_on", effective_on)],
+        &[],
+    )
+    .await
+}
+
+/// "Yours goes on this date unless you open Hoard." A month before the
+/// deletion, and the only warning there is: an account this far gone has no
+/// app open to show anything in.
+#[allow(clippy::too_many_arguments)]
+pub async fn send_dormant_warning(
+    cfg: &EmailConfig,
+    to: &str,
+    last_seen: &str,
+    delete_on: &str,
+    in_terms_since: &str,
+    games: i64,
+    versions: i64,
+    size: i64,
+) -> Result<bool> {
+    let has_saves = games > 0;
+    send_with(
+        cfg,
+        to,
+        None,
+        DORMANT_WARNING,
+        &[
+            ("last_seen", last_seen),
+            ("delete_on", delete_on),
+            ("in_terms_since", in_terms_since),
+            ("games", &games.to_string()),
+            ("versions", &versions.to_string()),
+            ("size", &fmt_bytes(size)),
+        ],
+        &[("saves", has_saves), ("no_saves", !has_saves)],
     )
     .await
 }
@@ -984,5 +1035,65 @@ mod tests {
     fn disabled_config_is_a_no_op_not_an_error() {
         let cfg = EmailConfig::default();
         assert!(!is_configured(&cfg));
+    }
+
+    fn dormant_notices() -> Vec<(&'static str, Rendered)> {
+        let warning = |saves: bool| {
+            render_with(
+                DORMANT_WARNING,
+                &[
+                    ("last_seen", "14 October"),
+                    ("delete_on", "12 January"),
+                    ("in_terms_since", "15 December"),
+                    ("games", "3"),
+                    ("versions", "41"),
+                    ("size", "1.2 GB"),
+                ],
+                None,
+                &[("saves", saves), ("no_saves", !saves)],
+            )
+        };
+        vec![
+            ("warning", warning(true)),
+            ("warning_empty", warning(false)),
+            (
+                "policy",
+                render_with(
+                    DORMANT_POLICY,
+                    &[("effective_on", "15 December")],
+                    None,
+                    &[],
+                ),
+            ),
+        ]
+    }
+
+    /// The unused-account notices carry no offer in either part, and the
+    /// warning has two shapes: an account with saves lists what goes, an empty
+    /// one says it holds none.
+    #[test]
+    fn dormant_notices_render_whole_and_without_an_offer() {
+        let all = dormant_notices();
+        for (_, r) in &all {
+            for part in [&r.text, &r.html, &r.subject] {
+                assert!(!part.contains("{{"), "unfilled placeholder: {part}");
+                assert!(!part.contains("pricing"), "offer in: {part}");
+            }
+            assert_eq!(
+                r.html.matches("<tr>").count(),
+                r.html.matches("</tr>").count()
+            );
+        }
+        let (with, empty) = (&all[0].1, &all[1].1);
+        assert_eq!(
+            with.subject,
+            "Your Hoard account gets deleted on 12 January"
+        );
+        assert!(with.text.contains("3 games, 41 versions, 1.2 GB"));
+        assert!(with.text.contains("in the terms since 15 December"));
+        assert!(with.html.contains("</a> since 15 December"));
+        assert!(!with.text.contains("holds no saves"));
+        assert!(empty.text.contains("holds no saves"));
+        assert!(!empty.html.contains("41 versions"));
     }
 }
