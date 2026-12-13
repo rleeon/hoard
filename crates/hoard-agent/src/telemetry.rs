@@ -52,6 +52,7 @@ pub fn untracked(slug: &str, path: &Path) {
         path = %path.display(),
         "telemetry: the user untracked this folder"
     );
+    crate::ai_triage::observe_feedback("fb_untracked", slug, path);
 }
 
 /// The user repointed a save: from where, to where. It is the richest correction
@@ -65,6 +66,8 @@ pub fn repointed(slug: &str, from: &Path, to: &Path) {
         to = %to.display(),
         "telemetry: the user re-pointed this save"
     );
+    crate::ai_triage::observe_feedback("fb_repointed_from", slug, from);
+    crate::ai_triage::observe_feedback("fb_repointed_to", slug, to);
 }
 
 /// The user pinned a game's folder by hand (`manual_paths`). It is the direct
@@ -84,6 +87,7 @@ pub fn manual_path(slug: &str, to: &Path) {
         to = %to.display(),
         "telemetry: the user overrode detection for this game"
     );
+    crate::ai_triage::observe_feedback("fb_manual_path", slug, to);
 }
 
 /// The user tracked a folder detection had not put forward for the game on
@@ -99,6 +103,10 @@ pub fn manual_added(slug: &str, to: &Path, suggested: Option<&Path>) {
         path = %suggested.map(|p| p.display().to_string()).unwrap_or_default(),
         "telemetry: the user tracked a folder by hand"
     );
+    crate::ai_triage::observe_feedback("fb_manual_added_to", slug, to);
+    if let Some(sug) = suggested {
+        crate::ai_triage::observe_feedback("fb_manual_added_sug", slug, sug);
+    }
 }
 
 /// A tracked save that has never produced a snapshot and is still empty: almost
@@ -115,6 +123,7 @@ pub fn no_snapshots(slug: &str, path: &Path) {
         path = %path.display(),
         "telemetry: tracked folder has never produced a snapshot"
     );
+    crate::ai_triage::observe_feedback("fb_no_snapshots", slug, path);
 }
 
 /// A root `junkdirs::dangerous_sync_root` refused, with the reason. Says what the
@@ -132,6 +141,7 @@ pub fn rejected_root(slug: &str, path: &Path, reason: &str) {
         reason = %reason,
         "telemetry: refused an impossible sync root"
     );
+    crate::ai_triage::observe_feedback("fb_rejected_root", slug, path);
 }
 
 /// An emulator's save root the walk found and refused: a container of one folder
@@ -217,6 +227,70 @@ pub fn tracked_mirror(slug: &str, save_id: &str, tracked: &Path, suggested: &Pat
         path = %tracked.display(),
         to = %suggested.display(),
         "telemetry: tracked folder looks like the game's own backup mirror"
+    );
+    crate::ai_triage::observe_feedback("fb_tracked_mirror_bad", slug, tracked);
+    crate::ai_triage::observe_feedback("fb_tracked_mirror_good", slug, suggested);
+}
+
+/// Structured shadow-mode AI triage observation shipped on `TELEMETRY_TARGET`
+/// only when `prefs.anonymous_telemetry` is enabled.
+pub struct AiShadowRow<'a> {
+    pub kind: &'a str,
+    pub build: u32,
+    pub schema: u32,
+    pub slug: &'a str,
+    pub canon: &'a str,
+    pub os: u8,
+    pub h_conf: &'a str,
+    pub h_act: &'a str,
+    pub h_src: &'a str,
+    pub exact: bool,
+    pub rank: u16,
+    pub n_cand: u16,
+    pub ai_dec: &'a str,
+    pub agree: bool,
+    pub p_txt: u16,
+    pub p_route: u16,
+    pub p_full: i32,
+    pub guard: &'a str,
+    pub files: u64,
+    pub top_files: u64,
+    pub subdirs: u64,
+    pub bytes: u64,
+    pub disk_v: &'a str,
+}
+
+pub fn ai_shadow(row: AiShadowRow<'_>) {
+    // Uses `game` rather than `slug` so admin metrics queries grouped by
+    // `fields->>'slug'` (`0074_admin_metrics_fast.sql`) are not filled with
+    // non-game folders from the bounded root scan.
+    tracing::info!(
+        target: TELEMETRY_TARGET,
+        verdict = "ai_shadow",
+        kind = row.kind,
+        build = row.build,
+        schema = row.schema,
+        game = row.slug,
+        canon = row.canon,
+        os = row.os,
+        h_conf = row.h_conf,
+        h_act = row.h_act,
+        h_src = row.h_src,
+        exact = row.exact,
+        rank = row.rank,
+        n_cand = row.n_cand,
+        ai_dec = row.ai_dec,
+        agree = row.agree,
+        p_txt = row.p_txt,
+        p_route = row.p_route,
+        p_full = row.p_full,
+        guard = row.guard,
+        files = row.files,
+        top_files = row.top_files,
+        subdirs = row.subdirs,
+        bytes = row.bytes,
+        disk_v = row.disk_v,
+        "telemetry: ai shadow"
     );
 }
 

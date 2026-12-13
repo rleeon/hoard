@@ -2467,7 +2467,7 @@ pub fn scan_folder(root: &Path) -> Result<Vec<DetectedGame>> {
         .ok()
         .map(|p| crate::correlation::CorrelationStore::load(&p))
         .unwrap_or_default();
-    Ok(crate::detection::discover_in_folder(root, &store, &known)
+    let games: Vec<DetectedGame> = crate::detection::discover_in_folder(root, &store, &known)
         .into_iter()
         .map(|a| DetectedGame {
             slug: a.slug,
@@ -2487,7 +2487,9 @@ pub fn scan_folder(root: &Path) -> Result<Vec<DetectedGame>> {
             steam_cloud: false,
             catalog_exact: Vec::new(),
         })
-        .collect())
+        .collect();
+    crate::ai_triage::observe_folder_scan(&games, &store);
+    Ok(games)
 }
 
 /// What to do with a folder just detected on an automatic add.
