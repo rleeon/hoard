@@ -556,15 +556,17 @@ pub async fn storage_games(
 
 // ---- expiry cron
 
-/// Spawn the daily expiry sweep. Detached like the other sweepers: a failure
+/// Spawn the hourly expiry sweep. Detached like the other sweepers: a failure
 /// `warn!`s and the next tick retries.
 pub fn spawn(state: CloudState) {
     tokio::spawn(async move {
-        // Once after boot, then daily. See the note in `abandoned::spawn`: a
-        // task that only fires 24h in never fires at all on a machine that
-        // idles to zero and gets restarted.
+        // Once after boot, then hourly: a blob released by a delete goes soon
+        // after its two hours (`RELEASE_GRACE_SECS`), not up to a day late.
+        // See the note in `abandoned::spawn`: a task that only fires 24h in
+        // never fires at all on a machine that idles to zero and gets
+        // restarted.
         tokio::time::sleep(Duration::from_secs(5 * 60)).await;
-        let mut tick = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+        let mut tick = tokio::time::interval(Duration::from_secs(60 * 60));
         tick.tick().await; // the immediate one; the wait happens after the work
         loop {
             match purge_expired(&state).await {

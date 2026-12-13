@@ -2313,10 +2313,13 @@ pub async fn list_versions(
 }
 
 /// How long a blob released by a delete keeps its object before the GC takes
-/// it. The quota drops at once either way. The day is for the user who deletes
+/// it. The quota drops at once either way. The wait is for the user who deletes
 /// a game and adds it straight back: the upload finds the rows still there,
-/// takes them back without sending a byte, and never races the GC.
-pub(crate) const RELEASE_GRACE_SECS: i64 = 24 * 60 * 60;
+/// takes them back without sending a byte, and never races the GC. Two hours
+/// and not one, so it outlives a presigned download (`presign_ttl_secs`, 1 h)
+/// handed out just before the delete. A whole day, with the GC passing once a
+/// day on top, kept 21 GB in R2 that no version used (13-12-2026).
+pub(crate) const RELEASE_GRACE_SECS: i64 = 2 * 60 * 60;
 
 /// Run a delete to its end even if the client hangs up. Hyper drops the
 /// handler when the connection closes, and a dropped transaction rolls back:
