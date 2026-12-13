@@ -240,10 +240,11 @@
           <tr><th>Dato</th><th>Plazo</th></tr>
         </thead>
         <tbody>
-          <tr><td>Cuenta, instantáneas, metadatos y tiempo de juego</td><td>Mientras la cuenta esté activa</td></tr>
+          <tr><td>Cuenta, instantáneas, metadatos y tiempo de juego</td><td>Mientras la cuenta esté activa. Una cuenta gratuita que pasa 3 meses sin usarse se borra entera, con aviso por email un mes antes</td></tr>
           <tr><td>Dispositivos y sus sesiones</td><td>Mientras la cuenta esté activa; un dispositivo que lleva 90 días sin conectarse se borra solo, y la sesión de uno desvinculado se olvida 7 días después de cerrarse</td></tr>
           <tr><td>Cuenta eliminada por ti</td><td>30 días de gracia reversibles, después borrado permanente</td></tr>
-          <tr><td>Versiones que borras o que archiva la limpieza automática</td><td>7 días recuperables, después purga definitiva</td></tr>
+          <tr><td>Versiones que borras tú o que borra la limpieza por espacio</td><td>Al momento y sin recuperación; sus ficheros desaparecen del almacenamiento en unas horas</td></tr>
+          <tr><td>Juegos que archivas</td><td>7 días recuperables, después purga definitiva</td></tr>
           <tr><td>Logs técnicos de la API (IP, agente de usuario)</td><td>Hasta 30 días</td></tr>
           <tr><td>Eventos de diagnóstico de la aplicación</td><td>14 días</td></tr>
           <tr><td>Telemetría de producto (detección y uso de Screen)</td><td>180 días</td></tr>
@@ -534,10 +535,11 @@
           <tr><th>Data</th><th>Retention</th></tr>
         </thead>
         <tbody>
-          <tr><td>Account, snapshots, metadata and playtime</td><td>While the account is active</td></tr>
+          <tr><td>Account, snapshots, metadata and playtime</td><td>While the account is active. A Free account that goes 3 months unused is deleted whole, with an email warning a month before</td></tr>
           <tr><td>Devices and their sessions</td><td>While the account is active; a device that has not connected for 90 days is removed on its own, and the session of an unlinked one is forgotten 7 days after it ends</td></tr>
           <tr><td>Account deleted by you</td><td>30-day reversible grace period, then permanent erasure</td></tr>
-          <tr><td>Versions you delete or that automatic cleanup archives</td><td>7 days recoverable, then final purge</td></tr>
+          <tr><td>Versions you delete or that the storage cleanup deletes</td><td>At once, with no recovery; their files leave storage within hours</td></tr>
+          <tr><td>Games you archive</td><td>7 days recoverable, then final purge</td></tr>
           <tr><td>API technical logs (IP, user agent)</td><td>Up to 30 days</td></tr>
           <tr><td>Application diagnostic events</td><td>14 days</td></tr>
           <tr><td>Product telemetry (detection and Screen usage)</td><td>180 days</td></tr>

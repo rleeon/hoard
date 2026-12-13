@@ -15,7 +15,9 @@ export const NOTICES = [
   'export-ready',
   'pass-expiring',
   'pass-ended',
-  'new-device'
+  'new-device',
+  'unused-account',
+  'unused-accounts'
 ] as const;
 
 export type NoticeSlug = (typeof NOTICES)[number];
@@ -45,5 +47,9 @@ export const NOTICE_CTA: Record<NoticeSlug, { key: string; href: string }> = {
   'export-ready': { key: 'notices.cta_account', href: '/account' },
   'pass-expiring': { key: 'notices.cta_pass', href: '/checkout?plan=pro&cycle=once' },
   'pass-ended': { key: 'notices.cta_pass', href: '/checkout?plan=pro&cycle=once' },
-  'new-device': { key: 'notices.cta_devices', href: '/account' }
+  'new-device': { key: 'notices.cta_devices', href: '/account' },
+  // Opening the account page calls `/v1/me`, which is itself the use that
+  // keeps the account: the button is the whole remedy.
+  'unused-account': { key: 'notices.cta_account', href: '/account' },
+  'unused-accounts': { key: 'notices.cta_account', href: '/account' }
 };
