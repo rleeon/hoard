@@ -163,10 +163,15 @@ pub fn emulator_root_skipped(emulator: &str, path: &Path) {
 ///
 /// What makes the row actionable is the `slug`, which is the key of `covers.json`,
 /// so a row that arrives is a line to fill in. `source` says why there is
-/// nothing: `none` is a game that is neither on Steam nor in our index (fixed by
-/// adding it), `steam` is one that *is* on Steam yet whose CDN served neither the
-/// vertical capsule nor the header, which is rare enough to be worth telling
-/// apart.
+/// nothing: `none` is a game that is neither on Steam nor in our index, nor
+/// under its exact name in the Microsoft Store or GOG (fixed by adding it);
+/// `steam` is one that *is* on Steam yet whose CDN served neither the vertical
+/// capsule nor the header, which is rare enough to be worth telling apart;
+/// `landscape` is a Steam game shown with its wide header squeezed into the
+/// poster's frame, because no store has vertical art for it; `emulator` is an
+/// emulator's title the index has neither an entry for nor its emulator's;
+/// `emulator-logo` is one shown with its emulator's logo, the game's own art
+/// still to add (as `emu-any-<title>`).
 ///
 /// Once per process and game, and upstream only on a fresh verdict: the desktop
 /// writes an on-disk marker that stops it asking again for 30 days. One row per
@@ -181,6 +186,25 @@ pub fn no_cover(slug: &str, source: &str) {
         slug = %slug,
         source = %source,
         "telemetry: no cover art for this game anywhere"
+    );
+}
+
+/// A game we found no wide art for, the picture behind the whole window.
+///
+/// Same deal as [`no_cover`]: the `slug` is the key the index would take.
+/// `source` says what the window showed instead: `screenshot` (one of the
+/// game's store screenshots), `cover` (its cover, blurred) or `none` (only
+/// the colour of its cover).
+pub fn no_hero(slug: &str, source: &str) {
+    if !first_time(format!("no_hero|{slug}")) {
+        return;
+    }
+    tracing::info!(
+        target: TELEMETRY_TARGET,
+        verdict = "no_hero",
+        slug = %slug,
+        source = %source,
+        "telemetry: no wide art for this game"
     );
 }
 
