@@ -8,7 +8,7 @@
    * automatic rules decide, so whoever never opens this notices nothing, and
    * only the differences are saved.
    */
-  import { Check, FileType, Minus, Plus, RotateCcw, Search, X } from "@lucide/svelte";
+  import { FileType, Minus, Plus, RotateCcw, Search, X } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
 
   import Button from "./Button.svelte";
@@ -204,17 +204,13 @@
 <Button
   variant="muted"
   {disabled}
-  title={disabled ? $_("history.allow_config_game_orphan") : undefined}
+  title={disabled ? $_("history.allow_config_game_orphan") : $_("filetypes.desc")}
   onclick={openPanel}
 >
-  <FileType size={14} data-anim="pop" />
+  <FileType size="1.05em" />
   {$_("filetypes.button")}
   {#if hasRules}
-    <span
-      class="ml-0.5 h-1.5 w-1.5 rounded-full bg-emerald-500"
-      title={$_("filetypes.has_rules")}
-      aria-label={$_("filetypes.has_rules")}
-    ></span>
+    <span class="cx-ftdot" data-tip={$_("filetypes.has_rules")} aria-label={$_("filetypes.has_rules")}></span>
   {/if}
 </Button>
 
@@ -226,48 +222,46 @@
   onClose={() => (open = false)}
 >
   {#if singleFile}
-    <p class="text-sm text-zinc-400">{$_("filetypes.single_file")}</p>
+    <p>{$_("filetypes.single_file")}</p>
   {:else}
-    <div class="flex items-center gap-2">
+    <div class="cx-ftbar">
       <button
         type="button"
-        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-zinc-700 bg-layer-2 text-zinc-300 transition-colors hover:border-[var(--color-accent)] hover:text-emerald-400"
+        class="cx-ico"
         aria-label={$_("filetypes.add")}
-        title={$_("filetypes.add")}
+        data-tip={$_("filetypes.add")}
         disabled={loading}
         onclick={startAdd}
       >
-        <Plus size={16} />
+        <Plus size="1.1em" />
       </button>
-      <div class="relative min-w-0 flex-1">
-        <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500">
-          <Search size={16} />
-        </span>
+      <label class="cx-ftsearch">
+        <Search size="1em" />
         <input
           type="text"
+          class="cx-input"
           bind:value={query}
           placeholder={$_("filetypes.search")}
           aria-label={$_("filetypes.search")}
-          class="block h-10 w-full rounded-md border border-zinc-700 bg-layer-2 pl-9 pr-3 text-sm text-zinc-100 placeholder-zinc-500 outline-none transition-colors focus:border-[var(--color-accent)] focus:ring-1 focus:ring-[var(--color-accent)]"
         />
-      </div>
+      </label>
     </div>
 
     {#if adding}
       <form
-        class="mt-2 flex items-center gap-2 rounded-md border border-white/[0.08] bg-layer-2 p-2"
+        class="cx-ftadd"
         onsubmit={(e) => {
           e.preventDefault();
           commitAdd();
         }}
       >
-        <span class="pl-1 text-sm text-zinc-500">.</span>
+        <span class="dot">.</span>
         <input
           bind:this={addInput}
           bind:value={newExt}
+          class="cx-input"
           placeholder={$_("filetypes.add_placeholder")}
           aria-label={$_("filetypes.add_placeholder")}
-          class="min-w-0 flex-1 bg-transparent text-sm text-zinc-100 placeholder-zinc-600 outline-none"
           onkeydown={(e) => {
             if (e.key === "Escape") {
               e.stopPropagation();
@@ -275,33 +269,23 @@
             }
           }}
         />
-        <Button variant="outline" type="submit" disabled={!cleanExt(newExt)}>
+        <Button variant="secondary" type="submit" disabled={!cleanExt(newExt)}>
           {$_("filetypes.add")}
         </Button>
-        <button
-          type="button"
-          class="rounded p-1 text-zinc-500 hover:text-zinc-300"
-          aria-label={$_("common.cancel")}
-          onclick={() => (adding = false)}
-        >
-          <X size={14} />
+        <button type="button" class="cx-ico" aria-label={$_("common.cancel")} onclick={() => (adding = false)}>
+          <X size="1em" />
         </button>
       </form>
     {/if}
 
-    <ul class="mt-3 divide-y divide-white/[0.06] rounded-lg border border-white/[0.08] bg-layer-2">
+    <ul class="cx-ftlist">
       {#if loading}
         {#each [0, 1, 2, 3] as i (i)}
-          <li class="flex items-center gap-3 px-3 py-3">
-            <span class="h-4 w-4 animate-pulse rounded-[4px] bg-zinc-800"></span>
-            <span class="h-3 w-24 animate-pulse rounded bg-zinc-800"></span>
-          </li>
+          <li class="wait"><span></span><span></span></li>
         {/each}
       {:else if visible.length === 0}
-        <li class="px-3 py-4 text-sm text-zinc-500">
-          {cleanQuery
-            ? $_("filetypes.nothing", { values: { ext: cleanQuery } })
-            : $_("filetypes.empty")}
+        <li class="none">
+          {cleanQuery ? $_("filetypes.nothing", { values: { ext: cleanQuery } }) : $_("filetypes.empty")}
         </li>
       {:else}
         {#each visible as r (r.ext)}
@@ -311,26 +295,17 @@
             <button
               type="button"
               role="checkbox"
+              class="cx-ftrow"
               aria-checked={m === "mixed" ? "mixed" : m}
-              class="flex w-full items-start gap-3 px-3 py-2.5 text-left transition-colors hover:bg-layer-3"
               onclick={() => toggle(r)}
             >
-              <span
-                class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors
-                  {m === false
-                  ? 'border-zinc-600 bg-zinc-900'
-                  : 'border-emerald-500 bg-emerald-600 text-emerald-50'}"
-              >
-                {#if m === true}
-                  <Check size={12} strokeWidth={3} />
-                {:else if m === "mixed"}
-                  <Minus size={12} strokeWidth={3} />
-                {/if}
+              <span class="cx-check" aria-checked={m === "mixed" ? "mixed" : m} aria-hidden="true">
+                {#if m === "mixed"}<Minus size="0.85em" />{/if}
               </span>
-              <span class="min-w-0 flex-1">
-                <span class="flex items-baseline justify-between gap-3">
-                  <span class="truncate font-mono text-sm text-zinc-100">{label(r)}</span>
-                  <span class="shrink-0 text-xs tabular-nums text-zinc-500">
+              <span class="txt">
+                <span class="top">
+                  <span class="ext mono">{label(r)}</span>
+                  <span class="sz">
                     {#if r.files === 0}
                       {$_("filetypes.new_type")}
                     {:else}
@@ -338,18 +313,7 @@
                     {/if}
                   </span>
                 </span>
-                {#if n}
-                  <span
-                    class="mt-0.5 block text-xs
-                      {n.tone === 'warn'
-                      ? 'text-amber-400'
-                      : n.tone === 'accent'
-                        ? 'text-emerald-400'
-                        : 'text-zinc-500'}"
-                  >
-                    {n.text}
-                  </span>
-                {/if}
+                {#if n}<span class="why {n.tone}">{n.text}</span>{/if}
               </span>
             </button>
           </li>
@@ -359,24 +323,22 @@
   {/if}
 
   {#snippet footer()}
-    <div class="flex w-full items-center gap-2">
+    <div class="cx-ftfoot">
       {#if !singleFile}
         <Button variant="ghost" disabled={loading || saving} onclick={reset}>
-          <RotateCcw size={14} />
+          <RotateCcw size="1em" />
           {$_("filetypes.reset")}
         </Button>
         {#if changes > 0}
-          <span class="text-xs text-zinc-500">
-            {$_("filetypes.changes", { values: { n: changes } })}
-          </span>
+          <span class="n">{$_("filetypes.changes", { values: { n: changes } })}</span>
         {/if}
       {/if}
-      <span class="flex-1"></span>
+      <span class="sp"></span>
       <Button variant="muted" disabled={saving} onclick={() => (open = false)}>
         {$_("common.cancel")}
       </Button>
       {#if !singleFile}
-        <Button variant="outline" loading={saving} disabled={changes === 0} onclick={submit}>
+        <Button variant="primary" loading={saving} disabled={changes === 0} onclick={submit}>
           {$_("common.save")}
         </Button>
       {/if}

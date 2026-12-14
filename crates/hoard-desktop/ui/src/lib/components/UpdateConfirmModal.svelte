@@ -5,18 +5,20 @@
    * The sidebar shows a small amber "alert" button when GitHub reports a
    * newer release. Clicking it opens this modal:
    *   - an "update needed" heading plus a one-line context line.
-   *   - Yes (green primary): downloads the asset and launches the OS installer.
-   *     For server updates we don't auto-run anything (the server doesn't
-   *     self-update); we just show the `hoard-server upgrade` command.
-   *   - No (red secondary): closes it.
+   *   - Yes: downloads the asset and launches the OS installer. For server
+   *     updates we don't auto-run anything (the server doesn't self-update);
+   *     we just show the `hoard-server upgrade` command.
+   *   - No: closes it. Neither is coloured: "No" is no danger, and green is
+   *     Play's alone.
    *
    * The component owns its own "installing" lifecycle so the parent doesn't
    * have to thread loading state through props.
    */
   import { onMount } from "svelte";
   import { _ } from "svelte-i18n";
-  import { Loader2 } from "@lucide/svelte";
+  import { Download } from "@lucide/svelte";
   import Modal from "./Modal.svelte";
+  import Button from "./Button.svelte";
   import {
     applyDesktopUpdate,
     applyServerUpdate,
@@ -165,65 +167,47 @@
 <Modal
   {open}
   title={$_("updates.confirm_title")}
+  description={$_("updates.needs_update")}
   dismissible={!installing}
   {onClose}
 >
-  <div class="space-y-3 text-sm text-zinc-300">
-    <p>{$_("updates.needs_update")}</p>
+  <div class="cx-mstack">
     {#if isClient}
-      <p class="text-zinc-400">
-        {$_("updates.client_body", {
-          values: { current: currentVersion, latest: targetVersion },
-        })}
-      </p>
+      <div class="cx-row">
+        <div class="min-w-0 flex-1">
+          <div class="rt">Hoard {currentVersion} → {targetVersion}</div>
+          <div class="rd">{$_("updates.client_note")}</div>
+        </div>
+      </div>
     {:else if isServer}
-      <p class="text-zinc-400">
+      <p>
         {$_("updates.server_body", {
           values: { current: currentVersion, latest: targetVersion },
         })}
       </p>
-      <pre
-        class="overflow-x-auto rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 font-mono text-xs text-emerald-300">sudo hoard-server upgrade</pre>
+      <pre class="cx-code">sudo hoard-server upgrade</pre>
     {/if}
   </div>
 
   {#snippet footer()}
-    <button
-      type="button"
-      onclick={onClose}
-      disabled={installing || busy}
-      class="inline-flex items-center justify-center gap-2 rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-zinc-50 transition-colors hover:bg-red-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:opacity-50"
-    >
+    <Button variant="muted" onclick={onClose} disabled={installing || busy}>
       {$_("updates.no")}
-    </button>
+    </Button>
     {#if isServer && canRunServerUpgrade}
-      <button
-        type="button"
-        onclick={onYes}
-        disabled={installing || busy}
-        class="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-zinc-50 transition-colors hover:bg-emerald-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:bg-emerald-600/60"
-      >
-        {#if busy}
-          <Loader2 size={14} class="animate-spin" />
-          <span>{$_("updates.installing")}</span>
-        {:else}
-          <span>{$_("updates.server_upgrade_button")}</span>
-        {/if}
-      </button>
+      <Button onclick={onYes} loading={busy}>
+        {busy ? $_("updates.installing") : $_("updates.server_upgrade_button")}
+      </Button>
+    {:else if isClient}
+      <Button onclick={onYes} loading={installing} disabled={busy}>
+        {#if !installing}<Download size="1.05em" />{/if}
+        {installing
+          ? $_("updates.installing")
+          : $_("updates.yes_install", { values: { latest: targetVersion } })}
+      </Button>
     {:else}
-      <button
-        type="button"
-        onclick={onYes}
-        disabled={installing || busy}
-        class="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-600 px-4 py-2 text-sm font-medium text-zinc-50 transition-colors hover:bg-emerald-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-950 disabled:cursor-not-allowed disabled:bg-emerald-600/60"
-      >
-        {#if installing}
-          <Loader2 size={14} class="animate-spin" />
-          <span>{$_("updates.installing")}</span>
-        {:else}
-          <span>{$_("updates.yes")}</span>
-        {/if}
-      </button>
+      <Button onclick={onYes} disabled={busy}>
+        {$_("updates.yes")}
+      </Button>
     {/if}
   {/snippet}
 </Modal>

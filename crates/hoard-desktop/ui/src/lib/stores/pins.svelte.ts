@@ -26,6 +26,11 @@ export function pinPosition(slug: string): number {
   return pinned.indexOf(slug) + 1;
 }
 
+/** How many games are pinned: the last place a pinned one can move to. */
+export function pinnedCount(): number {
+  return pinned.length;
+}
+
 /** A newly pinned game goes last: the numbers follow the order of arrival
  *  until somebody types another one. */
 export function togglePin(slug: string): void {

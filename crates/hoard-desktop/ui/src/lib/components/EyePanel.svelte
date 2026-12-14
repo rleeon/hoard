@@ -2,8 +2,8 @@
   /**
    * Eye dropdown, live overview of every device in the account.
    *
-   * Each device shows: OS logo (emoji) + name + online dot + running game with
-   * elapsed time. This machine is always first; other devices from the same
+   * Each device shows: OS logo + name + whether it is online, or the running
+   * game with its elapsed time. This machine is always first; other devices from the same
    * account appear below when the server exposes a live device list (see
    * vista.md for the backend spec).
    *
@@ -158,88 +158,60 @@
   const allDevices = $derived([thisDevice, ...otherDevices]);
 </script>
 
-<div class="space-y-1 px-3 py-3">
-  <!-- Device rows -->
-  {#each allDevices as d, i (i)}
-    <div class="flex items-center gap-2.5 px-1 py-1.5">
-      <!-- Online dot (green pulse when online + playing, green solid when
-           online idle, grey when offline) -->
-      <span class="relative flex h-2.5 w-2.5 shrink-0">
-        {#if d.online && d.games.length > 0}
-          <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400/60"></span>
-        {/if}
-        <span class="relative inline-flex h-2.5 w-2.5 rounded-full {d.online
-          ? d.games.length > 0 ? 'bg-sky-400' : 'bg-emerald-400'
-          : 'bg-zinc-600'}"></span>
-      </span>
-      <!-- OS logo — real SVG, tinted green when online, grey when offline -->
-      <span class="shrink-0 {d.online ? 'text-emerald-400' : 'text-zinc-600'}">
-        <OsLogo os={d.os.key} size={16} />
-      </span>
-      <!-- Device name -->
-      <span class="flex-1 truncate text-xs font-medium text-zinc-200">
-        {d.name}
-        {#if d.os.name}<span class="text-zinc-500">· {d.os.name}</span>{/if}
-      </span>
-      <!-- Status: playing (sky) or online (green) or offline (grey). With two
-           games open the clock moves down to each game's own row — one number
-           up here couldn't say which session it was timing. -->
-      {#if d.games.length === 1}
-        <span class="shrink-0 font-mono text-[11px] tabular-nums text-sky-400">
-          {fmtElapsed(d.games[0].since ?? now)}
-        </span>
-      {:else if d.online}
-        <span class="shrink-0 text-[10px] font-medium uppercase tracking-wide text-emerald-400">
-          {$_("eye.online")}
-        </span>
-      {:else}
-        <span class="shrink-0 text-[10px] font-medium uppercase tracking-wide text-zinc-500">
-          {$_("eye.offline")}
-        </span>
-      {/if}
-    </div>
-    <!-- Running games indented under the device, one row each -->
-    {#each d.games as g (g.name)}
-      <div class="flex items-center gap-2.5 py-0.5 pl-9 pr-1">
-        <Gamepad2 size={12} class="shrink-0 text-sky-400" />
-        <span class="flex-1 truncate text-[11px] text-zinc-400">{g.name}</span>
-        {#if d.games.length > 1}
-          <span class="shrink-0 font-mono text-[11px] tabular-nums text-sky-400">
-            {fmtElapsed(g.since ?? now)}
+<div class="cx-eye">
+  <b>{$_("eye.title")}</b>
+
+  <!-- One block per machine, this one first. The list scrolls on its own and
+       the panel stops above the window's edge, however many machines the
+       account has. Words, not coloured dots: "En línea" in grey, a clock for
+       a game being played. -->
+  <div class="list">
+    {#each allDevices as d, i (i)}
+      <div class="dev" class:off={!d.online}>
+        <div class="top">
+          <OsLogo os={d.os.key} size={16} class="os" />
+          <span class="nm">
+            {d.name}{#if d.os.name}{" "}<span>· {d.os.name}</span>{/if}
           </span>
-        {/if}
+          <!-- With two games open the clock moves down to each game's own
+               row: one number up here could not say which session it timed. -->
+          {#if d.games.length === 1}
+            <span class="t">{fmtElapsed(d.games[0].since ?? now)}</span>
+          {:else}
+            <span class="st">{d.online ? $_("eye.online") : $_("eye.offline")}</span>
+          {/if}
+        </div>
+        {#each d.games as g (g.name)}
+          <div class="game">
+            <Gamepad2 size="1em" class="shrink-0" />
+            <span class="min-w-0 flex-1 truncate">{g.name}</span>
+            {#if d.games.length > 1}
+              <span class="t">{fmtElapsed(g.since ?? now)}</span>
+            {/if}
+          </div>
+        {/each}
       </div>
     {/each}
-  {/each}
 
-  <!-- Self-hosted server (if connected, separate section) -->
-  {#if $auth.user?.server_url}
-    <div class="mt-2 flex items-center gap-2.5 border-t border-white/[0.08] px-1 pt-2.5">
-      <span class="relative flex h-2.5 w-2.5 shrink-0">
-        <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400"></span>
-      </span>
-      <Server size={14} class="shrink-0 text-zinc-400" />
-      <span class="flex-1 truncate text-xs font-medium text-zinc-200">
-        {$auth.user.server_url.replace(/^https?:\/\//, "").replace(/\/.*$/, "")}
-      </span>
-      <span class="shrink-0 text-[10px] font-medium uppercase tracking-wide text-emerald-400">
-        {$_("eye.online")}
-      </span>
-    </div>
-  {/if}
+    {#if $auth.user?.server_url}
+      <div class="dev">
+        <div class="top">
+          <Server size="1em" class="os shrink-0" />
+          <span class="nm">
+            {$auth.user.server_url.replace(/^https?:\/\//, "").replace(/\/.*$/, "")}
+          </span>
+          <span class="st">{$_("eye.online")}</span>
+        </div>
+      </div>
+    {/if}
+  </div>
 
-  <!-- If this machine is online but nothing is running, a quiet hint -->
   {#if runningGames.length === 0 && $status.running}
-    <p class="px-1 py-1 text-[11px] text-zinc-600">
-      {$_("eye.nothing_playing")}
-    </p>
+    <p class="foot">{$_("eye.nothing_playing")}</p>
   {/if}
-
-  <!-- Cloud account device count (informational — shows how many devices are
-       linked, even though we can't list them individually yet). -->
+  <!-- How many machines the account has linked, which can be more than the
+       server lists live. -->
   {#if $cloud.account && $cloud.account.devices_used > 1}
-    <p class="mt-1 px-1 text-[10px] text-zinc-600">
-      {$cloud.account.devices_used} {$_("eye.devices_linked")}
-    </p>
+    <p class="foot">{$cloud.account.devices_used} {$_("eye.devices_linked")}</p>
   {/if}
 </div>

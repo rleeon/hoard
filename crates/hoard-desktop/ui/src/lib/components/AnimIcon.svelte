@@ -26,7 +26,8 @@
      *  something off is as much an answer as switching it on. Pass `false` to
      *  keep the off state still. */
     bothWays?: boolean;
-    size?: number;
+    /** px, or a CSS length (`1.1em`) where the icon scales with its text. */
+    size?: number | string;
     class?: string;
   };
 

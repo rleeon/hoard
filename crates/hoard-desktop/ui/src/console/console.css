@@ -1,0 +1,4417 @@
+/* The console shell's design system. Everything is sized in `--u`, one 800th
+   of the window's height (capped by its width, so a narrow window does not
+   overflow sideways): the same screen reads the same on a Deck at 1280x800, a
+   1080p TV and a 4K monitor, and the whole thing scales with no breakpoint.
+   `--ui-scale` is the user's scale (`uiScale.ts`): the engine's zoom cancels
+   out of a unit measured from the window, so it is multiplied back in.
+
+   No live blur, no diffuse shadow, no blend mode anywhere in here: on Linux
+   with NVIDIA, WebKitGTK paints every frame on the CPU (`ui/CLAUDE.md`). The
+   only translucency is flat fills over a plain background. */
+
+.cx {
+  --hue: var(--tint-hue, 160);
+  --u: calc(min(100cqh / 800, 100cqw / 1180) * var(--ui-scale, 1));
+  --bg: #000;
+  --l1: oklch(0.155 0.008 var(--hue));
+  --l2: oklch(0.2 0.01 var(--hue));
+  --l3: oklch(0.25 0.012 var(--hue));
+  --line: oklch(0.27 0.012 var(--hue));
+  --ink: oklch(0.96 0.004 var(--hue));
+  --ink2: oklch(0.76 0.008 var(--hue));
+  --ink3: oklch(0.57 0.01 var(--hue));
+  /* The emerald ramp is the accent: `theme.ts` repaints it with the user's gem. */
+  --acc: var(--color-emerald-400);
+  --acc-line: color-mix(in oklab, var(--color-emerald-500) 50%, black);
+  /* The rows' card. 0.92 and not less: at 0.86 a light picture came through
+     enough to take the grey descriptions under 3:1 (Civilization VII,
+     12-12-2026, `check:contrast`). */
+  --glass: oklch(0.13 0.008 var(--hue) / 0.92);
+  /* Controls are ink laid thin over the art: a hairline edge, a faint fill
+     at rest, a stronger one under the pointer, the strongest for what is
+     chosen. One scale, so every control lights the same way. */
+  --edge: color-mix(in oklab, var(--ink) 10%, transparent);
+  --fill-lo: color-mix(in oklab, var(--ink) 6%, transparent);
+  --fill: color-mix(in oklab, var(--ink) 8%, transparent);
+  --fill-hi: color-mix(in oklab, var(--ink) 13%, transparent);
+  --fill-on: color-mix(in oklab, var(--ink) 18%, transparent);
+  /* What a control drawn straight on the picture stands on: a dark base of
+     its own under the ink, as the Sync and Automatic pills have. Ink at a
+     tenth over nothing vanished on light art, a sky or the cream of
+     Civilization VII (12-12-2026); over this base it reads on any picture,
+     and on a dark card it adds next to nothing, the card being as dark.
+     Mixed in, never layered: `color-mix(ink N%, smoke)` is the ink laid over
+     the base, one flat colour, so the fill costs what it always did. How
+     opaque it is can be tried in the debug panel (`--legible-base`,
+     `stores/debug.ts`). */
+  --smoke: oklch(0.15 0.008 var(--hue) / var(--legible-base, 0.8));
+  /* Words straight on the picture (a game's name, its facts, a group's
+     title) carry a dark halo, so they read on light art with no veil over
+     the picture (12-12-2026). A tight shadow that keeps the letters' edges,
+     a middle one that fills between them, a wide one that darkens round the
+     line. Two layers left small grey words a smudge on the cream of
+     Civilization VII. Text only: still text is painted once, not on every
+     frame. `--legible-halo` scales them from the debug panel; 2 ships, the
+     user's pick on light art (12-12-2026): an alpha past 1 holds at 1, so the
+     two tight layers draw solid black and the wide one 0.9. */
+  --halo:
+    0 0 calc(var(--u) * 1) rgb(0 0 0 / calc(0.85 * var(--legible-halo, 2))),
+    0 0 calc(var(--u) * 4) rgb(0 0 0 / calc(0.6 * var(--legible-halo, 2))),
+    0 0 calc(var(--u) * 12) rgb(0 0 0 / calc(0.45 * var(--legible-halo, 2)));
+  --halo-lg:
+    0 0 calc(var(--u) * 2) rgb(0 0 0 / calc(0.45 * var(--legible-halo, 2))),
+    0 0 calc(var(--u) * 18) rgb(0 0 0 / calc(0.55 * var(--legible-halo, 2)));
+  /* The same for an icon on the picture, as a filter: a text shadow does
+     not reach an icon. Stronger than the words' own: a line this thin holds
+     little shadow, and the words' three layers barely showed round it. Two
+     tight passes draw the edge, two wide ones the shade. Scaled by
+     `--legible-icon`; 0.5 ships, the user's pick (12-12-2026). */
+  --icon-halo: drop-shadow(0 0 calc(var(--u) * 1) rgb(0 0 0 / var(--legible-icon, 0.5)))
+    drop-shadow(0 0 calc(var(--u) * 1) rgb(0 0 0 / var(--legible-icon, 0.5)))
+    drop-shadow(0 0 calc(var(--u) * 5) rgb(0 0 0 / calc(0.85 * var(--legible-icon, 0.5))))
+    drop-shadow(0 0 calc(var(--u) * 12) rgb(0 0 0 / calc(0.5 * var(--legible-icon, 0.5))));
+  /* The pad's focus: solid light, dark words. */
+  --focus-ink: oklch(0.16 0.01 var(--hue));
+  /* A little past the mark and back, for things that move into place. */
+  --spring: cubic-bezier(0.3, 1.35, 0.5, 1);
+  --red: oklch(0.68 0.19 25);
+  --red-line: oklch(0.42 0.11 25);
+  --warn: var(--color-amber-400);
+  /* "Muy redondo": one radius per kind of piece, never the same one on all. */
+  --r-row: calc(var(--u) * 28);
+  --r-cover: calc(var(--u) * 20);
+  --r-card: calc(var(--u) * 32);
+
+  container-type: size;
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+.cx-app {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: calc(var(--u) * 62) minmax(0, 1fr);
+  font-size: calc(var(--u) * 15);
+  line-height: 1.35;
+}
+/* ---- the stage: the chosen game's art behind the whole window, under the
+   bars, the shelf and the page. Made once in Rust (`make_stage`), so the
+   webview only draws a picture and one flat layer over it: darker on the
+   left, where the covers sit on it, and darker still off the Collection,
+   where it is all text. A new game's art fades out and back in with the page
+   (`switch.ts`), short on purpose: WebKitGTK paints every frame of it on the
+   CPU on some machines. */
+.cx-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.cx-stage .wash,
+.cx-stage .art {
+  position: absolute;
+  inset: 0;
+  transition: opacity 200ms ease-out;
+}
+.cx-stage .art {
+  transition: opacity var(--switch-in, 240ms) ease-out;
+}
+.cx-stage .art.out {
+  opacity: 0;
+  transition-duration: var(--switch-out, 110ms);
+  transition-timing-function: ease-in;
+}
+.cx-stage .wash {
+  opacity: 0;
+}
+.cx-stage .wash.on {
+  opacity: 1;
+}
+.cx-stage .art.gone {
+  opacity: 0;
+}
+.cx-stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% var(--stage-y, 30%);
+}
+/* The black over the picture. It ships at the top only, under the bar: the
+   left (the shelf) and the bottom (the hints) were dark too until 11-12-2026,
+   when the art with its edges left as they are won in the debug panel. Both
+   stay as stops at 0 so the panel can still bring them back
+   (`stores/debug.ts`, stage); these defaults are what ships. */
+.cx-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgb(0 0 0 / var(--veil-top, 0.8)), transparent var(--veil-top-reach, 20%)),
+    linear-gradient(
+      to top,
+      rgb(0 0 0 / var(--veil-bottom, 0)),
+      transparent var(--veil-bottom-reach, 60%)
+    ),
+    linear-gradient(
+      90deg,
+      rgb(0 0 0 / var(--veil-x0, 0.8)),
+      rgb(0 0 0 / var(--veil-x1, 0.53)) var(--veil-x1-at, 0%),
+      rgb(0 0 0 / var(--veil-x2, 0.32)) var(--veil-x2-at, 0%),
+      rgb(0 0 0 / var(--veil-x3, 0)) var(--veil-x3-at, 0%)
+    );
+}
+.cx-stage.deep::after {
+  background: rgb(0 0 0 / var(--veil-deep, 0.78));
+}
+
+/* In Tailwind's own bottom layer: any of the app's components used in here
+   (a `Button`, a `Select`) keeps its utilities, which this would beat from
+   outside a layer whatever the selector. */
+@layer base {
+  .cx button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+  .cx button:disabled {
+    cursor: default;
+  }
+}
+.cx .scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: var(--l3) transparent;
+}
+.cx .mono {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+.cx [data-nav-focus] {
+  outline-offset: calc(var(--u) * 2);
+}
+
+/* ---- top bar */
+.cx-top {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 20);
+  padding: 0 calc(var(--u) * 28);
+}
+.cx-logo {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  font-weight: 900;
+  font-size: calc(var(--u) * 19);
+  letter-spacing: -0.01em;
+}
+.cx-logo .mark {
+  width: calc(var(--u) * 26);
+  height: calc(var(--u) * 26);
+}
+.cx-tabs {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+}
+.cx-tab {
+  display: grid;
+  place-items: center;
+  padding: calc(var(--u) * 7) calc(var(--u) * 13);
+  border-radius: 999px;
+  color: var(--ink3);
+  font-size: calc(var(--u) * 16);
+  transition:
+    background-color 0.12s,
+    color 0.15s,
+    transform 0.15s;
+}
+.cx-tab[aria-current="page"] {
+  color: var(--ink);
+  background: color-mix(in oklab, var(--ink) 18%, var(--smoke));
+}
+.cx-tab:hover {
+  color: var(--ink);
+}
+/* The bar is on the picture too. The black band along the top keeps it
+   readable today; these keep it readable without the band, which the debug
+   panel can take away and which the edges already lost (12-12-2026): the
+   words take the halo, the icons the icon halo, the shoulder buttons' frames
+   the dark base. Measured with `pnpm check:contrast --no-veil`. */
+.cx-top :is(.cx-logo, .cx-clock, .cx-cloud) {
+  text-shadow: var(--halo);
+}
+.cx-top :is(.cx-ico, .cx-win) svg:not(svg svg) {
+  filter: var(--icon-halo);
+}
+/* A section's tab clips what it holds (its rounded edge holds the liquid
+   fill), and the wide halo, cut by it, showed as a hard dark disc under the
+   trophy and the door (12-12-2026, «se ve un círculo debajo de los
+   botones»). Here only the two tight passes and a short shade, all of it
+   inside the tab's padding, so it fades out before the edge. */
+.cx-top .cx-tab svg:not(svg svg) {
+  filter: drop-shadow(0 0 calc(var(--u) * 1) rgb(0 0 0 / var(--legible-icon, 0.5)))
+    drop-shadow(0 0 calc(var(--u) * 1) rgb(0 0 0 / calc(0.8 * var(--legible-icon, 0.5))))
+    drop-shadow(0 0 calc(var(--u) * 2) rgb(0 0 0 / calc(0.5 * var(--legible-icon, 0.5))));
+}
+.cx-top .cx-gl.sh {
+  background: var(--smoke);
+}
+.cx-topr {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+}
+/* Sync and Automatic. On: glass, with the icon in the accent (the only green
+   in the bar). Off: no fill, the words dimmed. */
+.cx-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  padding: calc(var(--u) * 5) calc(var(--u) * 12);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 10%, var(--smoke));
+  border: 1px solid color-mix(in oklab, var(--ink) 8%, transparent);
+  color: var(--ink);
+  font-size: calc(var(--u) * 13);
+  font-weight: 900;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.15s;
+}
+.cx-pill svg {
+  color: var(--acc);
+}
+.cx-pill b {
+  font-weight: 900;
+}
+.cx-pill.off {
+  background: transparent;
+  color: var(--ink3);
+}
+.cx-pill.off svg {
+  color: inherit;
+}
+.cx-cloud {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  white-space: nowrap;
+}
+.cx-cloud.warn {
+  color: var(--warn);
+}
+.cx-switches {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+}
+/* The bar's round icon buttons: update, activity, eye, bell. */
+.cx-ico {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 32);
+  height: calc(var(--u) * 32);
+  border-radius: 50%;
+  color: var(--ink2);
+  transition:
+    background-color 0.12s,
+    color 0.15s,
+    transform 0.15s;
+}
+.cx-ico:hover {
+  color: var(--ink);
+}
+.cx-ico.star,
+.cx-ico.star:hover {
+  color: oklch(0.85 0.16 90);
+}
+.cx-ico.on {
+  color: var(--acc);
+}
+.cx-ico.upd,
+.cx-ico.warn {
+  color: var(--warn);
+}
+.cx-ico .n {
+  position: absolute;
+  top: calc(var(--u) * 1);
+  right: calc(var(--u) * 1);
+  min-width: calc(var(--u) * 15);
+  height: calc(var(--u) * 15);
+  padding: 0 calc(var(--u) * 3);
+  border-radius: 999px;
+  background: var(--acc);
+  color: #000;
+  font-size: calc(var(--u) * 10);
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+.cx-clock {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink2);
+  font-size: calc(var(--u) * 16);
+}
+/* The window's own buttons, when it has no frame from the system. A hairline
+   apart from the rest so close is never one slip away from the bell. */
+.cx-winbar {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  margin-left: calc(var(--u) * 8);
+}
+.cx-win {
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 32);
+  height: calc(var(--u) * 32);
+  border-radius: 50%;
+  color: var(--ink2);
+  transition:
+    color 0.15s,
+    background-color 0.15s,
+    transform 0.15s;
+}
+.cx-win:hover {
+  color: var(--ink);
+  background: var(--fill-hi);
+}
+.cx-win.close:hover {
+  color: #fff;
+  background: var(--color-red-600);
+}
+.cx-win:active {
+  transform: scale(0.92);
+}
+
+/* ---- glyphs and the hint bar */
+.cx-gl {
+  min-width: calc(var(--u) * 22);
+  height: calc(var(--u) * 22);
+  border-radius: 999px;
+  background: var(--ink);
+  color: #000;
+  font-weight: 900;
+  font-size: calc(var(--u) * 12);
+  display: inline-grid;
+  place-items: center;
+  padding: 0 calc(var(--u) * 4);
+}
+.cx-gl.sh {
+  background: transparent;
+  color: var(--ink);
+  border: calc(var(--u) * 1.5) solid var(--ink);
+  border-radius: calc(var(--u) * 6);
+  font-size: calc(var(--u) * 10.5);
+  padding: 0 calc(var(--u) * 5);
+}
+.cx-gl.key {
+  background: var(--l3);
+  color: var(--ink);
+  border-radius: calc(var(--u) * 6);
+  font-size: calc(var(--u) * 11);
+  font-weight: 900;
+  padding: 0 calc(var(--u) * 7);
+}
+/* ---- the two panels the user drags anywhere (`floating.svelte.ts`): what the
+   buttons do, and Sync and Automatic. Neither takes a strip of the window: the
+   lists end with room to scroll out from under them. */
+.cx-float {
+  position: fixed;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.85);
+  border: 1px solid var(--line);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.cx-float.held {
+  cursor: grabbing;
+}
+.cx-float .grip {
+  flex-shrink: 0;
+  color: var(--ink3);
+}
+/* While one is being dragged, nothing under the pointer gets selected. */
+.cx-dragging,
+.cx-dragging * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  cursor: grabbing !important;
+}
+.cx-app .scroll::after {
+  content: "";
+  display: block;
+  grid-column: 1 / -1;
+  height: calc(var(--u) * 40);
+}
+/* The covers on the left and the page on the right fade out at the same
+   height above the window's bottom edge, where Sync and Automatic float, so
+   nothing scrolls under them but the art (the user's pick, 12-12-2026). A
+   mask, not a painted gradient: what shows is each game's own art. The
+   scrollbar's strip stays out of it, or its thumb would fade at the end. Each
+   ends with as much room as the fade, so the last row is read whole. Named
+   one by one: a dialog's own list keeps its words to the edge.
+   The numbers are design units above the bottom edge: whole above `from`
+   (130), gone below `to` (24), and `rest` of it left under that (0); the
+   user's pick, tried in the debug panel (12-12-2026). Round the capsule's
+   upper half at its home a quarter of the page is left at most, under its
+   lower half nothing. The left column (the covers, Settings' list) and the
+   right one (the page) read their own, so the debug panel can move one
+   without the other (`--fade-left-*`, `--fade-right-*`, `stores/debug.ts`);
+   both ship the same. */
+.cx-app :is(.cx-grid, .cx-setnav).scroll {
+  --fade-from: calc(var(--u) * var(--fade-left-from, 130));
+  --fade-to: calc(var(--u) * var(--fade-left-to, 24));
+  --fade-rest: var(--fade-left-rest, 0);
+}
+.cx-app .cx-page.scroll {
+  --fade-from: calc(var(--u) * var(--fade-right-from, 130));
+  --fade-to: calc(var(--u) * var(--fade-right-to, 24));
+  --fade-rest: var(--fade-right-rest, 0);
+}
+.cx-app :is(.cx-grid, .cx-page, .cx-setnav).scroll {
+  -webkit-mask-image:
+    linear-gradient(to bottom, #000 calc(100% - var(--fade-from)), rgb(0 0 0 / var(--fade-rest)) calc(100% - var(--fade-to))),
+    linear-gradient(#000, #000);
+  -webkit-mask-size:
+    100% 100%,
+    12px 100%;
+  -webkit-mask-position:
+    0 0,
+    100% 0;
+  -webkit-mask-repeat: no-repeat;
+  mask-image:
+    linear-gradient(to bottom, #000 calc(100% - var(--fade-from)), rgb(0 0 0 / var(--fade-rest)) calc(100% - var(--fade-to))),
+    linear-gradient(#000, #000);
+  mask-size:
+    100% 100%,
+    12px 100%;
+  mask-position:
+    0 0,
+    100% 0;
+  mask-repeat: no-repeat;
+}
+.cx-app :is(.cx-grid, .cx-page, .cx-setnav).scroll::after {
+  height: var(--fade-from);
+}
+
+.cx-hints {
+  gap: calc(var(--u) * 14);
+  padding: calc(var(--u) * 4) calc(var(--u) * 14) calc(var(--u) * 4) calc(var(--u) * 6);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12);
+}
+.cx-hints .cx-pill {
+  padding: calc(var(--u) * 2) calc(var(--u) * 10);
+  font-size: calc(var(--u) * 11.5);
+}
+.cx-hints .cx-gl {
+  min-width: calc(var(--u) * 18);
+  height: calc(var(--u) * 18);
+  font-size: calc(var(--u) * 10.5);
+}
+.cx-hint {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+}
+
+/* Sync and Automatic float on their own, the grip, the one place it is
+   dragged from, showing while the pointer is on the dock or the arrows are
+   in it. */
+.cx-dock {
+  gap: calc(var(--u) * 4);
+  padding: 0;
+  background: none;
+  border: 0;
+}
+/* One capsule cut in three, a hairline between, a shadow lifting it off what
+   is behind (the user's pick, 12-12-2026). Loose pills on a dark strip read
+   as a bar glued to the last card, and a black ring holding see-through
+   pills as a button inside a button (Dec 2026): here the parts are the
+   capsule itself, each lighter while on. Solid, with no gaps: nothing shows
+   through. */
+.cx-dock .cx-switches {
+  gap: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: oklch(0.15 0.006 var(--hue));
+  border: 1px solid color-mix(in oklab, var(--ink) 12%, transparent);
+  box-shadow: 0 calc(var(--u) * 6) calc(var(--u) * 22) rgb(0 0 0 / 0.5);
+}
+.cx-dock .grip {
+  box-sizing: content-box;
+  padding: calc(var(--u) * 4) calc(var(--u) * 1);
+  border-radius: calc(var(--u) * 6);
+  background: oklch(0.16 0 0 / 0.88);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.cx-dock:hover .grip,
+.cx-dock.held .grip,
+.cx-dock:focus-within .grip,
+.cx-dock[data-nav-focus] .grip {
+  opacity: 1;
+}
+.cx-dock .cx-pill {
+  padding: calc(var(--u) * 8) calc(var(--u) * 16);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.cx-dock .cx-pill + .cx-pill {
+  border-left: 1px solid color-mix(in oklab, var(--ink) 12%, transparent);
+}
+.cx-dock .cx-pill:not(.off, .cx-quota) {
+  background: oklch(0.24 0.006 var(--hue));
+}
+/* A part does not swell as a loose pill does: it would run into the next one
+   and be cut by the capsule. The segments of a tab row do the same. It still
+   sinks when pressed. */
+.cx .cx-dock .cx-pill.cx-pill:is(:hover, [data-nav-focus][data-nav-focus]) {
+  transform: none;
+}
+.cx .cx-dock .cx-pill.cx-pill.cx-pill:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.cx-pill.cx-quota {
+  color: var(--ink2);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.cx-pill.cx-quota.has-av {
+  padding-right: calc(var(--u) * 5);
+  gap: calc(var(--u) * 7);
+}
+.cx-pill.cx-quota.warn {
+  color: oklch(0.84 0.14 75);
+}
+.cx-pill.cx-quota.bad {
+  color: oklch(0.82 0.14 25);
+}
+.cx-pill-av {
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+  border-radius: 999px;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+}
+
+/* First steps keeps its hints in a strip of its own, under the question. */
+.cx-setfoot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--u) * 18);
+  padding: calc(var(--u) * 10) calc(var(--u) * 28) calc(var(--u) * 16);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+
+/* ---- the list's filter and order, in the top bar on the Collection */
+.cx-listctl {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+}
+.cx-listctl .cx-lim .ico {
+  display: grid;
+  place-items: center;
+  padding-left: calc(var(--u) * 7);
+  color: var(--ink2);
+}
+.cx-listctl .cx-lim b {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+}
+/* How many games a filter holds: a step under the filter's name, not two.
+   In the faintest grey it fell under 3:1 on the base (12-12-2026,
+   `check:contrast`). */
+.cx-listctl .cx-lim .c {
+  color: var(--ink2);
+  font-weight: 900;
+}
+.cx-search-btn {
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 30);
+  height: calc(var(--u) * 30);
+  padding: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  border: 1px solid var(--edge);
+  color: var(--ink2);
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.cx-search-btn:hover,
+.cx-search-btn:focus-visible {
+  color: var(--ink);
+  border-color: color-mix(in oklab, var(--ink) 22%, transparent);
+}
+.cx-search {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  height: calc(var(--u) * 30);
+  padding: 0 calc(var(--u) * 6) 0 calc(var(--u) * 10);
+  border-radius: 999px;
+  background: oklch(0 0 0 / 0.34);
+  border: 1px solid color-mix(in oklab, var(--ink) 24%, transparent);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 12.5);
+}
+.cx-search:focus-within {
+  border-color: color-mix(in oklab, var(--ink) 48%, transparent);
+  color: var(--ink);
+}
+.cx-search-in {
+  width: calc(var(--u) * 210);
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  outline: none;
+}
+.cx-search-in::placeholder {
+  color: var(--ink3);
+  font-weight: 500;
+}
+.cx-search-x {
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink2);
+}
+.cx-search-x:hover {
+  background: color-mix(in oklab, var(--ink) 12%, transparent);
+  color: var(--ink);
+}
+
+/* ---- shared controls */
+/* Buttons are glass over the art that is behind the whole app: ink at a
+   tenth or so over the dark base every control on the picture stands on
+   (`--smoke`), a hairline of ink, the words in full ink. A flat fill, so it
+   costs nothing on the CPU-only WebKitGTK. Under the pointer the fill
+   lightens (the liquid fill, below); the main action of a page is a little
+   brighter than the rest. */
+.cx-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  background: color-mix(in oklab, var(--ink) 15%, var(--smoke));
+  border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
+  color: var(--ink);
+  padding: calc(var(--u) * 8) calc(var(--u) * 13);
+  border-radius: 999px;
+  font-weight: 900;
+  font-size: calc(var(--u) * 13.5);
+  white-space: nowrap;
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.15s;
+}
+/* ---- how controls move
+   Under the pointer, or the focus, a control fills the way a liquid would: a
+   disc of the lighter fill pours in by the edge the pointer crossed, or from
+   the side the focus came from, spreads until it covers the control, and
+   drains back out by the edge it was left by. The control swells a little on
+   the same slow curve. Where the disc starts is `liquid.ts`; how it moves is
+   here. He asked for it fluid, moving pixel by pixel and showing more (Dec
+   2026): a spring and an 80 ms press had read as the button jumping, and a
+   lighter fill swapped in a quarter second showed almost nothing.
+   Pouring in is fast at first and settles slowly; draining starts at once
+   too, so the focus leaving one control and reaching the next read as one
+   liquid running across, not one filling and then the other emptying. The
+   disc comes in already its colour and keeps it until it has drained: a
+   colour fading while it spreads read as muddy grey. The words turn back a
+   moment late, once the light has run off them, or they vanish on it. Only
+   `transform` moves,
+   and colours: the disc is the control's own `::before`, clipped by its own
+   rounded edge, so a frame repaints the control alone. Round icon buttons
+   fill from their middle, a drop spreading. */
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab, .cx-lim button, .cx-setitem) {
+  isolation: isolate;
+  transition:
+    background-color 0.3s ease,
+    border-color 0.42s cubic-bezier(0.45, 0, 0.4, 1),
+    color 0.24s ease 0.1s,
+    transform 0.42s cubic-bezier(0.45, 0, 0.4, 1);
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-tab, .cx-setitem) {
+  position: relative;
+  overflow: hidden;
+}
+.cx-lim button {
+  position: relative;
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab, .cx-lim button, .cx-setitem)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border-radius: 50%;
+  background: var(--wash, var(--fill));
+  pointer-events: none;
+  transition:
+    transform 0.45s cubic-bezier(0.3, 0.15, 0.45, 1),
+    background-color 0s linear 0.45s;
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-tab, .cx-setitem)::before {
+  left: var(--wet-x, 50%);
+  top: var(--wet-y, 50%);
+  width: var(--wet-d, 260%);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%) scale(0);
+}
+:is(.cx-ico, .cx-lim button)::before {
+  inset: 0;
+  transform: scale(0);
+}
+:is(.cx-btn, .cx-pill, button.cx-chip, .cx-tab, .cx-setitem):hover:not(:disabled)::before,
+.cx :is(.cx-btn, .cx-pill, .cx-chip, .cx-tab, .cx-setitem)[data-nav-focus][data-nav-focus]::before {
+  transform: translate(-50%, -50%) scale(1);
+  transition:
+    transform 0.55s cubic-bezier(0.22, 0.8, 0.28, 1),
+    background-color 0.1s ease;
+}
+:is(.cx-ico, .cx-lim button):hover:not(:disabled)::before,
+.cx :is(.cx-ico, .cx-lim button)[data-nav-focus][data-nav-focus]::before {
+  transform: scale(1);
+  transition:
+    transform 0.5s cubic-bezier(0.22, 0.8, 0.28, 1),
+    background-color 0.1s ease;
+}
+/* What each fills with: a little more than its hover used to swap to, laid
+   over it, so the pour shows. */
+.cx-btn {
+  --wash: color-mix(in oklab, var(--ink) 11%, transparent);
+}
+.cx-btn.muted {
+  --wash: color-mix(in oklab, var(--ink) 9%, transparent);
+}
+.cx-btn.play:not(.muted) {
+  --wash: oklch(1 0 0 / 0.22);
+}
+.cx-btn.danger {
+  --wash: oklch(0.68 0.19 25 / 0.14);
+}
+.cx-btn.danger.solid {
+  --wash: oklch(1 0 0 / 0.22);
+}
+.cx-btn.ghost {
+  --wash: var(--fill);
+}
+.cx-btn.soon {
+  --wash: transparent;
+}
+.cx-pill {
+  --wash: color-mix(in oklab, var(--ink) 9%, transparent);
+}
+.cx-pill.off {
+  --wash: color-mix(in oklab, var(--ink) 11%, transparent);
+}
+.cx-dock .cx-pill {
+  --wash: color-mix(in oklab, var(--ink) 9%, transparent);
+}
+:is(.cx-ico, .cx-lim button) {
+  --wash: var(--fill-hi);
+}
+:is(.cx-tab, .cx-setitem) {
+  --wash: var(--fill);
+}
+.cx-chip {
+  --wash: color-mix(in oklab, var(--ink) 8%, transparent);
+}
+:is(.cx-tab, .cx-setitem)[aria-current="page"],
+.cx-chip[aria-pressed="true"] {
+  --wash: transparent;
+}
+/* The swell, on the pour's curve going in and the drain's coming out. */
+:is(.cx-btn, .cx-pill, .cx-chip):hover:not(:disabled) {
+  transform: scale(1.03);
+}
+:is(.cx-ico, .cx-tab, .cx-lim button):hover:not(:disabled) {
+  transform: scale(1.08);
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab, .cx-lim button, .cx-setitem):hover:not(:disabled),
+.cx :is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab, .cx-lim button, .cx-setitem)[data-nav-focus][data-nav-focus] {
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease,
+    color 0.2s ease,
+    transform 0.55s cubic-bezier(0.22, 0.8, 0.28, 1);
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab, .cx-lim button):active:not(:disabled) {
+  transform: scale(0.97);
+  transition-duration: 0.2s;
+}
+/* The icon inside moves the same way: one glide out and back. The app's own
+   moves (`app.css`) hop, squash and lean twice, which on a button that glides
+   read as the button jumping. The turning arrows keep their turn, already
+   even; the bell and the star keep theirs, drawn on purpose. */
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab) > svg:is([data-anim="pop"], [data-anim="bump"], [data-anim="nudge"], [data-anim="nudge-back"], [data-anim="drop"])[data-anim-play] {
+  --icon-anim-dur: 520ms;
+  animation-duration: var(--icon-anim-dur);
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab) > svg[data-anim="pop"][data-anim-play] {
+  animation-name: cx-icon-swell;
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab) > svg[data-anim="bump"][data-anim-play] {
+  animation-name: cx-icon-lift;
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab) > svg:is([data-anim="nudge"], [data-anim="nudge-back"])[data-anim-play] {
+  animation-name: cx-icon-lean;
+}
+:is(.cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab) > svg[data-anim="drop"][data-anim-play] {
+  animation-name: cx-icon-sink;
+}
+@keyframes cx-icon-swell {
+  50% {
+    transform: scale(1.14);
+  }
+}
+@keyframes cx-icon-lift {
+  50% {
+    transform: translateY(calc(var(--u, 1px) * -2.5));
+  }
+}
+@keyframes cx-icon-lean {
+  50% {
+    transform: translateX(calc(var(--nudge, 4px) * 0.7));
+  }
+}
+@keyframes cx-icon-sink {
+  50% {
+    transform: translateY(calc(var(--u, 1px) * 2.5));
+  }
+}
+.cx-btn.muted {
+  background: color-mix(in oklab, var(--ink) 8%, var(--smoke));
+  border-color: color-mix(in oklab, var(--ink) 10%, transparent);
+}
+/* Play: the one filled button on a game's page, and the green kept for it. */
+.cx-btn.play:not(.muted) {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: oklch(0.2 0.05 160);
+  font-weight: 900;
+}
+.cx-input {
+  width: calc(var(--u) * 300);
+  padding: calc(var(--u) * 8) calc(var(--u) * 14);
+  border-radius: 999px;
+  /* Buttons rise (lighter than what they sit on), fields sink (darker): what
+     you press and what you type in never look alike. */
+  background: oklch(0 0 0 / 0.34);
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  font-size: calc(var(--u) * 13.5);
+  transition:
+    background-color 0.12s,
+    border-color 0.15s;
+}
+.cx-input::placeholder {
+  color: var(--ink3);
+}
+.cx-input:hover:not(:focus) {
+  border-color: color-mix(in oklab, var(--ink) 22%, transparent);
+}
+.cx-input:focus {
+  outline: none;
+  background: oklch(0 0 0 / 0.42);
+  border-color: color-mix(in oklab, var(--ink) 50%, transparent);
+}
+.cx-btn.danger {
+  background: color-mix(in oklab, oklch(0.68 0.19 25) 18%, var(--smoke));
+  border-color: transparent;
+  color: oklch(0.82 0.1 20);
+}
+/* Solid fill for primary stop / force-close actions so they read like Play. */
+.cx-btn.danger.solid {
+  background: oklch(0.56 0.21 25);
+  border-color: oklch(0.56 0.21 25);
+  color: oklch(0.98 0.01 25);
+  font-weight: 900;
+}
+/* No fill until pointed at: for a third action that should not compete. */
+.cx-btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink2);
+}
+.cx-btn.ghost:hover:not(:disabled) {
+  color: var(--ink);
+}
+.cx-btn.lg {
+  padding: calc(var(--u) * 11) calc(var(--u) * 22);
+  font-size: calc(var(--u) * 16);
+}
+.cx-btn.soon,
+.cx-btn.soon:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink3);
+  border-color: color-mix(in oklab, var(--ink) 16%, transparent);
+  border-style: dashed;
+}
+/* Off: the words dim and the base stays. Half the opacity took half the
+   base with it, and on light art the words went with the base. The filled
+   ones (Play, Stop) keep theirs and fade whole. */
+.cx-btn:disabled:not(.soon, .play:not(.muted), .danger.solid) {
+  color: var(--ink3);
+}
+.cx-btn:is(.play:not(.muted), .danger.solid):disabled {
+  opacity: 0.5;
+}
+/* What a tab or a Settings section shows, arriving (`enter.ts`): a short
+   rise. Never from transparent: with a list that fills in a moment later, a
+   fade read as a flash (Dec 2026). */
+.cx-in-a {
+  animation: cx-in-a 0.2s ease-out;
+}
+.cx-in-b {
+  animation: cx-in-b 0.2s ease-out;
+}
+@keyframes cx-in-a {
+  from {
+    transform: translateY(calc(var(--u) * 5));
+  }
+}
+@keyframes cx-in-b {
+  from {
+    transform: translateY(calc(var(--u) * 5));
+  }
+}
+
+/* A segmented control: one glass track, the chosen segment lit by a piece
+   that glides to it (`glide.ts` measures where). Every segment keeps the same
+   weight, so choosing one never shifts the others. Until the piece is placed,
+   the chosen segment lights itself. */
+.cx-seg {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 3);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 8%, var(--smoke));
+  border: 1px solid var(--edge);
+  font-size: calc(var(--u) * 13);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cx-seg::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--u) * 3);
+  bottom: calc(var(--u) * 3);
+  left: 0;
+  width: var(--seg-w, 0);
+  transform: translateX(var(--seg-x, 0));
+  border-radius: 999px;
+  background: var(--fill-on);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.32s var(--spring),
+    width 0.32s var(--spring),
+    opacity 0.15s;
+}
+.cx-seg.glides::before {
+  opacity: 1;
+}
+.cx-seg.still::before {
+  transition: none;
+}
+.cx-seg > * {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  padding: calc(var(--u) * 6) calc(var(--u) * 15);
+  border-radius: 999px;
+  color: var(--ink2);
+  font-weight: 900;
+  white-space: nowrap;
+  transition:
+    background-color 0.26s cubic-bezier(0.4, 0, 0.2, 1),
+    color 0.26s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.26s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.cx-seg > :is(:hover, [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) {
+  color: var(--ink);
+}
+.cx-seg > :hover:not([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) {
+  background: var(--fill-lo);
+}
+.cx-seg:not(.glides) > :is([aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) {
+  background: var(--fill-on);
+}
+.cx-seg > :active {
+  transform: scale(0.96);
+}
+/* Where the pad or the arrows are: solid light with dark words, which reads
+   from the sofa. The light is the liquid disc above, running in from the
+   control the focus left; the segments keep their own sliding mark. Play
+   keeps its green and takes a ring. The `.cx` and the doubled attribute win
+   over the hover rules above. */
+.cx :is(.cx-btn, .cx-pill, .cx-tab, .cx-ico, .cx-chip, .cx-setitem, .cx-seg > *, .cx-lim button)[data-nav-focus][data-nav-focus] {
+  border-color: var(--ink);
+  color: var(--focus-ink);
+  outline: none;
+}
+.cx :is(.cx-btn, .cx-pill, .cx-tab, .cx-ico, .cx-chip, .cx-setitem, .cx-lim button)[data-nav-focus][data-nav-focus] {
+  --wash: var(--ink);
+}
+.cx .cx-seg > [data-nav-focus][data-nav-focus] {
+  background: var(--ink);
+}
+/* The focus stands as the pointer's hover does: a little bigger, reached by
+   the same pour (the transition above), not popped in. */
+.cx :is(.cx-btn, .cx-pill, .cx-chip)[data-nav-focus][data-nav-focus] {
+  transform: scale(1.03);
+}
+.cx :is(.cx-ico, .cx-tab, .cx-lim button)[data-nav-focus][data-nav-focus] {
+  transform: scale(1.08);
+}
+/* Enter and the pad's A press with no `:active` (the engine keeps that for the
+   mouse and Space), so the sink is played (`spatialNav.ts`, `feelPress`), on
+   the same curve as the mouse's. */
+.cx :is(.cx-btn, .cx-pill, .cx-tab, .cx-ico, .cx-chip, .cx-setitem, .cx-seg > *, .cx-lim button)[data-nav-press][data-nav-press][data-nav-press] {
+  animation: cx-press 0.34s cubic-bezier(0.4, 0, 0.2, 1);
+}
+@keyframes cx-press {
+  45% {
+    transform: scale(0.96);
+  }
+}
+.cx :is(.cx-btn, .cx-pill, .cx-tab, .cx-ico, .cx-chip, .cx-setitem, .cx-seg > *, .cx-lim button)[data-nav-focus][data-nav-focus] svg {
+  color: inherit;
+}
+.cx .cx-btn.danger[data-nav-focus][data-nav-focus] {
+  color: oklch(0.5 0.2 25);
+}
+.cx .cx-btn.play:not(.muted)[data-nav-focus][data-nav-focus] {
+  --wash: oklch(1 0 0 / 0.22);
+  background: var(--acc);
+  border-color: var(--acc);
+  color: oklch(0.2 0.05 160);
+  outline: calc(var(--u) * 2) solid var(--ink);
+  outline-offset: calc(var(--u) * 2);
+}
+.cx .tag {
+  font-size: calc(var(--u) * 11);
+  color: var(--ink3);
+  font-weight: 900;
+}
+.cx-sw {
+  position: relative;
+  width: calc(var(--u) * 48);
+  height: calc(var(--u) * 28);
+  border-radius: 999px;
+  /* Off, it is sunk into the row like a text field; on, it fills with the
+     accent. */
+  background: oklch(0 0 0 / 0.34);
+  border: 1px solid var(--edge);
+  flex-shrink: 0;
+  transition:
+    background-color 0.5s cubic-bezier(0.4, 0, 0.6, 1),
+    border-color 0.5s cubic-bezier(0.4, 0, 0.6, 1);
+}
+/* ---- the knob, a drop
+   The knob fills the track but for an even 3u ring, and travels 20u in
+   0.5 s on a curve that never goes past the end
+   and runs fastest half way, where the drop is widest. On the way across it stretches into an oval and draws back into a
+   disc as it lands, the way a drop of liquid would run: that stretch is
+   `knob.ts`, played on top of whatever the knob is doing, so a second press
+   half way through adds to the first instead of cutting it. Held down, it
+   squashes flat like a ball stepped on, and leans 3u toward where it is
+   going so the squash stays inside the ring; the release flows on from
+   there. He saw the knob jump (Dec 2026): a spring that overshot
+   covered nearly all 20u in a tenth of a second, and the stretch on press was
+   its width, which snapped back the moment a quick click let go. Two discs
+   running one behind the other showed a notch where they met and read as two
+   balls. In half a second, most of it in the middle tenth, he still saw the
+   knob just land on the other side, and asked for it slower: 0.8 s, then
+   1.5 s, and the squash on press much flatter. With the drop seen at that
+   pace, he asked for 0.5 s (07-12-2026): the slow crossing was there to
+   find the motion, not to keep. Only `translate`, `scale` and `transform`
+   move. */
+.cx-sw::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--u) * 3 - 1px);
+  left: calc(var(--u) * 3 - 1px);
+  width: calc(var(--u) * 22);
+  height: calc(var(--u) * 22);
+  border-radius: 999px;
+  background: var(--ink2);
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.35);
+  transition:
+    translate 0.5s cubic-bezier(0.4, 0, 0.6, 1),
+    scale 0.4s cubic-bezier(0.3, 0, 0.3, 1),
+    background-color 0.3s ease;
+}
+.cx-sw[aria-checked="true"] {
+  background: var(--acc);
+  border-color: var(--acc);
+}
+.cx-sw[aria-checked="true"]::after {
+  background: #fff;
+  translate: calc(var(--u) * 20) 0;
+}
+/* Under the pointer the track lightens and the knob brightens. */
+.cx-sw:hover:not(:disabled) {
+  background: oklch(0 0 0 / 0.2);
+  border-color: color-mix(in oklab, var(--ink) 18%, transparent);
+}
+.cx-sw[aria-checked="true"]:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--acc) 85%, white);
+}
+.cx-sw:hover:not(:disabled)::after {
+  background: var(--ink);
+}
+.cx-sw[aria-checked="true"]:hover:not(:disabled)::after {
+  background: #fff;
+}
+.cx-sw:active:not(:disabled)::after {
+  scale: 1.28 0.74;
+  translate: calc(var(--u) * 3) 0;
+  transition:
+    translate 0.25s cubic-bezier(0.3, 0, 0.3, 1),
+    scale 0.25s cubic-bezier(0.3, 0, 0.3, 1),
+    background-color 0.3s ease;
+}
+.cx-sw[aria-checked="true"]:active:not(:disabled)::after {
+  translate: calc(var(--u) * 17) 0;
+}
+.cx-sw:disabled {
+  opacity: 0.45;
+}
+.cx .cx-sw[data-nav-focus][data-nav-focus] {
+  outline: calc(var(--u) * 2) solid var(--ink);
+  outline-offset: calc(var(--u) * 3);
+}
+
+/* ---- the Collection: grid on the left, the game's page on the right */
+.cx-col {
+  display: grid;
+  grid-template-columns: calc(var(--u) * 440) minmax(0, 1fr);
+  min-height: 0;
+}
+.cx-grid {
+  /* Positioned for the gliding frame of the look being tried (`.cx-glide`). */
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--u) * 14);
+  padding: calc(var(--u) * 6) calc(var(--u) * 24) calc(var(--u) * 24);
+  align-content: start;
+  min-height: 0;
+}
+.cx-tile {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--r-cover);
+  background: var(--l2);
+  overflow: visible;
+  transition:
+    transform 0.18s var(--spring),
+    opacity 0.2s ease-out;
+}
+.cx .cx-cover {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-cover);
+}
+/* ---- the cover the eye is on (`data-hot`, `Collection.svelte`): the one the
+   arrows marked, or the one under the pointer, never both. What ships is the
+   blend chosen on 13-12-2026 (`stores/debug.ts`): Apple TV's, no line and light
+   falling on its top corner, with a soft halo that glides from cover to cover
+   (`.cx-glide`) and a shadow under it; grown to 120 %, the others 55 % darker
+   and a little see-through. The other looks stay to compare from the debug
+   panel (`data-focus-look`). `--fs` is how much a look grows the cover, `--dim`
+   how dark it turns the others and `--fade` how see-through; the panel's knobs
+   (`--focus-scale`, `--focus-dim`, `--focus-fade`) override all three. */
+html {
+  --fs: 1.2;
+  --dim: 0.55;
+  --fade: 0.2;
+}
+html[data-focus-look] {
+  --fs: 1.04;
+  --dim: 0;
+  --fade: 0;
+}
+html[data-focus-look="yours"] {
+  --fs: 1.15;
+  --dim: 0.55;
+}
+html[data-focus-look="mine"] {
+  --fs: 1.1;
+  --dim: 0.3;
+}
+html[data-focus-look="ps"] {
+  --fs: 1.14;
+}
+html[data-focus-look="xbox"] {
+  --fs: 1.05;
+}
+html[data-focus-look="switch"] {
+  --fs: 1;
+}
+html[data-focus-look="tv"] {
+  --fs: 1.1;
+}
+html[data-focus-look="deck"] {
+  --fs: 1.08;
+}
+/* The focus ring every control has is not how a cover shows it: the cover's
+   mark follows the eye (`data-hot`), and the arrows' focus can be one cover
+   while the pointer is on another. */
+.cx-tile[data-nav-focus] {
+  outline: none;
+}
+/* `--hot-s` is how much the lit cover grows right now: all of it while it is
+   looked at, half of it while it only rests lit as the game whose page is open
+   (`resting`, `Collection.svelte`). The others stay as dim either way. */
+.cx-grid {
+  --hot-s: var(--focus-scale, var(--fs));
+}
+.cx-grid.resting {
+  --hot-s: calc(1 + (var(--focus-scale, var(--fs)) - 1) / 2);
+}
+.cx-tile[data-hot] {
+  z-index: 2;
+  transform: scale(var(--hot-s));
+  border-radius: var(--r-cover);
+}
+.cx-tile:active {
+  transform: scale(0.98);
+}
+.cx-tile[data-hot]:active {
+  transform: scale(calc(var(--hot-s) - 0.03));
+}
+.cx-tile.sel:not([data-hot]) {
+  outline: calc(var(--u) * 2) solid color-mix(in oklab, var(--ink) 70%, transparent);
+  outline-offset: calc(var(--u) * 2);
+}
+/* While the wheel moves the grid (`Collection.svelte`, `onGridScroll`), and
+   while the keys or a controller drive with the pointer resting on a cover
+   (`nav-still`, `spatialNav.ts`): its hover read as a second chosen game. */
+.cx-grid.scrolling > *,
+html.nav-still .cx-grid > * {
+  pointer-events: none;
+}
+/* Room round the covers for the grown one, so the first row and the outer
+   columns are not cut by the grid's edge. A cover is a third of the width
+   left after the side padding and the two gaps, and 3:2 tall. */
+.cx-grid {
+  --s: var(--focus-scale, var(--fs));
+  --frame-room: calc(var(--u) * 4);
+  padding-top: calc(
+    var(--u) * 6 + max(0px, (var(--s) - 1) * 0.25 * (100% - var(--u) * 76)) + var(--frame-room, 0px)
+  );
+  padding-inline: max(
+    calc(var(--u) * 24),
+    calc((var(--s) - 1) * (100% - var(--u) * 76) / 6 + var(--frame-room, 0px) + var(--u) * 4)
+  );
+}
+html[data-focus-look] .cx-grid {
+  --frame-room: 0px;
+}
+html[data-focus-look="yours"] .cx-grid {
+  --frame-room: calc(var(--u) * 9);
+}
+html[data-focus-look="mine"] .cx-grid {
+  --frame-room: calc(var(--u) * 7);
+}
+/* The others while a cover is lit (`lit`, `Collection.svelte`): a dark sheet
+   over each, and the cover itself a little see-through, so the game's art
+   behind shows. Both fade on opacity alone. */
+.cx-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: var(--r-cover);
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease-out;
+}
+.cx-grid.lit > .cx-tile:not([data-hot]) {
+  opacity: calc(1 - var(--focus-fade, var(--fade)));
+}
+.cx-grid.lit > .cx-tile:not([data-hot])::after {
+  opacity: var(--focus-dim, var(--dim));
+}
+/* The blend: lifted on a shadow, light on its top corner, and the halo of
+   `.cx-glide` round it in place of a line. A black shadow alone is lost on the
+   dark art behind most games (Apple TV's had it, «al no tener sombra»): the
+   light halo is what shows there, the shadow what shows on light art. */
+html:not([data-focus-look]) .cx-tile[data-hot] {
+  box-shadow: 0 calc(var(--u) * 18) calc(var(--u) * 36) rgb(0 0 0 / 0.6);
+}
+html:not([data-focus-look]) .cx-tile[data-hot]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: var(--r-cover);
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.3) 0%, rgb(255 255 255 / 0.08) 34%, transparent 58%);
+  pointer-events: none;
+}
+/* The frame that glides from cover to cover: the blend's soft halo, the
+   white frame of yours and mine. */
+.cx-glide {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  border-radius: var(--r-cover);
+  box-shadow: 0 0 calc(var(--u) * 26) calc(var(--u) * 4) rgb(255 255 255 / 0.24);
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    transform 0.2s var(--spring),
+    opacity 0.15s ease-out;
+}
+html[data-focus-look="yours"] .cx-glide {
+  outline: calc(var(--u) * 4) solid #fff;
+  outline-offset: calc(var(--u) * 5);
+  box-shadow: 0 0 calc(var(--u) * 28) calc(var(--u) * 6) rgb(255 255 255 / 0.22);
+}
+html[data-focus-look="mine"] .cx-glide {
+  outline: calc(var(--u) * 3) solid #fff;
+  outline-offset: calc(var(--u) * 4);
+  box-shadow: 0 0 calc(var(--u) * 20) calc(var(--u) * 2) rgb(255 255 255 / 0.18);
+}
+.cx-glide.on {
+  opacity: 1;
+}
+html[data-focus-look="mine"] .cx-tile[data-hot] {
+  box-shadow: 0 calc(var(--u) * 14) calc(var(--u) * 30) rgb(0 0 0 / 0.55);
+}
+/* Before 13-12-2026: the thin ring every control has, and 4 % growth. */
+html[data-focus-look="before"] .cx-tile[data-hot] {
+  outline: 2px solid var(--nav-ring);
+  outline-offset: calc(var(--u) * 2);
+}
+/* PlayStation: the chosen one clearly bigger than the rest, a thin white line
+   set off from it, a shadow. */
+html[data-focus-look="ps"] .cx-tile[data-hot] {
+  outline: calc(var(--u) * 2) solid #fff;
+  outline-offset: calc(var(--u) * 4);
+  box-shadow: 0 calc(var(--u) * 10) calc(var(--u) * 26) rgb(0 0 0 / 0.5);
+}
+/* Xbox: a thick white frame hugging the cover, barely grown. */
+html[data-focus-look="xbox"] .cx-tile[data-hot] {
+  outline: calc(var(--u) * 5) solid #fff;
+  outline-offset: 0;
+}
+/* Nintendo Switch: a bright blue frame that beats slowly, the cover not grown.
+   The beat is on opacity alone, so it costs no repaint. */
+html[data-focus-look="switch"] .cx-tile[data-hot]::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--u) * -7);
+  z-index: 3;
+  border: calc(var(--u) * 4) solid oklch(0.82 0.14 215);
+  border-radius: calc(var(--r-cover) + var(--u) * 7);
+  box-shadow: 0 0 calc(var(--u) * 18) oklch(0.82 0.14 215 / 0.7);
+  pointer-events: none;
+  animation: cx-beat 1.1s ease-in-out infinite alternate;
+}
+@keyframes cx-beat {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+/* Apple TV: lifted off the shelf on a deep shadow, with light falling on its
+   top corner, and no line round it. */
+html[data-focus-look="tv"] .cx-tile[data-hot] {
+  box-shadow: 0 calc(var(--u) * 24) calc(var(--u) * 44) rgb(0 0 0 / 0.7);
+}
+html[data-focus-look="tv"] .cx-tile[data-hot]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: var(--r-cover);
+  background: linear-gradient(150deg, rgb(255 255 255 / 0.45) 0%, rgb(255 255 255 / 0.12) 34%, transparent 58%);
+  pointer-events: none;
+}
+/* Steam Deck: a soft white line and glow, and a gleam that crosses the cover
+   once each time the focus lands on it. */
+html[data-focus-look="deck"] .cx-tile[data-hot] {
+  outline: calc(var(--u) * 2) solid rgb(255 255 255 / 0.9);
+  outline-offset: calc(var(--u) * 2);
+  box-shadow: 0 0 calc(var(--u) * 26) calc(var(--u) * 4) rgb(170 205 255 / 0.35);
+}
+html[data-focus-look="deck"] .cx-tile[data-hot]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: var(--r-cover);
+  background: linear-gradient(105deg, transparent 38%, rgb(255 255 255 / 0.38) 50%, transparent 62%) no-repeat;
+  background-size: 250% 100%;
+  pointer-events: none;
+  animation: cx-gleam 0.7s ease-out both;
+}
+@keyframes cx-gleam {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+.cx-tile .pin {
+  position: absolute;
+  top: calc(var(--u) * 7);
+  right: calc(var(--u) * 7);
+  color: var(--acc);
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+  border-radius: 50%;
+  background: oklch(0 0 0 / 0.75);
+  display: grid;
+  place-items: center;
+}
+
+/* ---- the stand-in for the cloud's games while the server does not answer
+   (`collection/WaitingTile.svelte`): four covers from last time in one tile,
+   dimmed, inside a dashed frame that says "not here yet". It breathes on
+   opacity alone, the one thing WebKitGTK animates for free. Not a button, so
+   it neither grows under the pointer nor gives under a press. */
+.cx-tile.cx-wait {
+  cursor: default;
+}
+.cx-tile.cx-wait:active {
+  transform: none;
+}
+.cx-wait-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 5);
+  border-radius: var(--r-cover);
+  border: calc(var(--u) * 1.5) dashed color-mix(in oklab, var(--ink3) 55%, transparent);
+  animation: cx-wait-breathe 2.4s ease-in-out infinite alternate;
+}
+.cx-wait-cell {
+  border-radius: calc(var(--u) * 10);
+  background: var(--l3);
+  overflow: hidden;
+}
+.cx-wait-cell img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.42;
+}
+.cx-wait-label {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  width: calc(100% - var(--u) * 24);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  padding: calc(var(--u) * 10) calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 14);
+  background: oklch(0 0 0 / 0.82);
+  color: var(--ink);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 900;
+  line-height: 1.25;
+  text-align: center;
+  text-wrap: balance;
+}
+.cx-wait-label svg {
+  color: var(--ink2);
+}
+@keyframes cx-wait-breathe {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+
+/* The state, written on the cover: an icon and a few words in a dark pill.
+   `--st` colours the icon only, so the words stay legible on any art. */
+.st-ok { --st: var(--acc); }
+.st-warn { --st: var(--warn); }
+.st-bad { --st: var(--red); }
+.st-det { --st: var(--ink); }
+.st-cloud { --st: var(--ink2); }
+.st-played { --st: var(--ink3); }
+.cx-stl {
+  position: absolute;
+  left: calc(var(--u) * 7);
+  bottom: calc(var(--u) * 7);
+  max-width: calc(100% - var(--u) * 14);
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 3) calc(var(--u) * 9) calc(var(--u) * 3) calc(var(--u) * 7);
+  border-radius: 999px;
+  background: oklch(0 0 0 / 0.82);
+  color: var(--ink);
+  font-size: calc(var(--u) * 11.5);
+  font-weight: 900;
+  white-space: nowrap;
+}
+.cx-stl svg {
+  color: var(--st);
+  flex-shrink: 0;
+}
+.cx-stl span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- a new game on the page: out, changed, back in (`switch.ts`) */
+.cx-switch {
+  transition: opacity var(--switch-in, 240ms) ease-out;
+}
+.cx-switch.out {
+  opacity: 0;
+  transition-duration: var(--switch-out, 110ms);
+  transition-timing-function: ease-in;
+}
+
+/* ---- the page: one scroll from the filters to the last row */
+.cx-page {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+.cx-pagein {
+  position: relative;
+  /* Short of the room the page ends with (`--fade-from`, under the fade):
+     a short page fills the window and does not scroll. */
+  min-height: calc(100% - var(--fade-from));
+}
+.cx-pagein > * {
+  position: relative;
+  z-index: 1;
+}
+.cx-lim {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 2) calc(var(--u) * 3);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--ink) 8%, var(--smoke));
+  border: 1px solid var(--edge);
+  font-size: calc(var(--u) * 12.5);
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.cx-lim b {
+  color: var(--ink);
+  font-weight: 900;
+  min-width: calc(var(--u) * 22);
+  text-align: center;
+}
+/* A value with nothing to step (one year only): the same height as with
+   its arrows, and room on both sides. */
+.cx-lim > b:only-child {
+  padding: calc(var(--u) * 4) calc(var(--u) * 12);
+}
+.cx-lim button {
+  width: calc(var(--u) * 26);
+  height: calc(var(--u) * 26);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--ink2);
+  transition:
+    background-color 0.12s,
+    color 0.15s,
+    transform 0.15s;
+}
+.cx-lim button:hover:not(:disabled) {
+  color: var(--ink);
+}
+.cx-lim button:disabled {
+  opacity: 0.35;
+}
+.cx-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  padding: calc(var(--u) * 5) calc(var(--u) * 12);
+  border-radius: 999px;
+  color: var(--ink2);
+  background: var(--fill);
+  border: 1px solid var(--edge);
+  font-size: calc(var(--u) * 12.5);
+  white-space: nowrap;
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.15s;
+}
+.cx-chip[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--fill-on);
+  border-color: color-mix(in oklab, var(--ink) 30%, transparent);
+}
+button.cx-chip:hover:not(:disabled) {
+  color: var(--ink);
+}
+.cx-chip .c {
+  color: var(--ink3);
+}
+
+.cx-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: calc(var(--u) * 250);
+  padding: calc(var(--u) * 20) calc(var(--u) * 202) calc(var(--u) * 16) calc(var(--u) * 40);
+}
+.cx-hero h1 {
+  margin: 0;
+  font-size: calc(var(--u) * 46);
+  line-height: 1.08;
+  font-weight: 900;
+  letter-spacing: -0.015em;
+  text-shadow: var(--halo-lg);
+}
+.cx-hero .cx-rename {
+  all: unset;
+  cursor: pointer;
+  text-decoration: underline dotted transparent;
+  text-decoration-thickness: calc(var(--u) * 2);
+  text-underline-offset: 0.14em;
+  transition: text-decoration-color 0.15s ease-out;
+}
+.cx-hero .cx-rename:hover {
+  text-decoration-color: oklch(1 0 0 / 0.55);
+}
+.cx-hero .cx-rename:focus-visible {
+  outline: 2px solid var(--nav-ring);
+  outline-offset: calc(var(--u) * 4);
+  border-radius: calc(var(--u) * 8);
+}
+.cx-hero .cover {
+  position: absolute;
+  right: calc(var(--u) * 40);
+  bottom: calc(var(--u) * 16);
+  width: calc(var(--u) * 150);
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: var(--r-cover);
+  outline: 1px solid oklch(1 0 0 / 0.12);
+  background: var(--l2);
+}
+/* The cover is the button to the picture shop (`ArtShop.svelte`): it sits
+   where the cover sits and the cover fills it. Under the pointer it lifts a
+   little, the way a cover on the shelf grows. */
+.cx-hero .cx-coverbtn {
+  all: unset;
+  position: absolute;
+  right: calc(var(--u) * 40);
+  bottom: calc(var(--u) * 16);
+  width: calc(var(--u) * 150);
+  aspect-ratio: 2 / 3;
+  border-radius: var(--r-cover);
+  cursor: pointer;
+  transition: transform 0.45s cubic-bezier(0.22, 0.8, 0.28, 1);
+}
+.cx-hero .cx-coverbtn .cover {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  height: 100%;
+}
+.cx-hero .cx-coverbtn:hover:not(:disabled) {
+  transform: translateY(calc(var(--u) * -3)) scale(1.03);
+}
+.cx-hero .cx-coverbtn:focus-visible {
+  outline: 2px solid var(--nav-ring);
+  outline-offset: calc(var(--u) * 4);
+}
+.cx-hero .cx-coverbtn:disabled {
+  cursor: default;
+}
+/* The facts under a game's name sit on the picture: full ink and the halo.
+   Grey words, even haloed, were lost on light art (12-12-2026). */
+.cx-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 6) calc(var(--u) * 16);
+  margin-top: calc(var(--u) * 8);
+  color: var(--ink);
+  font-size: calc(var(--u) * 14);
+  text-shadow: var(--halo);
+}
+/* The state at the head of a game's page: the words in plain ink, the colour
+   on the icon only, as on the covers. Green words here broke the rule of green
+   for Play and a switch that is on, and read as decoration (Dec 2026). */
+.cx-meta .lead {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  color: inherit;
+}
+/* The state's icon (the tick, playing, paused) takes the icon halo
+   (12-12-2026, «también necesita su sombrita»). */
+.cx-meta .lead svg {
+  color: var(--st, var(--ink2));
+  filter: var(--icon-halo);
+}
+.cx-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 7);
+  margin-top: calc(var(--u) * 16);
+}
+
+/* One line that slides sideways: the arrows scroll it as they go. */
+.cx-dtabs {
+  padding: 0 calc(var(--u) * 40) calc(var(--u) * 12);
+}
+.cx-dtabs .cx-seg {
+  font-size: calc(var(--u) * 14.5);
+}
+.cx-dt,
+.cx-sep {
+  flex-shrink: 0;
+}
+.cx-dt.soon {
+  color: oklch(0.5 0.01 var(--hue));
+}
+.cx-dt.soon .tag {
+  font-size: calc(var(--u) * 10.5);
+}
+.cx-sep {
+  width: 1px;
+  height: calc(var(--u) * 20);
+  background: var(--line);
+  margin: 0 calc(var(--u) * 6);
+}
+.cx-body {
+  padding: calc(var(--u) * 4) calc(var(--u) * 40) 0;
+}
+/* The way to the whole history, first in a game's Versions tab. */
+.cx-vtop {
+  margin-bottom: calc(var(--u) * 12);
+}
+/* A group's title, in plain ink: green belongs to Play and to a switch that
+   is on, and a green title over every group was colour for its own sake
+   (Dec 2026). */
+.cx-grp {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13.5);
+  font-weight: 900;
+  text-shadow: var(--halo);
+  padding: calc(var(--u) * 14) calc(var(--u) * 4) calc(var(--u) * 6);
+}
+/* On a game's page the titles sit on the picture, not on the dark of
+   Settings: full ink, as the facts above (12-12-2026). */
+[data-game-page] .cx-grp {
+  color: var(--ink);
+}
+.cx-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 18);
+  padding: calc(var(--u) * 13) calc(var(--u) * 20) calc(var(--u) * 13) calc(var(--u) * 24);
+  border-radius: var(--r-row);
+  background: var(--glass);
+  border: 1px solid var(--line);
+  margin-bottom: calc(var(--u) * 8);
+  max-width: calc(var(--u) * 940);
+}
+.cx-row .rt {
+  font-weight: 900;
+}
+.cx-row .rd {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+  margin-top: calc(var(--u) * 3);
+  overflow-wrap: anywhere;
+}
+.cx-row .rc {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+}
+.cx-row.danger .rt {
+  color: var(--red);
+}
+/* A notice's icon sits beside its title. The base styles draw an icon as a
+   block, which put it on a line of its own above the words. */
+.cx-notice .rt {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+}
+.cx-notice .rt svg {
+  flex-shrink: 0;
+}
+.cx-row .rd.mono {
+  font-family: var(--font-mono);
+  font-size: calc(var(--u) * 12);
+}
+
+/* ---- a path the app prints (`PathLink`): copied and opened when pressed.
+   Underlined, in the second ink (a step under the titles, still readable
+   on the grey of a row's line), not blue: blue was tried on 13-12-2026 and
+   he did not like it. Darker than that fell under the contrast a row's line
+   needs. Hover brings it to full ink. */
+.cx-path {
+  color: var(--ink2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 45%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  border-radius: calc(var(--u) * 4);
+  transition:
+    color 0.12s,
+    text-decoration-color 0.12s;
+}
+.cx-path:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+.cx-path.copied {
+  color: var(--acc);
+  text-decoration-color: transparent;
+}
+.cx-path.copied::before {
+  content: "✓\00a0";
+}
+.cx-big {
+  font-size: calc(var(--u) * 20);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.cx-size {
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+.cx-soon {
+  max-width: calc(var(--u) * 940);
+  border: 1px dashed var(--line);
+  border-radius: var(--r-card);
+  padding: calc(var(--u) * 22) calc(var(--u) * 26);
+  background: var(--glass);
+  color: var(--ink2);
+}
+.cx-soon h3 {
+  margin: 0 0 calc(var(--u) * 4);
+  font-size: calc(var(--u) * 17);
+  color: var(--acc);
+  font-weight: 900;
+}
+.cx-empty {
+  color: var(--ink3);
+  padding: calc(var(--u) * 12) calc(var(--u) * 4);
+}
+
+/* Sessions: fourteen days as bars. */
+.cx-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--u) * 6);
+  height: calc(var(--u) * 110);
+  margin-top: calc(var(--u) * 12);
+}
+.cx-bars i {
+  flex: 1;
+  min-height: calc(var(--u) * 3);
+  border-radius: calc(var(--u) * 6);
+  background: var(--acc-line);
+}
+.cx-bars i.today {
+  background: var(--acc);
+}
+
+/* ---- Settings: the groups on the left, the open section on the right */
+.cx-col.set {
+  grid-template-columns: calc(var(--u) * 300) minmax(0, 1fr);
+}
+.cx-setnav {
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--u) * 16) calc(var(--u) * 16) calc(var(--u) * 24) calc(var(--u) * 24);
+  min-height: 0;
+}
+/* The language, above the groups: its symbol, then the choice. */
+.cx-setlang {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  padding: calc(var(--u) * 4) calc(var(--u) * 14) calc(var(--u) * 6);
+  color: var(--ink2);
+}
+.cx-setlang > svg {
+  flex-shrink: 0;
+}
+.cx-setgrp {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12);
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: calc(var(--u) * 16) calc(var(--u) * 14) calc(var(--u) * 5);
+}
+.cx-setitem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 8);
+  text-align: left;
+  padding: calc(var(--u) * 8) calc(var(--u) * 14);
+  border-radius: 999px;
+  color: var(--ink2);
+  font-size: calc(var(--u) * 15);
+  transition:
+    background-color 0.12s,
+    color 0.15s,
+    transform 0.15s;
+}
+.cx-setitem:hover {
+  color: var(--ink);
+}
+.cx-setitem[aria-current="page"] {
+  color: var(--ink);
+  background: var(--fill-on);
+}
+.cx-setitem:active {
+  transform: scale(0.98);
+}
+.cx-sethead {
+  padding: calc(var(--u) * 18) calc(var(--u) * 40) calc(var(--u) * 4);
+}
+.cx-sethead h1 {
+  margin: 0;
+  font-size: calc(var(--u) * 30);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+/* A row that is itself the choice: the sync modes. */
+.cx-row.cx-opt {
+  width: 100%;
+  text-align: left;
+  color: var(--ink);
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.cx-row.cx-opt > svg {
+  color: var(--ink3);
+  flex-shrink: 0;
+}
+.cx-row.cx-opt[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--ink) 9%, var(--glass));
+  border-color: color-mix(in oklab, var(--ink) 35%, transparent);
+}
+.cx-row.cx-opt:hover:not(:disabled, [aria-pressed="true"]) {
+  background: color-mix(in oklab, var(--ink) 6%, var(--glass));
+}
+.cx-row.cx-opt:active:not(:disabled) {
+  transform: scale(0.995);
+}
+.cx-row.cx-opt[aria-pressed="true"] > svg,
+.cx-row.cx-opt .tag {
+  color: var(--acc);
+}
+.cx-row.cx-opt .tag {
+  margin-left: auto;
+}
+.cx-row.stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(var(--u) * 12);
+}
+.cx-sw.alarm {
+  background: color-mix(in oklab, var(--red) 25%, transparent);
+  border-color: var(--red-line);
+}
+.cx-sw.alarm::after {
+  background: var(--red);
+}
+.cx-warn {
+  margin-top: calc(var(--u) * 8);
+  color: var(--warn);
+  font-size: calc(var(--u) * 13);
+}
+.cx-under {
+  margin-top: calc(var(--u) * 10);
+}
+.cx-gems {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 8);
+}
+.cx-gem {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  width: calc(var(--u) * 84);
+  padding: calc(var(--u) * 8) 0 calc(var(--u) * 6);
+  border-radius: calc(var(--u) * 18);
+  border: 1px solid transparent;
+  color: var(--ink3);
+  font-size: calc(var(--u) * 11.5);
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.15s;
+}
+.cx-gem[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--ink) 40%, transparent);
+  background: var(--fill);
+  color: var(--ink);
+}
+.cx-gem:hover:not(:disabled) {
+  background: var(--fill-hi);
+  color: var(--ink);
+}
+.cx-gem:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.cx-gem:disabled {
+  opacity: 0.4;
+}
+.cx-hue {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 14);
+}
+.cx-hue input {
+  flex: 1;
+  appearance: none;
+  height: calc(var(--u) * 22);
+  background: transparent;
+  cursor: pointer;
+}
+.cx-hue input::-webkit-slider-runnable-track {
+  height: calc(var(--u) * 6);
+  border-radius: 999px;
+  background: var(--fill-hi);
+}
+.cx-hue input::-moz-range-track {
+  height: calc(var(--u) * 6);
+  border-radius: 999px;
+  background: var(--fill-hi);
+}
+.cx-hue input::-moz-range-progress {
+  height: calc(var(--u) * 6);
+  border-radius: 999px;
+  background: var(--acc);
+}
+.cx-hue input::-webkit-slider-thumb {
+  appearance: none;
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+  margin-top: calc(var(--u) * -7);
+  border-radius: 50%;
+  background: #fff;
+  border: calc(var(--u) * 4) solid var(--acc);
+  transition: transform 0.15s var(--spring);
+}
+.cx-hue input::-moz-range-thumb {
+  width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+  border-radius: 50%;
+  background: #fff;
+  border: calc(var(--u) * 4) solid var(--acc);
+  transition: transform 0.15s var(--spring);
+}
+.cx-hue input:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+.cx-hue input:hover::-moz-range-thumb {
+  transform: scale(1.12);
+}
+.cx-hue input:active::-webkit-slider-thumb {
+  transform: scale(0.94);
+}
+.cx-hue input:active::-moz-range-thumb {
+  transform: scale(0.94);
+}
+.cx-hue input:focus-visible {
+  outline: none;
+}
+.cx-hue input[data-nav-focus]::-webkit-slider-thumb {
+  box-shadow: 0 0 0 calc(var(--u) * 3) var(--ink);
+}
+.cx-hue input[data-nav-focus]::-moz-range-thumb {
+  box-shadow: 0 0 0 calc(var(--u) * 3) var(--ink);
+}
+.cx-meter {
+  height: calc(var(--u) * 6);
+  border-radius: 999px;
+  background: var(--l3);
+  margin-top: calc(var(--u) * 10);
+  width: calc(var(--u) * 420);
+  max-width: 100%;
+  overflow: hidden;
+}
+.cx-meter i {
+  display: block;
+  height: 100%;
+  background: var(--acc);
+}
+
+/* What confirms and what goes back right now, beside the choice. */
+.cx-padnow {
+  display: inline-flex;
+  gap: calc(var(--u) * 6);
+  margin-right: calc(var(--u) * 6);
+}
+
+/* ---- stats: the year on one screen. The calendar is 371 plain boxes with no
+   animation or shadow, painted once: WebKitGTK paints them on the CPU. */
+.cx-stats {
+  padding: 0 calc(var(--u) * 40) calc(var(--u) * 90);
+}
+.cx-sthead {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 14);
+  padding: calc(var(--u) * 14) 0 calc(var(--u) * 12);
+}
+.cx-sthead h1 {
+  margin: 0;
+  font-size: calc(var(--u) * 30);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+.cx-sthead .src {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+.cx-sthead .sp {
+  flex: 1;
+}
+.cx-stempty {
+  color: var(--ink2);
+  max-width: calc(var(--u) * 560);
+}
+/* Numbers in boxes side by side (Plans uses them for the money). */
+.cx-stcards {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: calc(var(--u) * 12);
+}
+.cx-stcards > div {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 11) calc(var(--u) * 18);
+  border-radius: calc(var(--u) * 20);
+  background: var(--l1);
+}
+.cx-stcards b {
+  font-size: calc(var(--u) * 24);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cx-stcards span {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+/* The year's hours as the page's headline, the other numbers in one line. */
+.cx-sthero {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--u) * 26);
+  margin: calc(var(--u) * 2) 0 calc(var(--u) * 18);
+}
+.cx-sthero .big {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 6);
+  line-height: 0.9;
+  white-space: nowrap;
+}
+.cx-sthero .big b {
+  font-size: calc(var(--u) * 84);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.cx-sthero .big span {
+  font-size: calc(var(--u) * 34);
+  font-weight: 900;
+  color: var(--ink2);
+}
+.cx-sthero .facts {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 10);
+  min-width: 0;
+  padding-bottom: calc(var(--u) * 6);
+}
+.cx-sthero .lead {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 15);
+}
+.cx-sthero .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 8);
+}
+.cx-sthero .chips span {
+  padding: calc(var(--u) * 6) calc(var(--u) * 14);
+  border-radius: 999px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 14);
+  white-space: nowrap;
+}
+.cx-sthero .chips b {
+  color: var(--ink);
+  font-weight: 900;
+}
+/* Twelve wall-calendar months in a row (his pick 1, 14-12-2026). Each
+   month's name and hours on top, picked like a day; today ringed, the days
+   still ahead outlined, the blanks before the 1st left out. */
+.cx-cal {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: calc(var(--u) * 16);
+  margin-top: calc(var(--u) * 10);
+}
+.cx-cal .mh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(var(--u) * 4);
+  width: 100%;
+  margin-bottom: calc(var(--u) * 6);
+  padding: calc(var(--u) * 2) calc(var(--u) * 4);
+  margin-inline: calc(var(--u) * -4);
+  box-sizing: content-box;
+  border-radius: calc(var(--u) * 8);
+  color: var(--ink);
+  font-size: calc(var(--u) * 13);
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cx-cal .mh:disabled {
+  cursor: default;
+}
+.cx-cal .mh .cap {
+  text-transform: capitalize;
+}
+.cx-cal .mh .h {
+  color: var(--ink3);
+  font-weight: 500;
+}
+.cx-cal .m.now .mh {
+  color: var(--acc);
+}
+.cx-cal .mh:not(:disabled):hover,
+.cx-cal .mh.picked {
+  background: var(--fill-hi);
+}
+.cx-cal .g {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: calc(var(--u) * 3);
+}
+.cx-cal .g > *,
+.cx-calfoot i {
+  display: block;
+  border-radius: calc(var(--u) * 3);
+  background: var(--l2);
+}
+.cx-cal .g > * {
+  aspect-ratio: 1;
+}
+.cx-cal .g > .out {
+  background: transparent;
+}
+.cx-cal .g > .ahead {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cx-cal .g button {
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.cx-cal .g button.today {
+  box-shadow: 0 0 0 calc(var(--u) * 2) var(--ink2);
+}
+.cx-cal .g button:hover,
+.cx-cal .g button.picked {
+  box-shadow: 0 0 0 calc(var(--u) * 2) var(--ink);
+}
+.cx-cal .g button:hover {
+  transform: scale(1.3);
+}
+.cx-cal .l1,
+.cx-calfoot .l1 {
+  background: color-mix(in oklch, var(--acc) 34%, var(--l2));
+}
+.cx-cal .l2,
+.cx-calfoot .l2 {
+  background: color-mix(in oklch, var(--acc) 56%, var(--l2));
+}
+.cx-cal .l3,
+.cx-calfoot .l3 {
+  background: color-mix(in oklch, var(--acc) 78%, var(--l2));
+}
+.cx-cal .l4,
+.cx-calfoot .l4 {
+  background: var(--acc);
+}
+.cx-calfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 16);
+  margin: calc(var(--u) * 12) 0 0;
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+}
+.cx-calfoot .said {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.cx-calfoot .cap::first-letter {
+  text-transform: uppercase;
+}
+.cx-calfoot .chip {
+  padding: calc(var(--u) * 2) calc(var(--u) * 9);
+  border-radius: 999px;
+  background: var(--l2);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-calfoot .chip em {
+  font-style: normal;
+  color: var(--ink3);
+}
+.cx-calfoot .legend {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  color: var(--ink3);
+}
+.cx-calfoot .legend i {
+  width: calc(var(--u) * 13);
+  height: calc(var(--u) * 13);
+}
+.cx-sth2 {
+  margin: calc(var(--u) * 16) 0 calc(var(--u) * 6);
+  font-size: calc(var(--u) * 17);
+  font-weight: 900;
+}
+/* The most played as a shelf of covers, ten across, each with its rank and
+   its share of the first one's hours. */
+.cx-stshelf {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: calc(var(--u) * 14);
+}
+.cx-stgame {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 7);
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  color: var(--ink);
+  border-radius: var(--r-cover);
+}
+.cx-stgame:disabled {
+  cursor: default;
+}
+.cx-stgame .cvbox {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  border-radius: var(--r-cover);
+  overflow: hidden;
+  background: var(--l2);
+  transition: transform 0.16s var(--spring);
+}
+.cx-stgame:hover:not(:disabled) .cvbox,
+.cx-stgame[data-nav-focus] .cvbox {
+  transform: translateY(calc(var(--u) * -4));
+  box-shadow: 0 0 0 calc(var(--u) * 3) var(--ink);
+}
+.cx-stgame .cv {
+  width: 100%;
+  height: 100%;
+}
+.cx-stgame .rank {
+  position: absolute;
+  left: calc(var(--u) * 8);
+  top: calc(var(--u) * 8);
+  min-width: calc(var(--u) * 26);
+  height: calc(var(--u) * 26);
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.72);
+  font-weight: 900;
+  font-size: calc(var(--u) * 13);
+  font-variant-numeric: tabular-nums;
+}
+.cx-stgame:first-child .rank {
+  background: var(--acc);
+  color: #04140d;
+}
+.cx-stgame .t {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 900;
+  font-size: calc(var(--u) * 14);
+}
+.cx-stgame .h {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cx-stgame .bar {
+  flex: 1;
+  height: calc(var(--u) * 4);
+  border-radius: 999px;
+  background: var(--l2);
+}
+.cx-stgame .bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--acc);
+}
+/* The shareable card (`WrappedCard.svelte`): a dialog as wide as the window
+   allows, the picture on the left and the rows that change it on the right,
+   so everything, the save button included, fits without scrolling. */
+.cx-dlg.cx-carddlg {
+  width: min(calc(var(--u) * 1180), 100%);
+  padding: calc(var(--u) * 24) calc(var(--u) * 28) calc(var(--u) * 22);
+}
+.cx-carddlg .lock {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+}
+.cx-cardbody {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: calc(var(--u) * 22);
+  align-items: start;
+  margin-top: calc(var(--u) * 10);
+}
+.cx-cardimg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: calc(var(--u) * 22);
+}
+.cx-cardctl {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 8);
+}
+.cx-cardctl .cx-row {
+  margin: 0;
+  max-width: none;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 10) calc(var(--u) * 14);
+}
+.cx-cardctl .cx-row .rt {
+  min-width: calc(var(--u) * 78);
+}
+.cx-cardctl .cx-input {
+  flex: 1;
+  min-width: 0;
+}
+.cx-cardctl .ph {
+  width: calc(var(--u) * 36);
+  height: calc(var(--u) * 36);
+  border-radius: 999px;
+  object-fit: cover;
+}
+.cx-carddots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 8);
+}
+.cx-carddots button {
+  width: calc(var(--u) * 30);
+  height: calc(var(--u) * 30);
+  border-radius: 999px;
+  background: var(--g);
+  border: calc(var(--u) * 3) solid transparent;
+  box-shadow: inset 0 0 0 calc(var(--u) * 2) rgb(0 0 0 / 0.35);
+}
+.cx-carddots button.on {
+  border-color: var(--ink);
+}
+.cx-carddots button[data-nav-focus] {
+  outline: calc(var(--u) * 2) solid var(--ink);
+  outline-offset: calc(var(--u) * 2);
+}
+.cx-carddlg .cx-dlgacts {
+  align-items: center;
+}
+.cx-carddlg .cx-dlgacts .sp {
+  flex: 1;
+}
+.cx-cardsaved {
+  min-width: 0;
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+
+/* ---- dialogs (`Dialog.svelte`): their own `.cx` root under <body> */
+.cx.cx-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 410;
+  height: auto;
+  overflow: auto;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  padding: calc(var(--u) * 24);
+}
+.cx-scrim {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.8);
+  animation: cx-fade-in 0.16s ease-out;
+}
+.cx-dlg {
+  position: relative;
+  width: min(calc(var(--u) * 640), 100%);
+  background: var(--l1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  padding: calc(var(--u) * 28) calc(var(--u) * 30) calc(var(--u) * 24);
+  animation: cx-dlg-in 0.2s var(--spring);
+}
+.cx-dlg.wide {
+  width: min(calc(var(--u) * 900), 100%);
+}
+.cx-dlg h2 {
+  font-size: calc(var(--u) * 23);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  margin-bottom: calc(var(--u) * 10);
+}
+.cx-dlgbody {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 10);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 15);
+  line-height: 1.5;
+}
+.cx-dlgbody .mono {
+  font-size: calc(var(--u) * 13);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.cx-dlgbody .note {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13.5);
+}
+.cx-dlgacts {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 10);
+  margin-top: calc(var(--u) * 22);
+}
+/* ---- the whole-window notices: "Hoard has to update" (`UpdateGate`) and
+   the account's countdown (`AccountDeletedModal`). Both stop the app, so
+   they take the window the way a console's update screen does, his pick B
+   for both (14-12-2026). Over the dialogs, and the account one over the
+   update: a frozen account is the thing to see first. */
+.cx.cx-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 430;
+  height: auto;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: calc(var(--u) * 24);
+  background: oklch(0.1 0.006 var(--hue));
+  animation: cx-fade-in 0.2s ease-out;
+}
+.cx.cx-gate.warn {
+  z-index: 440;
+}
+.cx-gate .in {
+  width: min(calc(var(--u) * 720), 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.cx-gate .brand {
+  margin-bottom: calc(var(--u) * 40);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 22);
+  font-weight: 900;
+}
+.cx-gate .brand em {
+  font-style: normal;
+  color: var(--acc);
+}
+.cx-gate h1 {
+  font-size: calc(var(--u) * 46);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+  text-wrap: balance;
+}
+.cx-gate p {
+  max-width: calc(var(--u) * 560);
+  margin-top: calc(var(--u) * 14);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 17);
+  line-height: 1.5;
+}
+.cx-gate p.hint {
+  margin-top: calc(var(--u) * 12);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 14);
+}
+.cx-gate p.err {
+  padding: calc(var(--u) * 10) calc(var(--u) * 16);
+  border-radius: calc(var(--u) * 14);
+  border: 1px solid var(--red-line);
+  background: color-mix(in oklab, var(--red) 12%, transparent);
+  color: var(--ink);
+  font-size: calc(var(--u) * 14);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.cx-gate .acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: calc(var(--u) * 12);
+  margin-top: calc(var(--u) * 34);
+}
+.cx-gate .bar {
+  width: min(calc(var(--u) * 420), 100%);
+  height: calc(var(--u) * 6);
+  margin-top: calc(var(--u) * 30);
+  border-radius: 999px;
+  background: var(--l2);
+  overflow: hidden;
+}
+.cx-gate .bar i {
+  display: block;
+  width: 33%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--acc);
+  animation: cx-rsbar-run 1.4s ease-in-out infinite;
+}
+.cx-gate .count {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 10);
+  margin-bottom: calc(var(--u) * 18);
+  line-height: 0.9;
+}
+.cx-gate .count b {
+  font-size: calc(var(--u) * 120);
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--warn);
+}
+.cx-gate .count span {
+  font-size: calc(var(--u) * 40);
+  font-weight: 900;
+  color: var(--ink2);
+}
+/* `lib/components/Modal.svelte`: a title with its line beneath and a way
+   out, a body that may scroll on its own. */
+.cx-mhead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(var(--u) * 16);
+  margin-bottom: calc(var(--u) * 14);
+}
+.cx-mhead h2 {
+  margin-bottom: 0;
+}
+.cx-mhead .cx-ico {
+  flex-shrink: 0;
+  margin: calc(var(--u) * -4) calc(var(--u) * -8) 0 0;
+}
+.cx-mdesc {
+  margin-top: calc(var(--u) * 6);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 14);
+  line-height: 1.45;
+}
+.cx-mbody {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 15);
+  line-height: 1.5;
+}
+.cx-dlg.scroll {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - var(--u) * 48);
+}
+.cx-dlg.scroll .cx-mbody {
+  min-height: 0;
+  overflow-y: auto;
+}
+/* The shared panels' boxes (`bg-layer-2`, `bg-layer-3`) sit on the card
+   here: glass over it, like everything else in the console, not the old
+   solid greys. Tailwind's theme is `inline`, so the utilities read the
+   surface variables themselves. */
+.cx-mbody {
+  --surface-2: var(--fill);
+  --surface-3: var(--fill-hi);
+}
+/* What the shared dialogs are built from inside: a column with even gaps,
+   rows as wide as the card, the quiet line, and a box for machine text (a
+   link, an error from the system). */
+.cx-mstack {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 10);
+}
+.cx-mbody .cx-row {
+  margin: 0;
+  max-width: none;
+}
+/* A warning inside a dialog: the console's corners and white words, the
+   amber kept to the sign and the edge (14-12-2026, it was the old small
+   amber box). */
+.cx-warnbox {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--u) * 10);
+  padding: calc(var(--u) * 12) calc(var(--u) * 16);
+  border-radius: calc(var(--u) * 16);
+  background: color-mix(in oklab, var(--warn) 9%, transparent);
+  border: 1px solid color-mix(in oklab, var(--warn) 32%, transparent);
+  color: var(--ink);
+  font-size: calc(var(--u) * 14);
+  line-height: 1.45;
+}
+.cx-warnbox svg {
+  flex-shrink: 0;
+  margin-top: calc(var(--u) * 1);
+  color: var(--warn);
+}
+/* The eye beside a masked email (`MaskedEmail`): a round icon button of the
+   console's, small, instead of the old 16 px glyph that was hard to hit.
+   Not `.cx-eye`, which is the hidden-games panel. */
+.cx-maskeye {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: calc(var(--u) * 28);
+  height: calc(var(--u) * 28);
+  border-radius: 50%;
+  background: var(--fill-lo);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 15);
+  transition:
+    background-color 0.12s,
+    color 0.15s;
+}
+.cx-maskeye:hover {
+  background: var(--fill-hi);
+  color: var(--ink);
+}
+.cx-mbody .note {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13.5);
+  line-height: 1.5;
+}
+.cx-mbody ol {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 4);
+  padding-left: calc(var(--u) * 22);
+  list-style: decimal;
+}
+.cx-code {
+  max-height: calc(var(--u) * 240);
+  overflow: auto;
+  padding: calc(var(--u) * 12) calc(var(--u) * 16);
+  border-radius: var(--r-row);
+  background: var(--l2);
+  color: var(--ink2);
+  font-family: var(--font-mono);
+  font-size: calc(var(--u) * 12.5);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.cx-mbody code {
+  font-family: var(--font-mono);
+  color: var(--ink);
+}
+/* What hangs from the bar outside the console's root (`App.svelte`): the
+   console's inks and pieces, its unit taken from the window (`--vu`). It
+   stops above the bottom bar; what is inside scrolls. */
+.cx.cx-hang {
+  --u: var(--vu, 1px);
+  /* `.cx` is `relative`, and unlayered it beats Tailwind's `fixed`. */
+  position: fixed;
+  container-type: normal;
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  /* Clear of the bottom bar too (Sync and Automatic, the hints). */
+  max-height: calc(100vh - var(--vu, 1px) * 150);
+  background: var(--l1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+}
+/* With nothing to press inside, the panel holds the pad's focus itself; the
+   layer's green ring around a whole panel says nothing. */
+.cx.cx-hang[data-nav-focus] {
+  outline: none;
+}
+/* The eye and the bell (`EyePanel.svelte`, `NotificationsPanel.svelte`). */
+:is(.cx-eye, .cx-bell) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  gap: calc(var(--u) * 10);
+  padding: calc(var(--u) * 18) calc(var(--u) * 12) calc(var(--u) * 14);
+  font-size: calc(var(--u) * 14);
+}
+:is(.cx-eye, .cx-bell) .head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+}
+:is(.cx-eye, .cx-bell) > b,
+:is(.cx-eye, .cx-bell) .head b {
+  padding: 0 calc(var(--u) * 8);
+  font-size: calc(var(--u) * 17);
+}
+:is(.cx-eye, .cx-bell) .list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 6);
+  min-height: 0;
+  overflow-y: auto;
+}
+:is(.cx-eye, .cx-bell) .dev {
+  flex-shrink: 0;
+  padding: calc(var(--u) * 10) calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 20);
+  background: var(--fill-lo);
+}
+.cx-eye .dev.off {
+  background: transparent;
+  color: var(--ink3);
+}
+.cx-eye .top,
+.cx-eye .game {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+}
+.cx-eye .os {
+  flex-shrink: 0;
+  color: var(--ink2);
+}
+.cx-eye .off .os {
+  color: var(--ink3);
+}
+.cx-eye .nm {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 900;
+}
+.cx-eye .nm span,
+.cx-eye .st {
+  color: var(--ink3);
+  font-weight: 400;
+}
+.cx-eye .st {
+  flex-shrink: 0;
+  font-size: calc(var(--u) * 13);
+}
+.cx-eye .t {
+  flex-shrink: 0;
+  font-size: calc(var(--u) * 13);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.cx-eye .game {
+  margin-top: calc(var(--u) * 6);
+  padding-left: calc(var(--u) * 26);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+}
+:is(.cx-eye, .cx-bell) .foot {
+  padding: 0 calc(var(--u) * 8);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+.cx-bell .head .cx-tag {
+  margin-left: 0;
+}
+.cx-bell .ttl {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--u) * 10);
+  font-weight: 900;
+}
+.cx-bell .ttl > svg {
+  flex-shrink: 0;
+  margin-top: calc(var(--u) * 2);
+  color: var(--ink3);
+}
+.cx-bell .high .ttl > svg {
+  color: var(--red);
+}
+.cx-bell .body {
+  margin-top: calc(var(--u) * 4);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+  line-height: 1.5;
+}
+.cx-bell .meta {
+  margin-top: calc(var(--u) * 6);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12);
+}
+.cx-bell .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 8);
+  margin-top: calc(var(--u) * 10);
+}
+/* Same solid red as the support button on the website, so someone who has
+   seen it there knows it here. */
+.cx-bell .cx-btn.heart {
+  border-color: transparent;
+  background: oklch(0.58 0.21 25);
+  color: #fff;
+}
+.cx-bell .empty {
+  padding: calc(var(--u) * 10) calc(var(--u) * 8) calc(var(--u) * 6);
+}
+/* Live activity (`lib/components/ActivityFeed.svelte`): the console's card,
+   outside `.cx` and sized with `--vu`. It keeps its own placement: dragged by
+   its head, resized from any edge (the grips sit just outside the card, so
+   nothing here clips), and remembered where it was left. */
+.cx.cx-feed {
+  --u: var(--vu, 1px);
+  container-type: normal;
+  height: auto;
+  overflow: visible;
+  background: var(--l1);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  font-size: calc(var(--u) * 13.5);
+}
+.cx-feed .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 10);
+  padding: calc(var(--u) * 12) calc(var(--u) * 12) calc(var(--u) * 6) calc(var(--u) * 22);
+  touch-action: none;
+  user-select: none;
+}
+.cx-feed .head b {
+  font-size: calc(var(--u) * 16);
+}
+.cx-feed .empty {
+  padding: calc(var(--u) * 4) calc(var(--u) * 22) calc(var(--u) * 18);
+  color: var(--ink3);
+}
+.cx-feed .list {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 2);
+  padding: 0 calc(var(--u) * 10) calc(var(--u) * 10);
+  overflow-y: auto;
+  border-bottom-left-radius: var(--r-card);
+  border-bottom-right-radius: var(--r-card);
+}
+.cx-feed .row {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 8) calc(var(--u) * 12);
+  border-radius: calc(var(--u) * 18);
+  line-height: 1.4;
+}
+.cx-feed .row.alert {
+  margin: calc(var(--u) * 3) 0;
+  background: var(--fill-lo);
+  border: 1px solid var(--edge);
+}
+.cx-feed .row.alert.bad {
+  border-color: var(--red-line);
+}
+.cx-feed .ic {
+  display: flex;
+  flex-shrink: 0;
+  margin-top: calc(var(--u) * 1);
+  color: var(--ink3);
+}
+.cx-feed .bad .ic {
+  color: var(--red);
+}
+.cx-feed .warn .ic {
+  color: var(--warn);
+}
+/* The two notes that ride above it (`StorageFullBanner`, `PassReminderBanner`). */
+.cx.cx-feed.bad {
+  border-color: var(--red-line);
+}
+.cx-feed .row.banner {
+  padding: calc(var(--u) * 14) calc(var(--u) * 16) calc(var(--u) * 14) calc(var(--u) * 18);
+  border-radius: var(--r-card);
+}
+.cx-feed .more {
+  margin-top: calc(var(--u) * 2);
+  color: var(--ink);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 900;
+  text-decoration: underline;
+  text-decoration-color: var(--ink3);
+  text-underline-offset: 2px;
+}
+.cx-feed .when {
+  margin-top: calc(var(--u) * 2);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12);
+}
+/* `lib/components/Input.svelte`: a labelled field. */
+.cx-inp {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 6);
+}
+.cx-inp label {
+  color: var(--ink);
+  font-size: calc(var(--u) * 14);
+  font-weight: 900;
+}
+.cx-inp .box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.cx-inp .ico {
+  position: absolute;
+  left: calc(var(--u) * 14);
+  display: grid;
+  color: var(--ink3);
+  pointer-events: none;
+}
+.cx-inp .cx-input {
+  width: 100%;
+  padding-top: calc(var(--u) * 10);
+  padding-bottom: calc(var(--u) * 10);
+}
+.cx-inp .cx-input.withico {
+  padding-left: calc(var(--u) * 38);
+}
+.cx-inp .cx-input.bad {
+  border-color: var(--red-line);
+}
+.cx-inp .err,
+.cx-inp .hint {
+  font-size: calc(var(--u) * 12.5);
+  color: var(--ink3);
+}
+.cx-inp .err {
+  color: var(--red);
+}
+/* ---- restoring a version (`console/history/RestoreDialog.svelte`) */
+.cx-rs {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 14);
+}
+.cx-rs .opt {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--u) * 12);
+  cursor: pointer;
+}
+.cx-rs .opt input {
+  margin-top: calc(var(--u) * 2);
+}
+.cx-rs .opt b {
+  display: block;
+  color: var(--ink);
+  font-weight: 900;
+}
+.cx-rs .opt small {
+  display: block;
+  margin-top: calc(var(--u) * 2);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+  line-height: 1.45;
+}
+.cx-rs .box {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 12) calc(var(--u) * 16);
+  border-radius: var(--r-row);
+  background: var(--fill);
+  border: 1px solid var(--edge);
+  font-size: calc(var(--u) * 13.5);
+}
+.cx-rs .box .h {
+  color: var(--ink);
+  font-weight: 900;
+  margin-bottom: calc(var(--u) * 2);
+}
+.cx-rs .dim {
+  color: var(--ink3);
+}
+.cx-rs .warn {
+  color: var(--warn);
+}
+.cx-rs .acc {
+  color: var(--acc);
+}
+.cx-rs .note {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--u) * 8);
+  color: var(--warn);
+  font-size: calc(var(--u) * 13);
+  line-height: 1.45;
+}
+.cx-rs .note svg {
+  flex-shrink: 0;
+  margin-top: calc(var(--u) * 2);
+}
+.cx-rsbar {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 6);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+}
+.cx-rsbar i {
+  display: block;
+  height: calc(var(--u) * 6);
+  border-radius: 999px;
+  background: var(--fill-hi);
+  overflow: hidden;
+}
+.cx-rsbar b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--acc);
+  transition: width 0.2s;
+}
+.cx-rsbar b.run {
+  width: 33%;
+  animation: cx-rsbar-run 1.2s ease-in-out infinite;
+}
+@keyframes cx-rsbar-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@keyframes cx-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Rises a little and settles: opacity and transform only, the two things
+   WebKitGTK can move without repainting the card. */
+@keyframes cx-dlg-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--u) * 10)) scale(0.98);
+  }
+}
+/* One pick among several, as a row: a slot number, a side to keep. */
+.cx-choice {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 14);
+  width: 100%;
+  text-align: left;
+  padding: calc(var(--u) * 12) calc(var(--u) * 18);
+  border-radius: var(--r-row);
+  background: var(--fill);
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.cx-choice[aria-pressed="true"] {
+  background: var(--fill-on);
+  border-color: color-mix(in oklab, var(--ink) 50%, transparent);
+}
+.cx-choice:hover:not(:disabled) {
+  background: var(--fill-hi);
+}
+.cx-choice[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--fill-on);
+}
+.cx-choice:active:not(:disabled) {
+  transform: scale(0.99);
+}
+.cx-choice:disabled {
+  opacity: 0.45;
+}
+.cx-choice .n {
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  min-width: calc(var(--u) * 22);
+}
+.cx-choice .rd {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+  overflow-wrap: anywhere;
+}
+.cx-choice .side {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 3);
+  min-width: 0;
+}
+.cx-choice .go {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+/* A short state next to a row's title. */
+.cx-tag {
+  display: inline-block;
+  margin-left: calc(var(--u) * 8);
+  padding: calc(var(--u) * 1) calc(var(--u) * 9);
+  border-radius: 999px;
+  background: var(--l3);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 12);
+  font-weight: 900;
+  vertical-align: middle;
+}
+.cx-tag.warn {
+  color: var(--warn);
+}
+.cx-tag.on {
+  color: var(--acc);
+}
+
+/* ---- Settings › Logs */
+.cx-logbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  margin: calc(var(--u) * 14) 0 calc(var(--u) * 10);
+}
+.cx-logbar .cx-input {
+  flex: 1;
+  min-width: calc(var(--u) * 200);
+}
+.cx-logcount {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12.5);
+  font-variant-numeric: tabular-nums;
+}
+.cx-logempty {
+  padding: calc(var(--u) * 30) 0;
+  text-align: center;
+  color: var(--ink2);
+  font-size: calc(var(--u) * 14);
+}
+.cx-logempty span {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+.cx-log {
+  border-radius: var(--r-row);
+  background: var(--l1);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: calc(var(--u) * 12);
+  line-height: 1.45;
+}
+.cx-log .ln {
+  display: grid;
+  grid-template-columns: auto calc(var(--u) * 56) calc(var(--u) * 48) 1fr;
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 5) calc(var(--u) * 14);
+  border-top: 1px solid var(--line);
+}
+.cx-log .ln:first-child {
+  border-top: 0;
+}
+.cx-log .t,
+.cx-log .s {
+  color: var(--ink3);
+  white-space: nowrap;
+}
+.cx-log .lv {
+  color: var(--ink3);
+  font-weight: 900;
+}
+.cx-log .lv.error {
+  color: var(--red);
+}
+.cx-log .lv.warn {
+  color: var(--warn);
+}
+.cx-log .lv.info {
+  color: var(--ink2);
+}
+.cx-log .m {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.cx-logmore {
+  display: flex;
+  justify-content: center;
+  padding: calc(var(--u) * 14) 0;
+}
+
+/* ---- Settings › Diagnostics: one detection step */
+.cx-trace {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 4);
+  margin-top: calc(var(--u) * 8);
+  padding: calc(var(--u) * 12) calc(var(--u) * 18);
+  border-radius: var(--r-row);
+  background: var(--l1);
+  border: 1px solid var(--line);
+  font-size: calc(var(--u) * 12.5);
+}
+.cx-trace .k {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  font-weight: 900;
+  color: var(--ink);
+  font-size: calc(var(--u) * 13.5);
+}
+.cx-trace .k .n {
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.cx-trace .mono {
+  font-size: 1em;
+  overflow-wrap: anywhere;
+}
+.cx-trace .tpl {
+  color: var(--ink2);
+}
+.cx-trace .p {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 6);
+  color: var(--ink2);
+}
+.cx-trace .p svg {
+  flex-shrink: 0;
+  align-self: center;
+}
+.cx-trace .kept {
+  color: var(--acc);
+}
+.cx-trace .dropped {
+  color: var(--ink3);
+}
+.cx-trace .why {
+  color: var(--warn);
+  margin-left: calc(var(--u) * 6);
+}
+/* Same right edge as the rows above them. */
+.cx-logbar,
+.cx-log,
+.cx-logmore,
+.cx-logempty,
+.cx-trace {
+  max-width: calc(var(--u) * 940);
+}
+
+/* ---- Plans: Free against Pro */
+.cx-plans {
+  padding: 0 calc(var(--u) * 40) calc(var(--u) * 90);
+}
+.cx-plans > * {
+  max-width: calc(var(--u) * 940);
+}
+.cx-plans h1 {
+  font-size: calc(var(--u) * 32);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  margin: calc(var(--u) * 4) 0 calc(var(--u) * 8);
+}
+.cx-plans .lead {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 15.5);
+  line-height: 1.5;
+  margin-bottom: calc(var(--u) * 10);
+}
+.cx-plans .body,
+.cx-plans .note {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 14);
+  line-height: 1.55;
+  margin: calc(var(--u) * 6) 0 calc(var(--u) * 10);
+}
+.cx-plans .note {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+.cx-plans .acc {
+  color: var(--acc);
+}
+.cx-plans .verdict {
+  font-size: calc(var(--u) * 14);
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.cx-plans .verdict.acc {
+  font-weight: 900;
+}
+.cx-plans .cycle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  margin: calc(var(--u) * 22) 0 calc(var(--u) * 12);
+}
+.cx-plans .badge {
+  color: var(--acc);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 900;
+  margin-left: calc(var(--u) * 6);
+}
+.cx-plans .badge.dim {
+  opacity: 0.5;
+}
+.cx-ptable {
+  border-radius: var(--r-card);
+  background: var(--l1);
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin-bottom: calc(var(--u) * 10);
+}
+.cx-ptable .head,
+.cx-ptable .line {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1.2fr;
+}
+.cx-ptable .line > div {
+  padding: calc(var(--u) * 11) calc(var(--u) * 20);
+  border-top: 1px solid var(--line);
+  font-size: calc(var(--u) * 14);
+  color: var(--ink2);
+}
+.cx-ptable .tip {
+  display: block;
+  margin-top: calc(var(--u) * 4);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12.5);
+  line-height: 1.45;
+}
+.cx-ptable .col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  padding: calc(var(--u) * 18) calc(var(--u) * 16);
+  text-align: center;
+  border-left: 1px solid var(--line);
+}
+.cx-ptable .col h2 {
+  font-size: calc(var(--u) * 17);
+  font-weight: 900;
+}
+.cx-ptable .col b {
+  font-size: calc(var(--u) * 24);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.cx-ptable .col small {
+  color: var(--ink3);
+  font-size: 0.6em;
+}
+.cx-ptable .col span {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12.5);
+  line-height: 1.4;
+}
+.cx-ptable .col .now {
+  margin-top: auto;
+  padding-top: calc(var(--u) * 6);
+  color: var(--ink2);
+  font-weight: 900;
+}
+.cx-ptable .col .now.acc {
+  color: var(--acc);
+}
+.cx-ptable .col .cx-btn {
+  margin-top: calc(var(--u) * 8);
+}
+.cx-ptable .col.pro,
+.cx-ptable .val.pro {
+  background: color-mix(in oklab, var(--acc) 5%, transparent);
+}
+.cx-ptable .col.pro h2,
+.cx-ptable .val.pro {
+  color: var(--acc);
+}
+.cx-ptable .val {
+  display: grid;
+  place-items: center;
+  border-left: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  font-weight: 900;
+  color: var(--ink);
+}
+.cx-plans .money {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: calc(var(--u) * 8) 0 calc(var(--u) * 12);
+}
+.cx-plans .money span {
+  line-height: 1.45;
+}
+.cx-plans .notes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--u) * 12);
+  margin-top: calc(var(--u) * 18);
+}
+.cx-plans .notes > div {
+  padding: calc(var(--u) * 16) calc(var(--u) * 20);
+  border-radius: var(--r-card);
+  background: var(--l1);
+  border: 1px solid var(--line);
+}
+.cx-plans .notes :is(svg) {
+  color: var(--acc);
+}
+.cx-plans .notes h3 {
+  margin: calc(var(--u) * 10) 0 calc(var(--u) * 6);
+  font-size: calc(var(--u) * 14.5);
+  font-weight: 900;
+}
+.cx-plans .notes p {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+  line-height: 1.5;
+}
+
+/* ---- Settings › Account */
+.cx-who {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 14);
+  min-width: 0;
+}
+.cx-who img {
+  width: calc(var(--u) * 44);
+  height: calc(var(--u) * 44);
+  border-radius: 50%;
+  flex-shrink: 0;
+  object-fit: cover;
+}
+.cx-row .rt.acc,
+.cx-row .rd.acc {
+  color: var(--acc);
+}
+.cx-row .rd.bad {
+  color: var(--red);
+}
+.cx-meter.warn i {
+  background: var(--warn);
+}
+/* Progress, not a quota: no colour to read into it. */
+.cx-meter.ink i {
+  background: var(--ink2);
+}
+.cx-meter.bad i {
+  background: var(--red);
+}
+.cx-meter.grace i {
+  background: var(--color-sky-400);
+}
+.cx-feats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--u) * 8);
+  max-width: calc(var(--u) * 940);
+  margin-bottom: calc(var(--u) * 8);
+}
+.cx-feats > div {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 13) calc(var(--u) * 18);
+  border-radius: var(--r-row);
+  background: var(--l1);
+  border: 1px solid var(--line);
+}
+.cx-feats b {
+  color: var(--acc);
+  font-size: calc(var(--u) * 13);
+  font-weight: 900;
+}
+.cx-feats span {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+  line-height: 1.45;
+}
+.cx-capline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 10) calc(var(--u) * 16);
+  border-radius: var(--r-row);
+  background: var(--l2);
+  color: var(--ink);
+}
+.cx-dlgbody .note.warn {
+  color: var(--warn);
+}
+.cx-field {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 6);
+  font-size: calc(var(--u) * 13);
+  color: var(--ink3);
+}
+.cx-field .cx-input {
+  width: 100%;
+  font-family: var(--font-mono);
+}
+
+/* ---- First steps (`console/setup/`): the question left, the answer right */
+.cx-stepmain {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: calc(var(--u) * 56);
+  align-items: center;
+  padding: 0 calc(var(--u) * 72);
+  overflow: auto;
+}
+.cx-stepmain .ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--u) * 14);
+}
+.cx-stepmain .ask .back {
+  margin-bottom: calc(var(--u) * 10);
+}
+.cx-stepmain .kicker {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 14);
+  font-weight: 900;
+}
+.cx-stepmain h1 {
+  font-size: calc(var(--u) * 40);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+}
+.cx-stepmain .ask p,
+.cx-steplead {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 16);
+  line-height: 1.5;
+}
+.cx-steplead {
+  margin-bottom: calc(var(--u) * 14);
+}
+.cx-stepmain .ask p.note {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 14);
+  margin-top: calc(var(--u) * 6);
+}
+/* A screen of the welcome over whatever is open (`setup/DeviceLimit.svelte`):
+   the whole window, under the dialogs' layer. */
+.cx-takeover {
+  position: fixed;
+  inset: 0;
+  z-index: 405;
+  animation: cx-fade-in 0.16s ease-out;
+}
+.cx-steplead .mono {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.cx-stepmain .dots {
+  display: flex;
+  gap: calc(var(--u) * 8);
+  margin-top: calc(var(--u) * 14);
+}
+.cx-stepmain .dots i {
+  width: calc(var(--u) * 10);
+  height: calc(var(--u) * 10);
+  border-radius: 999px;
+  border: calc(var(--u) * 1.5) solid var(--l3);
+  transition: width 0.25s;
+}
+.cx-stepmain .dots i.done {
+  border-color: var(--ink3);
+  background: var(--ink3);
+}
+.cx-stepmain .dots i.on {
+  width: calc(var(--u) * 30);
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.cx-stepmain .answer {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 8);
+  max-width: calc(var(--u) * 620);
+}
+.cx-stepmain .answer .cx-row {
+  margin-bottom: 0;
+}
+.cx-stepmain .cx-choice {
+  padding: calc(var(--u) * 15) calc(var(--u) * 20);
+  font-size: calc(var(--u) * 15.5);
+}
+.cx-stepmain .cx-choice .rt {
+  font-weight: 900;
+}
+.cx-stepmain .cx-choice .rd {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13.5);
+  line-height: 1.45;
+}
+.cx-stepmain .cx-choice svg {
+  flex-shrink: 0;
+  color: var(--ink2);
+}
+.cx-stepmain .cx-choice[aria-pressed="true"] svg {
+  color: var(--ink);
+}
+.cx-langs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 8);
+}
+.cx-picks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 14);
+}
+.cx-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(var(--u) * 10);
+  padding: calc(var(--u) * 24);
+  border-radius: var(--r-card);
+  background: var(--fill);
+  border: 1px solid var(--edge);
+  text-align: left;
+  color: var(--ink2);
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.cx-pick b {
+  color: var(--ink);
+  font-size: calc(var(--u) * 18);
+  font-weight: 900;
+}
+.cx-pick span {
+  font-size: calc(var(--u) * 13.5);
+  line-height: 1.5;
+}
+.cx-pick:hover {
+  background: var(--fill-hi);
+}
+.cx-pick:active {
+  transform: scale(0.99);
+}
+/* The pad's focus on a card is the console's: the card turns light with dark
+   ink, as the buttons do, and not the green ring of the old screens. */
+.cx :is(.cx-pick, .cx-choice)[data-nav-focus][data-nav-focus] {
+  outline: none;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--focus-ink);
+  transform: scale(1.02);
+}
+.cx :is(.cx-pick, .cx-choice)[data-nav-focus][data-nav-focus] :is(b, span, svg, .rt, .rd) {
+  color: var(--focus-ink);
+}
+.cx-stepform {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 8);
+}
+.cx-stepform .cx-field .cx-input {
+  font-size: calc(var(--u) * 15);
+  padding: calc(var(--u) * 12) calc(var(--u) * 18);
+}
+.cx-field .bad {
+  color: var(--red);
+}
+.cx-stepacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: calc(var(--u) * 10);
+  margin-top: calc(var(--u) * 18);
+}
+
+/* ---- On-screen keyboard (`Keyboard.svelte`): over everything, at the bottom */
+.cx.cx-osklayer {
+  z-index: 420;
+  place-items: end center;
+  pointer-events: none;
+  padding: calc(var(--u) * 16);
+}
+.cx-osk {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 7);
+  width: min(calc(var(--u) * 900), 100%);
+  padding: calc(var(--u) * 16);
+  border-radius: var(--r-card);
+  background: var(--l1);
+  border: 1px solid var(--line);
+}
+.cx-osk .line {
+  padding: calc(var(--u) * 10) calc(var(--u) * 16);
+  margin-bottom: calc(var(--u) * 4);
+  border-radius: var(--r-row);
+  background: #000;
+  border: calc(var(--u) * 1.5) solid var(--acc-line);
+  font-family: var(--font-mono);
+  font-size: calc(var(--u) * 15);
+  min-height: calc(var(--u) * 44);
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: ltr;
+}
+.cx-osk .line.empty {
+  color: var(--ink3);
+}
+.cx-osk .row {
+  display: flex;
+  gap: calc(var(--u) * 7);
+}
+.cx-osk .k {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 6);
+  height: calc(var(--u) * 46);
+  border-radius: calc(var(--u) * 14);
+  background: var(--l2);
+  color: var(--ink);
+  font-size: calc(var(--u) * 17);
+  font-weight: 900;
+}
+.cx-osk .k.wide {
+  flex-grow: 1.6;
+  font-size: calc(var(--u) * 13.5);
+}
+.cx-osk .k.space {
+  flex-grow: 4;
+  font-size: calc(var(--u) * 13.5);
+  color: var(--ink2);
+}
+.cx-osk .k[aria-pressed="true"] {
+  background: var(--acc-line);
+}
+.cx-osk .k.done {
+  background: var(--acc);
+  color: #000;
+  font-weight: 900;
+}
+.cx-osk .k:disabled {
+  opacity: 0.4;
+}
+
+/* ---- a save's history: the game on top, then its versions, a day at a time */
+.cx-history {
+  padding: 0 calc(var(--u) * 40) calc(var(--u) * 90);
+}
+.cx-histhead {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--u) * 20);
+  margin-top: calc(var(--u) * 4);
+}
+.cx-histhead .cover {
+  flex-shrink: 0;
+  width: calc(var(--u) * 92);
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: var(--r-cover);
+  outline: 1px solid oklch(1 0 0 / 0.12);
+  background: var(--l2);
+}
+.cx-histhead > div {
+  min-width: 0;
+}
+.cx-histhead h1 {
+  margin: 0;
+  font-size: calc(var(--u) * 34);
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+}
+.cx-histhead .rd {
+  margin-top: calc(var(--u) * 6);
+  color: var(--ink3);
+  font-family: var(--font-mono);
+  font-size: calc(var(--u) * 12);
+  overflow-wrap: anywhere;
+}
+.cx-history .cx-acts {
+  margin-bottom: calc(var(--u) * 14);
+}
+.cx-histbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  max-width: calc(var(--u) * 940);
+  margin-bottom: calc(var(--u) * 4);
+}
+.cx-histbar .sp {
+  flex: 1;
+}
+.cx-histbar .count {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+}
+.cx-histday {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 16) calc(var(--u) * 4) calc(var(--u) * 7);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+.cx-histday .d {
+  display: inline-block;
+  color: var(--ink);
+  font-size: calc(var(--u) * 14.5);
+  font-weight: 900;
+}
+.cx-histday .d::first-letter {
+  text-transform: uppercase;
+}
+.cx-version > div:not(.rc) {
+  flex: 1;
+  min-width: 0;
+}
+.cx-version .rt {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+}
+.cx-version.gone {
+  opacity: 0.6;
+}
+.cx-check {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: calc(var(--u) * 22);
+  height: calc(var(--u) * 22);
+  border-radius: calc(var(--u) * 7);
+  border: calc(var(--u) * 1.5) solid var(--ink3);
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.cx-check[aria-checked="true"] {
+  background: var(--acc);
+  border-color: var(--acc);
+}
+.cx-check[aria-checked="true"]::after {
+  content: "";
+  width: 32%;
+  height: 58%;
+  border: solid #000;
+  border-width: 0 calc(var(--u) * 2) calc(var(--u) * 2) 0;
+  transform: translateY(-12%) rotate(45deg);
+}
+.cx-check[aria-checked="mixed"] {
+  background: var(--acc);
+  border-color: var(--acc);
+  color: #000;
+}
+/* A plain checkbox from the shared panels gets the same box, not the
+   system's (blue on Windows and in WebKit). */
+.cx input[type="checkbox"] {
+  appearance: none;
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: calc(var(--u) * 18);
+  height: calc(var(--u) * 18);
+  margin: 0;
+  border-radius: calc(var(--u) * 6);
+  border: calc(var(--u) * 1.5) solid var(--ink3);
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.cx input[type="checkbox"]:hover:not(:disabled) {
+  border-color: var(--ink2);
+}
+.cx input[type="checkbox"]:active:not(:disabled) {
+  transform: scale(0.9);
+}
+.cx input[type="checkbox"]:checked {
+  background: var(--acc);
+  border-color: var(--acc);
+}
+.cx input[type="checkbox"]:checked::after {
+  content: "";
+  width: 30%;
+  height: 56%;
+  border: solid #000;
+  border-width: 0 calc(var(--u) * 2) calc(var(--u) * 2) 0;
+  transform: translateY(-12%) rotate(45deg);
+}
+.cx input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---- file types (`lib/components/FileTypesButton.svelte`) */
+.cx-ftdot {
+  width: calc(var(--u) * 6);
+  height: calc(var(--u) * 6);
+  border-radius: 50%;
+  background: var(--acc);
+}
+.cx-ftbar,
+.cx-ftadd {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+}
+.cx-ftsearch {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  color: var(--ink3);
+}
+.cx-ftsearch > svg {
+  position: absolute;
+  left: calc(var(--u) * 14);
+  pointer-events: none;
+}
+.cx-ftsearch .cx-input {
+  width: 100%;
+  padding-left: calc(var(--u) * 38);
+}
+.cx-ftadd {
+  margin-top: calc(var(--u) * 10);
+}
+.cx-ftadd .dot {
+  color: var(--ink3);
+  font-family: var(--font-mono);
+}
+.cx-ftadd .cx-input {
+  flex: 1;
+  width: auto;
+  font-family: var(--font-mono);
+}
+.cx-ftlist {
+  margin-top: calc(var(--u) * 12);
+  border-radius: var(--r-row);
+  background: var(--glass);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.cx-ftlist > li + li {
+  border-top: 1px solid var(--line);
+}
+.cx-ftlist .none {
+  padding: calc(var(--u) * 14) calc(var(--u) * 16);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 14);
+}
+.cx-ftlist .wait {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 14) calc(var(--u) * 16);
+}
+.cx-ftlist .wait span {
+  height: calc(var(--u) * 12);
+  border-radius: 999px;
+  background: var(--fill);
+}
+.cx-ftlist .wait span:first-child {
+  width: calc(var(--u) * 22);
+  height: calc(var(--u) * 22);
+  border-radius: calc(var(--u) * 7);
+}
+.cx-ftlist .wait span:last-child {
+  width: calc(var(--u) * 110);
+}
+.cx-ftrow {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--u) * 12);
+  width: 100%;
+  padding: calc(var(--u) * 11) calc(var(--u) * 16);
+  text-align: left;
+  transition: background-color 0.12s;
+}
+.cx-ftrow:hover {
+  background: var(--fill-lo);
+}
+.cx-ftrow .txt {
+  flex: 1;
+  min-width: 0;
+}
+.cx-ftrow .top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--u) * 12);
+}
+.cx-ftrow .ext {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: calc(var(--u) * 14);
+}
+.cx-ftrow .sz {
+  flex-shrink: 0;
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12.5);
+  font-variant-numeric: tabular-nums;
+}
+.cx-ftrow .why {
+  display: block;
+  margin-top: calc(var(--u) * 3);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12.5);
+}
+.cx-ftrow .why.warn {
+  color: var(--warn);
+}
+.cx-ftrow .why.accent {
+  color: var(--acc);
+}
+.cx-ftfoot {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  width: 100%;
+}
+.cx-ftfoot .n {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+}
+.cx-ftfoot .sp {
+  flex: 1;
+}
+.cx-files {
+  margin-top: calc(var(--u) * 10);
+  padding-top: calc(var(--u) * 8);
+  border-top: 1px solid var(--line);
+}
+.cx-files .f {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(var(--u) * 16);
+  padding: calc(var(--u) * 2) 0;
+  color: var(--ink2);
+  font-family: var(--font-mono);
+  font-size: calc(var(--u) * 12);
+}
+.cx-files .f span:first-child {
+  overflow-wrap: anywhere;
+}
+/* History › "Files Hoard backs up" (`LearnedFiles`): the files a whole-game
+   folder sends, one per line, each with its way out or back in. */
+.cx-learned .rd.warnish {
+  color: var(--ink2);
+}
+.cx-learnlist {
+  max-width: calc(var(--u) * 940);
+  max-height: calc(var(--u) * 300);
+  overflow-y: auto;
+  margin: calc(var(--u) * -2) 0 calc(var(--u) * 8);
+  padding: calc(var(--u) * 6) calc(var(--u) * 20) calc(var(--u) * 6) calc(var(--u) * 24);
+  border-radius: var(--r-row);
+  background: var(--glass);
+  border: 1px solid var(--line);
+}
+.cx-learnlist .f {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 16);
+  padding: calc(var(--u) * 3) 0;
+}
+.cx-learnlist .mono {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink2);
+  font-family: var(--font-mono);
+  font-size: calc(var(--u) * 12);
+}
+.cx-learnlist .cx-chip {
+  flex-shrink: 0;
+}
+.cx-learnlist .more {
+  padding-top: calc(var(--u) * 4);
+  color: var(--ink3);
+  font-size: calc(var(--u) * 12.5);
+}
+
+/* ---- help: a message, who to answer, and what goes with it */
+.cx-lead {
+  max-width: calc(var(--u) * 640);
+  margin: 0 0 calc(var(--u) * 6);
+  color: var(--ink2);
+}
+.cx-helpkind {
+  margin-bottom: calc(var(--u) * 10);
+}
+.cx-input.cx-textarea {
+  display: block;
+  width: 100%;
+  max-width: calc(var(--u) * 940);
+  min-height: calc(var(--u) * 130);
+  margin-bottom: calc(var(--u) * 8);
+  padding: calc(var(--u) * 12) calc(var(--u) * 16);
+  border-radius: var(--r-row);
+  resize: vertical;
+  line-height: 1.45;
+}
+.cx-row.drag {
+  border-color: var(--acc);
+}
+.cx-row .rd.warn {
+  color: var(--red);
+}
+.cx-helpsend {
+  max-width: calc(var(--u) * 940);
+}

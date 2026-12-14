@@ -13,7 +13,7 @@ import { byKeys } from "../actions/spatialNav";
 import * as api from "../api";
 import { openExternal } from "./cloud";
 import { showError } from "./error_dialog";
-import { prefs } from "./prefs";
+import { prefs, writePrefs } from "./prefs";
 
 export const eyeOpen = writable(false);
 export const notifOpen = writable(false);
@@ -36,6 +36,10 @@ export function toggleNotif(): void {
  *  the title bar's. */
 export const updatePromptOpen = writable(false);
 
+/** The guided tour is on screen: what it points at has to be there to point at
+ *  (the controller hints, which otherwise only show for the keyboard or a pad). */
+export const tourShown = writable(false);
+
 /** The star button beside the activity toggle. Starring needs a GitHub session,
  *  which the app does not have, so it only opens the repo page. */
 export async function openRepoPage(): Promise<void> {
@@ -52,8 +56,7 @@ export const liveActivityEnter = writable<{ opener: HTMLElement | null } | null>
 
 export async function setLiveActivityShown(visible: boolean): Promise<void> {
   try {
-    const updated = await api.setLiveActivityVisible(visible);
-    prefs.set(updated);
+    await writePrefs(() => api.setLiveActivityVisible(visible));
   } catch (e) {
     showError(e);
   }

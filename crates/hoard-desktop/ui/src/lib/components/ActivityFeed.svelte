@@ -85,59 +85,45 @@
     storage_grace: Clock,
   } as const;
 
-  const TINTS = {
-    watcher_armed: "text-emerald-400",
-    game_started: "text-emerald-300",
-    game_stopped: "text-zinc-400",
-    throttled: "text-amber-300",
-    upload_started: "text-emerald-300",
-    upload_completed: "text-emerald-400",
-    upload_failed: "text-red-400",
-    bandwidth_throttled: "text-amber-300",
-    auto_restored: "text-sky-300",
-    cloud_pull: "text-emerald-300",
-    quota_reached: "text-amber-400",
-    offline: "text-red-400",
-    online: "text-emerald-400",
-    backup_too_large: "text-red-400",
-    backup_quota_full: "text-red-400",
-    backup_trimmed: "text-amber-300",
-    backup_files_unreadable: "text-amber-300",
-    auto_restore_failed: "text-red-400",
-    auto_restore_stuck: "text-amber-400",
-    auto_restore_recovered: "text-emerald-400",
-    backup_blocked: "text-red-400",
-    backup_unblocked: "text-emerald-400",
-    storage_purging: "text-amber-400",
-    storage_full: "text-red-400",
-    storage_grace: "text-sky-300",
-  } as const;
-
-  // Alert rows get a tinted "card" so plan-limit / storage-pressure events
-  // read at a glance: amber for reversible pressure (trimming / purging),
-  // red for a hard stop (over-cap upload, restore failure, storage full).
-  const ROW_ACCENT: Partial<Record<FeedEntry["kind"], string>> = {
-    backup_too_large: "my-1 rounded-md border border-red-500/60 bg-red-500/10",
-    auto_restore_failed:
-      "my-1 rounded-md border border-red-500/60 bg-red-500/10",
-    // Amber, not red: the save still syncs once the cause clears, and the
-    // agent keeps retrying on the escalating backoff.
-    auto_restore_stuck:
-      "my-1 rounded-md border border-amber-500/60 bg-amber-500/10",
-    storage_full: "my-1 rounded-md border border-red-500/60 bg-red-500/10",
-    // Red, not amber: unlike `auto_restore_stuck`, there is no retry waiting here.
-    // Without a person, this save never uploads again.
-    backup_blocked: "my-1 rounded-md border border-red-500/60 bg-red-500/10",
-    backup_quota_full:
-      "my-1 rounded-md border border-red-500/60 bg-red-500/10",
-    backup_trimmed: "my-1 rounded-md border border-amber-500/60 bg-amber-500/10",
-    // Amber: the backup is usable, it is just missing a piece. The day nothing
-    // uploads, `upload_failed`'s red row appears next to it and that one rules.
-    backup_files_unreadable:
-      "my-1 rounded-md border border-amber-500/60 bg-amber-500/10",
-    storage_purging: "my-1 rounded-md border border-amber-500/60 bg-amber-500/10",
-    storage_grace: "my-1 rounded-md border border-sky-500/60 bg-sky-500/10",
+  // The icon's colour says only what needs a look: red for a stop, amber for
+  // pressure that clears on its own or a save missing a piece. Everything
+  // else is grey; green is kept for Play and for a switch that is on.
+  type Tone = "bad" | "warn";
+  const TONE: Partial<Record<FeedEntry["kind"], Tone>> = {
+    upload_failed: "bad",
+    offline: "bad",
+    backup_too_large: "bad",
+    backup_quota_full: "bad",
+    auto_restore_failed: "bad",
+    backup_blocked: "bad",
+    storage_full: "bad",
+    throttled: "warn",
+    bandwidth_throttled: "warn",
+    quota_reached: "warn",
+    backup_trimmed: "warn",
+    backup_files_unreadable: "warn",
+    auto_restore_stuck: "warn",
+    storage_purging: "warn",
   };
+
+  // Alert rows get a card of their own so plan-limit and storage-pressure
+  // events read at a glance: amber for reversible pressure (trimming,
+  // purging, a restore retrying on its backoff), red for a hard stop (an
+  // over-cap upload, a failed restore, a full account, a save that never
+  // uploads again without a person). The grace period is no alarm: a plain
+  // card.
+  const ALERT = new Set<FeedEntry["kind"]>([
+    "backup_too_large",
+    "auto_restore_failed",
+    "auto_restore_stuck",
+    "storage_full",
+    "backup_blocked",
+    "backup_quota_full",
+    "backup_trimmed",
+    "backup_files_unreadable",
+    "storage_purging",
+    "storage_grace",
+  ]);
 
   /** Rows whose problem the user can actually do something about from here. */
   const ACTIONABLE = new Set<FeedEntry["kind"]>([
@@ -452,7 +438,7 @@
   bind:this={aside}
   bind:offsetWidth={boxW}
   bind:offsetHeight={boxH}
-  class="xmas-frame pointer-events-auto relative flex w-full flex-col rounded-lg border border-zinc-800 bg-layer-3 shadow-xl"
+  class="cx cx-feed pointer-events-auto relative flex w-full flex-col"
   style={boxStyle}
   aria-label={$_("activity.panel_label")}
   data-nav-layer
@@ -470,40 +456,31 @@
   {/each}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <header
-    class="flex items-center justify-between border-b border-zinc-800 px-3 py-2 {live
-      ? 'cursor-grabbing'
-      : 'cursor-grab'}"
-    title={$_("activity.panel_move_hint")}
+    class="head {live ? 'cursor-grabbing' : 'cursor-grab'}"
+    data-tip={$_("activity.panel_move_hint")}
     onpointerdown={onHeaderPointerDown}
     ondblclick={dockLiveActivity}
   >
-    <div class="flex items-center gap-2 text-xs font-medium text-zinc-200">
-      <span aria-hidden="true">
-        <RefreshCcw size={12} />
-      </span>
-      <span>{$_("activity.panel_title")}</span>
-    </div>
+    <b>{$_("activity.panel_title")}</b>
     <button
       type="button"
-      class="rounded p-1 text-zinc-400 hover:text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
+      class="cx-ico"
       aria-label={$_("activity.hide_panel")}
-      title={$_("activity.hide_panel")}
+      data-tip={$_("activity.hide_panel")}
       onclick={hidePanel}
     >
-      <X size={14} />
+      <X size="1.1em" />
     </button>
   </header>
 
   {#if $activityFeed.length === 0}
-    <p class="px-3 py-6 text-center text-xs text-zinc-500">
-      {$_("activity.empty")}
-    </p>
+    <p class="empty">{$_("activity.empty")}</p>
   {:else}
     <ul
       data-nav-start
       class="{sized
         ? 'min-h-0 flex-1'
-        : 'max-h-[min(60vh,28rem)]'} divide-y divide-zinc-800/60 overflow-y-auto"
+        : 'max-h-[min(60vh,28rem)]'} list"
     >
       {#each $activityFeed.slice(0, 50) as entry (entry.id)}
         {@const Icon = ICONS[entry.kind]}
@@ -514,19 +491,17 @@
           data-nav-id="activity-row-{entry.id}"
           tabindex="-1"
           onkeydown={(e) => onRowKeydown(e, entry.id)}
-          class="flex items-start gap-3 px-3 py-2 {ROW_ACCENT[entry.kind] ?? ''}"
+          class="row {TONE[entry.kind] ?? ''}"
+          class:alert={ALERT.has(entry.kind)}
         >
-          <span
-            class="mt-0.5 shrink-0 {TINTS[entry.kind]}"
-            aria-hidden="true"
-          >
-            <Icon size={14} />
+          <span class="ic" aria-hidden="true">
+            <Icon size="1.05em" />
           </span>
-          <div class="min-w-0 flex-1 text-xs leading-snug">
+          <div class="min-w-0 flex-1">
             <!-- `anywhere`: a path has no spaces to break at, and an unbroken
                  one would push the row wider than the card. -->
             <p
-              class="text-zinc-200 [overflow-wrap:anywhere] {ACTIONABLE.has(entry.kind) ||
+              class="[overflow-wrap:anywhere] {ACTIONABLE.has(entry.kind) ||
               expanded[entry.id]
                 ? ''
                 : 'line-clamp-2'}"
@@ -540,7 +515,7 @@
               <button
                 type="button"
                 data-nav-up="activity-row-{entry.id}"
-                class="mt-0.5 rounded text-[11px] font-medium text-emerald-400 hover:text-emerald-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
+                class="more"
                 onclick={() => (expanded[entry.id] = !expanded[entry.id])}
               >
                 {expanded[entry.id] ? $_("activity.show_less") : $_("activity.show_more")}
@@ -552,13 +527,13 @@
             {#if ACTIONABLE.has(entry.kind)}
               <button
                 type="button"
-                class="mt-1 rounded-md border border-red-500/50 bg-red-500/10 px-2 py-1 text-[11px] font-medium text-red-200 transition-colors hover:bg-red-500/20"
+                class="cx-btn danger mt-[calc(var(--u)*6)]"
                 onclick={openLiberate}
               >
                 {$_("liberate.cta")}
               </button>
             {/if}
-            <p class="text-[10px] text-zinc-500">
+            <p class="when">
               {_tickRef >= 0 ? relativeTime(entry.at) : ""}
             </p>
           </div>

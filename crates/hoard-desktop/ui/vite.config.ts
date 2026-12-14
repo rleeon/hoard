@@ -2,24 +2,19 @@
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
-import { fileURLToPath } from "node:url";
 import pkg from "./package.json" with { type: "json" };
-
-const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
-
-// `$pro` resolves to the Hoard-Wrapped UI.
-const proDir = here("./src/lib/pro");
 
 // Tauri expects a fixed port, fail if that port is unavailable.
 export default defineConfig(async () => ({
   plugins: [svelte(), tailwindcss()],
-  resolve: {
-    alias: { $pro: proDir },
-  },
-  // Surface the package version to the client bundle so the sidebar can
+  // Surface the package version to the client bundle so the app can
   // print "v1.3.0" without us having to keep two copies in sync.
   define: {
     "import.meta.env.VITE_HOARD_VERSION": JSON.stringify(pkg.version),
+    // `HOARD_DEBUG_TOOLS=1 pnpm build` keeps the dev panel (Ctrl+Shift+D) in a
+    // built app, for the test copies on our own machines. A literal `false`
+    // otherwise, so the panel is dropped from every build made for users.
+    "import.meta.env.VITE_HOARD_DEBUG_TOOLS": JSON.stringify(process.env.HOARD_DEBUG_TOOLS === "1"),
   },
   // Tauri ignores everything not in src, make all paths relative so the
   // built bundle works when loaded via the file:// scheme.
@@ -28,6 +23,17 @@ export default defineConfig(async () => ({
   server: {
     port: 1420,
     strictPort: true,
+    // Covers for the browser preview (`src/console/dev/mock.ts`): a folder of
+    // `<slug>.jpg` served over HTTP somewhere on this machine. Never in the repo.
+    proxy: process.env.HOARD_MOCK_COVERS
+      ? {
+          "/mock-covers": {
+            target: process.env.HOARD_MOCK_COVERS,
+            changeOrigin: true,
+            rewrite: (p: string) => p.replace(/^\/mock-covers/, ""),
+          },
+        }
+      : undefined,
     // `HOARD_DEV_HOST` is the address the *app* will reach this dev server at,
     // for the split setup: Vite here, the Tauri window on another machine over
     // the LAN (or Tailscale), so a UI change is on screen without rebuilding

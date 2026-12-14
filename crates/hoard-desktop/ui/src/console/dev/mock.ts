@@ -1,0 +1,778 @@
+/**
+ * The app in a plain browser, with made-up data: `pnpm dev`, then open
+ * `http://localhost:1420/?mock`. Only in development and only with `?mock`;
+ * inside the real window `__TAURI_INTERNALS__` exists and none of this runs.
+ *
+ * Covers are not in the repo and never will be. Point `HOARD_MOCK_COVERS` at a
+ * folder of `<slug>.jpg` served over HTTP and Vite proxies it under
+ * `/mock-covers` (`vite.config.ts`); without it every game shows its initial.
+ *
+ * Two more switches in the query: `&frame` draws the window's own frame, as on
+ * Windows, and `&tour` plays the welcome tour.
+ */
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import type * as api from "../../lib/api";
+import { STAGE_DEFAULTS, type StagePicture } from "../../lib/stores/debug";
+import { mockArtScreenshots, mockArtSearch } from "./mockArt";
+
+const wanted =
+  import.meta.env.DEV &&
+  typeof window !== "undefined" &&
+  !("__TAURI_INTERNALS__" in window) &&
+  new URLSearchParams(window.location.search).has("mock");
+
+// Everything lives inside `install`: the build replaces `import.meta.env.DEV`
+// with `false`, drops the call, and with it every line below.
+if (wanted) install();
+
+function install(): void {
+  const query = new URLSearchParams(window.location.search);
+  const H = 3600;
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const day = (n: number) => {
+    const d = new Date(Date.now() - n * 86_400_000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+
+  type Seed = [slug: string, minutesAgo: number | null, versions: number, mb: number, hours: number, extra?: { paused?: boolean; slots?: number }];
+  const TRACKED: Seed[] = [
+    ["elden-ring", 3, 42, 38, 212],
+    ["hades", 60, 31, 2, 96],
+    ["stardew-valley", 8, 57, 5, 133],
+    ["satisfactory", 20, 20, 62, 204],
+    ["cyberpunk-2077", 300, 39, 212, 147, { slots: 2 }],
+    ["celeste", 1440, 18, 0.2, 41],
+    ["factorio", 2880, 24, 96, 318],
+    ["minecraft-java-edition", 4320, 15, 143, 77],
+    ["stellaris", 8640, 22, 18, 164],
+    ["hollow-knight", 12960, 12, 1, 58, { paused: true }],
+    ["dead-cells", null, 0, 1, 12],
+    ["cell-to-singularity-evolution-never-ends", 28800, 2, 0.3, 6],
+    // No art anywhere: the test card on its cover and behind its page.
+    ["need-for-speed-underground-2", 90, 6, 3, 27],
+    // Light art right behind the title and the buttons: what is drawn over
+    // the picture has to read on these too (Dec 2026).
+    ["plan-b-terraform", 4320, 1, 30.4, 0],
+    ["sid-meier-s-civilization-vii", 30240, 26, 210, 71],
+  ];
+  const CLOUD: Seed[] = [
+    ["anno-1800", 20160, 33, 640, 88],
+    ["victoria-3", 43200, 14, 120, 52],
+    ["europa-universalis-v", 5760, 9, 95, 31],
+  ];
+  const DETECTED = [
+    ["fallout-4", "Fallout 4", 377160],
+    ["s-t-a-l-k-e-r-2-heart-of-chornobyl", "S.T.A.L.K.E.R. 2: Heart of Chornobyl", 1643320],
+    ["warhammer-40-000-space-marine-ii", "Warhammer 40,000: Space Marine 2", 2183900],
+    ["lethal-company", "Lethal Company", 1966720],
+    ["kerbal-space-program", "Kerbal Space Program", 220200],
+    ["fallout-new-vegas", "Fallout: New Vegas", 22380],
+  ] as const;
+  const PLAYED = [
+    ["r-e-p-o", "R.E.P.O.", 19],
+    ["peak", "PEAK", 8],
+  ] as const;
+
+  const logLines = Array.from({ length: 420 }, (_, i) => {
+    const lv = i % 37 === 0 ? "ERROR" : i % 11 === 0 ? "WARN" : i % 3 === 0 ? "DEBUG" : "INFO";
+    const msg = [
+      "backup complete save=factorio-1 version=24 files=98 bytes=10.5MB",
+      "watcher armed path=~/.local/share/factorio/saves",
+      "poll: 0 changes",
+      "upload chunk 3/7 took 412ms",
+      "refusing to back up: folder looks like a different game (RUNE)",
+    ][i % 5];
+    return {
+      timestamp: new Date(Date.now() - (420 - i) * 47_000).toISOString(),
+      level: lv,
+      message: msg,
+      source: i % 4 === 0 ? "app" : "service",
+    };
+  });
+
+  const mirrors: Record<string, { path: string; status: string; sides?: unknown }[]> = {
+    "factorio-1": [
+      {
+        path: "~/.var/app/com.factorio/saves",
+        status: "conflict",
+        sides: { primary_files: 98, mirror_files: 97, primary_newest: ago(3), mirror_newest: ago(60 * 26) },
+      },
+    ],
+  };
+
+  // save id, copies, MB, minutes since the newest
+  let conflicts: [string, number, number, number][] = [
+    ["factorio-1", 498, 11240, 2],
+    ["stardew-valley-1", 3, 4, 60 * 30],
+    ["gone-save", 1, 12, 60 * 24 * 5],
+  ];
+
+  function save(seed: Seed, orphan: boolean, slot = 1) {
+    const [slug, min, versions, mb, , extra] = seed;
+    return {
+      save_id: `${slug}-${slot}`,
+      game_slug: slug,
+      label: slot === 1 ? "main" : `slot-${slot}`,
+      name: slot === 2 ? "Mods" : null,
+      slot,
+      local_path: orphan ? "" : `~/.local/share/${slug}/saves${slot > 1 ? `-${slot}` : ""}`,
+      cloud_version_num: versions || null,
+      local_version_num: orphan ? null : versions || null,
+      last_backup_at: min === null ? null : ago(min),
+      paused: extra?.paused ?? false,
+      total_size_bytes: Math.round(mb * 1024 * 1024 * 9),
+      orphan,
+      local_size_bytes: orphan ? null : Math.round(mb * 1024 * 1024),
+      preset: null,
+      allow_device_local: null,
+    };
+  }
+
+  const tracked = [
+    ...TRACKED.flatMap((s) => Array.from({ length: s[5]?.slots ?? 1 }, (_, i) => save(s, false, i + 1))),
+    ...CLOUD.map((s) => save(s, true)),
+  ];
+
+  const playtime = (() => {
+    const by_game: Record<string, number> = {};
+    const daily: Record<string, Record<string, number>> = {};
+    const all = [...TRACKED, ...CLOUD].map((s) => [s[0], s[4], s[1]] as const);
+    for (const [slug, hours] of PLAYED.map((p) => [p[0], p[2]] as const)) by_game[slug] = hours * H;
+    for (const [slug, hours, min] of all) {
+      by_game[slug] = hours * H;
+      if (min !== null && min < 14 * 1440) {
+        for (let i = 0; i < 14; i += 2 + (slug.length % 3)) {
+          const d = day(Math.floor(min / 1440) + i);
+          (daily[d] ??= {})[slug] = ((slug.length * 37 + i * 53) % 150) * 60 + 600;
+        }
+      }
+    }
+    (daily[day(5)] ??= {})["r-e-p-o"] = 2 * H;
+    // A year of evenings for the Stats calendar: most days something, a few
+    // long weekends, the odd week away.
+    const regulars = all.slice(0, 7).map((g) => g[0]);
+    for (let i = 14; i < 340; i++) {
+      const r = (i * 7919) % 101;
+      if (r < 38 || Math.floor(i / 7) % 9 === 4) continue;
+      const slug = regulars[(i * 13) % regulars.length];
+      (daily[day(i)] ??= {})[slug] = ((r * 37) % 240) * 60 + 20 * 60;
+    }
+    const days: Record<string, number> = {};
+    for (const [d, games] of Object.entries(daily)) days[d] = Object.values(games).reduce((a, b) => a + b, 0);
+    return { days, by_game, daily_by_game: daily, total_secs: Object.values(by_game).reduce((a, b) => a + b, 0) };
+  })();
+
+  // How each game starts, as `hoard launch show` would answer. Steam is
+  // "open" until a change asks to close it, to walk the close-and-apply path.
+  const baseConfig = (): api.LaunchConfig => ({
+    program: null,
+    args: "",
+    env: {},
+    gamemode: false,
+    mangohud: false,
+    fpsLimit: null,
+    gamescope: false,
+    gamescopeWidth: null,
+    gamescopeHeight: null,
+    gamescopeFullscreen: false,
+    proton: { wayland: false, wined3d: false, nvapi: false, noEsync: false, noFsync: false, log: false },
+    before: null,
+    after: null,
+    cloudFirst: true,
+  });
+  const launches: Record<string, api.LaunchConfig> = {
+    factorio: { ...baseConfig(), program: "/home/player/Games/factorio/bin/x64/factorio", args: "--disable-audio" },
+  };
+  const steamSide: Record<string, { line: string; wrapped: boolean; tool: string | null }> = {};
+  let steamOpen = true;
+  const COMPAT = [
+    { name: "proton_experimental", label: "Proton - Experimental" },
+    { name: "proton_10", label: "Proton 10.0" },
+    { name: "proton_9", label: "Proton 9.0" },
+    { name: "GE-Proton10-25", label: "GE-Proton10-25" },
+  ];
+  // PEAK came from Epic through Heroic; R.E.P.O. sits in a folder of its own.
+  /** GE-Proton and umu for Settings › Proton: an older GE-Proton put there by
+ *  hand, and a download that moves 90 MB per look. */
+const COMPAT_LATEST: api.CompatTools["latest"] = [
+  { kind: "ge-proton", version: "GE-Proton11-16", bytes: 598727793, published: "2026-12-01T01:15:25Z" },
+  { kind: "umu", version: "1.4.4", bytes: 430080, published: "2026-07-25T00:25:27Z" },
+];
+let compatHere: api.CompatTools["installed"] = [
+  {
+    kind: "ge-proton",
+    version: "GE-Proton10-25",
+    path: "/home/me/.local/share/Steam/compatibilitytools.d/GE-Proton10-25",
+    by_hoard: false,
+  },
+];
+let compatJob: NonNullable<api.CompatTools["job"]> | null = null;
+
+const STORES: Record<string, api.StoreGame> = {
+    peak: {
+      store: "epic",
+      via: "heroic",
+      id: "Peak",
+      name: "PEAK",
+      install_dir: "/home/player/Games/Heroic/PEAK",
+      exe: "/home/player/Games/Heroic/PEAK/PEAK.exe",
+      uri: "heroic://launch?appName=Peak&runner=legendary",
+    },
+  };
+  const FOUND: Record<string, api.Candidate[]> = {
+    peak: [
+      { path: "/home/player/Games/Heroic/PEAK/PEAK.exe", score: 60, native: false },
+      { path: "/home/player/Games/Heroic/PEAK/UnityCrashHandler64.exe", score: -55, native: false },
+    ],
+    "r-e-p-o": [
+      { path: "/home/player/Games/REPO/REPO.exe", score: 45, native: false },
+      { path: "/home/player/Games/REPO/REPO_Data/Plugins/x86_64/steam_api64.exe", score: -10, native: false },
+    ],
+  };
+  function gameLaunch(slug: string): api.GameLaunch {
+    const config = launches[slug] ?? baseConfig();
+    const det = DETECTED.find(([s]) => s === slug);
+    const appId = det ? Number(det[2]) : null;
+    const store = STORES[slug] ?? null;
+    const found = FOUND[slug] ?? [];
+    const opener: api.Opener = config.program
+      ? { kind: "program", program: config.program, wine: config.program.endsWith(".exe"), guessed: false }
+      : appId != null
+        ? { kind: "steam", app_id: appId, installed: true }
+        : store
+          ? { kind: "store", store: store.store, via: store.via, name: store.name, uri: store.uri, exe: store.exe }
+          : found[0] && found[0].score >= 20
+            ? { kind: "program", program: found[0].path, wine: found[0].path.endsWith(".exe"), guessed: true }
+            : { kind: "nothing" };
+    const side = (steamSide[slug] ??= { line: appId === 377160 ? "-skipintro %command%" : "", wrapped: false, tool: null });
+    return {
+      slug,
+      name: det?.[1] ?? store?.name ?? slug,
+      config,
+      opener,
+      install_dir: det
+        ? `/home/player/.steam/steam/steamapps/common/${det[1]}`
+        : (store?.install_dir ?? (found[0] ? found[0].path.replace(/\/[^/]+$/, "") : null)),
+      prefixes: appId != null ? [{ kind: "proton", root: `/home/player/.steam/steam/steamapps/compatdata/${appId}/pfx`, steam_id: appId }] : [],
+      steam: appId != null
+        ? { launch_options: side.line, wrapped: side.wrapped, compat_tool: side.tool, compat_tools: COMPAT, running: steamOpen }
+        : null,
+      steam_app_id: appId ?? (slug === "r-e-p-o" ? 3241660 : null),
+      store,
+      candidates: found,
+      tools: { gamemode: true, mangohud: true, gamescope: false, wine: true, umu: false },
+      os: "linux",
+    };
+  }
+
+  const prefs = {
+    close_to_tray: true,
+    system_titlebar: false,
+    notify_on_success: false,
+    notify_on_failure: true,
+    notify_on_restore_success: true,
+    notify_on_restore_failure: true,
+    notify_on_game_activity: false,
+    notify_on_update: true,
+    autostart: true,
+    start_minimised: false,
+    seen_tray_hint: true,
+    anonymous_telemetry: false,
+    wrapple_telemetry: false,
+    language: null,
+    auto_restore: true,
+    global_sync: true,
+    manual_only: false,
+    automatic_mode: true,
+    automatic_scan_interval_secs: 3600,
+    automatic_backup_interval_secs: 300,
+    auto_track_max_folder_mb: 500,
+    conflict_retention_days: 30,
+    cloud_savings_mode: false,
+    live_activity_visible: false,
+  };
+
+  let serviceOn = true;
+  let ignored = ["wallpaper-engine", "lossless-scaling"];
+
+  const account = {
+    user_id: "mock",
+    email: "player@example.com",
+    display_name: "Player",
+    avatar_url: null,
+    plan: "free",
+    created_at: ago(90 * 1440),
+    storage_used_bytes: 1.2e9,
+    storage_limit_bytes: 5e9,
+    devices_used: 2,
+    devices_limit: 3,
+    saves_used: 16,
+    saves_limit: 100,
+    version_history_forever: false,
+    max_save_size_bytes: 1024 ** 3,
+    save_size_min_bytes: 1024 ** 3,
+    save_size_max_bytes: 1.5 * 1024 ** 3,
+    storage_status: "ok",
+    bandwidth_quota_bytes: 5e9,
+    bandwidth_window_secs: 900,
+    subscription_status: null,
+  };
+
+  const caps = { auto: 20 as number | null, manual: 5 as number | null };
+  // The tour is already seen for this made-up account unless asked for.
+  const store = new Map<string, unknown>(query.has("tour") ? [] : [["tour_seen_for", "cloud:mock"]]);
+
+  // Pictures picked in the shop, by cover key (`|bg` for a background), drawn
+  // from Steam the way Rust would draw the downloaded copy.
+  const ownArt = new Map<string, string>();
+  const ownKey = (args: Record<string, unknown>) => `${String(args.key)}${args.background ? "|bg" : ""}`;
+  const fromSteam = async (url: string) => (await fetch(url)).arrayBuffer();
+
+  async function stage(key: string, tune: StagePicture): Promise<ArrayBuffer> {
+    const port = await import("./stagePort");
+    const own = ownArt.get(`${key}|bg`);
+    if (own) return port.makeStage(await fromSteam(own), tune);
+    const wide = await cover(key.replace(/^slug-/, "slug-_hero/")).catch(() => null);
+    if (wide) return port.makeStage(wide, tune);
+    return port.makeCoverStage(await cover(key), tune);
+  }
+
+  async function cover(key: string): Promise<ArrayBuffer> {
+    const own = ownArt.get(key);
+    if (own) return fromSteam(own);
+    const slug = key.replace(/^slug-/, "");
+    const res = await fetch(`/mock-covers/${slug}.jpg`);
+    if (!res.ok) throw new Error("no cover");
+    return res.arrayBuffer();
+  }
+
+  // `?starting`: the engine has not come up yet, with no reason and no error,
+  // as while it checks the session on a bad network.
+  const engine = () =>
+    query.has("starting")
+      ? { running: false, watched_count: 0, reason: "unknown", last_error: null }
+      : { running: true, watched_count: tracked.length };
+
+  function handle(cmd: string, args: Record<string, unknown> = {}): unknown {
+    switch (cmd) {
+      case "current_user":
+        return null;
+      case "is_logged_in":
+        return false;
+      case "cloud_export_status":
+        return {
+          job_id: "mock-export",
+          status: "done",
+          requested_at: ago(60 * 5),
+          size_bytes: 1.1e9,
+          expires_at: new Date(Date.now() + 6 * 86_400_000).toISOString(),
+          download_url: "https://example.com/export.zip",
+          error: null,
+        };
+      case "cloud_current_account":
+      case "cloud_refresh_account":
+        return account;
+      case "get_prefs":
+        return prefs;
+      case "set_global_sync":
+        prefs.global_sync = !!args.enabled;
+        return prefs;
+      case "set_automatic_mode":
+        prefs.automatic_mode = !!args.enabled;
+        return prefs;
+      case "window_titlebar":
+        return { own: query.has("frame"), toggleable: true };
+      case "set_sync_mode":
+        prefs.manual_only = args.mode === "manual";
+        if (args.mode !== "manual") prefs.global_sync = args.mode === "full_sync";
+        return prefs;
+      case "save_prefs":
+        Object.assign(prefs, args.prefs);
+        return prefs;
+      case "set_notification_switch": {
+        const field = {
+          backup_success: "notify_on_success",
+          backup_problems: "notify_on_failure",
+          restore_success: "notify_on_restore_success",
+          restore_problems: "notify_on_restore_failure",
+          game_activity: "notify_on_game_activity",
+          updates: "notify_on_update",
+        }[String(args.switch)];
+        if (field) Object.assign(prefs, { [field]: !!args.enabled });
+        return null;
+      }
+      case "app_autostart_available":
+        return true;
+      case "is_autostart_enabled":
+        return prefs.autostart;
+      case "set_autostart":
+        prefs.autostart = !!args.enabled;
+        return prefs.autostart;
+      case "app_install_channel":
+        return { kind: "appimage", detail: "~/Applications/Hoard.AppImage" };
+      case "service_autostart_state":
+      case "set_service_autostart":
+        serviceOn = cmd === "set_service_autostart" ? !!args.enabled : serviceOn;
+        return { enabled: serviceOn, manager: "systemd --user", unit: "hoardd.service" };
+      case "catalog_status":
+        return { games: 18_412, has_runtime_override: true, updated_at: Math.floor(Date.now() / 1000) - 3 * 86_400 };
+      case "list_ignored_slugs":
+        return ignored;
+      case "list_save_presets":
+        return ["standard", "short_session", "backup_only", "data_saver"];
+      case "save_file_types":
+        return {
+          rows: [
+            { ext: "sl2", files: 1, bytes: 28_400_000, auto: "save", copies: 0, left_out: 0, reason: null },
+            { ext: "bak", files: 1, bytes: 28_400_000, auto: "copy", copies: 0, left_out: 0, reason: "dump" },
+            { ext: "ini", files: 2, bytes: 4_100, auto: "save", copies: 0, left_out: 0, reason: "game" },
+            { ext: "log", files: 6, bytes: 912_000, auto: "off", copies: 0, left_out: 0, reason: "junk" },
+          ],
+          rules: {},
+          single_file: false,
+        };
+      case "save_file_rules":
+        return {};
+      case "unignore_detected_game":
+        ignored = ignored.filter((s) => s !== args.slug);
+        return null;
+      case "check_for_updates":
+        return { client: { current: "1.3.1", latest: "1.3.1", available: false, error: null }, server: null };
+      case "list_tracked_saves":
+        return tracked;
+      // `?offline`: the server never answers, as on the Windows machine of
+      // 07-12-2026. The Collection shows this machine's games and the stand-in
+      // for the cloud's.
+      case "list_library":
+        return query.has("offline")
+          ? { saves: tracked.filter((t) => !t.orphan), server: false }
+          : { saves: tracked, server: true };
+      case "list_local_saves":
+        return tracked.filter((t) => !t.orphan).map((t) => ({ ...t, local_size_bytes: null }));
+      case "set_save_paused": {
+        const t = tracked.find((s) => s.save_id === args.saveId);
+        if (t) t.paused = !!args.paused;
+        return null;
+      }
+      case "cached_detection":
+        return {
+          games: DETECTED.map(([slug, name, appId]) => ({
+            slug,
+            display_name: name,
+            found_paths: [`~/.steam/steam/steamapps/compatdata/${appId}/pfx/drive_c/users/steamuser/Saved Games/${name}`],
+            confidence: "high",
+            path_confidences: ["high"],
+            source: "steam_library",
+            steam_app_id: appId,
+            install_dir: `~/.steam/steam/steamapps/common/${name}`,
+          })),
+          catalog_size: 18000,
+          steam_apps_found: 40,
+          scanned_at_ms: Date.now() - 600_000,
+        };
+      case "list_playtime_games":
+        return PLAYED.map(([slug, name]) => ({ slug, display_name: name, excluded: false }));
+      case "list_playtime":
+      case "cloud_sync_playtime":
+        return playtime;
+      case "list_version_counts":
+        return Object.fromEntries(tracked.map((t) => [t.save_id, t.cloud_version_num ?? 0]));
+      case "get_max_versions":
+        return args.manual ? caps.manual : caps.auto;
+      case "preview_max_versions":
+        return (args.maxVersions as number) < 20 ? 7 : 0;
+      case "set_max_versions":
+        if (args.manual) caps.manual = args.maxVersions as number | null;
+        else caps.auto = args.maxVersions as number | null;
+        return null;
+      case "list_save_snapshots": {
+        const t = tracked.find((s) => s.save_id === args.saveId);
+        const n = t?.cloud_version_num ?? 0;
+        return Array.from({ length: Math.min(n, 15) }, (_, i) => ({
+          version_num: n - i,
+          file_count: 3,
+          total_size_bytes: t?.local_size_bytes ?? 1_000_000,
+          is_pinned: false,
+          keeper: false,
+          device_name: i % 3 ? "Steam Deck" : "Windows",
+          created_at: ago(5 + i * 700),
+          deleted_at: null,
+          insight: null,
+        }));
+      }
+      // A restore that takes a second and a half, with a safety copy made
+      // first: what the game page's Restore button shows while it waits.
+      case "restore_snapshot": {
+        const t = tracked.find((s) => s.save_id === args.saveId);
+        const safety = args.backupFirst && t ? (t.cloud_version_num ?? 0) + 1 : null;
+        if (t && safety) t.cloud_version_num = safety;
+        return new Promise((ok) => setTimeout(() => ok({ files_extracted: 3, safety_version: safety }), 1500));
+      }
+      case "cover_bytes":
+        return cover(String(args.key));
+      case "art_search":
+        return mockArtSearch(String(args.query));
+      case "art_screenshots":
+        return mockArtScreenshots(Number(args.appId));
+      case "set_custom_cover_from_url":
+        ownArt.set(ownKey(args), String(args.url));
+        return null;
+      // Where the real one would save it (`save_art_copy`); nothing is written.
+      case "save_art_copy":
+        return `/home/demo/Imágenes/Hoard/${String(args.name)}.jpg`;
+      case "has_custom_cover":
+        return ownArt.has(ownKey(args));
+      case "remove_custom_cover":
+        ownArt.delete(ownKey(args));
+        return null;
+      // The art behind the app, from `_hero/` under the same covers folder,
+      // made the way Rust makes it; the cover in its place for a game with
+      // none, as in the app.
+      case "hero_bytes":
+        return stage(String(args.key), STAGE_DEFAULTS.picture);
+      case "hero_bytes_tuned":
+        return stage(String(args.key), args.tune as StagePicture);
+      case "hero_warm":
+        return null;
+      case "hotkey_bind":
+      case "hotkey_toggle":
+        return null;
+      case "logs_path":
+        return "~/.cache/hoard/logs";
+      case "tail_logs":
+        return logLines;
+      case "agent_status":
+        return [
+          {
+            save_id: "factorio-1",
+            display_name: "Factorio",
+            path: "~/.local/share/factorio/saves",
+            watcher_armed: true,
+            process_running: true,
+            last_fs_event_at: ago(0.2),
+            next_scheduled_backup_at: new Date(Date.now() + 45_000).toISOString(),
+          },
+          {
+            save_id: "hades-1",
+            display_name: "Hades",
+            path: "~/.local/share/Steam/steamapps/compatdata/1145360/pfx/drive_c/users/steamuser/Documents/Saved Games/Hades",
+            watcher_armed: false,
+            process_running: false,
+            last_fs_event_at: ago(60 * 5),
+            next_scheduled_backup_at: null,
+          },
+        ];
+      case "detection_diagnostics":
+        return {
+          slug: String(args.slug),
+          attempts: [
+            {
+              kind: "manifest",
+              template: "<home>/.local/share/factorio/saves",
+              expanded: ["/home/you/.local/share/factorio/saves"],
+              kept: ["/home/you/.local/share/factorio/saves"],
+              dropped: [],
+            },
+            {
+              kind: "proton",
+              template: "<winAppData>/Factorio/saves",
+              expanded: [],
+              kept: [],
+              dropped: [{ path: "~/.steam/steam/steamapps/compatdata/427520/pfx/.../Factorio/saves", reason: "missing" }],
+            },
+          ],
+        };
+      case "list_save_mirrors":
+        return mirrors;
+      case "add_save_mirror":
+        mirrors[String(args.saveId)] = [
+          ...(mirrors[String(args.saveId)] ?? []),
+          { path: String(args.path), status: "in_sync" },
+        ];
+        return mirrors[String(args.saveId)];
+      case "remove_save_mirror":
+        mirrors[String(args.saveId)] = (mirrors[String(args.saveId)] ?? []).filter((m) => m.path !== args.path);
+        return mirrors[String(args.saveId)];
+      case "keep_save_mirror":
+        mirrors[String(args.saveId)] = (mirrors[String(args.saveId)] ?? []).map((m) =>
+          m.path === args.path ? { ...m, status: "in_sync", sides: null } : m,
+        );
+        return mirrors[String(args.saveId)];
+      case "local_space":
+        return {
+          conflicts: conflicts.map(([save_id, copies, mb, min]) => ({
+            save_id,
+            copies,
+            bytes: mb * 1e6,
+            newest: ago(min).replace(/:/g, "-"),
+          })),
+          conflicts_bytes: conflicts.reduce((n, c) => n + c[2] * 1e6, 0),
+        };
+      case "clear_conflicts": {
+        const keep = conflicts.filter(([id]) => args.saveId != null && id !== args.saveId);
+        const freed = conflicts.filter((c) => !keep.includes(c)).reduce((n, c) => n + c[2] * 1e6, 0);
+        conflicts = keep;
+        return freed;
+      }
+      case "set_conflict_retention":
+        prefs.conflict_retention_days = Number(args.days);
+        return prefs;
+      case "game_launch":
+        return gameLaunch(String(args.slug));
+      case "set_game_launch":
+        launches[String(args.slug)] = args.config as api.LaunchConfig;
+        return gameLaunch(String(args.slug));
+      case "steam_launch_setup": {
+        const slug = String(args.slug);
+        if (steamOpen && !args.closeSteam) throw "steam_running: Steam is open";
+        steamOpen = false;
+        const side = gameLaunch(slug) && steamSide[slug];
+        if (args.runner != null) {
+          side.wrapped = Boolean(args.runner);
+          side.line = side.wrapped
+            ? side.line.includes("%command%")
+              ? side.line.replace("%command%", `"/usr/bin/hoard" run --game ${slug} -- %command%`)
+              : `"/usr/bin/hoard" run --game ${slug} -- %command%`
+            : side.line.replace(/"[^"]*" run --game \S+ -- /, "");
+        }
+        if (args.proton != null) side.tool = args.proton === "" ? null : String(args.proton);
+        return gameLaunch(slug);
+      }
+      case "install_size":
+        return DETECTED.some(([s]) => s === args.slug) ? 48_300_000_000 : null;
+      case "pick_launch_folder":
+        return [{ path: `${String(args.dir)}/${String(args.slug)}.exe`, score: 90, native: false }];
+      case "stop_game":
+        return { signaled: 1, needs_force: false, denied: false };
+      case "list_running_processes":
+        return [];
+      case "launch_game": {
+        const g = gameLaunch(String(args.slug));
+        if (g.opener.kind === "nothing") throw "no way to open this game yet";
+        return {
+          how: g.opener.kind === "program" ? "program" : g.opener.kind === "store" ? "launcher" : "steam",
+          cloud: "checked",
+        };
+      }
+      case "launch_diagnose": {
+        const slug = String(args.slug);
+        const findings: api.LaunchFinding[] =
+          slug === "r-e-p-o"
+            ? [
+                {
+                  level: "error",
+                  code: "crashed_at_start",
+                  message: "The last start ended after 3s with code 1",
+                  params: { secs: "3", code: "1" },
+                },
+                {
+                  level: "error",
+                  code: "missing_dll",
+                  message: "Wine could not find MSVCP140.dll",
+                  params: { dlls: "MSVCP140.dll" },
+                },
+              ]
+            : [];
+        return {
+          slug,
+          ok: findings.length === 0,
+          findings,
+          runs: [],
+          log: slug === "r-e-p-o" ? "/home/player/.local/state/hoard/logs/games/r-e-p-o.log" : undefined,
+        } satisfies api.LaunchDiagnosis;
+      }
+      case "game_compat": {
+        const slug = String(args.slug);
+        return {
+          protondb:
+            slug === "r-e-p-o"
+              ? { tier: "platinum", trending: "platinum", reports: 402, url: "https://www.protondb.com/app/3241660" }
+              : { tier: "gold", trending: null, reports: 1200, url: "https://www.protondb.com/app/377160" },
+          anticheat:
+            slug === "warhammer-40-000-space-marine-ii"
+              ? { status: "broken", anticheats: ["Easy Anti-Cheat"], url: "https://areweanticheatyet.com/game/x" }
+              : null,
+        } satisfies api.Compat;
+      }
+      case "compat_tools": {
+        const job = compatJob;
+        if (job && job.stage === "download") {
+          job.done = Math.min(job.total, job.done + 90e6);
+          if (job.done >= job.total) job.stage = "unpack";
+        } else if (job && job.stage === "unpack") {
+          job.stage = "done";
+          compatHere.push({
+            kind: job.kind,
+            version: job.version,
+            path:
+              job.kind === "umu"
+                ? "/home/me/.local/share/hoard/tools/umu/umu-run"
+                : `/home/me/.local/share/Steam/compatibilitytools.d/${job.version}-x86_64`,
+            by_hoard: true,
+          });
+        }
+        return {
+          supported: true,
+          installed: compatHere,
+          latest: args.online ? COMPAT_LATEST : [],
+          job: job ? { ...job } : null,
+          python: true,
+          proton_dir: "/home/me/.local/share/Steam/compatibilitytools.d",
+        } satisfies api.CompatTools;
+      }
+      case "compat_install": {
+        const kind = args.kind as api.CompatToolKind;
+        const rel = COMPAT_LATEST.find((r) => r.kind === kind)!;
+        compatJob = { kind, version: rel.version, stage: "download", done: 0, total: rel.bytes, error: null };
+        return null;
+      }
+      case "compat_remove":
+        compatHere = compatHere.filter((i) => !(i.kind === args.kind && i.version === args.version));
+        return null;
+      case "start_agent":
+        return engine();
+      case "agent_snapshot":
+        return {
+          status: engine(),
+          slots: [],
+          rows: [],
+          cloud: { status: "online" },
+          cloud_retry_in: null,
+        };
+      case "notifications_backlog":
+        return [];
+      case "plugin:store|load":
+        return 1;
+      case "plugin:store|get":
+        return [store.get(String(args.key)) ?? null, store.has(String(args.key))];
+      case "plugin:store|set":
+        store.set(String(args.key), args.value);
+        return null;
+      default:
+        if (!cmd.startsWith("plugin:")) console.debug("[mock] unhandled", cmd);
+        return null;
+    }
+  }
+
+  mockWindows("main");
+  // `?lag=300`: each answer is worked out when asked and handed back up to
+  // that many milliseconds later, so answers can arrive out of order, as they
+  // do from a busy service. What makes a switch's races show here.
+  const lag = Number(query.get("lag") ?? 0);
+  mockIPC(
+    async (cmd, args) => {
+      const out = handle(cmd, (args ?? {}) as Record<string, unknown>);
+      if (!lag || cmd.startsWith("plugin:")) return out;
+      const answer = await out;
+      let copy: unknown = answer;
+      try {
+        copy = structuredClone(answer);
+      } catch {
+        /* not cloneable: handed back as it is */
+      }
+      await new Promise((r) => setTimeout(r, Math.random() * lag));
+      return copy;
+    },
+    { shouldMockEvents: true },
+  );
+}

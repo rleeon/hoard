@@ -1,16 +1,17 @@
 <script lang="ts">
   /**
    * Game cover thumbnail. Shows the downloaded art (served from the on-device
-   * cache) when one exists, otherwise a tinted box with the game's initial.
+   * cache) when one exists, otherwise the test card (`StandBy.svelte`): a
+   * letter in a box reads as a placeholder somebody forgot, the card reads as
+   * "no art for this one". It waits for the lookup on plain black, so a game
+   * whose art is on its way never flashes the card first.
    * The image is loaded lazily via the `covers` store so the same game is
    * fetched at most once per session, scaled to the frame it is drawn in.
    *
-   * Users can override the cover with a custom local image. On hover a pencil
-   * icon appears; clicking it opens a file picker. If a custom cover is set,
-   * the pencil changes to a "restore" icon to revert to the downloaded art.
-   * The pencil is offered for **every** game, including the ones no CDN has
-   * art for, that is the only way a game like Minecraft Java ever gets a
-   * cover, and it used to be the one case where the button never appeared.
+   * A cover of your own, and a background, are set from the game's page
+   * (Actions), for every game, including the ones no CDN has art for. There
+   * was a pencil on the cover itself, on hover; it was taken off on 13-12-2026:
+   * the cover is the game, not a button, and the pointer alone could reach it.
    *
    * Two knobs for how the image meets its frame:
    *
@@ -26,22 +27,19 @@
    * Off screen the frame is an empty box (`actions/nearView.ts`): nothing is
    * fetched for it, and once it scrolls away its images are dropped.
    */
-  import { _ } from "svelte-i18n";
-  import { Pencil, RotateCcw } from "@lucide/svelte";
+  import { untrack } from "svelte";
   import StandBy from "./StandBy.svelte";
   import { boxSize } from "../actions/boxSize";
   import { nearView } from "../actions/nearView";
-  import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import {
     FULL,
+    artEdits,
+    artPreview,
     coverBackdropUrl,
     coverFits,
     coverKey,
     coverSize,
     coverUrl,
-    hasCustomCover,
-    setCustomCover,
-    removeCustomCover,
   } from "../stores/covers";
 
   let {
@@ -52,25 +50,8 @@
     name = "",
     /** Tailwind size + radius classes for the outer box. */
     class: klass = "h-10 w-10 rounded-lg",
-    /** Font-size class for the fallback initial. */
-    initialClass = "text-sm",
     /** How the image meets the frame, see the note above. */
     fit = "cover",
-    /** `overlay` dims the whole thumbnail on hover (fine at 40px); `corner`
-     *  puts a small button in the bottom-right instead, so a big poster stays
-     *  visible while you reach for the pencil. */
-    editor = "overlay",
-    /** What stands in for missing art. `initial` is the tinted box with the
-     *  first letter; `outline` keeps the letter on black inside a thick accent
-     *  border (Library); `standby` is the test card (the dashboard). The last
-     *  two wait for the lookup on plain black, so a game whose art is on its
-     *  way never flashes the stand-in first. */
-    fallback = "initial",
-    /** Keeps the editor up without the pointer on the cover: the Panel shows
-     *  it on the game the arrows are inside. */
-    showEditor = false,
-    /** `data-nav-*` links for the editor button (see `spatialNav.ts`). */
-    editorNav = {},
     /** The frame's side in CSS px, when `class` fixes it (`h-12 w-12` is 48).
      *  Then the frame is not measured; see `actions/boxSize.ts`. */
     px = null,
@@ -79,23 +60,15 @@
     slug?: string | null;
     name?: string;
     class?: string;
-    initialClass?: string;
     fit?: "cover" | "smart";
-    editor?: "overlay" | "corner";
-    fallback?: "initial" | "outline" | "standby";
-    showEditor?: boolean;
-    editorNav?: Record<string, string>;
     px?: number | null;
   } = $props();
 
-  const initial = $derived((name.trim().charAt(0) || "?").toUpperCase());
   let url = $state<string | null>(null);
-  let hovered = $state(false);
-  let isCustom = $state(false);
   let resolvedKey = $state<string | null>(null);
   // Whether the lookup has answered. Until it does, `url === null` means
-  // "still loading", not "no art": the outline only appears for the second,
-  // so a cover that is about to arrive doesn't flash a letter first.
+  // "still loading", not "no art": the test card only appears for the second,
+  // so a cover that is about to arrive doesn't flash it first.
   let settled = $state(false);
   let near = $state(false);
   let washUrl = $state<string | null>(null);
@@ -163,13 +136,7 @@
       url = null;
       washUrl = null;
       imgRatio = null;
-      isCustom = false;
       settled = key == null;
-      if (key != null) {
-        hasCustomCover(key).then((custom) => {
-          if (shownKey === key) isCustom = custom;
-        });
-      }
     }
     // Growing past the art fetches a sharper copy; shrinking keeps what's there,
     // so dragging a card's corner doesn't reload its cover on every step.
@@ -202,6 +169,11 @@
     };
   });
 
+  // What the picture shop is trying on this game, over its own art.
+  const tryOn = $derived(
+    $artPreview?.cover && $artPreview.key === resolvedKey ? $artPreview.cover : null,
+  );
+
   async function reload(key: string) {
     const size = wanted ?? FULL;
     url = null;
@@ -211,57 +183,29 @@
     shownSize = size;
   }
 
-  async function pickCover(e: MouseEvent) {
-    e.stopPropagation();
-    const key = resolvedKey;
-    if (key == null) return;
-    try {
-      const file = await openDialog({
-        multiple: false,
-        filters: [
-          {
-            name: "Images",
-            extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp"],
-          },
-        ],
-      });
-      if (typeof file === "string" && file.length > 0) {
-        await setCustomCover(key, file);
-        await reload(key);
-        isCustom = true;
-      }
-    } catch {
-      // User cancelled or file read error, ignore silently.
-    }
-  }
-
-  async function restoreOriginal(e: MouseEvent) {
-    e.stopPropagation();
-    const key = resolvedKey;
-    if (key == null) return;
-    await removeCustomCover(key);
-    await reload(key);
-    isCustom = false;
-  }
+  // This game's own cover set or taken away, here or from its page: every
+  // frame showing it loads it again.
+  let seenEdit = untrack(() => $artEdits?.n ?? 0);
+  $effect(() => {
+    const edit = $artEdits;
+    const key = untrack(() => resolvedKey);
+    if (edit == null || edit.n <= seenEdit) return;
+    seenEdit = edit.n;
+    if (key == null || edit.key !== key) return;
+    void reload(key);
+  });
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class={`group relative shrink-0 overflow-hidden ${
-    url
-      ? "border border-white/[0.08] bg-zinc-800"
-      : fallback === "outline" && settled
-        ? "border-2 border-emerald-800 bg-black"
-        : fallback === "initial"
-          ? "border border-white/[0.08] bg-zinc-800"
-          : "border border-white/[0.08] bg-black"
+  class={`group relative shrink-0 overflow-hidden border border-white/[0.08] ${
+    url ? "bg-zinc-800" : "bg-black"
   } ${klass}`}
   use:boxSize={px == null ? measured : null}
   use:nearView={(v) => (near = v)}
-  onmouseenter={() => (hovered = true)}
-  onmouseleave={() => (hovered = false)}
 >
-  {#if url}
+  {#if tryOn}
+    <img src={tryOn} alt={name} class="relative h-full w-full object-cover" draggable="false" />
+  {:else if url}
     {#if near}
       {#if letterbox}
         <!-- Fill the dead space with a blurred blow-up of the same art instead
@@ -287,44 +231,7 @@
         draggable="false"
       />
     {/if}
-  {:else if fallback === "standby"}
-    {#if settled}
-      <StandBy />
-    {/if}
-  {:else if fallback === "outline"}
-    {#if settled}
-      <div
-        class={`flex h-full w-full items-center justify-center font-semibold text-emerald-100 ${initialClass}`}
-      >
-        {initial}
-      </div>
-    {/if}
-  {:else}
-    <div
-      class={`flex h-full w-full items-center justify-center bg-emerald-700/40 font-semibold text-emerald-100 ${initialClass}`}
-    >
-      {initial}
-    </div>
-  {/if}
-
-  {#if resolvedKey != null && (hovered || showEditor)}
-    {@const isRestore = isCustom}
-    {@const label = isRestore ? $_("covers.restore") : $_("covers.change")}
-    <button
-      {...editorNav}
-      type="button"
-      onclick={isRestore ? restoreOriginal : pickCover}
-      title={label}
-      aria-label={label}
-      class={editor === "corner"
-        ? "absolute bottom-2 right-2 z-10 flex h-7 w-7 items-center justify-center rounded-md border border-white/[0.14] bg-layer-2 text-zinc-100 transition-colors hover:border-white/[0.24] hover:bg-zinc-950/90"
-        : "absolute inset-0 z-10 flex items-center justify-center bg-black/50 text-white transition-opacity"}
-    >
-      {#if isRestore}
-        <RotateCcw class="h-3.5 w-3.5" />
-      {:else}
-        <Pencil class="h-3.5 w-3.5" />
-      {/if}
-    </button>
+  {:else if settled}
+    <StandBy />
   {/if}
 </div>

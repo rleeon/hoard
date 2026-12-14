@@ -43,24 +43,21 @@
     {onClose}
     dismissible
   >
-    <p class="whitespace-pre-line text-sm text-zinc-300">{$_(error.body)}</p>
-
-    {#if error.detail}
-      <button
-        type="button"
-        class="mt-3 text-xs text-zinc-400 underline-offset-2 transition-colors hover:text-zinc-200 hover:underline"
-        onclick={() => (showDetail = !showDetail)}
-      >
-        {showDetail ? $_("common.hide_details") : $_("common.show_details")}
-      </button>
-      {#if showDetail}
-        <pre
-          class="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded border border-zinc-800 bg-zinc-950 p-2 text-xs text-zinc-400">{error.detail}</pre>
+    <div class="cx-mstack">
+      <p class="whitespace-pre-line">{$_(error.body)}</p>
+      {#if error.detail && showDetail}
+        <pre class="cx-code">{error.detail}</pre>
       {/if}
-    {/if}
+    </div>
 
     {#snippet footer()}
-      <Button variant="secondary" onclick={onClose}>
+      {#if error.detail}
+        <Button variant="ghost" onclick={() => (showDetail = !showDetail)}>
+          {showDetail ? $_("common.hide_details") : $_("common.show_details")}
+        </Button>
+        <span class="flex-1"></span>
+      {/if}
+      <Button onclick={onClose}>
         {$_("common.close")}
       </Button>
     {/snippet}

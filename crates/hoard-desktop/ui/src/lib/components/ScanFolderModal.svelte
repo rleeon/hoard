@@ -20,8 +20,10 @@
    * itself when that's the save folder.
    */
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { FolderOpen, FolderSearch, Check, Plus, Search } from "@lucide/svelte";
+  import { FolderOpen, Check, Plus, Search } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
+  import PathLink from "./PathLink.svelte";
+  import PathText from "./PathText.svelte";
 
   import Modal from "./Modal.svelte";
   import Button from "./Button.svelte";
@@ -193,12 +195,6 @@
     ),
   );
 
-  function confidenceClass(c: Confidence): string {
-    if (c === "high") return "bg-emerald-500/10 text-emerald-300 ring-emerald-500/30";
-    if (c === "medium") return "bg-amber-500/10 text-amber-300 ring-amber-500/30";
-    return "bg-zinc-500/10 text-zinc-300 ring-zinc-500/30";
-  }
-
   function confidenceLabel(c: Confidence): string {
     return c === "high"
       ? $_("library.high")
@@ -230,105 +226,90 @@
   description={target ? undefined : $_("scan_folder.description")}
   onClose={close}
 >
-  <div class="space-y-4">
+  <div class="cx-mstack">
     {#if target}
-      <!-- Por qué no hay carpeta + dónde está instalado. Es el texto que antes
-           vivía en su propio aviso: sigue aquí porque la pista de instalación
-           es lo que permite ir a mirar uno mismo. -->
-      <div class="space-y-2">
-        {#if target.no_paths}
-          <p class="text-sm text-zinc-300">
-            {$_("library.no_save_alert_body", {
-              values: { name: target.display_name },
-            })}
-          </p>
-        {/if}
-        {#if target.install_dir}
-          <div class="flex flex-wrap items-center gap-2">
-            <span
-              class="min-w-0 flex-1 break-all rounded-md bg-layer-2 px-3 py-2 font-mono text-[11px] text-zinc-400 ring-1 ring-inset ring-zinc-800"
-            >
-              {$_("library.no_save_alert_install_hint", {
-                values: { path: target.install_dir },
-              })}
-            </span>
+      <!-- Why there is no folder, and where the game is installed: the install
+           hint is what lets someone go and look for themselves. -->
+      {#if target.no_paths}
+        <p>
+          {$_("library.no_save_alert_body", {
+            values: { name: target.display_name },
+          })}
+        </p>
+      {/if}
+      {#if target.install_dir}
+        <div class="cx-row">
+          <div class="min-w-0 flex-1">
+            <div class="rd mono">
+              <PathText
+                text={$_("library.no_save_alert_install_hint", {
+                  values: { path: target.install_dir },
+                })}
+                paths={[target.install_dir]}
+              />
+            </div>
+          </div>
+          <div class="rc">
             <Button
-              variant="secondary"
+              variant="muted"
               onclick={() => scanPath(target.install_dir ?? "")}
               disabled={scanning}
             >
-              <Search size={14} />
+              <Search size="1.05em" />
               {$_("scan_folder.scan_install_dir")}
             </Button>
           </div>
-        {/if}
-      </div>
+        </div>
+      {/if}
     {/if}
 
-    <div class="flex flex-wrap gap-2">
-      <Button variant="secondary" onclick={pickFolder} loading={scanning}>
-        <FolderOpen size={14} />
-        {folder ? $_("scan_folder.change") : $_("scan_folder.pick")}
-      </Button>
-      {#if folder}
-        <span
-          class="flex min-w-0 flex-1 items-center truncate rounded-md bg-layer-2 px-3 font-mono text-xs text-zinc-400 ring-1 ring-inset ring-zinc-800"
-          title={folder}
-        >
-          {folder}
-        </span>
-      {/if}
+    <div class="cx-row">
+      <div class="min-w-0 flex-1">
+        <div class="rt">{$_("scan_folder.folder")}</div>
+        {#if folder}
+          <div class="rd mono truncate"><PathLink path={folder} /></div>
+        {:else}
+          <div class="rd">{$_("scan_folder.none")}</div>
+        {/if}
+      </div>
+      <div class="rc">
+        <Button variant={folder ? "muted" : "primary"} onclick={pickFolder} loading={scanning}>
+          <FolderOpen size="1.05em" />
+          {folder ? $_("scan_folder.change") : $_("scan_folder.pick")}
+        </Button>
+      </div>
     </div>
 
     {#if scanning}
-      <p class="py-6 text-center text-sm text-zinc-400">
-        {$_("scan_folder.scanning")}
-      </p>
+      <p class="note">{$_("scan_folder.scanning")}</p>
     {:else if scanned && results.length === 0}
-      <div class="py-8 text-center">
-        <FolderSearch size={28} class="mx-auto mb-2 text-zinc-600" />
-        <p class="text-sm text-zinc-400">{$_("scan_folder.empty")}</p>
-      </div>
+      <p class="note">{$_("scan_folder.empty")}</p>
     {:else if results.length > 0}
-      <div>
-        <p class="mb-2 text-xs uppercase tracking-wide text-zinc-500">
-          {$_("scan_folder.found", { values: { count: results.length } })}
-        </p>
-        <ul
-          class="max-h-72 divide-y divide-zinc-800 overflow-y-auto rounded-md border border-zinc-800 bg-layer-2"
-        >
-          {#each results as game (game.slug + game.found_paths[0])}
-            {@const isAdded = addedSlugs.includes(game.slug)}
-            <li class="flex items-center justify-between gap-3 px-3 py-2.5">
-              <Cover
-                appId={game.steam_app_id ?? undefined}
-                slug={game.slug}
-                name={game.display_name}
-                class="h-9 w-9 shrink-0 rounded-lg"
-                initialClass="text-xs"
-              />
-              <div class="min-w-0 flex-1">
-                <p class="flex items-center gap-1.5 truncate text-sm font-medium text-zinc-100">
-                  <span class="truncate">{game.display_name}</span>
-                  <span
-                    class="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide ring-1 ring-inset {confidenceClass(
-                      game.confidence,
-                    )}"
-                  >
-                    {confidenceLabel(game.confidence)}
-                  </span>
-                </p>
-                <p class="truncate font-mono text-[11px] text-zinc-500" title={game.found_paths[0]}>
-                  {game.found_paths[0]}
-                </p>
-              </div>
-              {#if isAdded}
-                <span
-                  class="flex shrink-0 items-center gap-1 text-xs text-emerald-400"
-                >
-                  <Check size={14} />
-                  {$_("scan_folder.tracked")}
+      <div class="cx-grp">
+        {$_("scan_folder.found", { values: { count: results.length } })}
+      </div>
+      <div class="cx-mstack max-h-[calc(var(--u)*320)] overflow-y-auto">
+        {#each results as game (game.slug + game.found_paths[0])}
+          {@const isAdded = addedSlugs.includes(game.slug)}
+          <div class="cx-row">
+            <Cover
+              appId={game.steam_app_id ?? undefined}
+              slug={game.slug}
+              name={game.display_name}
+              class="h-[calc(var(--u)*40)] w-[calc(var(--u)*40)] shrink-0 rounded-[calc(var(--u)*10)]"
+            />
+            <div class="min-w-0 flex-1">
+              <div class="rt flex items-center">
+                <span class="truncate">{game.display_name}</span>
+                <span class="cx-tag shrink-0 {game.confidence === 'medium' ? 'warn' : ''}">
+                  {confidenceLabel(game.confidence)}
                 </span>
+              </div>
+              <div class="rd mono truncate"><PathLink path={game.found_paths[0]} /></div>
+            </div>
+            <div class="rc">
+              {#if isAdded}
+                <span class="cx-tag"><Check size="1em" class="mr-1 inline" />{$_("scan_folder.tracked")}</span>
               {:else}
                 <Button
                   variant="secondary"
@@ -336,50 +317,44 @@
                   loading={trackingSlug === game.slug}
                   disabled={trackingSlug !== null}
                 >
-                  <Plus size={13} />
+                  <Plus size="1.05em" />
                   {target && game.slug === target.slug
                     ? $_("scan_folder.use")
                     : $_("scan_folder.track")}
                 </Button>
               {/if}
-            </li>
-          {/each}
-        </ul>
+            </div>
+          </div>
+        {/each}
       </div>
-    {:else}
-      <p class="py-6 text-center text-sm text-zinc-500">
-        {$_("scan_folder.hint")}
-      </p>
+    {:else if target}
+      <p class="note">{$_("scan_folder.hint")}</p>
     {/if}
 
-    <!-- Salida de emergencia del modo dirigido: el usuario sabe cuál es la
-         carpeta aunque el escaneo no la proponga. Sin esto, cambiar el selector
-         del sistema por este diálogo quitaría capacidad en vez de darla. -->
+    <!-- The targeted mode's way out: the user knows which folder it is even
+         when the scan does not propose it. Without this, swapping the system
+         picker for this dialog would take a capability away. -->
     {#if target && folder && !folderInResults}
-      <button
-        type="button"
-        onclick={() => usePath(folder.trim())}
-        class="w-full rounded-md border border-dashed border-zinc-700 px-3 py-2.5 text-left text-xs text-zinc-400 transition-colors hover:border-emerald-500/40 hover:text-zinc-200"
-      >
-        {$_("scan_folder.use_as_is")}
-        <span class="mt-0.5 block truncate font-mono text-[11px] text-zinc-500">
-          {folder}
-        </span>
-        {#if foreignOwners.length > 0}
-          <span class="mt-1 block text-[11px] text-amber-300">
-            {$_("scan_folder.belongs_to_other", {
-              values: {
-                name: foreignOwners.map((g) => g.display_name).join(", "),
-              },
-            })}
-          </span>
-        {/if}
+      <button type="button" class="cx-row cx-opt" onclick={() => usePath(folder.trim())}>
+        <div class="min-w-0 flex-1">
+          <div class="rt">{$_("scan_folder.use_as_is")}</div>
+          <div class="rd mono truncate"><PathLink path={folder} nested /></div>
+          {#if foreignOwners.length > 0}
+            <div class="rd text-[var(--warn)]">
+              {$_("scan_folder.belongs_to_other", {
+                values: {
+                  name: foreignOwners.map((g) => g.display_name).join(", "),
+                },
+              })}
+            </div>
+          {/if}
+        </div>
       </button>
     {/if}
   </div>
 
   {#snippet footer()}
-    <Button variant="ghost" onclick={close}>
+    <Button variant="muted" onclick={close}>
       {$_("common.close")}
     </Button>
   {/snippet}

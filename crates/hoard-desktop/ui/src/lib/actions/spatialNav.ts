@@ -58,7 +58,7 @@ const FOCUSABLE = [
   "textarea:not([disabled])",
   "[tabindex]:not([tabindex='-1'])",
   "[contenteditable='true']",
-  // Decoration that is still a place to land on (the Halloween spider).
+  // Something that is not a control but is still a place to land on.
   "[data-nav-stop]",
   LAYER,
 ].join(",");
@@ -109,6 +109,92 @@ let pressed: { route: string; key: string | null } | null = null;
 const remembered = new WeakMap<Element, HTMLElement>();
 /** Where the arrows last were on each page in layers, at its own level. */
 const lastOnPage = new WeakMap<Element, HTMLElement>();
+/** Where the focus last was in each zone, at the zone's own level. */
+const zoneLast = new WeakMap<Element, HTMLElement>();
+
+/** A zone is a region, or several marked as one with `data-nav-zone`: the top
+ *  bar's tabs, list controls and buttons are one bar to the eye. */
+function zoneOf(el: Element): Element {
+  return el.closest("[data-nav-zone]") ?? regionOf(el);
+}
+
+/**
+ * Into `zone` from another one, the console way: the arrow's direction only
+ * says which zone, and the focus lands back where it last was there, else on
+ * what the zone marks as its start (the chosen game), else on its first on
+ * screen. By distance alone, Up from a game's page landed on whatever sat
+ * nearest above (the filter's little arrow), and Up from the dock on a cover.
+ */
+function landingIn(zone: Element, pool: HTMLElement[], from?: DOMRect, dir?: Dir): HTMLElement | null {
+  const inZone = pool.filter((el) => zoneOf(el) === zone);
+  const last = zoneLast.get(zone);
+  if (last && inZone.includes(last)) return last;
+  // Where you are (the open section's tab), then what the zone starts on.
+  for (const sel of ['[aria-current="page"]', "[data-nav-start]"]) {
+    const start = zone.querySelector(sel);
+    const marked = start && inZone.find((el) => start.contains(el));
+    if (marked) return marked;
+  }
+  // Never there: the one nearest the way the arrow went.
+  if (from && dir) {
+    const boxes = inZone.map((el) => ({ el, r: rectOf(el) }));
+    const near = dir === "left" || dir === "right" ? horizontal(from, dir, boxes) : vertical(from, dir, boxes);
+    if (near) return near;
+  }
+  return firstOnScreen(inZone);
+}
+
+/**
+ * One arrow, the console way. Inside the zone it moves by distance, sideways
+ * along its own line.
+ * At the zone's edge the arrow only chooses the next zone: one across its path
+ * first (level with it going sideways, over or under it going up or down), as
+ * a console's projection does; else one at most 45 degrees off (the dock,
+ * floating apart). Then it lands where the focus last was in that zone.
+ * By distance alone, Right from the last cover of a row went up to the top
+ * bar, nearer than the game's buttons lower down.
+ */
+function zoneStep(from: DOMRect, dir: Dir, origin: HTMLElement, pool: HTMLElement[]): HTMLElement | null {
+  const own = zoneOf(origin);
+  const boxes = pool.filter((el) => el !== origin).map((el) => ({ el, r: rectOf(el) }));
+  const inside = boxes.filter((b) => zoneOf(b.el) === own);
+  const sideways = dir === "left" || dir === "right";
+  // Sideways only along our own line: Left from a button alone on its line
+  // is the way out to the covers, not up to the line above.
+  const level = inside.filter(({ r }) => r.top < from.bottom && r.bottom > from.top);
+  const near = sideways ? horizontal(from, dir, level) : vertical(from, dir, inside);
+  if (near) return near;
+  const along = (r: DOMRect) =>
+    dir === "right" ? r.left - from.right : dir === "left" ? from.left - r.right : dir === "down" ? r.top - from.bottom : from.top - r.bottom;
+  const off = (r: DOMRect) =>
+    sideways
+      ? Math.max(0, r.top - from.bottom, from.top - r.bottom)
+      : Math.max(0, r.left - from.right, from.left - r.right);
+  // Another zone is entered by what of it is on screen: Down from the dock, at
+  // the bottom, went to covers scrolled out of sight below it.
+  const seen = (r: DOMRect) => r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+  const zones = new Map<Element, Box[]>();
+  for (const b of boxes) {
+    const z = zoneOf(b.el);
+    if (z === own || z === document.body || along(b.r) < -4 || !seen(b.r)) continue;
+    zones.set(z, [...(zones.get(z) ?? []), b]);
+  }
+  let best: Element | null = null;
+  let bestScore = Infinity;
+  for (const [z, zb] of zones) {
+    const zr = z.getBoundingClientRect();
+    const across = sideways ? zr.top < from.bottom && zr.bottom > from.top : zr.left < from.right && zr.right > from.left;
+    const gap = Math.min(...zb.map((b) => Math.max(0, along(b.r))));
+    const tilt = Math.min(...zb.map((b) => off(b.r) - Math.max(0, along(b.r))));
+    if (!across && tilt > 0) continue;
+    const score = (across ? 0 : 1e6) + gap;
+    if (score < bestScore) {
+      bestScore = score;
+      best = z;
+    }
+  }
+  return best && landingIn(best, pool, from, dir);
+}
 
 function scope(): Element | Document {
   const dialogs = document.querySelectorAll<HTMLElement>(DIALOG);
@@ -174,6 +260,8 @@ function rectOf(el: HTMLElement): DOMRect {
 function candidates(root: Element | Document, layer: Element | null): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {
     if (el.closest("[inert]")) return false;
+    // Mouse-only controls: the window's own buttons in the console's bar.
+    if (el.closest("[data-nav-skip]")) return false;
     if (layerOf(el, root) !== layer) return false;
     if (!el.hasAttribute("data-nav-stop") && el.closest("[aria-hidden='true']")) return false;
     const r = el.getBoundingClientRect();
@@ -352,8 +440,15 @@ function pageScroller(el: Element | null): HTMLElement | null {
 
 /** What the arrows have the focus on; null once the pointer takes over. */
 export const navMarked = writable<HTMLElement | null>(null);
+
+/** Whether the keyboard or a controller is what moves around right now: set by
+ *  their first press, cleared by a click or the mouse wheel. The controller
+ *  hints only show while it is, since with a mouse in hand they say nothing. */
+export const navByKeys = writable(false);
 let markedControl: HTMLElement | null = null;
 let publishing = false;
+/** Bumped by every `move`, to tell when another one ran inside its `focus()`. */
+let moves = 0;
 
 /**
  * `navMarked` catches up a moment later, never at once. The focus can move
@@ -380,11 +475,24 @@ function unmark(): void {
 }
 
 function move(el: HTMLElement, scroll = true): void {
+  const mine = ++moves;
   el.focus({ preventScroll: true });
+  // Sent on from inside that focus: a `focusin` handler moved it again (the
+  // grid, entered from the page, hands it to the chosen cover). That move has
+  // marked and scrolled; marking `el` as well lit two covers, and the next
+  // arrow only took the mark off one of them, so the other stayed lit for
+  // good (months of it, found 12-12-2026).
+  if (mine !== moves) return;
   // Our own mark, not `:focus-visible`: WebKitGTK leaves that off a control
   // focused from script after a click. Settings clicked, then Up onto
   // Hoard-Wrapped: the focus was there and nothing showed (Linux, Oct 2026).
   const visual = visualOf(el);
+  // Only ever one: whatever way a mark was left behind (a control redrawn or
+  // gone inert under it, which takes the focus without a `focusout`), it goes
+  // when the next one is put on.
+  for (const old of document.querySelectorAll("[data-nav-focus]")) {
+    if (old !== visual) old.removeAttribute("data-nav-focus");
+  }
   visual.setAttribute("data-nav-focus", "");
   marked = visual;
   markedControl = el;
@@ -543,9 +651,53 @@ function keepPlace(el: HTMLElement): void {
   setTimeout(check, 0);
 }
 
+/** The pointer is left alone while the keys drive, until it moves again
+ *  (`html.nav-still`, `console.css`): a cover under a resting pointer kept its
+ *  hover, grown and with its pencil up, a second lit cover beside the one the
+ *  arrows were on. */
+function pointerRests(still: boolean): void {
+  document.documentElement.classList.toggle("nav-still", still);
+}
+
+/** Keys that move nothing here: held for a shortcut of the system's, or a
+ *  lock. Super alone opens the launcher on the way to another app, Shift is
+ *  half of Win+Shift+S for a screenshot. The engine takes any of them as
+ *  the keyboard in use and rings the control last clicked (`:focus-visible`;
+ *  WebKitGTK for Super, Chromium and so WebView2 for Shift, both checked
+ *  14-12-2026): the green ring seen «al salir de la app». */
+const STILL_KEYS = new Set([
+  "Shift",
+  "Control",
+  "Alt",
+  "AltGraph",
+  "Meta",
+  "OS",
+  "Super",
+  "Hyper",
+  "Fn",
+  "FnLock",
+  "CapsLock",
+  "NumLock",
+  "ScrollLock",
+  "PrintScreen",
+  "Unidentified",
+]);
+const stillKey = (key: string) =>
+  STILL_KEYS.has(key) || /^(Audio|Media|Brightness|Launch|Browser)/.test(key);
+
+/** The focus came with a click and no key has moved it since
+ *  (`html.pointer-led`, `app.css`): the engine's ring stays off. */
+function pointerLed(on: boolean): void {
+  document.documentElement.classList.toggle("pointer-led", on);
+}
+
 function onKeydown(e: KeyboardEvent): void {
+  if (stillKey(e.key)) return;
+  pointerLed(false);
   const fresh = !keys;
   keys = true;
+  navByKeys.set(true);
+  pointerRests(true);
   if (e.isComposing || e.altKey || e.metaKey || e.shiftKey) return;
   const active =
     document.activeElement instanceof HTMLElement && document.activeElement !== document.body
@@ -630,6 +782,7 @@ function onKeydown(e: KeyboardEvent): void {
       e.preventDefault();
       active.click();
     }
+    feelPress(active);
     keepPlace(active);
     return;
   }
@@ -699,8 +852,13 @@ function onKeydown(e: KeyboardEvent): void {
     const region = origin
       ? regionOf(origin)
       : regionOf(document.elementFromPoint(from.left + from.width / 2, from.top + from.height / 2) ?? document.body);
-    target = origin ? linked(origin, dir, pool) : null;
-    if (!target) {
+    // Zones, chosen over plain distance on 13-12-2026 after trying both with a
+    // controller. Inside a layer or a dialog, distance as before.
+    const zoned = !!origin && layer === null && root === document;
+    target = origin && !zoned ? linked(origin, dir, pool) : null;
+    if (zoned && origin) {
+      target = zoneStep(from, dir, origin, pool);
+    } else if (!target) {
       const boxes = pool.filter((el) => el !== origin).map((el) => ({ el, r: rectOf(el) }));
       target = pick(from, dir, region, boxes, layer !== null);
     }
@@ -726,12 +884,19 @@ function onKeydown(e: KeyboardEvent): void {
 
 /** Where the arrows begin with nothing to go from: on a page in layers its
  *  start, otherwise the page's entry in the sidebar; the control highest on
- *  screen was the title bar's version label. In a dialog, `dialogStart`. */
+ *  screen was the title bar's version label. The console has no sidebar: there
+ *  it is what the screen marks `data-nav-start` (the chosen game, the open
+ *  section), not the first tab. In a dialog, `dialogStart`. */
 function begin(root: Element | Document): HTMLElement | null {
   const pool = candidates(root, null);
   if (root instanceof Element) return dialogStart(root, pool);
   const page = currentPage();
-  return (page && startOf(page, pool)) || sidebarEntry() || firstOnScreen(pool);
+  return (
+    (page && startOf(page, pool)) ||
+    sidebarEntry() ||
+    pool.find((el) => el.matches("[data-nav-start]")) ||
+    firstOnScreen(pool)
+  );
 }
 
 /** Where a dialog takes the arrows in. What it marks `data-nav-start`; with a
@@ -758,9 +923,9 @@ function typing(el: Element | null): boolean {
   );
 }
 
-/** The sidebar's pages, in order. */
+/** The sidebar's pages, in order, or the console's sections across its top. */
 function entries(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>("aside [data-nav-entry]")].filter(
+  return [...document.querySelectorAll<HTMLElement>("aside [data-nav-entry], [data-nav-tabs] [data-nav-entry]")].filter(
     (el) => el.getBoundingClientRect().width > 0,
   );
 }
@@ -769,6 +934,12 @@ function entries(): HTMLElement[] {
  *  entry and then into the page once it is up.
  *  From a page with no entry (a game's history), the first or the last. */
 export function navSwitchPage(step: 1 | -1): void {
+  // A controller's bumpers come straight here, not through `onKeydown`: as
+  // the first press they left the app thinking the mouse drove (no hints, and
+  // the Collection not handing the focus to the chosen game).
+  keys = true;
+  navByKeys.set(true);
+  pointerRests(true);
   if (scope() !== document) return;
   const list = entries();
   if (list.length === 0) return;
@@ -824,6 +995,24 @@ export function navPopup(node: HTMLElement, close: () => void): { destroy(): voi
       window.removeEventListener("keydown", onKey);
     },
   };
+}
+
+/** Enter and the pad press with no `:active`, which the engine keeps for the
+ *  mouse and Space: the control squeezes all the same (`console.css`,
+ *  `[data-nav-press]`). Taken off again, so a second press plays it again. */
+function feelPress(el: HTMLElement): void {
+  el.removeAttribute("data-nav-press");
+  // Read once so the engine sees the attribute go before it comes back.
+  void el.offsetWidth;
+  el.setAttribute("data-nav-press", "");
+  const done = (e: AnimationEvent) => {
+    if (e.target !== el || e.animationName !== "cx-press") return;
+    el.removeAttribute("data-nav-press");
+    el.removeEventListener("animationend", done);
+    el.removeEventListener("animationcancel", done);
+  };
+  el.addEventListener("animationend", done);
+  el.addEventListener("animationcancel", done);
 }
 
 /** Whether the focus last moved by keyboard rather than by pointer. */
@@ -883,11 +1072,34 @@ export function installSpatialNav(): void {
     "pointerdown",
     (e) => {
       keys = false;
+      pointerRests(false);
+      pointerLed(true);
+      // Not on what only shows for the keys (the hints, being dragged): the
+      // press that grabs it must not make it vanish.
+      if (!(e.target instanceof Element && e.target.closest("[data-keeps-keys]"))) navByKeys.set(false);
       unmark();
       const card = e.target instanceof Element ? e.target.closest("[data-nav-key]") : null;
       pressed = { route: location.hash, key: card?.getAttribute("data-nav-key") ?? null };
     },
     true,
+  );
+  // Scrolling with the wheel is the mouse too, and moves no focus.
+  document.addEventListener(
+    "wheel",
+    () => {
+      navByKeys.set(false);
+      pointerRests(false);
+    },
+    { passive: true, capture: true },
+  );
+  // Moved, not only reported: the engine sends a still pointer's position
+  // again after a scroll, with no movement, and that is not the hand back on it.
+  document.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.movementX !== 0 || e.movementY !== 0) pointerRests(false);
+    },
+    { passive: true, capture: true },
   );
   document.addEventListener("focusin", (e) => {
     if (e.target instanceof HTMLElement && e.target.matches(FOCUSABLE)) {
@@ -905,6 +1117,10 @@ export function installSpatialNav(): void {
       for (let layer = layerOf(child); layer; child = layer, layer = layerOf(layer)) {
         remembered.set(layer, child as HTMLElement);
       }
+      const zone = zoneOf(e.target);
+      let stop: Element = e.target;
+      for (let layer = layerOf(stop); layer && zone.contains(layer); layer = layerOf(layer)) stop = layer;
+      zoneLast.set(zone, stop as HTMLElement);
     }
   });
 }

@@ -15,17 +15,22 @@
  */
 
 import { listen } from "@tauri-apps/api/event";
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 
 import { osTag } from "../os";
+import { confirmsRight, familyFor, padConfirm, padGlyphs } from "../stores/padPrefs";
 import { navSwitchPage } from "./spatialNav";
 
 export type PadFamily = "xbox" | "playstation" | "nintendo" | "steam";
 type PadButton = "up" | "down" | "left" | "right" | "a" | "b" | "lb" | "rb";
 
 /** What is driving the app: `pad` a controller read here, `steam` a
- *  controller whose presses arrive as keys, `keys` the keyboard (a controller
- *  is around, but this was not it), `both` no way to tell. */
+ *  controller whose presses arrive as keys, `keys` the keyboard (a key with
+ *  no controller press round it), `both` nothing pressed yet, when the hint
+ *  shows the controller and the tour names the keys beside it. A key with no
+ *  controller seen yet is the keyboard too: it was `both` until 12-12-2026,
+ *  and a keyboard-only user saw L1/R1 and A forever. Steam's own keys still
+ *  read as `steam`, the controller's press coming in beside them. */
 export type NavInput = { kind: "both" | "keys" | "pad" | "steam"; family: PadFamily };
 export const navInput = writable<NavInput>({ kind: "both", family: "steam" });
 
@@ -48,7 +53,6 @@ const NEAR_MS = 150;
 const FIRST_REPEAT_MS = 400;
 const REPEAT_MS = 110;
 
-let padSeen = false;
 let family: PadFamily = "steam";
 /** Real keys and controller presses of the last second. */
 const keysIn: { key: string; at: number }[] = [];
@@ -70,7 +74,7 @@ function onKey(e: KeyboardEvent): void {
   recent(keysIn, now).push({ key, at: now });
   const pad = padsIn.find((p) => p.key === key && now - p.at < NEAR_MS);
   if (pad) navInput.set({ kind: "steam", family: pad.family });
-  else navInput.set({ kind: padSeen ? "keys" : "both", family });
+  else navInput.set({ kind: "keys", family });
 }
 
 function fire(button: PadButton): void {
@@ -88,18 +92,29 @@ function stop(id: string): void {
   repeats.delete(id);
 }
 
-function press(pad: number, button: PadButton, from: PadFamily): void {
-  padSeen = true;
+/** The face buttons as chosen in Settings: `a` and `b` are the bottom and
+ *  right buttons as they come in, and the right one may be the one that
+ *  confirms. */
+function chosen(button: PadButton, from: PadFamily): PadButton {
+  if (button !== "a" && button !== "b") return button;
+  if (!confirmsRight(get(padConfirm), familyFor(get(padGlyphs), from))) return button;
+  return button === "a" ? "b" : "a";
+}
+
+function press(pad: number, raw: PadButton, from: PadFamily): void {
   family = from;
+  // Steam's keys, when it sends them, follow its own layout: the dedupe below
+  // compares what the button is, and only what it does here is swapped.
+  const button = chosen(raw, from);
   const now = performance.now();
   // The same press from a second device: Steam's virtual controller copies
   // the real one.
-  const before = lastPress.get(button);
+  const before = lastPress.get(raw);
   if (before && before.pad !== pad && now - before.at < 40) return;
-  lastPress.set(button, { pad, at: now });
-  const key = KEY[button];
+  lastPress.set(raw, { pad, at: now });
+  const key = KEY[raw];
   recent(padsIn, now).push({ key, at: now, family: from });
-  const id = `${pad}:${button}`;
+  const id = `${pad}:${raw}`;
   down.add(id);
   setTimeout(() => {
     if (recent(keysIn, performance.now()).some((k) => k.key === key && Math.abs(k.at - now) < NEAR_MS)) {

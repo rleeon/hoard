@@ -23,20 +23,18 @@
 </script>
 
 {#if $storageBlock}
+  <!-- The live activity card's look, with its red edge: nothing is backed up
+       until this clears. -->
   <div
-    class="pointer-events-auto overflow-hidden rounded-lg border border-red-500/60 bg-layer-3 shadow-xl"
+    class="cx cx-feed bad pointer-events-auto"
     role="status"
     aria-live="polite"
     transition:fly={{ y: 12, duration: 180 }}
   >
-    <!-- Tint layered *over* the opaque card rather than set on it: a single
-         `bg-rose-500/10` would let whatever is behind the window bleed through. -->
-    <div class="flex items-start gap-2.5 bg-red-500/10 p-3">
-      <span class="mt-0.5 shrink-0 text-red-400" aria-hidden="true">
-        <HardDrive size={16} />
-      </span>
+    <div class="row bad banner">
+      <span class="ic" aria-hidden="true"><HardDrive size="1.05em" /></span>
       <div class="min-w-0 flex-1">
-        <p class="text-xs leading-snug text-zinc-100">
+        <p>
           {$_("activity.backup_quota_full", {
             values: {
               used: formatBytes($storageBlock.used),
@@ -44,11 +42,7 @@
             },
           })}
         </p>
-        <button
-          type="button"
-          class="mt-2 rounded-md border border-red-500/50 bg-red-500/20 px-2.5 py-1 text-[11px] font-medium text-red-100 transition-colors hover:bg-red-500/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
-          onclick={openLiberate}
-        >
+        <button type="button" class="cx-btn danger mt-[calc(var(--u)*10)]" onclick={openLiberate}>
           {$_("liberate.cta")}
         </button>
       </div>

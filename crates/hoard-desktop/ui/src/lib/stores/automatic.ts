@@ -1,5 +1,5 @@
 /**
- * The UI-side observer for the sidebar's automatic-mode toggle.
+ * The UI-side observer for automatic mode.
  *
  * The detect + track + backup-sweep work itself now lives **entirely in Rust**
  * (`commands/automatic.rs`): two Tokio tickers drive it so it keeps running

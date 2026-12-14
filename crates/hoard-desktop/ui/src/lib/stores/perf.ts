@@ -29,6 +29,7 @@ export const PERF_SWITCHES = [
   { key: "radius", label: "rounded corners" },
   { key: "offscreen", label: "painting offscreen cards (content-visibility)" },
   { key: "fewcards", label: "every card after the 60th" },
+  { key: "fade", label: "bottom fade (mask on the scrolling pages)" },
 ] as const;
 
 export type PerfSwitch = (typeof PERF_SWITCHES)[number]["key"];
@@ -51,6 +52,7 @@ html.perf-no-glow .glow::after { display: none !important; }
 ${ALL("perf-no-radius")} { border-radius: 0 !important; }
 html.perf-no-offscreen [data-card] { content-visibility: auto; contain-intrinsic-size: auto 180px; }
 html.perf-no-fewcards [data-card]:nth-child(n + 61) { display: none !important; }
+html.perf-no-fade .cx-app .scroll { mask-image: none !important; -webkit-mask-image: none !important; }
 `;
 
 // A plain object next to the store so the hot paths (a `mousemove`, a resize)

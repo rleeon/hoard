@@ -1,3 +1,6 @@
+// The browser preview (`?mock`, development only) has to answer the very first
+// invoke, so it goes in before anything that might make one.
+import "./console/dev/mock";
 // i18n must be imported first so registrations and `init()` happen before any
 // component subscribes to `$_`. The module has top-level side effects.
 import { i18nReady } from "./lib/i18n";
@@ -6,12 +9,15 @@ import { initUiScale, initUiScaleShortcuts } from "./lib/stores/uiScale";
 import { tagOs } from "./lib/os";
 import { installHoverAnim } from "./lib/actions/hoverAnim";
 import { installSpatialNav } from "./lib/actions/spatialNav";
+import { installKnobs } from "./lib/actions/knob";
+import { installLiquid } from "./lib/actions/liquid";
+import { installTooltips } from "./lib/actions/tooltip";
 import { installGamepad } from "./lib/actions/gamepad";
+import { installKeyboard } from "./lib/stores/keyboard";
 import { initPerfSwitches } from "./lib/stores/perf";
 import { mount } from "svelte";
 import "./app.css";
 import App from "./App.svelte";
-import Overlay from "./lib/overlay/Overlay.svelte";
 
 // Paint the stored accent before mount so the first frame already wears the
 // chosen gem instead of flashing emerald first. Pure DOM, no i18n, so it is
@@ -19,14 +25,16 @@ import Overlay from "./lib/overlay/Overlay.svelte";
 initAccent();
 initPerfSwitches();
 installHoverAnim();
-if (!isOverlayWindow()) {
-  // Ctrl+wheel and Ctrl +/-/0. Wiring two listeners costs nothing and belongs
-  // here rather than in the awaited scale below, where the shortcuts would sit
-  // dead until the locale dictionary finished loading.
-  initUiScaleShortcuts();
-  installSpatialNav();
-  installGamepad();
-}
+// Ctrl+wheel and Ctrl +/-/0. Wiring two listeners costs nothing and belongs
+// here rather than in the awaited scale below, where the shortcuts would sit
+// dead until the locale dictionary finished loading.
+initUiScaleShortcuts();
+installSpatialNav();
+installTooltips();
+installLiquid();
+installKnobs();
+installGamepad();
+installKeyboard();
 
 // Wait for svelte-i18n to finish loading the active locale's dictionary
 // before mounting. If we mount eagerly, the first render hits `$_(...)`
@@ -36,26 +44,6 @@ if (!isOverlayWindow()) {
 // It is the *only* thing that blocks the mount: loading an already-registered
 // dictionary. The language preference stored on disk runs in parallel and has its
 // own deadline inside `i18nReady`; see the i18n module.
-/**
- * The HUD over the game is **another window** running the same bundle, told apart
- * by its label (`commands/overlay.rs` sets it). The routing happens here, before
- * mounting, rather than through a route: `App.svelte`'s router decides its
- * destination in `onMount` based on the session and would drag the HUD to the
- * welcome screen. Reading the label off the URL also avoids loading Tauri's window
- * bridge just for this.
- */
-function isOverlayWindow(): boolean {
-  try {
-    // Tauri publica la etiqueta en la query de la ventana.
-    const q = new URLSearchParams(window.location.search);
-    if (q.get("label") === "overlay") return true;
-  } catch {
-    /* sin URL utilizable, se asume ventana principal */
-  }
-  return (window as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } })
-    .__TAURI_INTERNALS__?.metadata?.currentWindow?.label === "overlay";
-}
-
 /** Paints our own title bar when the window has no system one.
  *
  * Rust decides and Rust answers (`titlebar.rs`), which is what keeps this
@@ -80,12 +68,6 @@ async function mountTitlebar(): Promise<void> {
 
 async function bootstrap() {
   await i18nReady;
-  if (isOverlayWindow()) {
-    // The window is transparent: the HUD paints its own background, so `body`'s
-    // colour has to go or it would cover the game with a black rectangle.
-    document.documentElement.classList.add("is-overlay");
-    return mount(Overlay, { target: document.getElementById("app")! });
-  }
   // Interface scale is the engine's own zoom, so it travels over IPC and
   // can't be applied synchronously the way the theme is. Awaiting it here costs
   // nothing visible, the main window is created with `visible: false` and Rust

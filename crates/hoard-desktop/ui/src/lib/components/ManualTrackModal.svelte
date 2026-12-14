@@ -17,13 +17,14 @@
    * component so none of this touches the detection flow in Library.svelte.
    */
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { FolderOpen, Plus, X, Gamepad2, Cpu } from "@lucide/svelte";
+  import { FolderOpen, Plus, X, Check, Cpu } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
 
   import Modal from "./Modal.svelte";
   import Button from "./Button.svelte";
   import Input from "./Input.svelte";
   import Select from "./Select.svelte";
+  import { glide } from "../../console/glide";
   import {
     listEmulatorPresets,
     listEmulatorTitles,
@@ -361,42 +362,19 @@
     : $_("manual.description_game")}
   onClose={close}
 >
-  <div class="space-y-4">
-    <!-- Mode toggle: game vs emulator -->
-    <div
-      class="grid grid-cols-2 gap-1 rounded-lg border border-zinc-800 bg-layer-2 p-1"
-    >
-      <button
-        type="button"
-        onclick={() => pickMode("game")}
-        class="rounded-md px-3 py-1.5 text-sm font-medium transition {mode ===
-        'game'
-          ? 'bg-emerald-600/20 text-emerald-300 ring-1 ring-inset ring-emerald-600/40'
-          : 'text-zinc-400 hover:text-zinc-200'}"
-      >
+  <div class="cx-mstack gap-[calc(var(--u)*16)]">
+    <div class="cx-seg" role="group" use:glide>
+      <button type="button" aria-pressed={mode === "game"} onclick={() => pickMode("game")}>
         {$_("manual.mode_game")}
       </button>
-      <button
-        type="button"
-        onclick={() => pickMode("emulator")}
-        class="rounded-md px-3 py-1.5 text-sm font-medium transition {mode ===
-        'emulator'
-          ? 'bg-emerald-600/20 text-emerald-300 ring-1 ring-inset ring-emerald-600/40'
-          : 'text-zinc-400 hover:text-zinc-200'}"
-      >
+      <button type="button" aria-pressed={mode === "emulator"} onclick={() => pickMode("emulator")}>
         {$_("manual.mode_emulator")}
       </button>
     </div>
 
     {#if isEmulator}
-      <!-- Emulator picker -->
-      <div>
-        <label
-          for="emu-select"
-          class="mb-1.5 block text-xs font-medium text-zinc-400"
-        >
-          {$_("emulators.choose")}
-        </label>
+      <div class="cx-inp">
+        <label for="emu-select">{$_("emulators.choose")}</label>
         <Select
           id="emu-select"
           size="lg"
@@ -413,188 +391,147 @@
       </div>
 
       {#if isCustom}
-        <div>
-          <label
-            for="emu-custom-name"
-            class="mb-1.5 block text-xs font-medium text-zinc-400"
-          >
-            {$_("emulators.custom_name_label")}
-          </label>
-          <Input
-            id="emu-custom-name"
-            bind:value={customName}
-            placeholder={$_("emulators.custom_name_placeholder")}
-          />
-        </div>
+        <Input
+          id="emu-custom-name"
+          label={$_("emulators.custom_name_label")}
+          bind:value={customName}
+          placeholder={$_("emulators.custom_name_placeholder")}
+        />
       {/if}
     {:else}
-      <!-- Game name -->
-      <div>
-        <label
-          for="manual-game-name"
-          class="mb-1.5 block text-xs font-medium text-zinc-400"
-        >
-          {$_("manual.game_name_label")}
-        </label>
-        <Input
-          id="manual-game-name"
-          bind:value={gameName}
-          placeholder={$_("manual.game_name_placeholder")}
-        />
-      </div>
+      <Input
+        id="manual-game-name"
+        label={$_("manual.game_name_label")}
+        bind:value={gameName}
+        placeholder={$_("manual.game_name_placeholder")}
+      />
     {/if}
 
     {#if isEmulator ? selectedId.length > 0 : true}
-      <!-- Save folder -->
-      <div>
-        <label
-          for="manual-folder"
-          class="mb-1.5 block text-xs font-medium text-zinc-400"
-        >
-          {$_("emulators.folder_label")}
-        </label>
-        <div class="flex flex-wrap gap-2">
+      <div class="cx-inp">
+        <label for="manual-folder">{$_("emulators.folder_label")}</label>
+        <div class="flex gap-[calc(var(--u)*10)]">
           <Input
             id="manual-folder"
-            class="flex-1"
+            class="min-w-0 flex-1"
             bind:value={folder}
             placeholder={$_("emulators.folder_placeholder")}
           />
-          <Button variant="secondary" onclick={pickFolder}>
-            <FolderOpen size={14} />
+          <Button variant="muted" onclick={pickFolder}>
+            <FolderOpen size="1.05em" />
             {$_("emulators.browse")}
           </Button>
         </div>
-        <p class="mt-1.5 text-xs text-zinc-500">
-          {isEmulator
-            ? $_("emulators.folder_hint")
-            : $_("manual.game_folder_hint")}
-        </p>
+        <span class="hint">
+          {isEmulator ? $_("emulators.folder_hint") : $_("manual.game_folder_hint")}
+        </span>
         {#if advice && (advice.kind || advice.suggestions.length > 0)}
-          <div
-            class="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200"
-          >
-            {#if advice.kind}
-              <p>
-                {$_(
-                  advice.kind === "install" && advice.keeps_catalog_saves
-                    ? "folderkind.install_catalog"
-                    : `folderkind.${advice.kind}`,
-                )}
-              </p>
-            {/if}
-            {#if advice.suggestions.length > 0}
-              <p class="mt-1.5 text-amber-200/80">{$_("folderkind.suggestions")}</p>
-              <ul class="mt-1 space-y-1">
+          <div class="cx-row warn cx-notice mt-[calc(var(--u)*4)]">
+            <div class="min-w-0 flex-1">
+              {#if advice.kind}
+                <div class="rd !mt-0">
+                  {$_(
+                    advice.kind === "install" && advice.keeps_catalog_saves
+                      ? "folderkind.install_catalog"
+                      : `folderkind.${advice.kind}`,
+                  )}
+                </div>
+              {/if}
+              {#if advice.suggestions.length > 0}
+                <div class="rd">{$_("folderkind.suggestions")}</div>
                 {#each advice.suggestions as s (s)}
-                  <li>
-                    <button
-                      type="button"
-                      class="break-all text-left font-mono text-[11px] text-amber-100 underline decoration-amber-500/50 hover:decoration-amber-300"
-                      onclick={() => (folder = s)}
-                    >
-                      {s}
-                    </button>
-                  </li>
+                  <button
+                    type="button"
+                    class="rd mono block text-left text-[var(--ink)] underline decoration-[var(--ink3)] underline-offset-2 hover:decoration-[var(--ink)]"
+                    onclick={() => (folder = s)}
+                  >
+                    {s}
+                  </button>
                 {/each}
-              </ul>
-            {/if}
+              {/if}
+            </div>
           </div>
         {/if}
       </div>
 
-      <!-- Juegos dentro del árbol de la consola. Sólo para los emuladores
-           cuyo nivel intermedio lleva un identificador por instalación: ahí
-           copiar la raíz entera rompe la partida en la otra máquina. -->
+      <!-- Games inside the console's tree. Only for the emulators whose middle
+           level carries a per-install id: there, copying the whole root breaks
+           the save on the other machine. -->
       {#if isEmulator && splitsPerTitle && folder.trim().length > 0}
-        <div>
-          <span class="mb-1.5 block text-xs font-medium text-zinc-400">
-            {$_("emulators.titles_label")}
-          </span>
-          <p class="mb-2 text-xs text-zinc-500">
-            {$_("emulators.titles_hint")}
-          </p>
+        <div class="cx-inp">
+          <label for="emu-titles-scan">{$_("emulators.titles_label")}</label>
+          <span class="hint">{$_("emulators.titles_hint")}</span>
           {#if !scannedTitles}
             <Button
-              variant="secondary"
+              id="emu-titles-scan"
+              variant="muted"
+              class="self-start"
               onclick={scanTitles}
               loading={scanningTitles}
             >
               {$_("emulators.titles_scan")}
             </Button>
           {:else if titles.length === 0}
-            <p class="text-xs text-amber-200/80">
-              {$_("emulators.titles_none")}
-            </p>
+            <span class="hint text-[var(--warn)]">{$_("emulators.titles_none")}</span>
           {:else}
-            <div
-              class="max-h-40 space-y-1 overflow-y-auto rounded-md border border-white/[0.08] bg-layer-2 p-2"
-            >
+            <div class="cx-mstack max-h-[calc(var(--u)*220)] gap-[calc(var(--u)*6)] overflow-y-auto">
               {#each titles as t (t.path)}
-                <div
-                  class="flex items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-white/[0.04]"
-                >
+                <div class="cx-row !py-[calc(var(--u)*8)] !pl-[calc(var(--u)*16)]">
                   <input
                     type="checkbox"
-                    class="h-3.5 w-3.5 shrink-0 rounded border-zinc-700 bg-zinc-900 text-emerald-500"
                     checked={chosenTitles.has(t.path)}
                     onchange={() => toggleTitle(t.path)}
                     aria-label={t.title_id}
                   />
                   <input
                     type="text"
-                    class="min-w-0 flex-1 rounded border border-white/[0.08] bg-zinc-900 px-2 py-1 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-emerald-500/40 focus:outline-none"
+                    class="cx-input min-w-0 flex-1"
+                    style="font-family: inherit"
                     placeholder={$_("emulators.titles_name_placeholder")}
                     disabled={!chosenTitles.has(t.path)}
                     bind:value={titleNames[t.path]}
                   />
-                  <span class="shrink-0 font-mono text-[10px] text-zinc-600">
-                    {t.title_id}
-                  </span>
+                  <span class="rd mono !mt-0 shrink-0">{t.title_id}</span>
                 </div>
               {/each}
             </div>
-            <p class="mt-1.5 text-xs text-zinc-500">
+            <span class="hint">
               {$_("emulators.titles_selected", {
                 values: { count: chosenTitles.size },
               })}
               · {$_("emulators.titles_name_hint")}
-            </p>
+            </span>
           {/if}
         </div>
       {/if}
 
-      <!-- Process(es) -->
-      <div>
-        <span class="mb-1.5 block text-xs font-medium text-zinc-400">
-          {isEmulator
-            ? $_("emulators.processes_label")
-            : $_("manual.processes_label_game")}
-        </span>
+      <div class="cx-inp">
+        <label for="manual-proc">
+          {isEmulator ? $_("emulators.processes_label") : $_("manual.processes_label_game")}
+        </label>
 
         {#if procs.length > 0}
-          <div class="mb-2 flex flex-wrap gap-1.5">
+          <div class="flex flex-wrap gap-[calc(var(--u)*6)]">
             {#each procs as p (p)}
-              <span
-                class="inline-flex items-center gap-1 rounded-md bg-emerald-600/15 px-2 py-1 font-mono text-xs text-emerald-300 ring-1 ring-inset ring-emerald-600/30"
-              >
+              <span class="cx-tag !ml-0 inline-flex items-center gap-[calc(var(--u)*4)] font-mono">
                 {p}
                 <button
                   type="button"
                   onclick={() => removeProc(p)}
                   aria-label={$_("emulators.remove_proc")}
-                  class="rounded text-emerald-400/70 hover:text-emerald-200"
+                  class="grid text-[var(--ink3)] hover:text-[var(--ink)]"
                 >
-                  <X size={12} />
+                  <X size="1em" />
                 </button>
               </span>
             {/each}
           </div>
         {/if}
 
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-[calc(var(--u)*10)]">
           <Input
-            class="flex-1"
+            id="manual-proc"
+            class="min-w-0 flex-1"
             bind:value={manualProc}
             placeholder={$_("emulators.process_placeholder")}
             onkeydown={(e: KeyboardEvent) => {
@@ -605,86 +542,72 @@
             }}
           />
           <Button
-            variant="secondary"
+            variant="muted"
             onclick={addManualProc}
             disabled={manualProc.trim().length === 0}
           >
-            <Plus size={14} />
+            <Plus size="1.05em" />
             {$_("emulators.add_proc")}
           </Button>
-        </div>
-
-        <div class="mt-2">
-          <Button variant="ghost" onclick={detect} loading={detecting}>
-            <Cpu size={14} />
+          <Button variant="muted" onclick={detect} loading={detecting}>
+            {#if !detecting}<Cpu size="1.05em" />{/if}
             {detecting ? $_("emulators.detecting") : $_("emulators.detect")}
           </Button>
         </div>
 
         {#if detected && running.length === 0}
-          <p class="mt-2 text-xs text-zinc-500">
-            {$_("emulators.no_processes_found")}
-          </p>
+          <span class="hint">{$_("emulators.no_processes_found")}</span>
         {/if}
         {#if running.length > 0}
-          <ul
-            class="mt-2 max-h-40 divide-y divide-zinc-800 overflow-y-auto rounded-md border border-zinc-800 bg-layer-2"
-          >
+          <div class="cx-mstack max-h-[calc(var(--u)*200)] gap-[calc(var(--u)*6)] overflow-y-auto">
             {#each running as proc (proc.name)}
-              <li class="flex items-center justify-between gap-2 px-3 py-1.5">
-                <span class="flex min-w-0 items-center gap-2">
-                  <Gamepad2 size={13} class="shrink-0 text-zinc-500" />
-                  <span class="truncate font-mono text-xs text-zinc-300"
-                    >{proc.name}</span
-                  >
-                  <span class="shrink-0 tabular-nums text-[10px] text-zinc-600"
-                    >{proc.cpu.toFixed(0)}%</span
-                  >
-                </span>
+              {@const added = procs.some((p) => p.toLowerCase() === proc.name.toLowerCase())}
+              <div class="cx-row !py-[calc(var(--u)*6)] !pl-[calc(var(--u)*18)] !pr-[calc(var(--u)*8)]">
+                <div class="min-w-0 flex-1 truncate font-mono text-[calc(var(--u)*13)]">{proc.name}</div>
+                <span class="cx-size shrink-0 tabular-nums">{proc.cpu.toFixed(0)}%</span>
                 <button
                   type="button"
+                  class="cx-btn ghost"
                   onclick={() => addProc(proc.name)}
-                  disabled={procs.some(
-                    (p) => p.toLowerCase() === proc.name.toLowerCase(),
-                  )}
-                  class="shrink-0 rounded-md px-2 py-0.5 text-xs text-emerald-400 hover:bg-emerald-600/10 disabled:text-zinc-600 disabled:hover:bg-transparent"
+                  disabled={added}
+                  aria-label={$_("emulators.add_proc")}
                 >
-                  <Plus size={13} />
+                  {#if added}<Check size="1.05em" />{:else}<Plus size="1.05em" />{/if}
                 </button>
-              </li>
+              </div>
             {/each}
-          </ul>
+          </div>
         {/if}
-        <p class="mt-1.5 text-xs text-zinc-500">
-          {isEmulator
-            ? $_("emulators.processes_hint")
-            : $_("manual.processes_hint_game")}
-        </p>
+        <span class="hint">
+          {isEmulator ? $_("emulators.processes_hint") : $_("manual.processes_hint_game")}
+        </span>
       </div>
 
-      <!-- Backup-only toggle -->
-      <label class="flex items-start gap-2.5 text-sm text-zinc-300">
-        <input
-          type="checkbox"
-          bind:checked={backupOnly}
-          class="mt-0.5 h-4 w-4 rounded border-zinc-700 bg-zinc-950 text-emerald-600 focus:ring-emerald-600"
-        />
-        <span>
-          {$_("emulators.backup_only_label")}
-          <span class="mt-0.5 block text-xs text-zinc-500">
-            {$_("emulators.backup_only_hint")}
-          </span>
-        </span>
-      </label>
+      <div class="cx-row">
+        <div class="min-w-0 flex-1">
+          <div class="rt">{$_("emulators.backup_only_label")}</div>
+          <div class="rd">{$_("emulators.backup_only_hint")}</div>
+        </div>
+        <div class="rc">
+          <button
+            type="button"
+            class="cx-sw"
+            role="switch"
+            aria-checked={backupOnly}
+            aria-label={$_("emulators.backup_only_label")}
+            onclick={() => (backupOnly = !backupOnly)}
+          ></button>
+        </div>
+      </div>
     {/if}
   </div>
 
   {#snippet footer()}
-    <Button variant="ghost" onclick={close}>
+    <Button variant="muted" onclick={close}>
       {$_("common.cancel")}
     </Button>
     <Button onclick={submit} loading={submitting} disabled={!canSubmit}>
-      <Plus size={14} />
+      {#if !submitting}<Plus size="1.05em" />{/if}
       {submitting ? $_("emulators.submitting") : $_("manual.submit")}
     </Button>
   {/snippet}

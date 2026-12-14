@@ -48,6 +48,11 @@
      `.font-display` below) but the `@font-face` rules kept costing 149 KB of
      download on every start with nothing using them. */
   --font-serif: ui-serif, Georgia, "Times New Roman", serif;
+  /* The weight utilities land on 900 too, like everything else: see `body`. */
+  --font-weight-normal: 900;
+  --font-weight-medium: 900;
+  --font-weight-semibold: 900;
+  --font-weight-bold: 900;
 
   /* Obsidian surfaces, near-black with a sliver of emerald hue so the
      dark never reads as dead/plastic grey. */
@@ -159,12 +164,35 @@ body,
   --shadow-pop: 0 4px 8px oklch(0 0 0 / 50%), 0 32px 64px -24px oklch(0 0 0 / 85%);
 }
 
+/* ---- Icon strokes ---------------------------------------------------- */
+/* Every Lucide icon drawn at 3: round and full from the sofa without going
+   blobby, chosen by eye in the debug panel (Dec 2026). A stylesheet property
+   beats the `stroke-width` attribute each icon is drawn with, so no icon
+   passes its own. Two were chosen apart: the cloud at 4, and the green check
+   of a game whose copy is fine at 6 (the other checks keep 3). Two classes
+   outrank the one rule for all. */
+svg.lucide-icon {
+  stroke-width: 3;
+}
+svg.lucide-icon.lucide-cloud {
+  stroke-width: 4;
+}
+.st-ok svg.lucide-check {
+  stroke-width: 6;
+}
+
 /* ---- Base atmosphere ------------------------------------------------- */
 /* WOLED: a pure #000 canvas. No top glow, the accent (emerald) only shows on
    real surfaces (buttons, borders, the gem), so the black stays truly off and
    never blinks. The grain overlay adds a touch of paper tooth. */
 body {
   font-family: var(--font-sans);
+  /* Every letter at 900, the heaviest Geist has. Chosen by eye in the debug
+     panel (Dec 2026): +500 on every weight the stylesheets had (400 for text,
+     500 to 750 for buttons and titles), which takes them all to the ceiling.
+     Size and colour tell a title from its text now, so a rule that still
+     names a weight says 900 as well. */
+  font-weight: 900;
   color: var(--color-fg);
   background-color: oklch(0 0 0);
   -webkit-font-smoothing: antialiased;
@@ -196,39 +224,6 @@ body::before {
    mid-tones of a cover or an accent chip. */
 html.is-linux body::before {
   display: none;
-}
-
-/* La ventana del HUD es transparente: sin esto, el fondo negro del `body` (y
-   su capa de grano) taparía el juego con un rectángulo opaco en vez de dejar
-   ver lo de debajo. La pone `main.ts` al montar en esa ventana. */
-html.is-overlay,
-html.is-overlay body {
-  background: transparent !important;
-}
-html.is-overlay body::before {
-  display: none !important;
-}
-
-/* Las barras de desplazamiento las pinta el motor con el tema del sistema, y
-   en un tema GTK claro salen como una franja clara pegada al borde, sobre un
-   HUD translúcido eso se lee como una línea blanca. En esta ventana no hace
-   falta ninguna a nivel de página (el registro tiene su propio scroll), así que
-   fuera; y la del registro, oscura. */
-html.is-overlay,
-html.is-overlay body {
-  overflow: hidden;
-  scrollbar-width: none;
-}
-html.is-overlay ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-html.is-overlay ::-webkit-scrollbar-track {
-  background: transparent;
-}
-html.is-overlay ::-webkit-scrollbar-thumb {
-  background: oklch(1 0 0 / 18%);
-  border-radius: 9999px;
 }
 
 /* ---- Scrollbars ------------------------------------------------------ */
@@ -416,6 +411,11 @@ html.is-overlay ::-webkit-scrollbar-thumb {
   --icon-anim-dur: 560ms;
   animation: icon-spin var(--icon-anim-dur) cubic-bezier(0.4, 0, 0.2, 1);
 }
+/* The same turn the other way, for the arrows drawn turning left. */
+[data-anim="spin-back"][data-anim-play] {
+  --icon-anim-dur: 560ms;
+  animation: icon-spin var(--icon-anim-dur) cubic-bezier(0.4, 0, 0.2, 1) reverse;
+}
 [data-anim="pop"][data-anim-play] {
   --icon-anim-dur: 360ms;
   animation: icon-pop var(--icon-anim-dur) cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -527,6 +527,16 @@ html.is-overlay ::-webkit-scrollbar-thumb {
 .vault-door {
   transform-box: fill-box;
   transform-origin: center;
+}
+/* The outline door's face (`VaultDoor` `outline`): solid while the door is
+   out, so the mouth behind it does not show through; the tab's own grey,
+   from the console when it is there. */
+.vault-face {
+  fill: var(--l2, oklch(0.2 0.01 165));
+  opacity: 0;
+}
+:is(.vault-opening, .vault-open, .vault-closing) .vault-face {
+  opacity: 1;
 }
 .vault-opening .vault-door {
   /* Twice the close: rolling out is the show, rolling back only seals it. */
@@ -651,6 +661,115 @@ html.has-titlebar .pinned-panel {
   right: 7.75rem;
 }
 
+/* ---- the wait before anything is drawn: the app's first moment
+   (`App.svelte`) and a page that is slow to load (`RouteFallback`). The
+   name and a bar that moves, as on the update screen. Here and not in
+   `console.css`, which is not in yet at that point: the console's unit and
+   inks are worked out here. */
+.cx-boot {
+  --bu: calc(min(100vh / 800, 100vw / 1180) * var(--ui-scale, 1));
+  height: 100%;
+  display: grid;
+  place-items: center;
+  background: oklch(0.1 0.006 var(--tint-hue, 160));
+}
+.cx-boot .in {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.cx-boot b {
+  font-size: calc(var(--bu) * 34);
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  color: oklch(0.96 0.004 var(--tint-hue, 160));
+}
+.cx-boot .bar {
+  display: block;
+  width: calc(var(--bu) * 160);
+  height: calc(var(--bu) * 4);
+  margin-top: calc(var(--bu) * 18);
+  border-radius: 999px;
+  background: oklch(0.2 0.01 var(--tint-hue, 160));
+  overflow: hidden;
+}
+.cx-boot .bar i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-emerald-400);
+  animation: cx-boot-run 1.4s ease-in-out infinite;
+}
+@keyframes cx-boot-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+/* Still with less motion asked for: cut short by the global rule, a bar
+   sliding for ever would flicker. */
+@media (prefers-reduced-motion: reduce) {
+  .cx-boot .bar i {
+    width: 100%;
+    opacity: 0.55;
+    animation: none;
+  }
+}
+
+/* Console routes: the top bar is the title bar (`console/TopBar.svelte`), so
+   the old strip goes and gives its height back. Its resize grips and edge stay.
+   `--vu` is the console's `--u` measured from the window, for what hangs from
+   the bar outside `.cx`: the panels, which drop under the bar's right end. */
+html.console-shell {
+  --vu: calc(min(100vh / 800, 100vw / 1180) * var(--ui-scale, 1));
+}
+html.console-shell .titlebar {
+  display: none;
+}
+html.has-titlebar.console-shell body {
+  padding-top: 0;
+}
+html.console-shell .pinned-panel {
+  top: calc(var(--vu) * 66);
+  right: calc(var(--vu) * 28);
+}
+html.has-titlebar.console-shell .pinned-panel {
+  right: calc(var(--vu) * 150);
+}
+/* The one tooltip (`lib/actions/tooltip.ts`). It lives under `<body>`, outside
+   `.cx`, so it is sized from the window like the panels. A flat fill and a
+   hairline, no shadow: it sits over the art and has to read at once. */
+.cx-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 10000;
+  max-width: calc(var(--vu, 1px) * 300);
+  padding: calc(var(--vu, 1px) * 7) calc(var(--vu, 1px) * 11);
+  border: 1px solid oklch(0.32 0.012 var(--tint-hue));
+  border-radius: calc(var(--vu, 1px) * 10);
+  background: oklch(0.2 0.01 var(--tint-hue));
+  color: oklch(0.95 0.004 var(--tint-hue));
+  font-size: calc(var(--vu, 1px) * 13);
+  font-weight: 900;
+  line-height: 1.35;
+  text-wrap: pretty;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease-out;
+}
+.cx-tip.on {
+  opacity: 1;
+}
+
+/* What the window is dragged by is the element itself, never its children. */
+html.has-titlebar .cx-logo * {
+  pointer-events: none;
+}
+
 /* Keep app content above the grain layer. */
 #app {
   position: relative;
@@ -667,7 +786,7 @@ html.has-titlebar .pinned-panel {
 h1,
 h2 {
   font-family: var(--font-sans);
-  font-weight: 600;
+  font-weight: 900;
   letter-spacing: -0.014em;
 }
 
@@ -737,6 +856,16 @@ h2 {
   outline: 2px solid var(--nav-ring);
   outline-offset: 2px;
   border-radius: inherit;
+}
+
+/* After a click, none of the engine's own until a key that moves is pressed
+   (`html.pointer-led`, `actions/spatialNav.ts`): the engine also grants it
+   for a lone Super or Shift, on the way to another app or a screenshot, and
+   the last button clicked lit up green (14-12-2026). A field being typed in
+   keeps its ring, and so does whatever the arrows marked. */
+html.pointer-led
+  :focus-visible:not([data-nav-focus], textarea, input:not([type="checkbox"], [type="radio"], [type="range"])) {
+  outline-color: transparent !important;
 }
 
 /* The same ring for whatever the arrows focus, which `actions/spatialNav.ts`
@@ -869,7 +998,7 @@ h2 {
 }
 .cover-history-label {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 900;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: oklch(1 0 0 / 0.88);
@@ -951,32 +1080,6 @@ html.is-linux .cover-history .cover-history-badge {
   background-color: var(--color-red-600);
   box-shadow: inset 0 0 0 2px var(--color-red-300);
 }
-/* Halloween's bar is pale green, where the light ring disappears and the
-   accent barely tints. */
-html[data-halloween] .titlebar[data-nav-layer][data-nav-focus],
-html[data-halloween] .titlebar [data-nav-focus] {
-  --nav-ring: var(--color-emerald-900);
-}
-html[data-halloween] .titlebar[data-nav-layer][data-nav-focus] {
-  --bar-tint: color-mix(in oklab, var(--color-emerald-500) 70%, transparent);
-}
-html[data-halloween] .titlebar [data-nav-focus]:not(.titlebar-close),
-html[data-halloween] .titlebar[data-nav-layer][data-nav-focus] > span,
-html[data-halloween] .titlebar[data-nav-layer][data-nav-focus] button:not(.titlebar-star) {
-  color: var(--color-emerald-950);
-}
-/* Christmas's bar is dark pine, where the holly red of the accent turns to
-   mud: the arrows light it in its own gold instead. */
-html[data-christmas] .titlebar[data-nav-layer][data-nav-focus],
-html[data-christmas] .titlebar [data-nav-focus] {
-  --nav-ring: var(--xmas-gold);
-}
-html[data-christmas] .titlebar[data-nav-layer][data-nav-focus] {
-  --bar-tint: color-mix(in oklab, var(--xmas-gold) 22%, transparent);
-}
-html[data-christmas] .titlebar [data-nav-focus]:not(.titlebar-close) {
-  background-color: color-mix(in oklab, var(--xmas-gold) 22%, transparent);
-}
 
 /* ---- Native control legibility (webkit2gtk) ------------------------- */
 /* webkit2gtk renders <select> + its option list through GTK and ignores
@@ -1038,16 +1141,10 @@ html.is-linux :is(
 }
 
 /* ---- Fixed emerald --------------------------------------------------- */
-/* Where green means "on" it stays green, whatever gem is picked: with the ruby
-   accent the Sync and Automatic buttons turned red, the colour they wear when
-   they are off. This puts Tailwind's own emerald, and the default accent, back
-   for the subtree, beneath the gem's inline values on <html>.
-   Except at Halloween (everything wears the pumpkin) and Christmas (the accent
-   is already evergreen fir, so these inherit it without clashing neon green).
-   `always-emerald` holds even then (the Halloween title bar, and the storage
-   bars, which keep the stock green whatever the gem: a yellow or orange bar
-   reads as the warning). */
-html:not([data-halloween]):not([data-christmas]) .keep-emerald,
+/* Where green means "on" it stays Tailwind's own emerald, and the default
+   accent: the Sync and Automatic buttons, and the storage bars, where a yellow
+   or orange bar would read as the warning. */
+.keep-emerald,
 .always-emerald {
   --color-emerald-50: oklch(97.9% 0.021 166.113);
   --color-emerald-100: oklch(95% 0.052 163.051);
@@ -1064,169 +1161,36 @@ html:not([data-halloween]):not([data-christmas]) .keep-emerald,
   --color-accent-hover: oklch(0.72 0.16 160);
 }
 
-/* ---- Halloween ------------------------------------------------------ */
-/* The gem only reaches what is drawn in `emerald`. At Halloween the pumpkin
-   also takes what no gem touches: the upgrade pill's teal, the panels' edges
-   and the grey border utilities. Those are matched by exact token, so a
-   `hover:` border still wins (more specific) and a state that swaps the token
-   out keeps its own colour. */
-html[data-halloween] {
-  --color-teal-300: oklch(0.75 0.15 35);
-  --color-teal-400: oklch(0.7 0.16 35);
-  --edge: color-mix(in oklab, var(--color-emerald-700) 60%, transparent);
-  --edge-strong: color-mix(in oklab, var(--color-emerald-600) 70%, transparent);
-}
-@layer utilities {
-  :where(html[data-halloween])
-    :is(
-      [class~="border-white/[0.08]"],
-      [class~="border-white/[0.09]"],
-      [class~="border-white/[0.1]"],
-      [class~="border-white/[0.10]"],
-      [class~="border-white/[0.12]"],
-      [class~="border-white/[0.14]"],
-      [class~="border-zinc-800"],
-      [class~="border-zinc-800/60"]
-    ) {
-    border-color: color-mix(in oklab, var(--color-emerald-700) 60%, transparent);
-  }
-  :where(html[data-halloween])
-    :is([class~="border-zinc-700"], [class~="border-zinc-600"], [class~="border-l-zinc-700"]) {
-    border-color: color-mix(in oklab, var(--color-emerald-600) 70%, transparent);
-  }
-  :where(html[data-halloween])
-    :is(
-      [class~="divide-white/[0.06]"],
-      [class~="divide-zinc-800"],
-      [class~="divide-zinc-800/60"]
-    )
-    > :not(:last-child) {
-    border-color: color-mix(in oklab, var(--color-emerald-700) 45%, transparent);
-  }
-}
-
-/* The scrollbars and the text selection, the last greys left: the thumb in the
-   pumpkin at the same weight the white one has. WebView2 honours the standard
-   `scrollbar-color` over the `::-webkit-scrollbar` parts, so both are set. */
-html[data-halloween] * {
-  scrollbar-color: color-mix(in oklab, var(--color-emerald-500) 40%, transparent) transparent;
-}
-html[data-halloween] ::-webkit-scrollbar-thumb {
-  background: color-mix(in oklab, var(--color-emerald-500) 35%, transparent);
-  background-clip: content-box;
-}
-html[data-halloween] ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklab, var(--color-emerald-500) 60%, transparent);
-  background-clip: content-box;
-}
-html[data-halloween] ::selection {
-  background-color: color-mix(in oklab, var(--color-emerald-500) 45%, transparent);
-}
-
-/* ---- Christmas ------------------------------------------------------ */
-/* Evergreen fir accent with a two-tier champagne gold hierarchy: outer panels,
-   the rail and floating boxes wear the gold trim, while nested inputs, inner
-   stat tiles and dividers drop to a quieter warm hairline. Holly red stays
-   strictly decorative (hat, bulbs, present, notification count) so errors and
-   off states never blur into the theme. */
-:root {
-  --xmas-pine: oklch(0.26 0.068 154);
-  --xmas-gold: oklch(0.85 0.125 86);
-  --xmas-cream: oklch(0.97 0.018 94);
-  --xmas-sage: oklch(0.84 0.045 148);
-  --xmas-holly: oklch(0.58 0.2 27);
-}
-html[data-christmas] {
-  --nav-ring: oklch(0.88 0.12 87);
-  --edge: color-mix(in oklab, var(--xmas-gold) 28%, transparent);
-  --edge-strong: color-mix(in oklab, var(--xmas-gold) 56%, transparent);
-  --edge-top: inset 0 1px 0 0 oklch(0.91 0.1 87 / 16%);
-}
-html[data-christmas] .sidebar-glass {
-  border-right-color: color-mix(in oklab, var(--xmas-gold) 26%, transparent);
-}
-html[data-christmas] .xmas-frame {
-  border-color: var(--edge);
-}
-html[data-christmas] section > h2.uppercase {
-  color: oklch(0.75 0.055 86);
-}
-/* Cover chips (synced cloud badge, overflow button) stay neutral over art so
-   an amber "cloud ahead" chip stands out clearly. */
-html[data-christmas] .xmas-neutral-edge {
-  border-color: oklch(1 0 0 / 16%);
-}
-html[data-christmas] .xmas-nav-active {
-  border-left-color: var(--xmas-gold);
-}
-html[data-christmas] .xmas-nav-active svg {
-  color: var(--xmas-gold);
-}
-html[data-christmas] .xmas-upgrade {
-  background-image: none;
-  background-color: oklch(0.84 0.125 86);
-  color: oklch(0.15 0.03 78);
-  box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 32%);
-}
-html[data-christmas] .xmas-upgrade:hover {
-  background-image: none;
-  background-color: oklch(0.89 0.12 88);
-  box-shadow: inset 0 1px 0 0 oklch(1 0 0 / 40%);
-}
-html.is-linux[data-christmas] .xmas-upgrade {
-  box-shadow: none;
-}
-@layer utilities {
-  :where(html[data-christmas])
-    :is(
-      [class~="border-white/[0.08]"],
-      [class~="border-white/[0.09]"],
-      [class~="border-white/[0.1]"],
-      [class~="border-white/[0.10]"],
-      [class~="border-white/[0.12]"],
-      [class~="border-white/[0.14]"],
-      [class~="border-zinc-800"],
-      [class~="border-zinc-800/60"]
-    ) {
-    border-color: color-mix(in oklab, var(--xmas-gold) 15%, transparent);
-  }
-  :where(html[data-christmas])
-    :is([class~="border-zinc-700"], [class~="border-zinc-600"], [class~="border-l-zinc-700"]) {
-    border-color: color-mix(in oklab, var(--xmas-gold) 32%, transparent);
-  }
-  :where(html[data-christmas])
-    :is(
-      [class~="divide-white/[0.06]"],
-      [class~="divide-zinc-800"],
-      [class~="divide-zinc-800/60"]
-    )
-    > :not(:last-child) {
-    border-color: color-mix(in oklab, var(--xmas-gold) 11%, transparent);
-  }
-}
-html[data-christmas] * {
-  scrollbar-color: color-mix(in oklab, var(--xmas-gold) 22%, transparent) transparent;
-}
-html[data-christmas] ::-webkit-scrollbar-thumb {
-  background: color-mix(in oklab, var(--xmas-gold) 22%, transparent);
-  background-clip: content-box;
-}
-html[data-christmas] ::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in oklab, var(--xmas-gold) 48%, transparent);
-  background-clip: content-box;
-}
-html[data-christmas] ::selection {
-  background-color: color-mix(in oklab, var(--xmas-gold) 30%, transparent);
-}
-
 /* ---- Motion --------------------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  /* Everything but the console and the controls (the next comments say why).
+     `:where` keeps this at no weight, so the exceptions further down still
+     win. */
+  :where(:not(.cx, .cx *, .cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab, .cx-setitem, .cx-sw, .cx-lim button, .cx-tile, .cx-glide)),
+  :where(:not(.cx, .cx *, .cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab, .cx-setitem, .cx-sw, .cx-lim button, .cx-tile, .cx-glide))::before,
+  :where(:not(.cx, .cx *, .cx-btn, .cx-pill, .cx-chip, .cx-ico, .cx-tab, .cx-setitem, .cx-sw, .cx-lim button, .cx-tile, .cx-glide))::after {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
   }
+  /* The console (`.cx`, every one of its roots) moves as it does with the
+     setting off, since 14-12-2026. On his Windows, set to "Adjust for best
+     performance", it stopped what the controls below were already spared
+     and more: the pill gliding under a game's tabs jumped, tabs and dialogs
+     came in with no movement, the shop's pictures and the big cover did not
+     lift, and anything that goes round for ever (the spinner, the pulse of
+     Automatic, a bar that runs) flickered, its thousandth of a millisecond
+     landing anywhere in the loop on each frame. Every movement in it is
+     short and small: feedback on what was pressed, or a fade. */
+  /* The controls keep their own motion: the liquid fill, the swell, a
+     switch's knob running across (`console.css`, "how controls move" and "the
+     knob, a drop"). His Windows was set to "Adjust for best performance",
+     which turns this query on; every control then changed in one frame and he
+     saw no animation at all, in the app or in the browser preview, round after
+     round (Dec 2026). They move only the control itself, a few pixels, as
+     feedback to a press: not the kind of motion this query is there to stop.
+     The mark on the cover the arrows are on (`.cx-tile`, its gliding frame
+     `.cx-glide`) is that same feedback: flattened, the frame jumped from cover
+     to cover and read as no trail at all (13-12-2026). */
 
   /* The exception: the icon animations and the vault door keep moving. On
      Windows this query is on for anyone who turned off "animation effects" in

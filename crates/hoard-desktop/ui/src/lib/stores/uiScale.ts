@@ -8,8 +8,13 @@
  * and icons where they were. Real zoom scales all of it, including the grain
  * tile and the covers.
  *
- * Reachable two ways, because people reach for both: the slider in Settings,
- * and Ctrl + wheel / Ctrl +/- / Ctrl+0 anywhere in the app.
+ * Reachable with Ctrl + wheel and Ctrl +/- / Ctrl+0 anywhere in the app.
+ *
+ * The console sizes everything in `--u`, a share of the window measured in
+ * CSS pixels. Zoom shrinks the window's CSS pixels by the same factor it grows
+ * them, so `--u` alone cancelled the zoom out and only what is sized in plain
+ * pixels moved (Dec 2026). `--ui-scale` on the root hands the factor back to
+ * `--u` (`console.css`) and `--vu` (`app.css`), so the whole window grows.
  *
  * Per-machine UI state, so `localStorage`, never the Rust `Prefs`, same as
  * the accent. The zoom itself does
@@ -21,14 +26,16 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 const STORAGE_KEY = "hoard-ui-scale";
 
 export const MIN_SCALE = 0.7;
-export const MAX_SCALE = 1.7;
+// Past half again, the console's top bar no longer fits a 1600-wide window:
+// the clock goes off the edge.
+export const MAX_SCALE = 1.5;
 const DEFAULT_SCALE = 1;
 
 /** One notch of the wheel, or one press of Ctrl+plus. */
 const STEP = 0.1;
 
 function clamp(n: number): number {
-  // Rounded to whole percent so the slider, the wheel and the readout can
+  // Rounded to whole percent so the keys, the wheel and the readout can
   // never disagree about what "105%" means.
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, Math.round(n * 100) / 100));
 }
@@ -70,6 +77,9 @@ let inFlight = false;
 let pending: number | null = null;
 
 async function paint(scale: number): Promise<void> {
+  // At once, before the engine's round trip: the console's own unit follows
+  // the wheel with no lag, and the engine's zoom catches up behind it.
+  document.documentElement.style.setProperty("--ui-scale", String(scale));
   if (inFlight) {
     pending = scale;
     return;

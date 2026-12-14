@@ -26,5 +26,6 @@ export type PricingFrom = "sidebar" | "account" | "storage" | "devices";
 
 export function openPricing(from: PricingFrom): void {
   track("pricing.opened", { from });
-  push("/pricing");
+  // The console's page; the old `/pricing` stays routable, nothing links it.
+  push("/plans");
 }

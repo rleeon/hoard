@@ -11,6 +11,10 @@
  * networks preview) and scaled with `ctx.scale`, so the same code serves the view
  * (1x) and the PNG that gets saved (2x).
  *
+ * The look is the poster, his pick of three (14-12-2026): the hours as large as
+ * the left half allows, and the most-played game's cover standing on the right
+ * over a blur of itself.
+ *
  * Mind the images: the export's `toDataURL` fails when the canvas is tainted, and
  * that happens the moment you draw a remote image without CORS. That is why the
  * local picture (bytes Rust gives us, our own blob) and the covers (likewise) are
@@ -19,34 +23,27 @@
  * without the remote avatar.
  */
 
-/** One activity tile: a day, a month, whatever the range calls for. */
-export type Cube = {
-  /** Segundos jugados en ese tramo. */
-  secs: number;
-  /** Etiqueta bajo el cubo (L, M, 1, ENE…). Puede quedar oculta si no cabe. */
-  label: string;
-  /** Marca el tramo actual (hoy / este mes) con un anillo. */
-  now?: boolean;
-};
-
 export type CardStat = { label: string; value: string };
 
 export type CardData = {
   name: string;
-  initials: string;
-  /** Foto local ya cargada, o el avatar de la cuenta. `null` → iniciales. */
+  /** The local picture, or the account's. `null` draws no picture at all: a
+   *  letter standing in for a face was asked to go (13-12-2026). */
   avatar: HTMLImageElement | null;
   /** `null` when the user took the phrase off the card. */
   quote: string | null;
   /** "Last 7 days", "Last month" and so on, already translated. */
   rangeLabel: string;
-  cubes: Cube[];
+  /** Beside the brand: the year the card is made in. */
+  year: number;
+  /** The range's hours, the card's big number, and its unit ("hours"). */
+  hours: string;
+  hoursUnit: string;
+  /** The small facts along the bottom. */
   stats: CardStat[];
-  topGame: { label: string; cover: HTMLImageElement | null } | null;
+  topGame: { label: string; hours: string; cover: HTMLImageElement | null } | null;
   /** The label above the most-played game. */
   topGameLabel: string;
-  /** The tile block's label. */
-  cubesLabel: string;
   palette: CardPalette;
 };
 
@@ -62,20 +59,17 @@ const FONT = '"Geist Sans", ui-sans-serif, system-ui, sans-serif';
 
 export type CardPalette = {
   bg: string;
+  /** The background at 55 % and 15 %, for the fade over the art. */
+  bgSoft: string;
+  bgFaint: string;
   /** Boxes on the card: a step above the background, same hue. */
   surface: string;
   /** Empty activity tile. */
   empty: string;
   a300: string;
   a400: string;
-  /** What `--color-accent` would be with this hue, for controls that show it
-   *  (the slider's thumb). Same maths as `applyAccentHue`. */
-  accent: string;
-  /** Translucent accent for the initials and cover placeholders. */
+  /** Translucent accent for the cover placeholder. */
   tint: string;
-  nowStroke: string;
-  /** Activity tiles, from none to the busiest. */
-  levels: string[];
 };
 
 type Oklch = [number, number, number];
@@ -175,24 +169,14 @@ export function cardPalette(
   }
   return {
     bg: rgb(c.bg),
+    bgSoft: rgb(c.bg, 0.55),
+    bgFaint: rgb(c.bg, 0.15),
     surface: rgb(c.surface),
     empty: rgb(c.empty),
     a300: rgb(c.a300),
     a400: rgb(c.a400),
-    accent: rgb(oklchToRgb([0.62, 0.15, hue ?? 158])),
     tint: rgb(c.a500, 0.16),
-    nowStroke: rgb(c.a400, 0.9),
-    levels: [rgb(c.empty), rgb(c.a900), rgb(c.a700), rgb(c.a500), rgb(c.a400)],
   };
-}
-
-function level(secs: number, max: number): number {
-  if (secs <= 0 || max <= 0) return 0;
-  const ratio = secs / max;
-  if (ratio <= 0.25) return 1;
-  if (ratio <= 0.5) return 2;
-  if (ratio <= 0.75) return 3;
-  return 4;
 }
 
 /** A rounded rectangle by hand: `ctx.roundRect` is not in every WebKit we have to
@@ -280,7 +264,7 @@ function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
 
 function drawAvatar(
   ctx: CanvasRenderingContext2D,
-  data: CardData,
+  img: HTMLImageElement,
   cx: number,
   cy: number,
   r: number,
@@ -290,32 +274,49 @@ function drawAvatar(
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.closePath();
   ctx.clip();
-  if (data.avatar) {
-    // `cover`: fill the circle, cropping the excess off the long side.
-    const img = data.avatar;
-    const scale = Math.max((r * 2) / img.width, (r * 2) / img.height);
-    const w = img.width * scale;
-    const h = img.height * scale;
-    ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
-  } else {
-    // Black inside, the accent only in the ring and the letters, as everywhere
-    // else in the app a picture is missing. A photo goes without the ring.
-    ctx.fillStyle = "#000";
-    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    ctx.fillStyle = data.palette.a300;
-    ctx.font = `700 ${Math.round(r * 0.82)}px ${FONT}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(data.initials, cx, cy + 2);
-  }
+  // `cover`: fill the circle, cropping the excess off the long side.
+  const scale = Math.max((r * 2) / img.width, (r * 2) / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, cx - w / 2, cy - h / 2, w, h);
   ctx.restore();
-  if (data.avatar) return;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.strokeStyle = data.palette.a400;
-  ctx.lineWidth = 3;
-  ctx.stroke();
 }
+
+/** Draws `img` over the box, filling it and cropping the long side. */
+function drawCover(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement | HTMLCanvasElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+): void {
+  const scale = Math.max(w / img.width, h / img.height);
+  const dw = img.width * scale;
+  const dh = img.height * scale;
+  ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+}
+
+/** A soft blur of the image without `ctx.filter`, which the WebKit builds we
+ *  ship on do not all have: shrunk to a few pixels in two steps, then drawn
+ *  large with smoothing, which spreads them into a wash of its colours. */
+function blurred(img: HTMLImageElement): HTMLCanvasElement {
+  const step = (src: HTMLImageElement | HTMLCanvasElement, w: number, h: number) => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const cx = c.getContext("2d");
+    if (cx) {
+      cx.imageSmoothingEnabled = true;
+      cx.imageSmoothingQuality = "high";
+      cx.drawImage(src, 0, 0, w, h);
+    }
+    return c;
+  };
+  return step(step(img, 48, 72), 10, 15);
+}
+
+const POSTER = { x: 814, y: 70, w: 300, h: 450 };
 
 /**
  * Paints the whole card into the given context, in logical 1200×675 coordinates.
@@ -324,192 +325,146 @@ function drawAvatar(
 export function drawCard(ctx: CanvasRenderingContext2D, data: CardData): void {
   ctx.save();
   ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
 
   const pal = data.palette;
+  const top = data.topGame;
+  // The left column, cut short when the poster takes the right.
+  const colW = top ? 600 : CARD_W - 112;
 
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, CARD_W, CARD_H);
 
-  // marco interior
-  roundRect(ctx, 14, 14, CARD_W - 28, CARD_H - 28, 26);
-  ctx.strokeStyle = "rgba(255,255,255,0.07)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
+  // ---- the art behind the poster: the cover itself, blurred and dimmed,
+  // fading into the background towards the words.
+  if (top?.cover) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    drawCover(ctx, blurred(top.cover), 540, -40, CARD_W - 500, CARD_H + 80);
+    ctx.restore();
+    ctx.fillStyle = "rgba(0,0,0,0.38)";
+    ctx.fillRect(540, 0, CARD_W - 540, CARD_H);
+  }
+  const fade = ctx.createLinearGradient(0, 0, CARD_W, 0);
+  fade.addColorStop(0.42, pal.bg);
+  fade.addColorStop(0.62, pal.bgSoft);
+  fade.addColorStop(1, pal.bgFaint);
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, CARD_W, CARD_H);
 
-  // ---- brand: just the words, with Hoard's H in the accent
-  ctx.textAlign = "left";
-  ctx.font = `700 26px ${FONT}`;
-  ctx.fillStyle = pal.a400;
-  ctx.fillText("H", 56, 72);
+  // ---- brand: Hoard and the year
+  ctx.font = `900 24px ${FONT}`;
   ctx.fillStyle = "#fafafa";
-  ctx.fillText("oard", 56 + ctx.measureText("H").width, 72);
-  const brandW = ctx.measureText("Hoard").width;
+  ctx.fillText("Hoard", 56, 72);
   ctx.fillStyle = pal.a400;
-  ctx.font = `600 26px ${FONT}`;
-  ctx.fillText("Wrapped", 56 + brandW + 10, 72);
+  ctx.fillText(String(data.year), 56 + ctx.measureText("Hoard").width + 9, 72);
 
-  // --- identidad --------------------------------------------------------
-  drawAvatar(ctx, data, 112, 196, 52);
-
-  // The name's width depends on whether the most-played box takes the right-hand
-  // side: without this trim, a long name slid under the box.
-  const nameW = (data.topGame ? CARD_W - 56 - 300 - 24 : CARD_W - 56) - 196;
-  ctx.textAlign = "left";
+  // ---- identity: without a picture the name takes its place
+  if (data.avatar) drawAvatar(ctx, data.avatar, 90, 146, 34);
+  const nameX = data.avatar ? 140 : 56;
+  const nameW = 56 + colW - nameX;
   ctx.fillStyle = "#fafafa";
-  ctx.font = `700 46px ${FONT}`;
-  ctx.fillText(ellipsize(ctx, data.name, nameW), 196, 196);
+  ctx.font = `900 40px ${FONT}`;
+  ctx.fillText(ellipsize(ctx, data.name, nameW), nameX, 146);
+  ctx.fillStyle = "#a1a1aa";
+  ctx.font = `600 18px ${FONT}`;
+  ctx.fillText(ellipsize(ctx, data.rangeLabel, nameW), nameX + 1, 178);
 
-  ctx.fillStyle = "#71717a";
-  ctx.font = `500 20px ${FONT}`;
-  ctx.fillText(ellipsize(ctx, data.rangeLabel, nameW), 198, 228);
+  // ---- the hours, as large as the column allows
+  const hoursY = data.quote == null ? 410 : 398;
+  let big = 168;
+  let unit = 52;
+  for (;;) {
+    ctx.font = `900 ${big}px ${FONT}`;
+    const nw = ctx.measureText(data.hours).width;
+    ctx.font = `900 ${unit}px ${FONT}`;
+    const uw = ctx.measureText(data.hoursUnit).width;
+    if (nw + 12 + uw <= colW || big <= 80) break;
+    big -= 8;
+    unit = Math.round(big * 0.31);
+  }
+  ctx.font = `900 ${big}px ${FONT}`;
+  ctx.fillStyle = "#f4f4f5";
+  ctx.fillText(data.hours, 52, hoursY);
+  const afterNum = 52 + ctx.measureText(data.hours).width + 12;
+  ctx.font = `900 ${unit}px ${FONT}`;
+  ctx.fillStyle = "#a1a1aa";
+  ctx.fillText(ellipsize(ctx, data.hoursUnit, 56 + colW - afterNum), afterNum, hoursY);
 
-  // the most-played game, top right with its cover
-  if (data.topGame) {
-    const boxW = 300;
-    const x = CARD_W - 56 - boxW;
-    // Justo encima de la caja de la frase, sin llegar a tocarla.
-    const y = 142;
-    roundRect(ctx, x, y, boxW, 94, 18);
+  // ---- phrase
+  if (data.quote != null) {
+    ctx.fillStyle = "#e4e4e7";
+    ctx.font = `italic 700 23px ${FONT}`;
+    wrap(ctx, data.quote, colW, 2).forEach((l, i) => ctx.fillText(l, 56, 452 + i * 30));
+  }
+
+  // ---- the facts along the bottom, each as wide as its longer line
+  const cols = data.stats.map((s) => {
+    ctx.font = `900 32px ${FONT}`;
+    const vw = ctx.measureText(s.value).width;
+    ctx.font = `700 15px ${FONT}`;
+    return Math.max(vw, ctx.measureText(s.label).width);
+  });
+  const used = cols.reduce((a, w) => a + w, 0);
+  const gap = cols.length > 1 ? Math.max(14, Math.min(30, (colW - used) / (cols.length - 1))) : 0;
+  let fx = 56;
+  data.stats.forEach((s, i) => {
+    const w = Math.min(cols[i], 56 + colW - fx);
+    if (w <= 0) return;
+    ctx.fillStyle = "#fafafa";
+    ctx.font = `900 32px ${FONT}`;
+    ctx.fillText(ellipsize(ctx, s.value, w), fx, 582);
+    ctx.fillStyle = "#a1a1aa";
+    ctx.font = `700 15px ${FONT}`;
+    ctx.fillText(ellipsize(ctx, s.label, w), fx, 604);
+    fx += w + gap;
+  });
+
+  // ---- the poster: the most-played game's cover, with its name under it
+  if (top) {
+    const { x, y, w, h } = POSTER;
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.6)";
+    ctx.shadowBlur = 60;
+    ctx.shadowOffsetY = 24;
+    roundRect(ctx, x, y, w, h, 22);
     ctx.fillStyle = pal.surface;
     ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.07)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    const cover = data.topGame.cover;
-    const cw = 52;
-    const ch = 74;
+    ctx.restore();
     ctx.save();
-    roundRect(ctx, x + 14, y + 11, cw, ch, 8);
+    roundRect(ctx, x, y, w, h, 22);
     ctx.clip();
-    if (cover) {
-      const scale = Math.max(cw / cover.width, ch / cover.height);
-      const w = cover.width * scale;
-      const h = cover.height * scale;
-      ctx.drawImage(cover, x + 14 + (cw - w) / 2, y + 11 + (ch - h) / 2, w, h);
+    if (top.cover) {
+      drawCover(ctx, top.cover, x, y, w, h);
     } else {
+      // No cover: the game's name written on the poster, never a lone letter.
       ctx.fillStyle = pal.tint;
-      ctx.fillRect(x + 14, y + 11, cw, ch);
+      ctx.fillRect(x, y, w, h);
       ctx.fillStyle = pal.a300;
-      ctx.font = `700 26px ${FONT}`;
+      ctx.font = `900 34px ${FONT}`;
       ctx.textAlign = "center";
-      ctx.fillText(
-        (data.topGame.label[0] ?? "?").toUpperCase(),
-        x + 14 + cw / 2,
-        y + 11 + ch / 2 + 10,
-      );
-      ctx.textAlign = "left";
+      const lines = wrap(ctx, top.label, w - 48, 4);
+      const y0 = y + h / 2 - ((lines.length - 1) * 40) / 2 + 12;
+      lines.forEach((l, i) => ctx.fillText(l, x + w / 2, y0 + i * 40));
     }
     ctx.restore();
 
-    ctx.fillStyle = "#71717a";
-    ctx.font = `600 12px ${FONT}`;
-    ctx.fillText(
-      ellipsize(ctx, data.topGameLabel.toUpperCase(), boxW - 96),
-      x + 80,
-      y + 34,
-    );
-    ctx.fillStyle = "#fafafa";
-    ctx.font = `600 20px ${FONT}`;
-    const lines = wrap(ctx, data.topGame.label, boxW - 96, 2);
-    lines.forEach((l, i) => ctx.fillText(l, x + 80, y + 62 + i * 24));
-  }
-
-  // ---- phrase
-  // Without it the block below would leave a 116 px hole under the identity,
-  // so the rest moves up by half of it and the other half goes to the bottom.
-  const lift = data.quote == null ? 58 : 0;
-  if (data.quote != null) {
-    const quoteTop = 292;
-    roundRect(ctx, 56, quoteTop - 44, CARD_W - 112, 100, 20);
-    ctx.fillStyle = pal.surface;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.07)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    ctx.fillStyle = "#e4e4e7";
-    ctx.font = `italic 600 30px ${FONT}`;
-    const qLines = wrap(ctx, data.quote, CARD_W - 112 - 48, 2);
-    const qStart = qLines.length === 1 ? quoteTop + 17 : quoteTop - 10;
-    qLines.forEach((l, i) => ctx.fillText(l, 80, qStart + i * 38));
-  }
-
-  // --- datos curiosos ---------------------------------------------------
-  const statsY = 384 - lift;
-  const count = Math.max(1, data.stats.length);
-  const gap = 18;
-  const statW = (CARD_W - 112 - gap * (count - 1)) / count;
-  data.stats.forEach((s, i) => {
-    const x = 56 + i * (statW + gap);
-    roundRect(ctx, x, statsY, statW, 92, 18);
-    ctx.fillStyle = pal.surface;
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,0.06)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
     ctx.textAlign = "center";
     ctx.fillStyle = pal.a400;
-    ctx.font = `700 34px ${FONT}`;
-    ctx.fillText(ellipsize(ctx, s.value, statW - 24), x + statW / 2, statsY + 46);
-    ctx.fillStyle = "#71717a";
-    ctx.font = `600 13px ${FONT}`;
-    ctx.fillText(ellipsize(ctx, s.label.toUpperCase(), statW - 20), x + statW / 2, statsY + 72);
+    ctx.font = `900 14px ${FONT}`;
+    ctx.fillText(ellipsize(ctx, data.topGameLabel.toUpperCase(), w + 40), x + w / 2, 552);
+    ctx.fillStyle = "#fafafa";
+    ctx.font = `900 24px ${FONT}`;
+    ctx.fillText(ellipsize(ctx, `${top.label} · ${top.hours}`, w + 40), x + w / 2, 584);
     ctx.textAlign = "left";
-  });
-
-  // ---- the tiles
-  // The row always takes the usable width, whatever the range: a week's seven tiles
-  // come out large and a month's thirty come out small, but the block starts and
-  // ends where the rest of the card does. The height is bounded so it does not eat
-  // the footer, so with few tiles they stop being squares and become wide landscape
-  // tiles, large, which is what was asked for.
-  const BAND_TOP = 500 - lift;
-  const BAND_H = 92;
-  ctx.fillStyle = "#71717a";
-  ctx.font = `600 13px ${FONT}`;
-  ctx.fillText(data.cubesLabel.toUpperCase(), 56, BAND_TOP - 8);
-
-  const cubes = data.cubes;
-  if (cubes.length > 0) {
-    const maxSecs = cubes.reduce((m, c) => Math.max(m, c.secs), 0);
-    const avail = CARD_W - 112;
-    // A month has 30 tiles; a year 12 or 13, which still fit with room.
-    const dense = cubes.length > 13;
-    const gapC = dense ? 6 : 14;
-    const w = (avail - gapC * (cubes.length - 1)) / cubes.length;
-    const h = Math.min(w, BAND_H);
-    const top = BAND_TOP + (BAND_H - h) / 2;
-    // With many tiles the numbers pile up, so one in five is labelled (and always
-    // the last, which is today).
-    const step = dense ? 5 : 1;
-
-    cubes.forEach((c, i) => {
-      const x = 56 + i * (w + gapC);
-      roundRect(ctx, x, top, w, h, Math.max(4, Math.min(w, h) * 0.2));
-      ctx.fillStyle = pal.levels[level(c.secs, maxSecs)];
-      ctx.fill();
-      ctx.strokeStyle = c.now ? pal.nowStroke : "rgba(255,255,255,0.06)";
-      ctx.lineWidth = c.now ? 2.5 : 1;
-      ctx.stroke();
-
-      const show = i === cubes.length - 1 || (cubes.length - 1 - i) % step === 0;
-      if (w >= 16 && show) {
-        ctx.textAlign = "center";
-        ctx.fillStyle = c.now ? "#a1a1aa" : "#52525b";
-        ctx.font = `600 ${Math.min(15, Math.max(10, w * 0.3))}px ${FONT}`;
-        ctx.fillText(c.label, x + w / 2, top + h + 20);
-        ctx.textAlign = "left";
-      }
-    });
   }
 
   // ---- footer: the address, since the picture travels on its own
   ctx.textAlign = "right";
   ctx.fillStyle = pal.a400;
-  ctx.font = `600 17px ${FONT}`;
-  ctx.fillText("hoard.services", CARD_W - 56, CARD_H - 28);
+  ctx.font = `700 18px ${FONT}`;
+  ctx.fillText("hoard.services", CARD_W - 56, CARD_H - 38);
   ctx.textAlign = "left";
 
   ctx.restore();
@@ -530,8 +485,8 @@ export function paint(canvas: HTMLCanvasElement, data: CardData, scale: number):
  * which is what `wrapple_save_card` expects).
  *
  * When the canvas was tainted by a remote image with no CORS (the Cloud account's
- * avatar), `toDataURL` throws `SecurityError`; the drawing is then repeated with the
- * initials instead of the picture, which beats not being able to save anything.
+ * avatar), `toDataURL` throws `SecurityError`; the drawing is then repeated without
+ * the picture, which beats not being able to save anything.
  */
 export function renderToPng(data: CardData, scale = 2): string {
   const canvas = document.createElement("canvas");
@@ -561,9 +516,9 @@ export async function waitForFonts(): Promise<void> {
   if (!("fonts" in document)) return;
   try {
     await Promise.all([
-      document.fonts.load(`700 46px "Geist Sans"`),
-      document.fonts.load(`italic 600 30px "Geist Sans"`),
-      document.fonts.load(`600 13px "Geist Sans"`),
+      document.fonts.load(`900 40px "Geist Sans"`),
+      document.fonts.load(`italic 700 23px "Geist Sans"`),
+      document.fonts.load(`600 18px "Geist Sans"`),
     ]);
     await document.fonts.ready;
   } catch {

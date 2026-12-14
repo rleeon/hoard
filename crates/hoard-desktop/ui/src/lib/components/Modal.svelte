@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * Lightweight modal/dialog. We don't pull in a dialog library, a fixed
-   * overlay + a focusable card covers our needs (confirm, restore, edit
-   * path) and avoids one more JS dep in the bundle.
+   * The dialog of the shared panels (restore, edit path, sign in...), drawn as
+   * the console's own (`console/Dialog.svelte`): the same card, scrim and
+   * entrance, under `<body>` with a `.cx` root of its own so it can open from
+   * anywhere, even outside the console.
    *
    * Pressing Escape closes the modal. Clicking the backdrop also closes,
    * unless `dismissible={false}` (used for irreversible mid-action states
@@ -14,6 +15,7 @@
   import { byKeys, navEnterDialog, navFocus } from "../actions/spatialNav";
   import { X } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
+  import { portal } from "../../console/portal";
 
   type Props = {
     open: boolean;
@@ -81,57 +83,32 @@
 </script>
 
 {#if open}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
-    onclick={backdropClick}
-  >
-    <div
-      bind:this={card}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-title"
-      tabindex="-1"
-      class="pop mx-4 max-h-[85vh] w-full max-w-lg {scrollBody
-        ? 'flex flex-col overflow-hidden'
-        : 'overflow-y-auto'}"
-      onclick={(e) => e.stopPropagation()}
-    >
-      <header
-        class="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--edge)] px-5 py-4"
+  <div use:portal>
+    <div class="cx cx-layer">
+      <div class="cx-scrim" aria-hidden="true" onclick={backdropClick}></div>
+      <div
+        bind:this={card}
+        class="cx-dlg cx-modal"
+        class:scroll={scrollBody}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        tabindex="-1"
       >
-        <div class="min-w-0">
-          <h2 id="modal-title" class="text-base font-semibold tracking-tight text-zinc-100">
-            {title}
-          </h2>
-          {#if description}
-            <p class="mt-1 text-sm text-zinc-400">{description}</p>
+        <header class="cx-mhead">
+          <div>
+            <h2 id="modal-title">{title}</h2>
+            {#if description}<p class="cx-mdesc">{description}</p>{/if}
+          </div>
+          {#if dismissible}
+            <button type="button" class="cx-ico" onclick={onClose} aria-label={$_("common.close")}
+              ><X size="1.1em" /></button
+            >
           {/if}
-        </div>
-        {#if dismissible}
-          <button
-            type="button"
-            onclick={onClose}
-            aria-label={$_("common.close")}
-            class="-mr-1 -mt-1 rounded-md p-1 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-          >
-            <X size={16} />
-          </button>
-        {/if}
-      </header>
-
-      <div class="px-5 py-4 {scrollBody ? 'min-h-0 flex-1 overflow-y-auto' : ''}">
-        {@render children()}
+        </header>
+        <div class="cx-mbody">{@render children()}</div>
+        {#if footer}<footer class="cx-dlgacts">{@render footer()}</footer>{/if}
       </div>
-
-      {#if footer}
-        <footer
-          class="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--edge)] px-5 py-3"
-        >
-          {@render footer()}
-        </footer>
-      {/if}
     </div>
   </div>
 {/if}

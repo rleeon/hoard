@@ -17,10 +17,50 @@ import type { Prefs } from "../api";
 
 export const prefs: Writable<Prefs | null> = writable(null);
 
+// ---- one at a time
+// Every read and write of the file goes through here, in the order asked.
+// A save sends the whole struct, built from what the store holds: two saves
+// in flight at once (two switches pressed in a row) were built from the same
+// copy, and the second put the first switch back. A read that left before a
+// save and came back after it painted the old value over the new one, which
+// is the switch going on, off and on again (Dec 2026).
+let queue: Promise<unknown> = Promise.resolve();
+function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => {});
+  return run;
+}
+
+/** A command that changes prefs on the other side and answers with all of
+ *  them (`set_global_sync`, `set_sync_mode`...): run in turn with every other
+ *  read and write, its answer stored before the next one starts. */
+export function writePrefs(fn: () => Promise<Prefs>): Promise<Prefs> {
+  return inTurn(async () => {
+    const saved = await fn();
+    prefs.set(saved);
+    return saved;
+  });
+}
+
 /** Pull prefs from disk. Call once at boot. Failures fall back to defaults
  * so the Settings page can still render, the user can hit "Save" to repair
  * the file if it was corrupt. */
-export async function hydratePrefs(): Promise<void> {
+/** A change made by a command that answers with something else (a
+ *  notification switch, autostart): run in turn, then the file read again
+ *  within the same turn. */
+export function changePrefs<T>(fn: () => Promise<T>): Promise<T> {
+  return inTurn(async () => {
+    const out = await fn();
+    await hydrateNow();
+    return out;
+  });
+}
+
+export function hydratePrefs(): Promise<void> {
+  return inTurn(hydrateNow);
+}
+
+async function hydrateNow(): Promise<void> {
   try {
     const p = await api.getPrefs();
     prefs.set(p);
@@ -61,16 +101,19 @@ export async function hydratePrefs(): Promise<void> {
 /** Persist a partial update and fan it out to subscribers. Returns the new
  * full Prefs object. Throws on disk-write failure so the Settings page can
  * surface a toast. */
-export async function updatePrefs(patch: Partial<Prefs>): Promise<Prefs> {
-  // Read the current value synchronously so we always send the full struct
-  // to Rust (the command replaces wholesale; partials are a footgun).
-  let current: Prefs | null = null;
-  prefs.subscribe((p) => (current = p))();
-  if (!current) {
-    current = await api.getPrefs();
-  }
-  const next: Prefs = { ...current, ...patch };
-  const saved = await api.savePrefs(next);
-  prefs.set(saved);
-  return saved;
+export function updatePrefs(patch: Partial<Prefs>): Promise<Prefs> {
+  return inTurn(async () => {
+    // Read the current value once it is this save's turn, so it carries
+    // whatever the saves before it wrote, and send the full struct to Rust
+    // (the command replaces wholesale; partials are a footgun).
+    let current: Prefs | null = null;
+    prefs.subscribe((p) => (current = p))();
+    if (!current) {
+      current = await api.getPrefs();
+    }
+    const next: Prefs = { ...current, ...patch };
+    const saved = await api.savePrefs(next);
+    prefs.set(saved);
+    return saved;
+  });
 }

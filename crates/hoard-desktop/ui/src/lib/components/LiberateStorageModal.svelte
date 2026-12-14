@@ -19,8 +19,9 @@
    */
   import { _ } from "svelte-i18n";
   import Modal from "./Modal.svelte";
+  import Button from "./Button.svelte";
   import LiberateStoragePanel from "./LiberateStoragePanel.svelte";
-  import { Crown, Download, Archive } from "@lucide/svelte";
+  import { Download, Archive } from "@lucide/svelte";
   import { archiveSaveCloud } from "../stores/cloud";
   import { toastError, toastSuccess } from "../stores/toasts";
   import { openPricing, track } from "../stores/telemetry";
@@ -79,59 +80,40 @@
 <Modal
   {open}
   title={$_("liberate.title")}
+  description={$_("liberate.intro")}
   dismissible={!busy}
   onClose={busy ? () => {} : onClose}
+  scrollBody
 >
-  <div class="space-y-4">
-    <p class="text-sm text-zinc-300">{$_("liberate.intro")}</p>
-
-    <!-- Pasar a Pro — green, top, full width -->
-    <button
-      type="button"
-      onclick={goPro}
-      disabled={busy}
-      class="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
-    >
-      <Crown size={16} />
-      {$_("liberate.pro")}
-    </button>
-
-    <!-- The button said "upgrade" and nothing else, so the only way to learn
-         what Pro costs was to open a browser and find out. -->
-    <p class="text-center text-xs text-zinc-400">{$_("pro_trust.price")}</p>
+  <div class="cx-mstack">
+    <!-- The price beside the button: it used to say "upgrade" and nothing
+         else, so the only way to learn what Pro costs was a browser. -->
+    <div class="cx-row">
+      <div class="min-w-0 flex-1">
+        <div class="rt">{$_("liberate.pro")}</div>
+        <div class="rd">{$_("pro_trust.price")}</div>
+      </div>
+      <div class="rc">
+        <Button onclick={goPro} disabled={busy}>{$_("liberate.pro")}</Button>
+      </div>
+    </div>
 
     <LiberateStoragePanel {open} {busy} bind:selected />
 
-    <p class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200/90">
-      {$_("liberate.explain_archive")}
-    </p>
+    <p class="note">{$_("liberate.explain_archive")}</p>
   </div>
 
   {#snippet footer()}
-    <div class="flex w-full items-center justify-between gap-3">
-      <!-- Descargar saves — black, bottom-left -->
-      <button
-        type="button"
-        onclick={onDownload}
-        disabled={busy}
-        class="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-800 disabled:opacity-50"
-      >
-        <Download size={15} />
-        {$_("liberate.download")}
-      </button>
-
-      <!-- Continuar (= archivar) — red, bottom-right -->
-      <button
-        type="button"
-        onclick={handleContinue}
-        disabled={busy || selected.size === 0}
-        class="flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-500 disabled:opacity-50"
-      >
-        <Archive size={15} />
-        {busy
-          ? $_("liberate.archiving")
-          : $_("liberate.continue_n", { values: { count: selected.size } })}
-      </button>
-    </div>
+    <Button variant="muted" onclick={onDownload} disabled={busy}>
+      <Download size="1.05em" />
+      {$_("liberate.download")}
+    </Button>
+    <span class="flex-1"></span>
+    <Button variant="danger" onclick={handleContinue} disabled={busy || selected.size === 0}>
+      <Archive size="1.05em" />
+      {busy
+        ? $_("liberate.archiving")
+        : $_("liberate.continue_n", { values: { count: selected.size } })}
+    </Button>
   {/snippet}
 </Modal>

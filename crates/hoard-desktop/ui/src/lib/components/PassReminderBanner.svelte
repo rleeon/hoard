@@ -35,17 +35,15 @@
 {#if $passReminder}
   {@const p = $passReminder}
   <div
-    class="pointer-events-auto overflow-hidden rounded-lg border border-amber-500/40 bg-layer-3 shadow-xl"
+    class="cx cx-feed pointer-events-auto"
     role="status"
     aria-live="polite"
     transition:fly={{ y: 12, duration: 180 }}
   >
-    <div class="flex items-start gap-2.5 bg-amber-500/10 p-3">
-      <span class="mt-0.5 shrink-0 text-amber-400" aria-hidden="true">
-        <CalendarClock size={16} />
-      </span>
+    <div class="row warn banner">
+      <span class="ic" aria-hidden="true"><CalendarClock size="1.05em" /></span>
       <div class="min-w-0 flex-1">
-        <p class="text-xs leading-snug text-zinc-100">
+        <p>
           {#if p.phase === "ending"}
             {$_("pass.ending", {
               values: { days: p.daysLeft, end: day(p.yearEnds), until: day(p.proUntil) },
@@ -56,22 +54,17 @@
             })}
           {/if}
         </p>
-        <button
-          type="button"
-          class="mt-2 rounded-md border border-emerald-600/60 bg-black px-2.5 py-1 text-[11px] font-medium text-emerald-300 transition-colors hover:border-emerald-500 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-          disabled={opening}
-          onclick={buy}
-        >
+        <button type="button" class="cx-btn mt-[calc(var(--u)*10)]" disabled={opening} onclick={buy}>
           {$_("pass.buy")}
         </button>
       </div>
       <button
         type="button"
-        class="shrink-0 text-zinc-500 transition-colors hover:text-zinc-200"
+        class="cx-ico -mr-[calc(var(--u)*4)] -mt-[calc(var(--u)*4)]"
         aria-label={$_("common.close")}
         onclick={() => dismissPassReminder(p.key)}
       >
-        <X size={14} />
+        <X size="1em" />
       </button>
     </div>
   </div>

@@ -20,7 +20,7 @@
    * acts on it is in each dialog's footer, and each places it its own way.
    */
   import { _ } from "svelte-i18n";
-  import { Link2 } from "@lucide/svelte";
+  import { Link2, RotateCw } from "@lucide/svelte";
 
   import {
     storageGamesCloud,
@@ -221,108 +221,91 @@
     g.label && g.label.toLowerCase() !== "main" ? g.label : null;
 </script>
 
-{#if hopeless}
-  <p
-    class="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-xs text-red-200/90"
-  >
-    {$_("liberate.hopeless", { values: { limit: formatBytes(limitBytes) } })}
-  </p>
-{/if}
+<div class="cx-mstack">
+  {#if hopeless}
+    <div class="cx-row danger cx-notice">
+      <div class="min-w-0 flex-1">
+        <div class="rd">
+          {$_("liberate.hopeless", { values: { limit: formatBytes(limitBytes) } })}
+        </div>
+      </div>
+    </div>
+  {/if}
 
-<div>
-  <p class="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
-    {$_("liberate.pick")}
-  </p>
+  <div class="cx-grp">{$_("liberate.pick")}</div>
 
   {#if loading}
-    <p class="text-sm text-zinc-500">{$_("liberate.loading")}</p>
+    <p class="note">{$_("liberate.loading")}</p>
   {:else if loadError}
-    <div class="flex items-center justify-between gap-3">
-      <p class="text-sm text-red-400">{$_("liberate.load_error")}</p>
-      <button
-        type="button"
-        onclick={() => void load()}
-        class="shrink-0 rounded-lg border border-white/[0.08] bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:bg-zinc-800"
-      >
-        {$_("liberate.retry")}
-      </button>
+    <div class="cx-row warn cx-notice">
+      <div class="min-w-0 flex-1">
+        <div class="rd">{$_("liberate.load_error")}</div>
+      </div>
+      <div class="rc">
+        <button type="button" class="cx-btn muted" onclick={() => void load()}>
+          <RotateCw size="1.05em" />
+          {$_("liberate.retry")}
+        </button>
+      </div>
     </div>
   {:else if games.length === 0}
-    <p class="text-sm text-zinc-500">{$_("liberate.nothing")}</p>
+    <p class="note">{$_("liberate.nothing")}</p>
   {:else}
-    <ul class="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+    <div class="cx-mstack max-h-[calc(var(--u)*300)] overflow-y-auto">
       {#each games as g (g.save_id)}
         {@const willArchive = selected.has(g.save_id)}
         {@const twins = partners(g.save_id)}
         {@const shared = sharedBytesOf(g.save_id)}
-        <li>
-          <label
-            class="flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm {willArchive
-              ? 'border-red-500/40 bg-red-500/10'
-              : 'border-white/[0.08] bg-layer-2'}"
-          >
-            <span class="flex min-w-0 items-center gap-2.5">
-              <input
-                type="checkbox"
-                checked={willArchive}
-                disabled={busy}
-                onchange={() => toggle(g.save_id)}
-                class="size-3.5 shrink-0 accent-red-500"
-              />
-              <span class="flex min-w-0 flex-col">
-                <span class="truncate text-zinc-200">{gameName(g)}</span>
-                {#if saveLabel(g)}
-                  <span class="truncate text-xs text-zinc-500">{saveLabel(g)}</span>
-                {/if}
-                {#if twins.length > 0}
-                  <!-- Casi siempre no son dos juegos: es el mismo save
-                       trackeado dos veces. Decirlo aquí evita que el usuario
-                       archive uno, no libere nada y crea que esto no va. -->
-                  <span
-                    class="mt-0.5 flex items-center gap-1 text-[11px] text-amber-300/90"
-                  >
-                    <Link2 size={11} />
-                    {$_("liberate.shared_with", {
-                      values: {
-                        names: twins.map(gameName).join(", "),
-                        size: formatBytes(shared),
-                      },
-                    })}
-                  </span>
-                {/if}
-              </span>
-            </span>
-            <span class="shrink-0 font-mono text-xs text-zinc-400">
-              {formatBytes(g.freeable_bytes)}
-            </span>
-          </label>
-        </li>
+        <label class="cx-row cursor-pointer" class:danger={willArchive}>
+          <input
+            type="checkbox"
+            checked={willArchive}
+            disabled={busy}
+            onchange={() => toggle(g.save_id)}
+          />
+          <div class="min-w-0 flex-1">
+            <div class="rt truncate">{gameName(g)}</div>
+            {#if saveLabel(g)}
+              <div class="rd truncate">{saveLabel(g)}</div>
+            {/if}
+            {#if twins.length > 0}
+              <!-- Almost never two games: it is one save tracked twice.
+                   Saying so here keeps someone from archiving one, freeing
+                   nothing and deciding this does not work. -->
+              <div class="rd flex items-center gap-1 text-[var(--warn)]">
+                <Link2 size="1em" class="shrink-0" />
+                {$_("liberate.shared_with", {
+                  values: {
+                    names: twins.map(gameName).join(", "),
+                    size: formatBytes(shared),
+                  },
+                })}
+              </div>
+            {/if}
+          </div>
+          <span class="cx-size shrink-0">{formatBytes(g.freeable_bytes)}</span>
+        </label>
       {/each}
-    </ul>
+    </div>
 
-    <!-- Medidor: dónde deja la selección a la cuenta. -->
-    <div class="mt-3 rounded-lg border border-white/[0.08] bg-layer-2 p-2.5">
-      <div class="flex items-baseline justify-between text-xs">
-        <span class="text-zinc-400">{$_("liberate.after")}</span>
-        <span class="font-mono {fits ? 'text-emerald-300' : 'text-red-300'}">
-          {formatBytes(remaining)} / {formatBytes(limitBytes)}
-        </span>
+    <!-- Where the selection leaves the account. -->
+    <div class="cx-row">
+      <div class="min-w-0 flex-1">
+        <div class="rt flex items-baseline">
+          <span class="flex-1">{$_("liberate.after")}</span>
+          <span class="cx-size">{formatBytes(remaining)} / {formatBytes(limitBytes)}</span>
+        </div>
+        <div class="cx-meter !w-full {fits ? '' : 'bad'}">
+          <i style:width="{limitBytes > 0 ? Math.min(100, (remaining / limitBytes) * 100) : 0}%"></i>
+        </div>
+        <div class="rd" class:text-[var(--red)]={!fits}>
+          {fits
+            ? $_("liberate.fits")
+            : $_("liberate.still_over", {
+                values: { size: formatBytes(Math.max(0, remaining - limitBytes)) },
+              })}
+        </div>
       </div>
-      <div class="always-emerald mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
-        <div
-          class="h-full rounded-full {fits ? 'bg-emerald-500' : 'bg-red-500'}"
-          style="width: {limitBytes > 0
-            ? Math.min(100, (remaining / limitBytes) * 100)
-            : 0}%"
-        ></div>
-      </div>
-      <p class="mt-1.5 text-[11px] {fits ? 'text-emerald-300/90' : 'text-red-300/90'}">
-        {fits
-          ? $_("liberate.fits")
-          : $_("liberate.still_over", {
-              values: { size: formatBytes(Math.max(0, remaining - limitBytes)) },
-            })}
-      </p>
     </div>
   {/if}
 </div>

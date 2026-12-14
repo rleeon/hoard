@@ -26,8 +26,11 @@
    */
   import { onMount } from "svelte";
   import { _ } from "svelte-i18n";
-  import { Loader2, Download, RefreshCw } from "@lucide/svelte";
+  import { Download, RotateCw } from "@lucide/svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { navPopup } from "../actions/spatialNav";
+  import { portal } from "../../console/portal";
+  import Glyph from "../../console/Glyph.svelte";
 
   import {
     applyStagedUpdate,
@@ -152,6 +155,10 @@
         : $_("update_gate.required_title"),
   );
 
+  /** The version it is about: the one already running behind this window, or
+   *  the one waiting to go in. */
+  const version = $derived(behind ? (svc?.current ?? "") : (svc?.latest ?? svc?.current ?? ""));
+
   const body = $derived(
     busy || working
       ? $_("update_gate.installing_body")
@@ -166,71 +173,48 @@
 </script>
 
 {#if showing}
-  <!-- Por encima de todo, incluidos los modales: si esto está en pantalla es
-       porque nada de lo de debajo puede seguir su curso. -->
-  <div
-    class="fixed inset-0 z-[100] flex items-center justify-center bg-black/70"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="update-gate-title"
-  >
-    <div class="w-full max-w-md px-8 text-center">
-      <div class="mb-6 flex justify-center">
+  <!-- Over everything, dialogs included: when this is on screen nothing
+       underneath can carry on. The whole window, the way a console says it
+       is updating, not a box over an app that no longer works. -->
+  <div use:portal>
+    <div
+      class="cx cx-gate"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="update-gate-title"
+      tabindex="-1"
+      use:navPopup={() => dismissible && (dismissed = true)}
+    >
+      <div class="in">
+        {#if version}<div class="brand">Hoard <em>{version}</em></div>{/if}
+        <h1 id="update-gate-title">{title}</h1>
+        <p>{body}</p>
+
         {#if busy || working}
-          <Loader2 class="h-10 w-10 animate-spin text-emerald-500" />
-        {:else if behind}
-          <RefreshCw class="h-10 w-10 text-emerald-500" />
+          <!-- The service does not say how far along it is: a bar that moves
+               says it is not stuck without making up a number. -->
+          <div class="bar" role="progressbar" aria-label={title}><i></i></div>
         {:else}
-          <Download class="h-10 w-10 text-amber-500" />
+          {#if failed}<p class="err">{failed}</p>{/if}
+          <div class="acts">
+            {#if behind}
+              {#if dismissible}
+                <button type="button" class="cx-btn muted" onclick={() => (dismissed = true)}
+                  ><Glyph btn="b" />{$_("update_gate.later")}</button
+                >
+              {/if}
+              <button type="button" class="cx-btn" data-nav-start onclick={restartApp}
+                ><Glyph btn="a" /><RotateCw size="1.05em" />{$_("update_gate.restart_now")}</button
+              >
+            {:else}
+              <button type="button" class="cx-btn" data-nav-start onclick={install}
+                ><Glyph btn="a" /><Download size="1.05em" />{$_("update_gate.install_now")}</button
+              >
+            {/if}
+          </div>
+          {#if !behind}<p class="hint">{$_("update_gate.privileges_hint")}</p>{/if}
         {/if}
       </div>
-
-      <h1
-        id="update-gate-title"
-        class="mb-3 text-xl font-semibold text-zinc-100"
-      >
-        {title}
-      </h1>
-      <p class="mb-8 text-sm leading-relaxed text-zinc-400">{body}</p>
-
-      {#if failed}
-        <p
-          class="mb-6 rounded-md border border-red-500/40 bg-red-500/10 px-4 py-3 text-left text-xs text-red-300"
-        >
-          {failed}
-        </p>
-      {/if}
-
-      {#if !busy && !working}
-        <div class="flex flex-col gap-3">
-          {#if behind}
-            <button
-              class="w-full rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500"
-              onclick={restartApp}
-            >
-              {$_("update_gate.restart_now")}
-            </button>
-            {#if dismissible}
-              <button
-                class="w-full rounded-md px-4 py-2.5 text-sm text-zinc-400 transition hover:text-zinc-200"
-                onclick={() => (dismissed = true)}
-              >
-                {$_("update_gate.later")}
-              </button>
-            {/if}
-          {:else}
-            <button
-              class="w-full rounded-md bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-500"
-              onclick={install}
-            >
-              {$_("update_gate.install_now")}
-            </button>
-            <p class="text-xs text-zinc-500">
-              {$_("update_gate.privileges_hint")}
-            </p>
-          {/if}
-        </div>
-      {/if}
     </div>
   </div>
 {/if}

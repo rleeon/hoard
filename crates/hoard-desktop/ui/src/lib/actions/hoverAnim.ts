@@ -15,6 +15,35 @@
 
 import { perfIsOff } from "../stores/perf";
 
+// ---- the console's buttons
+// Its buttons draw plain icons and there are well over a hundred of them, so
+// instead of marking each one by hand, an icon gets its move the first time
+// the pointer or the arrows reach its button, chosen by what the icon draws.
+const MOVES: [RegExp, string][] = [
+  [/^lucide-(arrow-right|chevron-right|external-link|send|log-out|move-right)$/, "nudge"],
+  [/^lucide-(arrow-left|chevron-left|undo-2|move-left)$/, "nudge-back"],
+  [/^lucide-(refresh-cw|rotate-cw|folder-sync|loader-circle|settings)$/, "spin"],
+  [/^lucide-(refresh-ccw|rotate-ccw)$/, "spin-back"],
+  [/^lucide-(download|arrow-down|chevron-down)$/, "drop"],
+  [/^lucide-(upload|upload-cloud|cloud-upload|trash-2|trash|chart-column)$/, "bump"],
+  [/^lucide-(bell|bell-ring)$/, "ring"],
+];
+
+function moveFor(svg: Element): string {
+  for (const name of svg.classList) {
+    for (const [re, kind] of MOVES) if (re.test(name)) return kind;
+  }
+  return "pop";
+}
+
+/** Gives the icons right inside one of the console's buttons a move. */
+function adopt(control: Element): void {
+  if (!control.matches("button[class*='cx-'], a[class*='cx-']")) return;
+  for (const svg of control.querySelectorAll(":scope > svg.lucide-icon:not([data-anim])")) {
+    svg.setAttribute("data-anim", moveFor(svg));
+  }
+}
+
 function play(icon: Element): void {
   if (icon.hasAttribute("data-anim-play")) return;
   icon.setAttribute("data-anim-play", "");
@@ -35,6 +64,7 @@ function enter(target: Element | null, from: Node | null): void {
   if (perfIsOff("hoveranim")) return;
   for (let el = target; el; el = el.parentElement) {
     if (from && el.contains(from)) break;
+    adopt(el);
     const icons = el.classList.contains("anim-host")
       ? el.querySelectorAll("[data-anim]")
       : el.querySelectorAll(":scope > [data-anim]");
@@ -55,6 +85,7 @@ export function installHoverAnim(): void {
   document.addEventListener("focusin", (e) => {
     const el = e.target;
     if (!(el instanceof Element) || !el.matches(":focus-visible")) return;
+    adopt(el);
     el.querySelectorAll("[data-anim]").forEach(play);
     enter(el, e.relatedTarget as Node | null);
   });

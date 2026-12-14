@@ -93,6 +93,41 @@ export const fmtRelativeTime = derived(_, (t) => (iso: string, now: number = Dat
   });
 });
 
+/** The same time, short and with no "ago": "18d", "5h", "20min". For the
+ *  covers, where the check beside it already says it is the last backup and
+ *  "Hace 18 d" on every tile read as filler (Dec 2026). Yesterday is "1d",
+ *  so the column of pills keeps one shape. The units are the app's own words,
+ *  not `Intl`'s narrow units: those write "3m" for minutes and months alike in
+ *  English and differ between WebView2 and WebKitGTK. */
+export const fmtShortAgo = derived(_, (t) => (iso: string, now: number = Date.now()): string => {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return iso;
+  const diff = Math.max(0, Math.floor((now - then) / 1000));
+  if (diff < 60) return t("history.short_now");
+  if (diff < 3600) return t("history.short_minutes", { values: { count: Math.floor(diff / 60) } });
+  if (diff < 86400) return t("history.short_hours", { values: { count: Math.floor(diff / 3600) } });
+  return t("history.short_days", { values: { count: Math.floor(diff / 86400) } });
+});
+
+/** Calendar-day relative label for legacy `YYYY-MM-DD` entries that carry no
+ *  time of day. Comparing local midnights avoids inventing fake hour counts
+ *  (e.g. "20h" at 20:00 for a game played earlier today). */
+export const fmtDayAgo = derived(
+  _,
+  (t) =>
+    (day: string, short = false, now: number = Date.now()): string => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+      if (!m) return day;
+      const then = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+      const cur = new Date(now);
+      const today = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate()).getTime();
+      const days = Math.max(0, Math.round((today - then) / 86_400_000));
+      if (days === 0) return t("history.group_today");
+      if (days === 1) return short ? t("history.short_days", { values: { count: 1 } }) : t("dashboard.time_yesterday");
+      return t(short ? "history.short_days" : "history.relative_days", { values: { count: days } });
+    },
+);
+
 /** `toLocaleDateString` in the app's language. A store so the date repaints when
  *  the language changes, and so no call site has to remember `intlLocale`. */
 export const fmtDate = derived(

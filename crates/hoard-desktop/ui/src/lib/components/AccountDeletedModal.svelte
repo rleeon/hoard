@@ -5,14 +5,17 @@
    * server-side during its 30-day grace, every data route 403s, so we replace
    * the whole app with this until the user either reactivates or signs out.
    *
-   * Reactivate (green) cancels the pending delete; sign out (neutral) just drops
-   * the local session. There is no dismiss: the app behind is
-   * non-functional while frozen.
+   * Reactivate cancels the pending delete; sign out just drops the local
+   * session. There is no dismiss: the app behind is non-functional while
+   * frozen. The days left lead, large: a date reads as far away, a number of
+   * days does not (his pick, 14-12-2026).
    */
   import { _ } from "svelte-i18n";
-  import { AlertTriangle } from "@lucide/svelte";
-  import Button from "./Button.svelte";
+  import { LogOut, Loader2 } from "@lucide/svelte";
   import { cloud, reactivateCloudAccount, logoutCloud } from "../stores/cloud";
+  import { navPopup } from "../actions/spatialNav";
+  import { portal } from "../../console/portal";
+  import Glyph from "../../console/Glyph.svelte";
   import { toastError } from "../stores/toasts";
   import { fmtDate } from "../utils/format";
 
@@ -28,6 +31,13 @@
         })
       : null,
   );
+
+  /** Whole days until the purge, counting today's part as one. */
+  const daysLeft = $derived.by(() => {
+    if (!purgesAt) return null;
+    const ms = new Date(purgesAt).getTime() - Date.now();
+    return Number.isFinite(ms) ? Math.max(0, Math.ceil(ms / 86_400_000)) : null;
+  });
 
   async function reactivate() {
     if (busy) return;
@@ -54,49 +64,42 @@
   }
 </script>
 
-<div
-  class="fixed inset-0 z-[120] flex items-center justify-center bg-zinc-950/85 p-6"
-  role="dialog"
-  aria-modal="true"
-  aria-label={$_("account_deleted.title")}
->
+<div use:portal>
   <div
-    class="w-full max-w-md rounded-2xl border border-amber-500/40 bg-layer-3 p-8 shadow-2xl"
+    class="cx cx-gate warn"
+    role="dialog"
+    aria-modal="true"
+    aria-label={$_("account_deleted.title")}
+    tabindex="-1"
+    use:navPopup={() => {}}
   >
-    <div class="flex items-center gap-3">
-      <span
-        class="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400"
-      >
-        <AlertTriangle size={24} />
-      </span>
-      <h2 class="text-lg font-semibold tracking-tight text-zinc-50">
-        {$_("account_deleted.title")}
-      </h2>
-    </div>
-
-    <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-      {#if purgeDate}
-        {$_("account_deleted.body", { values: { date: purgeDate } })}
+    <div class="in">
+      {#if daysLeft !== null}
+        <div class="count">
+          <b>{daysLeft}</b><span>{$_("account_deleted.days_unit", { values: { count: daysLeft } })}</span>
+        </div>
+        <h1>{$_("account_deleted.countdown")}</h1>
       {:else}
-        {$_("account_deleted.body_no_date")}
+        <h1>{$_("account_deleted.title")}</h1>
       {/if}
-    </p>
-    <p class="mt-3 text-sm leading-relaxed text-zinc-400">
-      {$_("account_deleted.hint")}
-    </p>
-
-    <div class="mt-8 flex items-center justify-between gap-3">
-      <button
-        type="button"
-        onclick={signOut}
-        disabled={busy}
-        class="rounded-lg px-3 py-2 text-sm font-medium text-zinc-400 transition hover:bg-zinc-800 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500/50 disabled:opacity-50"
-      >
-        {$_("account_deleted.sign_out")}
-      </button>
-      <Button variant="primary" size="lg" onclick={reactivate} disabled={busy}>
-        {busy ? $_("account_deleted.reactivating") : $_("account_deleted.reactivate")}
-      </Button>
+      <p>
+        {#if purgeDate}
+          {$_("account_deleted.body", { values: { date: purgeDate } })}
+        {:else}
+          {$_("account_deleted.body_no_date")}
+        {/if}
+      </p>
+      <p class="hint">{$_("account_deleted.hint")}</p>
+      <div class="acts">
+        <button type="button" class="cx-btn muted" onclick={signOut} disabled={busy}
+          ><LogOut size="1.05em" />{$_("account_deleted.sign_out")}</button
+        >
+        <button type="button" class="cx-btn" data-nav-start onclick={reactivate} disabled={busy}
+          >{#if busy}<Loader2 size="1.05em" class="animate-spin" />{:else}<Glyph btn="a" />{/if}{busy
+            ? $_("account_deleted.reactivating")
+            : $_("account_deleted.reactivate")}</button
+        >
+      </div>
     </div>
   </div>
 </div>

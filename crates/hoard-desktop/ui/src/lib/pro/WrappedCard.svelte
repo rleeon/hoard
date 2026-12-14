@@ -1,9 +1,9 @@
 <script lang="ts">
   /**
    * The Hoard-Wrapped card: the same recap, but as an image you can show. A
-   * picture, a name, a wry phrase based on the most-played game, four bits of
-   * trivia, and a row of tiles for the chosen range (a week gives seven large
-   * squares, a month one tile per day, a year one per month).
+   * picture, a name, the range's hours in large, a wry phrase based on the
+   * most-played game, four bits of trivia, and that game's cover as a poster
+   * (`cardCanvas`, his pick of three looks, 14-12-2026).
    *
    * Two decisions worth not undoing without thinking:
    *
@@ -21,16 +21,7 @@
   import { onMount } from "svelte";
   import { _, locale } from "svelte-i18n";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import {
-    Camera,
-    ImagePlus,
-    Trash2,
-    Dices,
-    Eye,
-    X,
-    Lock,
-    Loader2,
-  } from "@lucide/svelte";
+  import { Camera, ImagePlus, Trash2, Dices, Eye, EyeOff, X, Lock, Loader2 } from "@lucide/svelte";
   import { fmtBytes } from "./lib";
   import { pickQuote } from "./phrases";
   import {
@@ -57,12 +48,15 @@
     CARD_H,
     cardPalette,
     type CardData,
-    type Cube,
   } from "./cardCanvas";
   import { coverKey, coverSize, coverUrl } from "../stores/covers";
   import { ACCENT_STOPS, DEFAULT_GEM_HUE, accentHue, gemFor, gems } from "../stores/theme";
-  import GemIcon, { cutFor } from "../components/GemIcon.svelte";
-  import { toastError, toastSuccess } from "../stores/toasts";
+  import { toastError } from "../stores/toasts";
+  import { navPopup } from "../actions/spatialNav";
+  import PathText from "../components/PathText.svelte";
+  import { portal } from "../../console/portal";
+  import { glide } from "../../console/glide";
+  import { shortHours } from "../../console/collection/model";
 
   let {
     /** Seconds played per day, `YYYY-MM-DD` to seconds. */
@@ -130,37 +124,6 @@
 
   const loc = $derived($locale ?? "en");
 
-  /** The tiles. How many depends on the range: 7 days, 30 days or 12 months. */
-  const cubes = $derived.by<Cube[]>(() => {
-    if (range === "year") {
-      // One tile per calendar month the 365 days touch, adding only the days
-      // inside the window: 12 or 13 tiles, and they sum to the same hours as the
-      // numbers above them. Whole months used to reach past the window at one
-      // end and fall short of it at the other.
-      const months: { y: number; m: number; secs: number }[] = [];
-      for (const d of rangeDays) {
-        const y = d.date.getFullYear();
-        const m = d.date.getMonth();
-        const cur = months[months.length - 1];
-        if (cur && cur.y === y && cur.m === m) cur.secs += d.secs;
-        else months.push({ y, m, secs: d.secs });
-      }
-      return months.map((mo, i) => ({
-        secs: mo.secs,
-        label: new Date(mo.y, mo.m, 1).toLocaleDateString(loc, { month: "narrow" }),
-        now: i === months.length - 1,
-      }));
-    }
-    return rangeDays.map((d, i) => ({
-      secs: d.secs,
-      label:
-        range === "week"
-          ? d.date.toLocaleDateString(loc, { weekday: "narrow" })
-          : String(d.date.getDate()),
-      now: i === rangeDays.length - 1,
-    }));
-  });
-
   // --- datos curiosos del rango ------------------------------------------
   const facts = $derived.by(() => {
     const days = rangeDays;
@@ -218,13 +181,8 @@
   // is the stock emerald like Settings' first gem.
   const cardHue = $derived(prefs.accentMode === "app" ? $accentHue : prefs.accentHue);
   const palette = $derived(cardPalette(cardHue, ACCENT_STOPS));
-  /** A picked stone's edge, in its own colour. */
-  const gemEdge = (hue: number | null) => `oklch(0.58 0.16 ${hue ?? DEFAULT_GEM_HUE} / 0.75)`;
-
-  function onCardHue(e: Event): void {
-    const v = Number((e.currentTarget as HTMLInputElement).value);
-    if (Number.isFinite(v)) setCardAccent(v);
-  }
+  /** The stone lit among the seven: none for a hue the old slider left. */
+  const pickedGem = $derived(gemFor(cardHue)?.id ?? null);
 
   const rangeLabel = $derived(
     range === "week"
@@ -253,15 +211,6 @@
       $_("wrapped.card_player"),
   );
 
-  const initials = $derived(
-    displayName
-      .split(/[\s._@-]+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((s) => s[0]?.toUpperCase() ?? "")
-      .join("") || "?",
-  );
-
   function fmtHours(secs: number): string {
     if (secs <= 0) return "0";
     const h = secs / 3600;
@@ -271,16 +220,13 @@
 
   const cardData = $derived<CardData>({
     name: displayName,
-    initials,
     avatar: photoImg,
     quote: prefs.showQuote ? quote : null,
     rangeLabel,
-    cubes,
+    year: new Date().getFullYear(),
+    hours: fmtHours(facts.totalSecs),
+    hoursUnit: $_("wrapped.hours"),
     stats: [
-      {
-        label: $_("wrapped.card_hours"),
-        value: fmtHours(facts.totalSecs),
-      },
       {
         label: $_("wrapped.card_active_days"),
         value: String(facts.active),
@@ -298,9 +244,8 @@
         value: fmtBytes(hoardedBytes),
       },
     ],
-    topGame: topGameName ? { label: topGameName, cover: coverImg } : null,
+    topGame: topGameName ? { label: topGameName, hours: shortHours(facts.topSecs), cover: coverImg } : null,
     topGameLabel: $_("wrapped.card_most_played"),
-    cubesLabel: $_("wrapped.card_activity"),
     palette,
   });
 
@@ -334,8 +279,8 @@
         if (!cancelled) coverImg = null;
         return;
       }
-      // The card paints at 2x, and its cover frame is 52×74 (`cardCanvas.ts`).
-      const url = await coverUrl(key, coverSize(74 * 2));
+      // The card paints at 2x, and its poster is 300×450 (`cardCanvas.ts`).
+      const url = await coverUrl(key, coverSize(450 * 2));
       const img = url ? await loadImage(url) : null;
       if (!cancelled) coverImg = img;
     })();
@@ -385,16 +330,16 @@
     }
   }
 
+  /** Where the last picture went: shown under the card as a path to open. */
+  let savedPath = $state<string | null>(null);
+
   /** "Take the picture": renders at 2x and leaves it in the system gallery. */
   async function shoot() {
     if (saving) return;
     saving = true;
     try {
       const png = renderToPng(cardData, 2);
-      const path = await saveCardToGallery(png, topGameName);
-      toastSuccess(
-        $_("wrapped.card_saved_to", { values: { path } }),
-      );
+      savedPath = await saveCardToGallery(png, topGameName);
     } catch (e) {
       toastError(String(e));
     } finally {
@@ -409,217 +354,143 @@
   ]);
 </script>
 
-<section
-  data-nav-layer
-  tabindex="-1"
-  class="mt-4 overflow-hidden rounded-2xl border border-emerald-400/20 bg-layer-1"
->
-  <div
-    class="flex items-center justify-between gap-3 border-b border-white/[0.08] px-4 py-3"
-  >
-    <div class="flex min-w-0 items-center gap-2.5">
-      <Camera size={17} class="shrink-0 text-emerald-300" data-anim="pop" />
-      <div class="min-w-0">
-        <h3 class="truncate text-sm font-semibold text-zinc-50">
-          {$_("wrapped.card_your_card")}
-        </h3>
-        <p class="flex items-center gap-1 text-[11px] text-zinc-500">
-          <Lock size={10} />
-          {$_("wrapped.card_local_only")}
-        </p>
-      </div>
-    </div>
-    <button
-      type="button"
-      onclick={onClose}
-      class="grid h-7 w-7 place-items-center rounded-lg border border-white/[0.08] text-zinc-400 transition hover:border-white/25"
-      aria-label={$_("wrapped.close")}
+<div use:portal>
+  <div class="cx cx-layer">
+    <div class="cx-scrim" aria-hidden="true" onclick={onClose}></div>
+    <div
+      class="cx-dlg cx-carddlg"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="card-title"
+      tabindex="-1"
+      use:navPopup={onClose}
     >
-      <X size={15} data-anim="pop" />
-    </button>
-  </div>
+      <header class="cx-mhead">
+        <div>
+          <h2 id="card-title">{$_("wrapped.card_your_card")}</h2>
+          <p class="cx-mdesc lock"><Lock size="0.95em" />{$_("wrapped.card_local_only")}</p>
+        </div>
+        <button type="button" class="cx-ico" onclick={onClose} aria-label={$_("wrapped.close")}
+          ><X size="1.1em" /></button
+        >
+      </header>
 
-  <div class="p-4">
-    <!-- La vista previa ES el PNG que se guarda. -->
-    <div class="overflow-hidden rounded-2xl ring-1 ring-white/[0.08]">
-      <canvas
-        bind:this={canvas}
-        width={CARD_W * 2}
-        height={CARD_H * 2}
-        class="block w-full"
-        style="aspect-ratio: {CARD_W} / {CARD_H}"
-        aria-label="{displayName} · {rangeLabel} · {fmtHours(facts.totalSecs)} h"
-      ></canvas>
+      <div class="cx-cardbody">
+        <!-- The preview IS the PNG that gets saved. -->
+        <canvas
+          bind:this={canvas}
+          width={CARD_W * 2}
+          height={CARD_H * 2}
+          class="cx-cardimg"
+          style="aspect-ratio: {CARD_W} / {CARD_H}"
+          aria-label="{displayName} · {rangeLabel} · {fmtHours(facts.totalSecs)} h"
+        ></canvas>
+
+        <div class="cx-cardctl">
+          <div class="cx-row">
+            <div class="rt">{$_("wrapped.card_photo")}</div>
+            <!-- Only a real picture: without one, nothing stands in for it. -->
+            {#if photoImg}<img class="ph" src={photoImg.src} alt="" />{/if}
+            <button type="button" class="cx-btn muted" onclick={choosePhoto} disabled={busyPhoto}>
+              {#if busyPhoto}<Loader2 size="1.05em" class="animate-spin" />{:else}<ImagePlus size="1.05em" />{/if}
+              {$_("wrapped.card_choose_photo")}
+            </button>
+            {#if cardPhotoUrl() && photoImg}
+              <button
+                type="button"
+                class="cx-ico"
+                onclick={dropPhoto}
+                data-tip={$_("wrapped.card_remove")}
+                aria-label={$_("wrapped.card_remove")}><Trash2 size="1.05em" /></button
+              >
+            {/if}
+          </div>
+
+          <label class="cx-row">
+            <span class="rt">{$_("wrapped.card_name")}</span>
+            <input
+              type="text"
+              class="cx-input"
+              value={prefs.name}
+              maxlength="40"
+              oninput={(e) => setCardName(e.currentTarget.value)}
+              placeholder={suggestedName || $_("wrapped.card_player")}
+            />
+          </label>
+
+          <div class="cx-row">
+            <div class="rt">{$_("wrapped.card_line")}</div>
+            <input
+              type="text"
+              class="cx-input"
+              value={prefs.quote}
+              maxlength="140"
+              disabled={!prefs.showQuote}
+              oninput={(e) => setCardQuote(e.currentTarget.value)}
+              placeholder={quote}
+              aria-label={$_("wrapped.card_line")}
+            />
+            <button
+              type="button"
+              class="cx-ico"
+              onclick={rerollQuote}
+              disabled={!prefs.showQuote}
+              data-tip={$_("wrapped.card_another_line")}
+              aria-label={$_("wrapped.card_another_line")}><Dices size="1.05em" /></button
+            >
+            <button
+              type="button"
+              class="cx-ico"
+              onclick={() => setCardQuoteVisible(!prefs.showQuote)}
+              data-tip={$_(prefs.showQuote ? "wrapped.card_hide_line" : "wrapped.card_show_line")}
+              aria-label={$_(prefs.showQuote ? "wrapped.card_hide_line" : "wrapped.card_show_line")}
+              >{#if prefs.showQuote}<EyeOff size="1.05em" />{:else}<Eye size="1.05em" />{/if}</button
+            >
+          </div>
+
+          <div class="cx-row">
+            <div class="rt">{$_("wrapped.card_what_to_show")}</div>
+            <div class="cx-seg" role="group" use:glide>
+              {#each RANGES as r (r.key)}
+                <button type="button" aria-pressed={range === r.key} onclick={() => setCardRange(r.key)}
+                  >{r.label}</button
+                >
+              {/each}
+            </div>
+          </div>
+
+          <div class="cx-row">
+            <div class="rt">{$_("settings.accent_label")}</div>
+            <div class="cx-carddots" role="group" aria-label={$_("settings.accent_label")}>
+              {#each gems as g (g.id)}
+                <button
+                  type="button"
+                  class:on={pickedGem === g.id}
+                  style:--g="oklch(0.72 0.16 {g.hue ?? DEFAULT_GEM_HUE})"
+                  aria-pressed={pickedGem === g.id}
+                  data-tip={$_(g.labelKey)}
+                  aria-label={$_(g.labelKey)}
+                  onclick={() => setCardAccent(g.hue)}
+                ></button>
+              {/each}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="cx-dlgacts">
+        {#if savedPath}
+          <span class="cx-cardsaved"
+            ><PathText text={$_("wrapped.card_saved_to", { values: { path: savedPath } })} paths={[savedPath]} /></span
+          >
+        {/if}
+        <span class="sp"></span>
+        <button type="button" class="cx-btn muted" onclick={onClose}>{$_("common.close")}</button>
+        <button type="button" class="cx-btn" onclick={shoot} disabled={saving}>
+          {#if saving}<Loader2 size="1.05em" class="animate-spin" />{:else}<Camera size="1.05em" />{/if}
+          {$_("wrapped.card_save")}
+        </button>
+      </footer>
     </div>
-
-    <!-- Every button here moves its icon on hover. -->
-    <div class="mt-4 grid gap-3 sm:grid-cols-2">
-      <div class="rounded-2xl border border-white/[0.08] bg-layer-2 p-3">
-        <div class="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">
-          {$_("wrapped.card_photo")}
-        </div>
-        <div class="flex items-center gap-2">
-          <button
-            type="button"
-            onclick={choosePhoto}
-            disabled={busyPhoto}
-            class="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-white/25 disabled:opacity-50"
-          >
-            {#if busyPhoto}<Loader2 size={13} class="animate-spin" />{:else}<ImagePlus size={13} data-anim="pop" />{/if}
-            {$_("wrapped.card_choose_photo")}
-          </button>
-          {#if cardPhotoUrl()}
-            <button
-              type="button"
-              onclick={dropPhoto}
-              class="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 transition hover:border-white/25"
-            >
-              <Trash2 size={13} data-anim="pop" />
-              {$_("wrapped.card_remove")}
-            </button>
-          {/if}
-        </div>
-      </div>
-
-      <div class="rounded-2xl border border-white/[0.08] bg-layer-2 p-3">
-        <div class="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">
-          {$_("wrapped.card_name")}
-        </div>
-        <input
-          type="text"
-          value={prefs.name}
-          maxlength="40"
-          oninput={(e) => setCardName(e.currentTarget.value)}
-          placeholder={suggestedName}
-          class="w-full rounded-lg border border-white/[0.08] bg-layer-2 px-3 py-1.5 text-sm text-zinc-100 outline-none transition focus:border-emerald-500/50"
-        />
-      </div>
-
-      <div class="rounded-2xl border border-white/[0.08] bg-layer-2 p-3">
-        <div class="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">
-          {$_("wrapped.card_line")}
-        </div>
-        <div class="flex items-center gap-2">
-          <input
-            type="text"
-            value={prefs.quote}
-            maxlength="140"
-            disabled={!prefs.showQuote}
-            oninput={(e) => setCardQuote(e.currentTarget.value)}
-            placeholder={quote}
-            class="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-layer-2 px-3 py-1.5 text-sm text-zinc-100 outline-none transition focus:border-emerald-500/50 disabled:opacity-40"
-          />
-          <button
-            type="button"
-            onclick={rerollQuote}
-            disabled={!prefs.showQuote}
-            class="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.08] text-zinc-300 transition hover:border-white/25 disabled:opacity-40"
-            title={$_("wrapped.card_another_line")}
-            aria-label={$_("wrapped.card_another_line")}
-          >
-            <Dices size={15} data-anim="spin" />
-          </button>
-          {#if prefs.showQuote}
-            <button
-              type="button"
-              onclick={() => setCardQuoteVisible(false)}
-              class="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.08] text-zinc-300 transition hover:border-white/25"
-              title={$_("wrapped.card_hide_line")}
-              aria-label={$_("wrapped.card_hide_line")}
-            >
-              <Trash2 size={15} data-anim="pop" />
-            </button>
-          {:else}
-            <button
-              type="button"
-              onclick={() => setCardQuoteVisible(true)}
-              class="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/[0.08] text-zinc-300 transition hover:border-white/25"
-              title={$_("wrapped.card_show_line")}
-              aria-label={$_("wrapped.card_show_line")}
-            >
-              <Eye size={15} data-anim="pop" />
-            </button>
-          {/if}
-        </div>
-      </div>
-
-      <div class="rounded-2xl border border-white/[0.08] bg-layer-2 p-3">
-        <div class="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">
-          {$_("wrapped.card_what_to_show")}
-        </div>
-        <div class="flex gap-1 rounded-lg border border-white/[0.08] bg-layer-2 p-1">
-          {#each RANGES as r (r.key)}
-            <button
-              type="button"
-              onclick={() => setCardRange(r.key)}
-              class="flex-1 rounded-md border px-2.5 py-1 text-xs font-medium transition {range === r.key
-                ? 'border-transparent bg-emerald-600/20 text-emerald-300 ring-1 ring-inset ring-emerald-600/40'
-                : 'border-transparent text-zinc-400 hover:border-white/20'}"
-            >
-              <span class="inline-block" data-anim="pop">{r.label}</span>
-            </button>
-          {/each}
-        </div>
-      </div>
-
-      <!-- The card's own accent, kept on this machine: Settings' by default,
-           or a gem (or any hue on the slider) just for the card. -->
-      <div class="rounded-2xl border border-white/[0.08] bg-layer-2 p-3 sm:col-span-2">
-        <div class="mb-2 text-[11px] uppercase tracking-wide text-zinc-500">
-          {$_("settings.accent_label")}
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onclick={() => setCardAccent("app")}
-            aria-pressed={prefs.accentMode === "app"}
-            class="inline-flex h-9 items-center gap-1.5 rounded-lg border pl-1.5 pr-2.5 text-xs transition {prefs.accentMode === 'app'
-              ? 'text-zinc-100'
-              : 'border-white/[0.08] text-zinc-400 hover:border-white/25'}"
-            style:border-color={prefs.accentMode === "app" ? gemEdge($accentHue) : undefined}
-          >
-            <GemIcon cut={cutFor(gemFor($accentHue)?.id)} hue={$accentHue} size={22} />
-            {$_("wrapped.card_same_as_the_app")}
-          </button>
-          {#each gems as g (g.id)}
-            {@const active = prefs.accentMode === "custom" && prefs.accentHue === g.hue}
-            <button
-              type="button"
-              onclick={() => setCardAccent(g.hue)}
-              aria-pressed={active}
-              title={$_(g.labelKey)}
-              aria-label={$_(g.labelKey)}
-              class="grid h-9 w-9 place-items-center rounded-lg border transition {active
-                ? ''
-                : 'border-white/[0.08] hover:border-white/25'}"
-              style:border-color={active ? gemEdge(g.hue) : undefined}
-            >
-              <GemIcon cut={cutFor(g.id)} hue={g.hue} size={24} />
-            </button>
-          {/each}
-        </div>
-        <input
-          type="range"
-          min="0"
-          max="359"
-          step="1"
-          value={cardHue ?? 160}
-          oninput={onCardHue}
-          class="hue-slider mt-3 w-full"
-          style="--color-accent: {palette.accent}"
-          aria-label={$_("settings.accent_label")}
-        />
-      </div>
-    </div>
-
-    <button
-      type="button"
-      onclick={shoot}
-      disabled={saving}
-      class="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/[0.08] bg-layer-2 px-4 py-3 text-sm font-semibold text-zinc-100 transition hover:border-emerald-400/30 disabled:opacity-60"
-    >
-      {#if saving}<Loader2 size={16} class="animate-spin" />{:else}<Camera size={16} class="text-emerald-300" data-anim="pop" />{/if}
-      {$_("wrapped.card_save")}
-    </button>
   </div>
-</section>
+</div>

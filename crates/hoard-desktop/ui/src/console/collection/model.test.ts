@@ -1,0 +1,305 @@
+import { describe, expect, it } from "vitest";
+import type { DetectedGame, TrackedSave } from "../../lib/api";
+import { buildGames, countByKind, padLibrary, recency, sortGames, stateOf } from "./model";
+
+function save(slug: string, over: Partial<TrackedSave> = {}): TrackedSave {
+  return {
+    save_id: `${slug}-${over.slot ?? 1}${over.orphan ? "-o" : ""}`,
+    game_slug: slug,
+    label: "main",
+    name: null,
+    slot: 1,
+    local_path: `/saves/${slug}`,
+    cloud_version_num: 3,
+    local_version_num: 3,
+    last_backup_at: "2026-12-01T10:00:00Z",
+    paused: false,
+    total_size_bytes: 1000,
+    orphan: false,
+    local_size_bytes: 800,
+    preset: null,
+    allow_device_local: null,
+    ...over,
+  };
+}
+
+function found(slug: string, paths = [`/found/${slug}`]): DetectedGame {
+  return {
+    slug,
+    display_name: slug.toUpperCase(),
+    found_paths: paths,
+    confidence: "high",
+    path_confidences: [],
+    source: "steam_library",
+    steam_app_id: 42,
+  };
+}
+
+const none = { detected: [], played: [], playtime: null };
+
+describe("buildGames", () => {
+  it("keeps one entry per slug, a folder here winning over the rest", () => {
+    const games = buildGames({
+      tracked: [save("hades"), save("hades", { slot: 2 }), save("hades", { orphan: true, slot: 3 })],
+      detected: [found("hades")],
+      played: [{ slug: "hades", display_name: "Hades", excluded: false }],
+      playtime: null,
+    });
+    expect(games).toHaveLength(1);
+    expect(games[0].kind).toBe("tracked");
+    expect(games[0].saves.map((s) => s.slot)).toEqual([1, 2]);
+    expect(games[0].steamAppId).toBe(42);
+  });
+
+  it("tells a game with a save whether its hours are counted", () => {
+    const games = buildGames({
+      tracked: [save("hades")],
+      detected: [],
+      played: [{ slug: "hades", display_name: "Hades", excluded: true, steam_app_id: 1145360 }],
+      playtime: null,
+    });
+    expect(games[0].kind).toBe("tracked");
+    expect(games[0].played?.excluded).toBe(true);
+    expect(games[0].steamAppId).toBe(1145360);
+  });
+
+  it("makes a cloud game of orphans and hands it the folder detection found", () => {
+    const [g] = buildGames({ ...none, tracked: [save("celeste", { orphan: true })], detected: [found("celeste")] });
+    expect(g.kind).toBe("cloud");
+    expect(g.detected?.found_paths).toEqual(["/found/celeste"]);
+  });
+
+  it("leaves out a detection with no folder to offer", () => {
+    expect(buildGames({ ...none, tracked: [], detected: [found("stray", [])] })).toEqual([]);
+  });
+
+  it("reads hours and the last session from the summary", () => {
+    const [g] = buildGames({
+      tracked: [],
+      detected: [],
+      played: [{ slug: "peak", display_name: "PEAK", excluded: false }],
+      playtime: {
+        days: {},
+        by_game: { peak: 7200 },
+        daily_by_game: { "2026-11-20": { peak: 3600 }, "2026-11-28": { peak: 3600 }, "2026-11-30": { other: 10 } },
+        total_secs: 7200,
+      },
+    });
+    expect(g.kind).toBe("played");
+    expect(g.seconds).toBe(7200);
+    expect(g.lastPlayed).toBe("2026-11-28");
+  });
+});
+
+describe("stateOf", () => {
+  const [g] = buildGames({ ...none, tracked: [save("hades"), save("hades", { slot: 2 })] });
+
+  it("says the most urgent thing of any of its folders", () => {
+    expect(stateOf(g, {})).toEqual({ kind: "ok", at: "2026-12-01T10:00:00Z" });
+    expect(stateOf(g, { "hades-2": { state: "failed", will_retry: true } }).kind).toBe("failed");
+    expect(
+      stateOf(g, { "hades-1": { state: "uploading" }, "hades-2": { state: "running" } }).kind,
+    ).toBe("running");
+  });
+
+  it("is paused only when every folder is", () => {
+    const [one] = buildGames({ ...none, tracked: [save("a", { paused: true }), save("a", { slot: 2 })] });
+    expect(stateOf(one, {}).kind).toBe("ok");
+    const [all] = buildGames({ ...none, tracked: [save("b", { paused: true })] });
+    expect(stateOf(all, {}).kind).toBe("paused");
+  });
+
+  it("has no copy yet when nothing was ever backed up", () => {
+    const [fresh] = buildGames({ ...none, tracked: [save("new", { last_backup_at: null })] });
+    expect(stateOf(fresh, {}).kind).toBe("none");
+  });
+
+  it("stays running while a mid-session backup is scheduled, uploading or failed", () => {
+    for (const state of ["scheduled", "uploading", "failed"] as const) {
+      expect(stateOf(g, { "hades-1": { state, running_since: 1234 } }).kind).toBe("running");
+    }
+  });
+
+  it("marks playtime-only games as running from their synthetic slot", () => {
+    const [online] = buildGames({
+      ...none,
+      tracked: [],
+      played: [{ slug: "rust", display_name: "Rust", excluded: false, steam_app_id: 252490 }],
+    });
+    expect(online.steamAppId).toBe(252490);
+    expect(stateOf(online, { "playtime:rust": { state: "running", running_since: 100 } }).kind).toBe("running");
+  });
+
+  it("surfaces logged playtime games even without a played entry", () => {
+    const [uninstalled] = buildGames({
+      ...none,
+      tracked: [],
+      playtime: { days: {}, by_game: { rust: 3600 }, daily_by_game: {}, total_secs: 3600 },
+    });
+    expect(uninstalled.slug).toBe("rust");
+    expect(uninstalled.kind).toBe("played");
+    expect(uninstalled.seconds).toBe(3600);
+  });
+});
+
+describe("sortGames", () => {
+  const games = buildGames({
+    ...none,
+    tracked: [
+      save("old", { last_backup_at: "2026-10-01T00:00:00Z", local_size_bytes: 9000 }),
+      save("new", { last_backup_at: "2026-12-02T00:00:00Z", local_size_bytes: 10 }),
+      save("mid", { last_backup_at: "2026-11-01T00:00:00Z", local_size_bytes: 500 }),
+    ],
+  });
+  const name = (g: { slug: string }) => g.slug;
+  const unpinned = () => 0;
+
+  it("puts the latest activity first", () => {
+    expect(sortGames(games, "recent", name, unpinned).map((g) => g.slug)).toEqual(["new", "mid", "old"]);
+  });
+
+  it("orders by size and by name", () => {
+    expect(sortGames(games, "size", name, unpinned).map((g) => g.slug)).toEqual(["old", "mid", "new"]);
+    expect(sortGames(games, "name", name, unpinned).map((g) => g.slug)).toEqual(["mid", "new", "old"]);
+  });
+
+  it("keeps pinned games on top whatever the order", () => {
+    const pins = ["old"];
+    const cmp = (a: string, b: string) => Number(pins.includes(b)) - Number(pins.includes(a));
+    expect(sortGames(games, "recent", name, cmp)[0].slug).toBe("old");
+  });
+
+  it("lets the backup's exact time decide within a day of sessions", () => {
+    const [g] = buildGames({
+      tracked: [save("x", { last_backup_at: "2026-12-02T09:00:00Z" })],
+      detected: [],
+      played: [],
+      playtime: { days: {}, by_game: { x: 60 }, daily_by_game: { "2026-12-02": { x: 60 } }, total_secs: 60 },
+    });
+    expect(recency(g)).toBe(Date.parse("2026-12-02T09:00:00Z"));
+    const [onlyPlayed] = buildGames({
+      tracked: [],
+      detected: [],
+      played: [{ slug: "y", display_name: "Y", excluded: false }],
+      playtime: { days: {}, by_game: { y: 60 }, daily_by_game: { "2026-12-02": { y: 60 } }, total_secs: 60 },
+    });
+    expect(recency(onlyPlayed)).toBe(Date.parse("2026-12-02T00:00:00"));
+    expect(stateOf(onlyPlayed, {})).toEqual({
+      kind: "played",
+      seconds: 60,
+      at: "2026-12-02",
+      dayOnly: true,
+    });
+  });
+
+  it("orders by exact last_played_ms when recorded", () => {
+    const backedUpAt = Date.parse("2026-12-02T09:00:00Z");
+    const playedLaterAt = Date.parse("2026-12-02T14:30:00Z");
+    const list = buildGames({
+      tracked: [save("backed", { last_backup_at: new Date(backedUpAt).toISOString() })],
+      detected: [],
+      played: [{ slug: "rust", display_name: "Rust", excluded: false }],
+      playtime: {
+        days: {},
+        by_game: { rust: 3600 },
+        daily_by_game: { "2026-12-02": { rust: 3600 } },
+        last_played_ms: { rust: playedLaterAt },
+        total_secs: 3600,
+      },
+    });
+    expect(sortGames(list, "recent", name, unpinned).map((g) => g.slug)).toEqual(["rust", "backed"]);
+    expect(stateOf(list.find((g) => g.slug === "rust")!, {})).toEqual({
+      kind: "played",
+      seconds: 3600,
+      at: "2026-12-02T14:30:00.000Z",
+      dayOnly: false,
+    });
+  });
+
+  it("shows the newer play timestamp on tracked games instead of a stale backup date", () => {
+    const [g] = buildGames({
+      tracked: [save("plan-b-terraform", { last_backup_at: "2026-07-22T10:00:00Z" })],
+      detected: [],
+      played: [],
+      playtime: {
+        days: {},
+        by_game: { "plan-b-terraform": 16 },
+        daily_by_game: { "2026-12-09": { "plan-b-terraform": 16 } },
+        total_secs: 16,
+      },
+    });
+    expect(stateOf(g, {})).toEqual({
+      kind: "ok",
+      at: "2026-12-09",
+      via: "played",
+      dayOnly: true,
+    });
+  });
+
+  it("returns null timestamp and zero recency for played games with unknown date", () => {
+    const [unknown] = buildGames({
+      tracked: [],
+      detected: [],
+      played: [{ slug: "new-online", display_name: "New Online", excluded: false }],
+      playtime: null,
+    });
+    expect(recency(unknown)).toBe(0);
+    expect(stateOf(unknown, {})).toEqual({ kind: "played", seconds: 0, at: null });
+  });
+
+  it("lifts running games to the top of recent order beneath pins", () => {
+    const pins = ["old"];
+    const cmp = (a: string, b: string) => Number(pins.includes(b)) - Number(pins.includes(a));
+    expect(sortGames(games, "recent", name, cmp, (g) => g.slug === "mid").map((g) => g.slug)).toEqual([
+      "old",
+      "mid",
+      "new",
+    ]);
+  });
+
+  it("picks newest backup by parsed instant across timezone offsets", () => {
+    const [g] = buildGames({
+      ...none,
+      tracked: [
+        save("tz", { slot: 1, last_backup_at: "2026-12-02T10:30:00+02:00" }),
+        save("tz", { slot: 2, last_backup_at: "2026-12-02T09:00:00Z" }),
+      ],
+    });
+    expect(g.lastBackup).toBe("2026-12-02T09:00:00Z");
+  });
+});
+
+describe("countByKind", () => {
+  it("counts every kind and the total", () => {
+    const games = buildGames({
+      tracked: [save("a"), save("b", { orphan: true })],
+      detected: [found("c")],
+      played: [{ slug: "d", display_name: "D", excluded: true }],
+      playtime: null,
+    });
+    expect(countByKind(games)).toEqual({ all: 4, tracked: 1, cloud: 1, detected: 1, played: 1 });
+  });
+});
+
+describe("padLibrary", () => {
+  const games = buildGames({ ...none, tracked: [save("a"), save("b"), save("c")] });
+
+  it("pads to the total with doubles that point at their real game", () => {
+    const out = padLibrary(games, 10);
+    expect(out).toHaveLength(10);
+    expect(out.slice(0, 3)).toEqual(games);
+    expect(new Set(out.map((g) => g.slug)).size).toBe(10);
+    for (const g of out.slice(3)) {
+      expect(g.doubleOf && games.includes(g.doubleOf)).toBe(true);
+      expect(g.slug.startsWith(`${g.doubleOf!.slug}~`)).toBe(true);
+      expect(g.saves).toBe(g.doubleOf!.saves);
+    }
+    expect(countByKind(out).all).toBe(10);
+  });
+
+  it("leaves the library as it is at 0, below its size, and when empty", () => {
+    expect(padLibrary(games, 0)).toBe(games);
+    expect(padLibrary(games, 2)).toBe(games);
+    expect(padLibrary([], 1000)).toEqual([]);
+  });
+});

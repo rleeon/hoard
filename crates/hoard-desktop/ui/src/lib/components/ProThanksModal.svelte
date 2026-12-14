@@ -16,6 +16,7 @@
   import { Infinity as InfinityIcon, HardDrive } from "@lucide/svelte";
 
   import Modal from "./Modal.svelte";
+  import Button from "./Button.svelte";
   import HeartsMark from "./HeartsMark.svelte";
 
   type Props = {
@@ -53,59 +54,30 @@
 </script>
 
 <Modal {open} {onClose} title={$_("pro_thanks.title")}>
-  <div class="space-y-4">
-    <div class="flex flex-col items-center gap-3 pt-1 text-center">
+  <div class="cx-mstack">
+    <!-- The hearts stay: thanks is the one moment that earns a picture. -->
+    <div class="flex flex-col items-center gap-[calc(var(--u)*12)] pb-[calc(var(--u)*6)] text-center">
       <HeartsMark width={172} />
-      <p class="max-w-sm text-sm leading-relaxed text-zinc-300">
-        {$_("pro_thanks.subtitle")}
-      </p>
+      <p class="max-w-[calc(var(--u)*420)]">{$_("pro_thanks.subtitle")}</p>
     </div>
 
-    <ul class="space-y-2">
-      {#each perks as perk (perk.title)}
-        {@const Icon = perk.icon}
-        <li
-          class="flex items-start gap-3 rounded-lg border p-3 {perk.forever
-            ? 'border-emerald-500/30 bg-emerald-500/[0.07]'
-            : 'border-white/[0.08] bg-layer-2'}"
-        >
-          <span
-            class="mt-0.5 shrink-0 {perk.forever
-              ? 'text-emerald-400'
-              : 'text-zinc-400'}"
-            aria-hidden="true"
-          >
-            <Icon size={16} />
-          </span>
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-sm font-semibold text-zinc-100">{perk.title}</span>
-              <span
-                class="rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide {perk.forever
-                  ? 'bg-emerald-500/15 text-emerald-300'
-                  : 'bg-zinc-800 text-zinc-400'}"
-              >
-                {perk.badge}
-              </span>
-            </div>
-            <p class="mt-0.5 text-xs leading-relaxed text-zinc-400">{perk.body}</p>
+    {#each perks as perk (perk.title)}
+      {@const Icon = perk.icon}
+      <div class="cx-row">
+        <div class="min-w-0 flex-1">
+          <div class="rt flex flex-wrap items-center gap-[calc(var(--u)*8)]">
+            <Icon size="1.05em" class="shrink-0" />{perk.title}
+            <span class="cx-tag !ml-0">{perk.badge}</span>
           </div>
-        </li>
-      {/each}
-    </ul>
+          <div class="rd">{perk.body}</div>
+        </div>
+      </div>
+    {/each}
 
-    <p class="text-[11px] leading-relaxed text-zinc-500">
-      {$_("pro_thanks.footnote")}
-    </p>
+    <p class="note">{$_("pro_thanks.footnote")}</p>
   </div>
 
   {#snippet footer()}
-    <button
-      type="button"
-      onclick={onClose}
-      class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
-    >
-      {$_("pro_thanks.close")}
-    </button>
+    <Button onclick={onClose}>{$_("pro_thanks.close")}</Button>
   {/snippet}
 </Modal>

@@ -7,10 +7,10 @@
   // that showing nothing would feel odd.
 </script>
 
-<div class="route-fallback flex h-full items-center justify-center bg-zinc-950">
-  <div
-    class="h-6 w-6 animate-spin rounded-full border-2 border-zinc-700 border-t-emerald-500"
-  ></div>
+<!-- The same wait as the app's first moment (`App.svelte`) and the update
+     screen's: the name and a bar that moves. -->
+<div class="route-fallback cx-boot" role="status" aria-label="Hoard">
+  <div class="in"><b>Hoard</b><span class="bar"><i></i></span></div>
 </div>
 
 <style>

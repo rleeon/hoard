@@ -7,67 +7,100 @@
    * after their `duration`.
    */
   import { fly } from "svelte/transition";
-  import { CheckCircle2, AlertCircle, Info, X } from "@lucide/svelte";
+  import { Check, CircleAlert, Info, X } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
-  import { toasts, dismissToast, type Toast } from "../stores/toasts";
+  import { toasts, dismissToast } from "../stores/toasts";
 
   const ICONS = {
     info: Info,
-    success: CheckCircle2,
-    error: AlertCircle,
-  } as const;
-
-  const TINTS = {
-    info: "border-zinc-700 bg-layer-3 text-zinc-100",
-    // The tint mixed into the opaque floating surface, not laid over the page:
-    // at /10 the text under the toast showed through.
-    success:
-      "border-emerald-500/40 bg-[color-mix(in_oklch,var(--color-emerald-500)_10%,var(--surface-3))] text-emerald-100",
-    error:
-      "border-red-500/40 bg-[color-mix(in_oklch,var(--color-red-500)_10%,var(--surface-3))] text-red-100",
-  } as const;
-
-  const ICON_TINTS = {
-    info: "text-zinc-300",
-    success: "text-emerald-400",
-    error: "text-red-400",
+    success: Check,
+    error: CircleAlert,
   } as const;
 </script>
 
 <div
   data-nav-hint-avoid
-  class="pointer-events-none fixed bottom-4 right-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
+  class="cx-toasts pointer-events-none fixed bottom-4 right-4 z-50 flex flex-col gap-2"
   role="region"
   aria-label={$_("common.notifications")}
   aria-live="polite"
 >
   {#each $toasts as toast (toast.id)}
     {@const Icon = ICONS[toast.kind]}
-    <div
-      class="card-glass pointer-events-auto flex items-start gap-3 rounded-lg border px-4 py-3 shadow-lg {TINTS[
-        toast.kind
-      ]}"
-      transition:fly={{ y: 12, duration: 180 }}
-    >
-      <span class={ICON_TINTS[toast.kind]} aria-hidden="true">
-        <Icon size={18} />
-      </span>
-      <p class="flex-1 text-sm leading-snug">
+    <div class="toast pointer-events-auto {toast.kind}" transition:fly={{ y: 12, duration: 180 }}>
+      <span class="ic" aria-hidden="true"><Icon size="1.15em" /></span>
+      <p class="min-w-0 flex-1">
         {toast.message}
         {#if toast.count > 1}
-          <span
-            class="ml-1.5 inline-flex items-center rounded-full bg-white/10 px-1.5 py-0.5 text-xs font-medium tabular-nums"
-          >×{toast.count}</span>
+          <span class="n">×{toast.count}</span>
         {/if}
       </p>
       <button
         type="button"
-        class="-mr-1 -mt-1 shrink-0 rounded p-1 text-zinc-400 hover:text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-500"
+        class="x"
         aria-label={$_("common.dismiss")}
         onclick={() => dismissToast(toast.id)}
       >
-        <X size={14} />
+        <X size="1em" />
       </button>
     </div>
   {/each}
 </div>
+
+<style>
+  /* The console's pill, opaque and plain: no tinted card per kind, only the
+     icon says which (ink for done, grey for news, red for a failure). It hangs
+     outside `.cx`, so it is sized with `--vu` and carries its own inks. */
+  .cx-toasts {
+    --u: var(--vu, 1px);
+    width: min(calc(var(--u) * 400), calc(100vw - 2rem));
+  }
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--u) * 12);
+    padding: calc(var(--u) * 11) calc(var(--u) * 10) calc(var(--u) * 11) calc(var(--u) * 18);
+    border-radius: calc(var(--u) * 26);
+    border: 1px solid oklch(0.27 0.012 160);
+    background: oklch(0.2 0.01 160);
+    color: oklch(0.96 0.004 160);
+    font-size: calc(var(--u) * 14);
+    font-weight: 900;
+    line-height: 1.35;
+  }
+  .ic {
+    display: flex;
+    flex-shrink: 0;
+  }
+  .info .ic {
+    color: oklch(0.57 0.01 160);
+  }
+  .error .ic {
+    color: oklch(0.68 0.19 25);
+  }
+  .n {
+    margin-left: calc(var(--u) * 6);
+    padding: calc(var(--u) * 1) calc(var(--u) * 8);
+    border-radius: 999px;
+    background: oklch(0.25 0.012 160);
+    color: oklch(0.76 0.008 160);
+    font-size: calc(var(--u) * 12);
+    font-variant-numeric: tabular-nums;
+  }
+  .x {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: calc(var(--u) * 30);
+    height: calc(var(--u) * 30);
+    border-radius: 999px;
+    color: oklch(0.57 0.01 160);
+    transition:
+      background-color 0.12s,
+      color 0.12s;
+  }
+  .x:hover {
+    background: oklch(1 0 0 / 0.08);
+    color: oklch(0.96 0.004 160);
+  }
+</style>

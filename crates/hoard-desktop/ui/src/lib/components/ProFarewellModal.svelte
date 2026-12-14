@@ -17,9 +17,10 @@
    * for life, and that is said right at the top.
    */
   import { _ } from "svelte-i18n";
-  import { Infinity as InfinityIcon, HardDrive, Archive } from "@lucide/svelte";
+  import { Infinity as InfinityIcon, HardDrive, Archive, ExternalLink } from "@lucide/svelte";
 
   import Modal from "./Modal.svelte";
+  import Button from "./Button.svelte";
   import HeartsMark from "./HeartsMark.svelte";
   import LiberateStoragePanel from "./LiberateStoragePanel.svelte";
   import {
@@ -113,74 +114,64 @@
   scrollBody
   onClose={busy ? () => {} : onClose}
 >
-  <div class="space-y-4">
-    <div class="flex flex-col items-center gap-3 pt-1 text-center">
+  <div class="cx-mstack">
+    <!-- The broken hearts stay: the goodbye is the one moment that earns a
+         picture, and without it the card reads like any other dialog. -->
+    <div class="flex flex-col items-center gap-[calc(var(--u)*12)] pb-[calc(var(--u)*6)] text-center">
       <HeartsMark broken width={172} />
-      <p class="max-w-sm text-sm leading-relaxed text-zinc-300">
-        {$_("pro_farewell.subtitle")}
-      </p>
+      <p class="max-w-[calc(var(--u)*420)]">{$_("pro_farewell.subtitle")}</p>
     </div>
 
-    <!-- Lo que se queda. Va primero: es verdad y es suyo. -->
-    <div
-      class="flex items-start gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.07] p-3"
-    >
-      <span class="mt-0.5 shrink-0 text-emerald-400" aria-hidden="true">
-        <InfinityIcon size={16} />
-      </span>
-      <div class="min-w-0">
-        <p class="text-sm font-semibold text-zinc-100">
-          {$_("pro_farewell.keep_title")}
-        </p>
-        <p class="mt-0.5 text-xs leading-relaxed text-zinc-400">
-          {$_("pro_farewell.keep_body")}
-        </p>
+    <!-- What stays goes first: it is true and it is theirs. -->
+    <div class="cx-row">
+      <div class="min-w-0 flex-1">
+        <div class="rt flex items-center gap-[calc(var(--u)*8)]">
+          <InfinityIcon size="1.05em" class="shrink-0" />{$_("pro_farewell.keep_title")}
+        </div>
+        <div class="rd">{$_("pro_farewell.keep_body")}</div>
       </div>
     </div>
 
-    <!-- Lo que se va. -->
-    <ul class="space-y-2">
-      <li
-        class="flex items-start gap-3 rounded-lg border border-white/[0.08] bg-layer-2 p-3"
-      >
-        <span class="mt-0.5 shrink-0 text-red-400" aria-hidden="true">
-          <HardDrive size={16} />
-        </span>
-        <div class="min-w-0">
-          <p class="text-sm font-semibold text-zinc-100">
-            {$_("pro_farewell.storage_title", {
-              values: { size: formatBytes(targetLimit) },
-            })}
-          </p>
-          <p class="mt-0.5 text-xs leading-relaxed text-zinc-400">
-            {changeDate
-              ? $_("pro_farewell.storage_body_on", {
-                  values: { date: changeDate, used: formatBytes(used) },
-                })
-              : $_("pro_farewell.storage_body", {
-                  values: { used: formatBytes(used) },
-                })}
-          </p>
+    <!-- What goes. -->
+    <div class="cx-row">
+      <div class="min-w-0 flex-1">
+        <div class="rt flex items-center gap-[calc(var(--u)*8)]">
+          <HardDrive size="1.05em" class="shrink-0" />
+          {$_("pro_farewell.storage_title", {
+            values: { size: formatBytes(targetLimit) },
+          })}
         </div>
-      </li>
-    </ul>
+        <div class="rd">
+          {changeDate
+            ? $_("pro_farewell.storage_body_on", {
+                values: { date: changeDate, used: formatBytes(used) },
+              })
+            : $_("pro_farewell.storage_body", {
+                values: { used: formatBytes(used) },
+              })}
+        </div>
+        <div class="cx-meter !w-full {overBytes > 0 ? 'bad' : ''}">
+          <i style:width="{targetLimit > 0 ? Math.min(100, (used / targetLimit) * 100) : 0}%"></i>
+        </div>
+      </div>
+    </div>
 
     {#if overBytes > 0}
-      <!-- El mismo picker del botón "Liberar espacio" de la aplicación, pero
-           midiendo contra el límite al que la cuenta va a caer. -->
-      <div class="rounded-lg border border-red-500/40 bg-red-500/[0.07] p-3">
-        <p class="text-sm font-semibold text-red-100">
-          {$_("pro_farewell.over_title")}
-        </p>
-        <p class="mt-1 text-xs leading-relaxed text-red-200/90">
-          {$_("pro_farewell.over_body", {
-            values: {
-              used: formatBytes(used),
-              limit: formatBytes(targetLimit),
-              over: formatBytes(overBytes),
-            },
-          })}
-        </p>
+      <!-- The app's own "Free up space" picker, measured against the limit
+           the account is about to drop to. -->
+      <div class="cx-row danger cx-notice">
+        <div class="min-w-0 flex-1">
+          <div class="rt">{$_("pro_farewell.over_title")}</div>
+          <div class="rd">
+            {$_("pro_farewell.over_body", {
+              values: {
+                used: formatBytes(used),
+                limit: formatBytes(targetLimit),
+                over: formatBytes(overBytes),
+              },
+            })}
+          </div>
+        </div>
       </div>
 
       <LiberateStoragePanel
@@ -191,27 +182,21 @@
         bind:selected
       />
 
-      <button
-        type="button"
+      <Button
+        variant="danger"
+        class="self-end"
         onclick={archiveSelected}
         disabled={busy || selected.size === 0}
-        class="flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-500 disabled:opacity-50"
       >
-        <Archive size={15} />
+        <Archive size="1.05em" />
         {busy
           ? $_("liberate.archiving")
           : $_("liberate.continue_n", { values: { count: selected.size } })}
-      </button>
+      </Button>
 
-      <p
-        class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-200/90"
-      >
-        {$_("liberate.explain_archive")}
-      </p>
+      <p class="note">{$_("liberate.explain_archive")}</p>
     {:else}
-      <p
-        class="rounded-lg border border-emerald-500/30 bg-emerald-500/[0.07] p-2.5 text-xs text-emerald-200/90"
-      >
+      <p class="note">
         {$_("pro_farewell.fits", {
           values: { used: formatBytes(used), limit: formatBytes(targetLimit) },
         })}
@@ -220,26 +205,12 @@
   </div>
 
   {#snippet footer()}
-    <div class="flex w-full items-center justify-between gap-3">
-      <!-- Volver — negro, abajo a la izquierda -->
-      <button
-        type="button"
-        onclick={onClose}
-        disabled={busy}
-        class="rounded-lg border border-white/[0.08] bg-zinc-900 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-zinc-800 disabled:opacity-50"
-      >
-        {$_("pro_farewell.back")}
-      </button>
-
-      <!-- Gestionar suscripción — abajo a la derecha -->
-      <button
-        type="button"
-        onclick={manageBilling}
-        disabled={busy}
-        class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 disabled:opacity-50"
-      >
-        {$_("account.manage_billing")}
-      </button>
-    </div>
+    <Button variant="muted" onclick={onClose} disabled={busy}>
+      {$_("pro_farewell.back")}
+    </Button>
+    <Button onclick={manageBilling} disabled={busy}>
+      <ExternalLink size="1.05em" />
+      {$_("account.manage_billing")}
+    </Button>
   {/snippet}
 </Modal>

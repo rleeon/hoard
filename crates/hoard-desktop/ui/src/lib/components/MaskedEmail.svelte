@@ -39,14 +39,14 @@
   <button
     type="button"
     onclick={toggle}
-    class="grid h-4 w-4 shrink-0 place-items-center rounded text-zinc-500 transition hover:text-zinc-200"
+    class="cx-maskeye"
     aria-label={$emailRevealed ? $_("common.hide_email") : $_("common.show_email")}
-    title={$emailRevealed ? $_("common.hide_email") : $_("common.show_email")}
+    data-tip={$emailRevealed ? $_("common.hide_email") : $_("common.show_email")}
   >
     {#if $emailRevealed}
-      <EyeOff size={11} data-anim="pop" />
+      <EyeOff size="1em" data-anim="pop" />
     {:else}
-      <Eye size={11} data-anim="pop" />
+      <Eye size="1em" data-anim="pop" />
     {/if}
   </button>
   {/if}

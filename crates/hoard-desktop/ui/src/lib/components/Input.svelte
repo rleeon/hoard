@@ -34,29 +34,22 @@
   }: Props = $props();
 </script>
 
-<div class={`flex flex-col gap-1.5 ${extraClass}`}>
+<div class={`cx-inp ${extraClass}`}>
   {#if label}
-    <label for={id} class="text-sm font-medium text-zinc-200">{label}</label>
+    <label for={id}>{label}</label>
   {/if}
 
-  <div class="relative">
+  <div class="box">
     {#if Icon}
-      <span
-        class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
-      >
-        <Icon size={16} />
-      </span>
+      <span class="ico"><Icon size="1em" /></span>
     {/if}
     <input
       {id}
       {type}
       bind:value
-      class="block w-full rounded-md border bg-layer-2 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-500
-             outline-none transition-colors focus:ring-1
-             {error
-        ? 'border-red-500/60 focus:border-red-500 focus:ring-red-500'
-        : 'border-zinc-700 focus:border-[var(--color-accent)] focus:ring-[var(--color-accent)]'}
-             {Icon ? 'pl-9' : ''}"
+      class="cx-input"
+      class:bad={!!error}
+      class:withico={!!Icon}
       aria-invalid={error ? "true" : undefined}
       aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
       {...rest}
@@ -64,8 +57,8 @@
   </div>
 
   {#if error}
-    <p id={`${id}-error`} class="text-xs text-red-400">{error}</p>
+    <p id={`${id}-error`} class="err">{error}</p>
   {:else if hint}
-    <p id={`${id}-hint`} class="text-xs text-zinc-500">{hint}</p>
+    <p id={`${id}-hint`} class="hint">{hint}</p>
   {/if}
 </div>

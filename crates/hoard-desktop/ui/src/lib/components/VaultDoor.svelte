@@ -20,6 +20,9 @@
    *
    * Lucide's prop type, so it fits anywhere a lucide icon is expected (the nav's
    * `icon: typeof Home`, the tour's steps).
+   *
+   * `outline` draws it in line, as the Lucide icons beside it in the top bar:
+   * the cog's edge and the 13, no channel. The roll is the same.
    */
   import { onMount } from "svelte";
   import type { LucideProps } from "@lucide/svelte";
@@ -29,8 +32,9 @@
     color = "currentColor",
     strokeWidth: _strokeWidth,
     class: klass = "",
+    outline = false,
     ...rest
-  }: LucideProps = $props();
+  }: LucideProps & { outline?: boolean } = $props();
 
   const HOLD_MS = 2000;
 
@@ -112,6 +116,24 @@
   });
 </script>
 
+<!-- Nudged 0.12 right: measured on the curves, that is what puts the number's
+     box on the door's centre to the hundredth. -->
+{#snippet thirteen(ink: string)}
+  <g
+    transform="translate(12.12 12) scale(0.92) translate(-12 -12)"
+    stroke={ink}
+    stroke-width="1.63"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    fill="none"
+  >
+    <path d="M8 8.8 9.6 7.6v8.8" />
+    <path
+      d="M11.9 8.3c.7-.6 1.7-.8 2.6-.5 1.3.4 1.5 2.2.4 3.1-.5.4-1.2.6-1.8.6.7 0 1.5.2 2 .7 1.1 1 .8 3.1-.7 3.7-1 .4-2.1.2-2.8-.4"
+    />
+  </g>
+{/snippet}
+
 <svg
   bind:this={el}
   width={size}
@@ -150,34 +172,34 @@
   />
   <mask id={cut}>
     <rect x="-2" y="-2" width="28" height="28" fill="white" />
-    <circle cx="12" cy="12" r="7.45" stroke="black" stroke-width="0.9" />
-    <!-- Nudged 0.12 right: measured on the curves, that is what puts the
-         number's box on the door's centre to the hundredth. -->
-    <g
-      transform="translate(12.12 12) scale(0.92) translate(-12 -12)"
-      stroke="black"
-      stroke-width="1.63"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    >
-      <path d="M8 8.8 9.6 7.6v8.8" />
-      <path
-        d="M11.9 8.3c.7-.6 1.7-.8 2.6-.5 1.3.4 1.5 2.2.4 3.1-.5.4-1.2.6-1.8.6.7 0 1.5.2 2 .7 1.1 1 .8 3.1-.7 3.7-1 .4-2.1.2-2.8-.4"
-      />
-    </g>
+    {#if !outline}
+      <circle cx="12" cy="12" r="7.45" stroke="black" stroke-width="0.9" />
+      {@render thirteen("black")}
+    {/if}
   </mask>
   <g class="vault-door">
     <!-- Keeps the box the door turns about centred on (12, 12); the cog alone
          sits a hair low, having two teeth at the bottom and one at the top. -->
     <circle cx="12" cy="12" r="11.4" />
-    <path
-      d={DOOR}
-      mask="url(#{cut})"
-      fill={color}
-      stroke={color}
-      stroke-width="0.6"
-      stroke-linejoin="round"
-    />
+    {#if outline}
+      <!-- The door's face, there only while it is away. An edge alone is see-
+           through: rolling over the vault's mouth, the mouth's teeth showed
+           through the door and the two cogs crossed (14-12-2026). At rest it
+           is not drawn, so the icon is the line he picked. -->
+      <path class="vault-face" d={DOOR} stroke="none" />
+      <!-- In line, as the Lucide icons beside it: the cog's edge and the 13. -->
+      <path d={DOOR} mask="url(#{cut})" fill="none" stroke={color} stroke-width="1.7" stroke-linejoin="round" />
+      {@render thirteen(color)}
+    {:else}
+      <path
+        d={DOOR}
+        mask="url(#{cut})"
+        fill={color}
+        stroke={color}
+        stroke-width="0.6"
+        stroke-linejoin="round"
+      />
+    {/if}
   </g>
   <!-- The warning beacons. Like the mouth, they only exist while the door is
        away: a lamp, a halo that flares as the beam comes round, and one beam

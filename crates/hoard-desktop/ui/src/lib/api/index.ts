@@ -521,6 +521,8 @@ export interface RunningProcess {
   name: string;
   /** Peak CPU usage; the list is sorted by it so the active emulator is first. */
   cpu: number;
+  /** Full executable path of the highest-CPU live instance. */
+  exe?: string | null;
 }
 
 /** Curated emulator catalog (suggested folders + exes) for the "Add emulator"
@@ -562,6 +564,20 @@ export function adoptSave(args: {
 /** List the saves currently tracked for the logged-in user. */
 export function listTrackedSaves(): Promise<TrackedSave[]> {
   return invoke<TrackedSave[]>("list_tracked_saves");
+}
+
+/** The same list, and whether the server's word is in it. `server: false`
+ *  means it did not answer: the rows are this machine's, and the games that
+ *  live only in the cloud are missing, not gone. */
+export type LibraryListing = { saves: TrackedSave[]; server: boolean };
+export function listLibrary(): Promise<LibraryListing> {
+  return invoke<LibraryListing>("list_library");
+}
+
+/** This machine's saves from disk, at once: no network, no folder sizes.
+ *  For the first paint, before the full list arrives. */
+export function listLocalSaves(): Promise<TrackedSave[]> {
+  return invoke<TrackedSave[]>("list_local_saves");
 }
 
 /** Stop tracking a save locally. Server-side data is left alone. */
@@ -1300,11 +1316,6 @@ export function setTrayState(state: TrayStateName): Promise<void> {
   return invoke<void>("set_tray_state", { state });
 }
 
-/** Christmas's hat (or the Kings' crown) on the tray and window icons. */
-export function setTrayDress(dress: "plain" | "christmas" | "kings"): Promise<void> {
-  return invoke<void>("set_tray_dress", { dress });
-}
-
 // ---------------------------------------------------------------------------
 // Snapshot history, restore, manual override, logs
 // ---------------------------------------------------------------------------
@@ -1580,8 +1591,226 @@ export function defaultExportFolder(): Promise<string | null> {
   return invoke<string | null>("default_export_folder");
 }
 
+/** What Hoard itself keeps on this device's disk (Settings › Space). */
+export type ConflictGroup = { save_id: string; copies: number; bytes: number; newest: string | null };
+export type SpaceReport = { conflicts: ConflictGroup[]; conflicts_bytes: number };
+
+export function localSpace(): Promise<SpaceReport> {
+  return invoke<SpaceReport>("local_space");
+}
+
+/** Deletes the conflict copies of one save, or of all with `null`. Resolves
+ *  to the bytes freed. */
+export function clearConflicts(saveId: string | null): Promise<number> {
+  return invoke<number>("clear_conflicts", { saveId });
+}
+
+// ---- how a game starts (`hoard launch`, kept by the service)
+
+export type ProtonFlags = {
+  wayland: boolean;
+  wined3d: boolean;
+  nvapi: boolean;
+  noEsync: boolean;
+  noFsync: boolean;
+  log: boolean;
+};
+
+export type LaunchConfig = {
+  program: string | null;
+  args: string;
+  env: Record<string, string>;
+  gamemode: boolean;
+  mangohud: boolean;
+  fpsLimit: number | null;
+  gamescope: boolean;
+  gamescopeWidth: number | null;
+  gamescopeHeight: number | null;
+  gamescopeFullscreen: boolean;
+  proton: ProtonFlags;
+  before: string | null;
+  after: string | null;
+  cloudFirst: boolean;
+};
+
+export type GuessSource = "played" | "folder" | "path" | "shortcut";
+
+export type Opener =
+  /** `guessed`: Hoard picked it automatically (`source` says how). */
+  | { kind: "program"; program: string; wine: boolean; guessed: boolean; source?: GuessSource | null }
+  | { kind: "steam"; app_id: number; installed: boolean }
+  /** The launcher that installed it (`via`) starts it. */
+  | { kind: "store"; store: string; via: string; name: string; uri: string | null; exe: string | null }
+  | { kind: "shortcut"; app_id: number; name: string; exe: string }
+  | { kind: "nothing" };
+
+/** Who installed a game: `store` is the shop (`epic`, `gog`, `amazon`,
+ *  `xbox`, `other`), `via` the launcher that starts it. */
+export type StoreGame = {
+  store: string;
+  via: string;
+  id: string;
+  name: string;
+  install_dir: string;
+  exe: string | null;
+  uri: string | null;
+};
+
+export type Candidate = { path: string; score: number; native: boolean };
+
+export type GameLaunch = {
+  slug: string;
+  name: string;
+  config: LaunchConfig;
+  opener: Opener;
+  install_dir: string | null;
+  prefixes: { kind: "proton" | "wine"; root: string; steam_id: number | null }[];
+  steam: {
+    launch_options: string;
+    /** Hoard sits in front of `%command%`. */
+    wrapped: boolean;
+    compat_tool: string | null;
+    compat_tools: { name: string; label: string }[];
+    running: boolean;
+  } | null;
+  /** The catalogue's Steam id, installed or not. */
+  steam_app_id: number | null;
+  store: StoreGame | null;
+  /** Programs in the install folder, likeliest first. */
+  candidates: Candidate[];
+  tools: { gamemode: boolean; mangohud: boolean; gamescope: boolean; wine: boolean; umu: boolean };
+  os: "linux" | "windows" | "macos";
+};
+
+export function gameLaunch(slug: string): Promise<GameLaunch> {
+  return invoke<GameLaunch>("game_launch", { slug });
+}
+
+export function setGameLaunch(slug: string, config: LaunchConfig): Promise<GameLaunch> {
+  return invoke<GameLaunch>("set_game_launch", { slug, config });
+}
+
+/** Hoard in front of the game in Steam (`runner`) and its Proton build
+ *  (`proton`, `""` for Steam's default). Rejects with `steam_running` in the
+ *  message while Steam is open, unless `closeSteam`. */
+export function steamLaunchSetup(
+  slug: string,
+  change: { runner?: boolean; proton?: string },
+  closeSteam: boolean,
+): Promise<GameLaunch> {
+  return invoke<GameLaunch>("steam_launch_setup", {
+    slug,
+    runner: change.runner ?? null,
+    proton: change.proton ?? null,
+    closeSteam,
+  });
+}
+
+export function installSize(slug: string): Promise<number | null> {
+  return invoke<number | null>("install_size", { slug });
+}
+
+/** Scans a user-chosen folder for the game's likeliest executables. */
+export function pickLaunchFolder(slug: string, dir: string): Promise<Candidate[]> {
+  return invoke<Candidate[]>("pick_launch_folder", { slug, dir });
+}
+
+export type StopResult = {
+  signaled: number;
+  needs_force: boolean;
+  denied: boolean;
+};
+
+/** Sends a close or immediate-termination signal to `slug` without waiting for exit. */
+export function stopGame(slug: string, force = false): Promise<StopResult> {
+  return invoke<StopResult>("stop_game", { slug, force });
+}
+
+/** Opens the game the way the service says. `cloud` is what happened with
+ *  the cloud first: `checked`, `skipped`, `offline` or `by-runner`. */
+export function launchGame(
+  slug: string,
+): Promise<{ how: "steam" | "launcher" | "program"; cloud: string }> {
+  return invoke("launch_game", { slug });
+}
+
+export type Compat = {
+  protondb: { tier: string; trending: string | null; reports: number; url: string } | null;
+  anticheat: { status: string; anticheats: string[]; url: string } | null;
+};
+
+export type LaunchFinding = {
+  level: "error" | "warn" | "info";
+  code: string;
+  message: string;
+  fix?: string;
+  /** The values in `message`, by name. */
+  params?: Record<string, string>;
+};
+
+export type LaunchDiagnosis = {
+  slug: string;
+  ok: boolean;
+  findings: LaunchFinding[];
+  runs: { at: number; secs: number; code: number | null; error?: string; program: string; tail?: string[] }[];
+  log?: string;
+  compat?: Compat;
+};
+
+/** What stops a game from starting (`hoard launch diagnose`). Offline unless
+ *  `online`. */
+export function launchDiagnose(slug: string, online = false): Promise<LaunchDiagnosis> {
+  return invoke<LaunchDiagnosis>("launch_diagnose", { slug, online });
+}
+
+/** ProtonDB and the anti-cheat's word, cached a week by the service. */
+export function gameCompat(slug: string): Promise<Compat> {
+  return invoke<Compat>("game_compat", { slug });
+}
+
+export type CompatToolKind = "ge-proton" | "umu";
+
+export type CompatTools = {
+  /** Only Linux runs Windows games through Proton. */
+  supported: boolean;
+  installed: { kind: CompatToolKind; version: string; path: string; by_hoard: boolean }[];
+  /** The newest of each, when asked online and GitHub answered. */
+  latest: { kind: CompatToolKind; version: string; bytes: number; published: string }[];
+  job: {
+    kind: CompatToolKind;
+    version: string;
+    stage: "download" | "unpack" | "done" | "failed";
+    done: number;
+    total: number;
+    error: string | null;
+  } | null;
+  python: boolean;
+  proton_dir: string | null;
+};
+
+/** GE-Proton and umu as Hoard installs them (`hoard compat list`). */
+export function compatTools(online = false): Promise<CompatTools> {
+  return invoke<CompatTools>("compat_tools", { online });
+}
+
+/** Starts the download; `compatTools` follows it. */
+export function compatInstall(kind: CompatToolKind): Promise<void> {
+  return invoke<void>("compat_install", { kind });
+}
+
+export function compatRemove(kind: CompatToolKind, version: string): Promise<void> {
+  return invoke<void>("compat_remove", { kind, version });
+}
+
 export function openFolder(path: string): Promise<void> {
   return invoke<void>("open_folder", { path });
+}
+
+/** Any path the app prints, in the file manager: a folder opened, a file shown
+ *  selected in its folder (never run), a path that is gone as the nearest folder
+ *  above it. Rejects when nothing could be opened. */
+export function revealPath(path: string): Promise<void> {
+  return invoke<void>("reveal_path", { path });
 }
 
 /** Sentinel error string from the Rust side meaning "we have no local path
@@ -1716,6 +1945,8 @@ export type PlaytimeSummary = {
   /** day (`YYYY-MM-DD`) → game_slug → seconds. Per-day game breakdown for the
    *  recap's day-detail panel. Empty on older builds. */
   daily_by_game?: Record<string, Record<string, number>>;
+  /** `game_slug` → latest accrued instant in epoch ms. Absent on older entries. */
+  last_played_ms?: Record<string, number>;
   total_secs: number;
 };
 
@@ -1757,6 +1988,7 @@ export type PlaytimeGameInfo = {
   slug: string;
   display_name: string;
   excluded: boolean;
+  steam_app_id?: number | null;
 };
 
 /** Installed playtime-only games (Steam + Epic + GOG + MS Store ∩ catalog),

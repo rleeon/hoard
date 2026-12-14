@@ -24,7 +24,15 @@
    * into with `aria-activedescendant`, so the keyboard works as on a native
    * select (arrows, Home/End, Enter, Esc, typing to jump) with no focus dance.
    * The list is moved to `<body>` and placed with fixed coordinates: a modal's
-   * transform or a card's `overflow: hidden` would otherwise clip it.
+   * transform or a card's `overflow: hidden` would otherwise clip it. It sits
+   * over the console's dialogs (`.cx-layer`, 410), which is where it opens,
+   * and under the on-screen keyboard and the full-screen gates.
+   *
+   * Sized in the console's unit, so the box and its list grow with the window
+   * like everything around them. Inside `.cx` that is `--u`; the list hangs
+   * from <body>, outside it, so it is handed the unit the button was drawn
+   * with (the button's height over its height in units). Outside the console
+   * the unit is a pixel, and the sizes are the old fixed ones.
    */
   import { tick } from "svelte";
   import { cubicOut } from "svelte/easing";
@@ -56,26 +64,23 @@
 
   const uid = `hd-select-${nextId++}`;
 
-  // `lg` is the height of `Input`, for the places where the two sit side by side.
-  const TRIGGER = {
-    sm: "h-8 pl-2.5 pr-2 text-xs",
-    md: "h-9 pl-3 pr-2.5 text-sm",
-    lg: "h-[42px] pl-3 pr-3 text-sm",
-  };
-  const ROW_TEXT = { sm: "text-xs", md: "text-sm", lg: "text-sm" };
-  // Rows are a fixed 32 px and the list has 4 px of padding and a 1 px border,
-  // so its height is known before it exists and the first frame already opens
-  // on the right side of the button.
+  // The button's height in units, as the style below draws it. `lg` is the
+  // height of `Input`, for the places where the two sit side by side.
+  const HEIGHT = { sm: 32, md: 36, lg: 42 };
+  // Rows are 32 units and the list has 4 of padding and a 1 px border, so its
+  // height is known before it exists and the first frame already opens on the
+  // right side of the button.
   const ROW = 32;
-  const CHROME = 10;
+  const PAD = 4;
   const GAP = 6;
   const EDGE = 8;
+  const MAX = 320;
 
   let open = $state(false);
   let active = $state(-1);
   let trigger = $state<HTMLButtonElement | null>(null);
   let panel = $state<HTMLUListElement | null>(null);
-  let pos = $state({ top: 0, left: 0, minWidth: 0, maxHeight: 320, above: false });
+  let pos = $state({ top: 0, left: 0, minWidth: 0, maxHeight: MAX, above: false, unit: 1 });
 
   const selectedIndex = $derived(options.findIndex((o) => o.value === value));
   const current = $derived(selectedIndex >= 0 ? options[selectedIndex] : null);
@@ -83,11 +88,15 @@
   function place() {
     if (!trigger) return;
     const r = trigger.getBoundingClientRect();
-    const natural = options.length * ROW + CHROME;
-    const below = window.innerHeight - r.bottom - GAP - EDGE;
-    const aboveRoom = r.top - GAP - EDGE;
+    const unit = r.height / HEIGHT[size] || 1;
+    const row = ROW * unit;
+    const gap = GAP * unit;
+    const edge = EDGE * unit;
+    const natural = options.length * row + 2 * PAD * unit + 2;
+    const below = window.innerHeight - r.bottom - gap - edge;
+    const aboveRoom = r.top - gap - edge;
     const above = natural > below && aboveRoom > below;
-    const maxHeight = Math.max(ROW * 3, Math.min(320, above ? aboveRoom : below));
+    const maxHeight = Math.max(row * 3, Math.min(MAX * unit, above ? aboveRoom : below));
     const height = Math.min(natural, maxHeight);
     const width = Math.max(r.width, panel?.offsetWidth ?? 0);
     // A list wider than its button grows away from the nearer window edge, so
@@ -95,11 +104,12 @@
     const onRight = r.left + r.width / 2 > window.innerWidth / 2;
     const left = onRight ? r.right - width : r.left;
     pos = {
-      top: above ? r.top - GAP - height : r.bottom + GAP,
-      left: Math.max(EDGE, Math.min(left, window.innerWidth - width - EDGE)),
+      top: above ? r.top - gap - height : r.bottom + gap,
+      left: Math.max(edge, Math.min(left, window.innerWidth - width - edge)),
       minWidth: r.width,
       maxHeight,
       above,
+      unit,
     };
   }
 
@@ -281,11 +291,9 @@
   aria-controls={open ? `${uid}-list` : undefined}
   aria-activedescendant={open && active >= 0 ? `${uid}-${active}` : undefined}
   aria-label={ariaLabel}
-  class="inline-flex items-center justify-between gap-2.5 rounded-md border bg-layer-2 text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 {TRIGGER[
-    size
-  ]} {open
-    ? 'border-white/[0.26] text-zinc-50'
-    : 'border-white/[0.09] text-zinc-200 hover:border-white/[0.18] focus-visible:border-white/[0.3]'} {klass}"
+  class="hd-select inline-flex items-center justify-between text-left disabled:cursor-not-allowed disabled:opacity-50 {klass}"
+  data-size={size}
+  class:open
   onclick={onClick}
   onkeydown={onKey}
 >
@@ -298,12 +306,12 @@
     {#if placeholder}
       <span class="invisible col-start-1 row-start-1 truncate" aria-hidden="true">{placeholder}</span>
     {/if}
-    <span class="col-start-1 row-start-1 truncate {current ? '' : 'text-zinc-500'}">
+    <span class="col-start-1 row-start-1 truncate" class:hd-select-ph={!current}>
       {current?.label ?? placeholder}
     </span>
   </span>
   <svg
-    class="hd-select-chevron shrink-0 text-zinc-500"
+    class="hd-select-chevron shrink-0"
     class:hd-select-chevron-open={open}
     width="12"
     height="12"
@@ -330,8 +338,9 @@
     role="listbox"
     tabindex="-1"
     aria-label={ariaLabel}
-    class="hd-select-panel fixed z-[350] overflow-y-auto rounded-lg border border-white/[0.09] p-1"
-    style="top:{pos.top}px;left:{pos.left}px;min-width:{pos.minWidth}px;max-height:{pos.maxHeight}px;transform-origin:{pos.above
+    class="hd-select-panel fixed z-[415] overflow-y-auto"
+    data-size={size}
+    style="--su:{pos.unit}px;top:{pos.top}px;left:{pos.left}px;min-width:{pos.minWidth}px;max-height:{pos.maxHeight}px;transform-origin:{pos.above
       ? 'bottom'
       : 'top'}"
     onmousedown={(e) => e.preventDefault()}
@@ -343,15 +352,9 @@
         role="option"
         aria-selected={i === selectedIndex}
         aria-disabled={o.disabled || undefined}
-        class="flex h-8 cursor-default select-none items-center gap-3 rounded-md border pl-2.5 pr-2 {ROW_TEXT[
-          size
-        ]} {i === active && !o.disabled
-          ? 'border-white/[0.12]'
-          : 'border-transparent'} {o.disabled
-          ? 'text-zinc-600'
-          : i === selectedIndex
-            ? 'text-zinc-50'
-            : 'text-zinc-300'}"
+        class="hd-select-row flex cursor-default select-none items-center"
+        class:on={i === active && !o.disabled}
+        class:off={o.disabled}
         onpointermove={() => {
           if (!o.disabled) active = i;
         }}
@@ -359,10 +362,10 @@
       >
         <span class="min-w-0 flex-1 truncate">{o.label}</span>
         {#if o.hint}
-          <span class="shrink-0 text-[11px] text-zinc-500">{o.hint}</span>
+          <span class="hint shrink-0">{o.hint}</span>
         {/if}
         <svg
-          class="shrink-0 text-emerald-400 {i === selectedIndex ? '' : 'invisible'}"
+          class="hd-select-check shrink-0 {i === selectedIndex ? '' : 'invisible'}"
           width="14"
           height="14"
           viewBox="0 0 14 14"
@@ -383,24 +386,99 @@
 {/if}
 
 <style>
+  /* The console's field: a sunken pill, darker than what it sits on, so what
+     you choose in never looks like what you press. Outside `.cx` the list has
+     none of the console's variables, so its inks are written here. */
+  .hd-select {
+    --su: var(--u, var(--vu, 1px));
+    height: calc(var(--su) * 36);
+    gap: calc(var(--su) * 10);
+    padding: 0 calc(var(--su) * 14) 0 calc(var(--su) * 16);
+    font-size: calc(var(--su) * 13.5);
+    border-radius: 999px;
+    border: 1px solid oklch(1 0 0 / 0.1);
+    background: oklch(0 0 0 / 0.34);
+    color: oklch(0.96 0.004 160);
+    transition: border-color 150ms;
+  }
+  .hd-select[data-size="sm"] {
+    height: calc(var(--su) * 32);
+    padding: 0 calc(var(--su) * 12) 0 calc(var(--su) * 14);
+    font-size: calc(var(--su) * 12);
+  }
+  .hd-select[data-size="lg"] {
+    height: calc(var(--su) * 42);
+    padding: 0 calc(var(--su) * 16);
+  }
+  .hd-select:hover:not(:disabled) {
+    border-color: oklch(1 0 0 / 0.22);
+  }
+  .hd-select.open,
+  .hd-select:focus-visible {
+    outline: none;
+    border-color: oklch(1 0 0 / 0.5);
+  }
+  .hd-select-ph,
+  .hd-select-chevron {
+    color: oklch(0.62 0.008 160);
+  }
   /* Opaque on purpose: the app's surfaces are translucent and rely on a blur
      that Linux does not get, and a list over a cover or a log has to read on
-     its own. The top line of light and a black shadow, never a coloured one. */
+     its own. A black shadow, never a coloured one. */
   .hd-select-panel {
-    background: oklch(0.075 0.006 var(--tint-hue));
+    padding: calc(var(--su) * 4);
+    border-radius: calc(var(--su) * 18);
+    border: 1px solid oklch(1 0 0 / 0.09);
+    background: oklch(0.155 0.008 160);
     box-shadow:
-      var(--edge-top),
       0 18px 40px -14px oklch(0 0 0 / 0.85),
       0 4px 12px -6px oklch(0 0 0 / 0.6);
   }
+  /* The row under the pointer or the arrows is lit the way the pad's focus is
+     everywhere else: light, with dark ink. */
+  .hd-select-row {
+    height: calc(var(--su) * 32);
+    gap: calc(var(--su) * 12);
+    padding: 0 calc(var(--su) * 10) 0 calc(var(--su) * 12);
+    font-size: calc(var(--su) * 13.5);
+    border-radius: 999px;
+    color: oklch(0.86 0.006 160);
+  }
+  .hd-select-row[aria-selected="true"] {
+    color: oklch(0.96 0.004 160);
+    font-weight: 700;
+  }
+  .hd-select-panel[data-size="sm"] .hd-select-row {
+    font-size: calc(var(--su) * 12);
+  }
+  .hd-select-row .hint {
+    font-size: calc(var(--su) * 11);
+    color: oklch(0.62 0.008 160);
+  }
+  .hd-select-check {
+    width: calc(var(--su) * 14);
+    height: calc(var(--su) * 14);
+  }
+  .hd-select-row.on {
+    background: oklch(0.96 0.004 160);
+    color: oklch(0.16 0.01 160);
+  }
+  .hd-select-row.on .hint {
+    color: oklch(0.38 0.01 160);
+  }
+  .hd-select-row.off {
+    color: oklch(0.45 0.008 160);
+  }
   .hd-select-chevron {
+    width: calc(var(--su) * 12);
+    height: calc(var(--su) * 12);
     transition:
       transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
       color 150ms;
   }
   .hd-select-chevron-open {
     transform: rotate(180deg);
-    color: var(--color-zinc-300);
+    color: oklch(0.86 0.006 160);
   }
   /* Same exception as the warnings tray in app.css: reduced motion is on for
      anyone with system animations off, and a list appearing in one frame

@@ -23,8 +23,9 @@
    * the tracked-list refresh, and this modal shouldn't fork that.
    */
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { FolderOpen, Radar, Link, Search, Gamepad2 } from "@lucide/svelte";
+  import { FolderOpen, Radar, Search, TriangleAlert } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
+  import PathLink from "./PathLink.svelte";
 
   import Modal from "./Modal.svelte";
   import Button from "./Button.svelte";
@@ -42,6 +43,9 @@
   type Props = {
     open: boolean;
     orphan: TrackedSave | null;
+    /** The game's name as the page shows it. The row only carries the slug,
+     *  and "anno-1800" is not what anyone calls the game. */
+    name?: string;
     /** Folders this machine already tracks, dropped from the candidate list so
      *  two saves can't end up backing up one folder. */
     trackedPaths?: string[];
@@ -54,6 +58,7 @@
   let {
     open,
     orphan,
+    name,
     trackedPaths = [],
     onClose,
     onPick,
@@ -67,6 +72,7 @@
 
   // `null` scanned_at = no cache at all. Distinct from "scanned and found
   // nothing", which is a real answer and only earns the picker.
+  const gameName = $derived(name ?? orphan?.game_slug ?? "");
   const neverScanned = $derived(detection !== null && detection.scanned_at === null);
   const paths = $derived(detection?.paths ?? []);
   const candidates = $derived(detection?.candidates ?? []);
@@ -136,7 +142,7 @@
         // carpeta" starts next door instead of at Documents.
         defaultPath: paths[0]?.path || undefined,
         title: $_("library.pick_folder_title", {
-          values: { name: orphan.game_slug },
+          values: { name: gameName },
         }),
       });
       if (typeof result === "string" && result.length > 0) onPick(result);
@@ -153,71 +159,41 @@
         : $_("library.low");
   }
 
-  function confidenceClass(c: Confidence): string {
-    return c === "high"
-      ? "bg-emerald-500/10 text-emerald-300 ring-emerald-500/30"
-      : c === "medium"
-        ? "bg-sky-500/10 text-sky-300 ring-sky-500/30"
-        : "bg-zinc-500/10 text-zinc-400 ring-zinc-500/30";
-  }
 </script>
 
 <Modal
   {open}
   title={$_("library.link_to_machine")}
   description={orphan
-    ? $_("library.link_modal_desc", { values: { name: orphan.game_slug } })
+    ? $_("library.link_modal_desc", { values: { name: gameName } })
     : undefined}
   {onClose}
 >
-  <div class="space-y-4">
+  <div class="cx-mstack">
     {#if loading}
-      <p class="text-sm text-zinc-500">{$_("library.link_loading")}</p>
+      <p class="note">{$_("library.link_loading")}</p>
     {:else}
       {#if paths.length > 0}
-        <div>
-          <span class="mb-1.5 block text-xs font-medium text-zinc-400">
-            {$_("library.link_detected_heading")}
-          </span>
-          <ul class="space-y-1.5">
-            {#each paths as p (p.path)}
-              <li>
-                <button
-                  type="button"
-                  onclick={() => onPick(p.path)}
-                  class="group flex w-full items-center gap-2.5 rounded-lg border border-white/[0.08] bg-layer-2 px-3 py-2.5 text-left transition-colors hover:border-emerald-600/40 hover:bg-emerald-600/10"
-                >
-                  <Link
-                    size={14}
-                    class="shrink-0 text-zinc-500 group-hover:text-emerald-300"
-                  />
-                  <span
-                    class="min-w-0 flex-1 truncate font-mono text-xs text-zinc-300 group-hover:text-zinc-100"
-                    title={p.path}
-                  >
-                    {p.path}
-                  </span>
-                  <span
-                    class="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset {confidenceClass(
-                      p.confidence,
-                    )}"
-                  >
-                    {confidenceLabel(p.confidence)}
-                  </span>
-                </button>
-              </li>
-            {/each}
-          </ul>
-          <p class="mt-1.5 text-xs text-zinc-500">
-            {$_("library.link_detected_hint")}
-          </p>
-        </div>
+        <div class="cx-grp">{$_("library.link_detected_heading")}</div>
+        {#each paths as p (p.path)}
+          <button type="button" class="cx-row cx-opt" onclick={() => onPick(p.path)}>
+            <div class="min-w-0 flex-1">
+              <div class="rd mono truncate"><PathLink path={p.path} nested /></div>
+            </div>
+            <span class="cx-tag shrink-0 {p.confidence === 'medium' ? 'warn' : ''}">
+              {confidenceLabel(p.confidence)}
+            </span>
+          </button>
+        {/each}
+        <p class="note">{$_("library.link_detected_hint")}</p>
       {:else if neverScanned}
-        <div class="rounded-lg border border-white/[0.08] bg-layer-2 p-3">
-          <p class="text-sm text-zinc-300">{$_("library.link_never_scanned")}</p>
-          <div class="mt-2.5">
-            <Button variant="secondary" onclick={scan} loading={scanning}>
-              <Radar size={14} />
+        <div class="cx-row warn cx-notice">
+          <div class="min-w-0 flex-1">
+            <div class="rd">{$_("library.link_never_scanned")}</div>
+          </div>
+          <div class="rc">
+            <Button variant="muted" onclick={scan} loading={scanning}>
+              {#if !scanning}<Radar size="1.05em" />{/if}
               {scanning
                 ? $_("library.link_scanning")
                 : $_("library.link_scan_button")}
@@ -225,101 +201,81 @@
           </div>
         </div>
       {:else}
-        <p class="text-sm text-zinc-500">{$_("library.link_no_detection")}</p>
+        <div class="cx-row warn cx-notice">
+          <div class="min-w-0 flex-1">
+            <div class="rt"><TriangleAlert size="1em" />{$_("library.link_none_title")}</div>
+            <div class="rd">{$_("library.link_no_detection")}</div>
+          </div>
+        </div>
       {/if}
 
       <!-- Pick the GAME, not the folder. Shown whenever this machine has
-           anything else detected — including alongside an exact-slug hit,
-           because the exact hit can still be the wrong game. -->
+           anything else detected, alongside an exact-slug hit too, because
+           the exact hit can still be the wrong game. -->
       {#if candidates.length > 0}
-        <div>
-          <span class="mb-1.5 block text-xs font-medium text-zinc-400">
-            {paths.length > 0
-              ? $_("library.link_pick_other_game")
-              : $_("library.link_pick_game_heading")}
-          </span>
+        <div class="cx-grp">
+          {paths.length > 0
+            ? $_("library.link_pick_other_game")
+            : $_("library.link_pick_game_heading")}
+        </div>
 
-          <!-- The search box only earns its space once scanning the list by eye
-               stops being realistic. -->
-          {#if candidates.length > 6}
-            <div class="relative mb-1.5">
+        <!-- The search box only earns its space once scanning the list by eye
+             stops being realistic. -->
+        {#if candidates.length > 6}
+          <label class="cx-field">
+            <span class="sr-only">{$_("library.link_search_games")}</span>
+            <div class="relative">
               <Search
-                size={13}
-                class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500"
+                size="1.05em"
+                class="pointer-events-none absolute left-[calc(var(--u)*16)] top-1/2 -translate-y-1/2 text-[var(--ink3)]"
               />
               <input
                 type="text"
+                class="cx-input w-full pl-[calc(var(--u)*42)]"
+                style="font-family: inherit"
                 bind:value={search}
                 placeholder={$_("library.link_search_games")}
-                class="w-full rounded-lg border border-white/[0.08] bg-layer-2 py-1.5 pl-7 pr-2.5 text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-emerald-600/40 focus:outline-none"
               />
             </div>
-          {/if}
+          </label>
+        {/if}
 
-          {#if shown.length === 0}
-            <p class="text-sm text-zinc-500">
-              {$_("library.link_no_game_matches")}
-            </p>
-          {:else}
-            <ul class="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-              {#each shown as c (c.game_slug)}
-                <li>
-                  <button
-                    type="button"
-                    onclick={() => pickGame(c)}
-                    class="group flex w-full items-center gap-2.5 rounded-lg border border-white/[0.08] bg-layer-2 px-3 py-2 text-left transition-colors hover:border-emerald-600/40 hover:bg-emerald-600/10"
-                  >
-                    <Gamepad2
-                      size={14}
-                      class="shrink-0 text-zinc-500 group-hover:text-emerald-300"
-                    />
-                    <span class="min-w-0 flex-1">
-                      <span
-                        class="block truncate text-xs text-zinc-200 group-hover:text-zinc-100"
-                      >
-                        {c.display_name}
-                      </span>
-                      <span
-                        class="block truncate font-mono text-[10px] text-zinc-500"
-                        title={c.paths[0]?.path}
-                      >
-                        {c.paths[0]?.path}
-                      </span>
-                    </span>
-                    {#if c.affinity >= 2}
-                      <span
-                        class="shrink-0 rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-inset ring-emerald-500/30"
-                      >
-                        {$_("library.link_same_name")}
-                      </span>
-                    {/if}
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          <p class="mt-1.5 text-xs text-zinc-500">
-            {$_("library.link_pick_game_hint")}
-          </p>
-        </div>
+        {#if shown.length === 0}
+          <p class="note">{$_("library.link_no_game_matches")}</p>
+        {:else}
+          <div class="cx-mstack max-h-[calc(var(--u)*280)] overflow-y-auto">
+            {#each shown as c (c.game_slug)}
+              <button type="button" class="cx-row cx-opt" onclick={() => pickGame(c)}>
+                <div class="min-w-0 flex-1">
+                  <div class="rt truncate">{c.display_name}</div>
+                  <div class="rd mono truncate"><PathLink path={c.paths[0]?.path} nested /></div>
+                </div>
+                {#if c.affinity >= 2}
+                  <span class="cx-tag shrink-0">{$_("library.link_same_name")}</span>
+                {/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <p class="note">{$_("library.link_pick_game_hint")}</p>
       {/if}
     {/if}
   </div>
 
   {#snippet footer()}
-    <Button variant="ghost" onclick={onClose}>
+    <Button variant="muted" onclick={onClose}>
       {$_("common.cancel")}
     </Button>
-    <!-- With something detected on offer THAT is the primary action (emerald on
-         hover) and the picker is the escape hatch; with nothing, the picker is
-         the only way forward and takes the emerald. -->
+    <!-- With something detected on offer, that is the way forward and the
+         picker is the escape hatch; with nothing, the picker is the only way
+         forward and takes the brighter look. -->
     <Button
       variant={paths.length > 0 || candidates.length > 0
         ? "secondary"
         : "primary"}
       onclick={pickOther}
     >
-      <FolderOpen size={14} />
+      <FolderOpen size="1.05em" />
       {$_("library.link_other_folder")}
     </Button>
   {/snippet}

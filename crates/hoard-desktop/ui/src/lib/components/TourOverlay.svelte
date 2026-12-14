@@ -1,40 +1,20 @@
 <script lang="ts">
-  import HylianUser from "./HylianUser.svelte";
-  import MarioStar from "./MarioStar.svelte";
-  import Triforce from "./Triforce.svelte";
-  import VaultDoor from "./VaultDoor.svelte";
   /**
    * Guided app tour, shown once, right after the user finishes signing in for
-   * the first time. It is a coach-mark walkthrough over the *real* app: each
-   * step navigates the content area to its section (via the `navigate` prop the
-   * parent owns) and glides a spotlight across the matching sidebar rail item,
-   * anchoring an explanation card beside it. The background genuinely changes
-   * section and zoom-settles into view, this is not a centered modal.
+   * the first time: coach marks over the real console. Each step lights up one
+   * part of the screen (`focus: "block"`, the `data-tour="cx-*"` markers),
+   * measured with `getBoundingClientRect`, and the card docks beside it. The
+   * parent (`App.svelte`) owns navigation and the persisted "seen" flag.
    *
-   * The parent (`App.svelte`) owns navigation + the persisted "seen" flag, so
-   * this component only choreographs the highlight and the card. Targets are
-   * located by the `data-tour*` markers on the rail, measured with
-   * `getBoundingClientRect`, so we never fork the sidebar's own markup.
-   *
-   * Controls: "Skip" (red, leaves early), "Back", and "Continue"; the final
-   * step's primary button reads "Get started" and closes the tour.
+   * Controls: "Skip" (B), "Back", and "Continue" (A); the final step's
+   * primary button reads "Get started" and closes the tour.
    */
   import { fade } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import { onMount, onDestroy, tick } from "svelte";
-  import {
-    Home,
-    Boxes,
-    RotateCw,
-    RefreshCw,
-    Cloud,
-    HardDrive,
-    ArrowLeft,
-    ArrowRight,
-  } from "@lucide/svelte";
+  import { onMount, onDestroy, tick, untrack } from "svelte";
+  import { ArrowLeft } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
-  import Button from "./Button.svelte";
-  import StepDots from "./StepDots.svelte";
+  import Glyph from "../../console/Glyph.svelte";
 
   type Props = {
     onClose: () => void;
@@ -48,7 +28,6 @@
   let { onClose, navigate }: Props = $props();
 
   type Step = {
-    icon: typeof Home;
     titleKey: string;
     bodyKey: string;
     /** Route pushed on entering the step; `null` keeps the current view. */
@@ -70,90 +49,65 @@
     pro?: boolean;
   };
 
-  const ALL_STEPS: Step[] = [
+  // Only the Collection's own screen is visited; the tabs are lit without
+  // going there.
+  const CONSOLE_STEPS: Step[] = [
     {
-      icon: HylianUser,
-      titleKey: "tour.account_title",
-      bodyKey: "tour.account_body",
-      route: "/account",
-      focus: "content",
-      itemTarget: '[data-tour-route="/account"]',
-    },
-    {
-      icon: Boxes,
-      titleKey: "tour.library_title",
-      bodyKey: "tour.library_body",
-      route: "/library",
-      focus: "content",
-      itemTarget: '[data-tour-route="/library"]',
-    },
-    {
-      icon: Triforce,
-      titleKey: "tour.dashboard_title",
-      bodyKey: "tour.dashboard_body",
-      route: "/dashboard",
-      focus: "content",
-      itemTarget: '[data-tour-route="/dashboard"]',
-    },
-    {
-      icon: Cloud,
-      titleKey: "tour.storage_cloud_title",
-      bodyKey: "tour.storage_cloud_body",
-      route: null,
-      focus: "item",
-      itemTarget: '[data-tour="quota"]',
-      requires: '[data-tour="quota"]',
-    },
-    {
-      icon: HardDrive,
-      titleKey: "tour.storage_local_title",
-      bodyKey: "tour.storage_local_body",
-      route: "/dashboard",
+      titleKey: "console.tour_collection_title",
+      bodyKey: "console.tour_collection_body",
+      route: "/collection",
       focus: "block",
-      blockTarget: '[data-tour="storage"]',
+      blockTarget: '[data-tour="cx-grid"]',
     },
     {
-      icon: MarioStar,
-      titleKey: "tour.wrapped_title",
-      bodyKey: "tour.wrapped_body",
-      route: "/hoard-wrapped",
-      focus: "content",
-      itemTarget: '[data-tour-route="/hoard-wrapped"]',
-      pro: true,
+      titleKey: "console.tour_page_title",
+      bodyKey: "console.tour_page_body",
+      route: "/collection",
+      focus: "block",
+      blockTarget: '[data-tour="cx-page"]',
     },
     {
-      icon: VaultDoor,
-      titleKey: "tour.settings_title",
-      bodyKey: "tour.settings_body",
-      route: "/settings",
-      focus: "content",
-      itemTarget: '[data-tour-route="/settings"]',
+      titleKey: "console.tour_head_title",
+      bodyKey: "console.tour_head_body",
+      route: "/collection",
+      focus: "block",
+      blockTarget: '[data-tour="cx-head"]',
     },
     {
-      icon: RefreshCw,
-      titleKey: "tour.sync_title",
-      bodyKey: "tour.sync_body",
+      titleKey: "console.tour_switches_title",
+      bodyKey: "console.tour_switches_body",
       route: null,
-      focus: "item",
-      itemTarget: '[data-tour="sync"]',
-      // Not there in "everything by hand".
-      requires: '[data-tour="sync"]',
+      focus: "block",
+      blockTarget: '[data-tour="cx-switches"]',
     },
     {
-      icon: RotateCw,
-      titleKey: "tour.automatic_title",
-      bodyKey: "tour.automatic_body",
-      // Concept, the toggle lives in the sidebar footer; don't change route.
+      titleKey: "console.tour_stats_title",
+      bodyKey: "console.tour_stats_body",
       route: null,
-      focus: "item",
-      itemTarget: '[data-tour="automatic"]',
+      focus: "block",
+      blockTarget: '[data-tour="cx-tab-stats"]',
+    },
+    {
+      titleKey: "console.tour_settings_title",
+      bodyKey: "console.tour_settings_body",
+      route: null,
+      focus: "block",
+      blockTarget: '[data-tour="cx-tab-preferences"]',
+    },
+    {
+      titleKey: "console.tour_controls_title",
+      bodyKey: "console.tour_controls_body",
+      route: null,
+      focus: "block",
+      blockTarget: '[data-tour="cx-hints"]',
     },
   ];
-  const steps = ALL_STEPS.filter(
-    (s) => !s.requires || document.querySelector(s.requires),
-  );
+  // Settled once, as the tour opens: a route change under it must not swap
+  // the list halfway through.
+  const steps = CONSOLE_STEPS.filter((s) => !s.requires || document.querySelector(s.requires));
 
-  const CARD_W = 340;
+  const CARD_W = 420;
+  const CARD_MIN_W = 340;
   const MARGIN = 16;
   // Breathing room baked around the highlighted element.
   const PAD = 6;
@@ -162,11 +116,6 @@
   const step = $derived(steps[i]);
   const isLast = $derived(i === steps.length - 1);
   const isFirst = $derived(i === 0);
-  const StepIcon = $derived(step.icon);
-
-  // Reduced-motion degrades the glide, the background zoom and the card
-  // transition to a plain fade, no aggressive movement.
-  let reduce = $state(false);
 
   let cardEl = $state<HTMLDivElement | null>(null);
   let cardH = $state(240);
@@ -229,32 +178,34 @@
       : "",
   );
 
-  // Dock the card beside the section's rail item, clamped inside the viewport;
-  // flips to the item's other side, then to a centered fallback, when there's
-  // no room or the anchor is missing.
+  // Beside the lit part and never over it: right, left, under, over, in that
+  // order, the first side where the card fits, narrowing to `CARD_MIN_W` to
+  // fit beside it (on the Deck the game page leaves 400 px to its left). Only
+  // when no side fits does it settle where there is the most room.
   const cardStyle = $derived.by(() => {
     const ref = anchorRect ?? spotRect;
+    const full = Math.min(CARD_W, vw - MARGIN * 2);
     if (!ref) {
-      const left = Math.max(MARGIN, (vw - CARD_W) / 2);
+      const left = Math.max(MARGIN, (vw - full) / 2);
       const top = Math.max(MARGIN, (vh - cardH) / 2);
-      return `left:${left}px;top:${top}px;width:${CARD_W}px;`;
+      return `left:${left}px;top:${top}px;width:${full}px;`;
     }
     const gap = 18;
-    let left = ref.left + ref.width + gap;
-    let top = ref.top - 6;
-    if (left + CARD_W + MARGIN > vw) {
-      left = ref.left - CARD_W - gap;
-      if (left < MARGIN) {
-        // No room on either side, a block as wide as the page: under it, or
-        // over it when it reaches the bottom.
-        left = Math.min(Math.max(MARGIN, ref.left), vw - CARD_W - MARGIN);
-        top = ref.top + ref.height + gap;
-        if (top + cardH + MARGIN > vh) top = ref.top - cardH - gap;
-      }
-    }
-    top = Math.min(top, vh - cardH - MARGIN);
-    top = Math.max(MARGIN, top);
-    return `left:${left}px;top:${top}px;width:${CARD_W}px;`;
+    const clampY = (y: number) => Math.min(Math.max(MARGIN, y), vh - cardH - MARGIN);
+    const clampX = (x: number, w: number) => Math.min(Math.max(MARGIN, x), vw - w - MARGIN);
+    const toRight = vw - MARGIN - (ref.left + ref.width + gap);
+    const toLeft = ref.left - gap - MARGIN;
+    const below = ref.top + ref.height + gap;
+    const above = ref.top - gap - cardH;
+    const sides = [
+      { room: toRight - CARD_MIN_W, w: Math.min(full, toRight), x: ref.left + ref.width + gap, y: clampY(ref.top) },
+      { room: toLeft - CARD_MIN_W, w: Math.min(full, toLeft), x: ref.left - gap - Math.min(full, toLeft), y: clampY(ref.top) },
+      { room: vh - MARGIN - (below + cardH), w: full, x: ref.left, y: below },
+      { room: above - MARGIN, w: full, x: ref.left + ref.width - full, y: above },
+    ];
+    const at = sides.find((o) => o.room >= 0) ?? sides.reduce((a, b) => (b.room > a.room ? b : a));
+    const w = Math.max(at.w, Math.min(CARD_MIN_W, full));
+    return `left:${clampX(at.x, w)}px;top:${clampY(at.y)}px;width:${w}px;`;
   });
 
   // Keep the measured card height current so the clamp above stays accurate as
@@ -265,15 +216,14 @@
     if (cardEl) cardH = cardEl.offsetHeight;
   });
 
-  // Card entrance: a directional fly + scale under normal motion, a plain fade
-  // when reduced motion is requested. One static function so the directive
-  // resolves at compile time while still honouring the live `reduce` flag.
+  // Card entrance: a directional fly + scale. Also with the system's reduced
+  // motion on, like the rest of the console (`app.css`, "Motion"): on Windows
+  // that is a performance setting, and the tour came in as a bare fade.
   function cardIn(_node: Element) {
-    const duration = reduce ? 130 : 340;
+    const duration = 340;
     return {
       duration,
       css: (t: number) => {
-        if (reduce) return `opacity:${t};`;
         const e = cubicOut(t);
         const x = (1 - e) * -10;
         const y = (1 - e) * 8;
@@ -369,8 +319,6 @@
   }
 
   onMount(() => {
-    reduce =
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     window.addEventListener("keydown", onKeydown);
     window.addEventListener("resize", onResize);
     // The window's resize event is not enough. Under 760 px (a narrow window, or
@@ -413,9 +361,9 @@
 
   {#if spotRect}
     <div
-      class="tour-spotlight {reduce || !gliding ? 'no-motion' : ''}"
+      class="tour-spotlight {!gliding ? 'no-motion' : ''}"
       style={spotStyle}
-      in:fade={{ duration: reduce ? 0 : 280 }}
+      in:fade={{ duration: 280 }}
       aria-hidden="true"
     ></div>
   {:else}
@@ -423,91 +371,157 @@
     <div class="absolute inset-0 bg-zinc-950/55" aria-hidden="true"></div>
   {/if}
 
-  <div
-    bind:this={cardEl}
-    class="pointer-events-auto fixed z-10"
-    style={cardStyle}
-    aria-live="polite"
-  >
-    {#key i}
-      <div
-        in:cardIn
-        class="rounded-2xl border border-zinc-800 bg-layer-3 p-6 shadow-2xl shadow-black/40 ring-1 ring-white/[0.04]"
-      >
-        <div class="flex items-start gap-3">
-          <span
-            class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-800/80 bg-black text-emerald-500"
-          >
-            <StepIcon size={22} />
-          </span>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <h2
-                class="truncate text-base font-semibold tracking-tight text-zinc-50"
-              >
-                {$_(step.titleKey)}
-              </h2>
-              {#if step.pro}
-                <span
-                  class="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-400 ring-1 ring-emerald-500/25"
-                >
-                  {$_("tour.pro_badge")}
-                </span>
-              {/if}
-            </div>
-            <p class="mt-0.5 text-xs font-medium tabular-nums text-zinc-500">
-              {i + 1} / {steps.length}
-            </p>
+    <!-- The console's card: everything inside one solid box, the way forward
+         the light button with the controller's A on it, as the pad's focus
+         is drawn everywhere else. Over busy game art the old floating controls
+         all but disappeared. -->
+    <div bind:this={cardEl} class="tour-cx pointer-events-auto fixed z-10" style={cardStyle} aria-live="polite">
+      {#key i}
+        <div in:cardIn>
+          <div class="head">
+            <h2>{$_(step.titleKey)}</h2>
+            <span class="n">{i + 1} / {steps.length}</span>
           </div>
+          <p class="body">{$_(step.bodyKey)}</p>
         </div>
-        <p class="mt-4 text-sm leading-relaxed text-zinc-300">
-          {$_(step.bodyKey)}
-        </p>
+      {/key}
+      <div class="dots" aria-hidden="true">
+        {#each steps as _s, k (k)}<i class:on={k === i} class:done={k < i}></i>{/each}
       </div>
-    {/key}
-
-    <!-- Progress + controls sit outside the {#key} so they don't re-animate on
-         every step; only the content above flies in. -->
-    <div class="mt-4">
-      <StepDots count={steps.length} current={i} />
-    </div>
-
-    <!-- Pure black under all three, even on hover: only the border and the text
-         light up. -->
-    <div class="mt-5 flex items-center justify-between gap-2">
-      <button
-        type="button"
-        onclick={onClose}
-        class="rounded-[var(--radius-control)] border border-red-900/80 bg-black px-3 py-2 text-sm font-medium text-red-500 transition-colors hover:border-red-800 hover:text-red-400"
-      >
-        {$_("tour.skip")}
-      </button>
-      <div class="flex items-center gap-2">
+      <div class="acts">
+        <button type="button" class="skip" onclick={onClose}><Glyph btn="b" />{$_("tour.skip")}</button>
+        <span class="sp"></span>
         {#if !isFirst}
-          <Button variant="muted" onclick={prev}>
-            <ArrowLeft size={16} data-anim="nudge-back" />
-            {$_("tour.back")}
-          </Button>
+          <button type="button" class="back" onclick={prev}><ArrowLeft size={16} />{$_("tour.back")}</button>
         {/if}
-        <Button variant="outline" size="lg" onclick={next}>
-          {isLast ? $_("tour.start") : $_("tour.next")}
-          <ArrowRight size={16} data-anim="nudge" />
-        </Button>
+        <button type="button" class="go" onclick={next}>
+          {isLast ? $_("tour.start") : $_("tour.next")}<Glyph btn="a" />
+        </button>
       </div>
     </div>
-  </div>
 </div>
 
 <style>
+  /* Outside `.cx`, so the console's own units and inks are set here for the
+     glyphs; `--vu` is the console's `--u` measured from the window. No green:
+     it is kept for Play and for a switch that is on. */
+  .tour-cx {
+    --u: var(--vu, 1px);
+    --ink: oklch(0.96 0.004 160);
+    --l3: oklch(0.25 0.012 160);
+    padding: 22px 22px 18px;
+    border-radius: 24px;
+    background: oklch(0.155 0.008 160);
+    border: 1px solid oklch(0.27 0.012 160);
+    color: var(--ink);
+  }
+  .tour-cx .head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .tour-cx h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 21px;
+    font-weight: 900;
+    letter-spacing: -0.01em;
+  }
+  .tour-cx .n {
+    flex: none;
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: var(--l3);
+    font-size: 12px;
+    color: oklch(0.76 0.008 160);
+    font-variant-numeric: tabular-nums;
+  }
+  .tour-cx .body {
+    margin: 12px 0 0;
+    font-size: 15.5px;
+    line-height: 1.5;
+    color: oklch(0.86 0.006 160);
+  }
+  .tour-cx .dots {
+    display: flex;
+    gap: 6px;
+    margin-top: 18px;
+  }
+  .tour-cx .dots i {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--l3);
+    transition: width 0.25s;
+  }
+  .tour-cx .dots i.done {
+    background: oklch(0.57 0.01 160);
+  }
+  .tour-cx .dots i.on {
+    width: 24px;
+    background: var(--ink);
+  }
+  .tour-cx .acts {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+  }
+  .tour-cx .sp {
+    flex: 1;
+  }
+  .tour-cx button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 16px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 900;
+    transition:
+      background-color 0.12s,
+      transform 0.15s;
+  }
+  .tour-cx button:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+  .tour-cx button:active {
+    transform: scale(0.97);
+  }
+  .tour-cx .skip {
+    padding-left: 6px;
+    color: oklch(0.72 0.01 160);
+  }
+  .tour-cx .skip:hover {
+    color: var(--ink);
+  }
+  .tour-cx .back {
+    background: color-mix(in oklab, var(--ink) 9%, transparent);
+    color: var(--ink);
+  }
+  .tour-cx .back:hover {
+    background: color-mix(in oklab, var(--ink) 15%, transparent);
+  }
+  .tour-cx .go {
+    padding: 0 10px 0 20px;
+    background: var(--ink);
+    color: oklch(0.16 0.01 160);
+  }
+  .tour-cx .go:focus-visible {
+    outline-color: color-mix(in oklab, var(--ink) 55%, transparent);
+  }
+  .tour-cx .go:hover {
+    background: oklch(1 0 0);
+  }
   .tour-spotlight {
     position: fixed;
-    border-radius: 10px;
+    border-radius: 18px;
     pointer-events: none;
     box-shadow:
-      0 0 0 9999px rgba(9, 9, 11, 0.55),
-      0 0 0 1.5px color-mix(in oklch, var(--color-emerald-400) 90%, transparent),
-      0 0 0 6px color-mix(in oklch, var(--color-emerald-500) 16%, transparent),
-      0 0 34px 6px color-mix(in oklch, var(--color-emerald-500) 28%, transparent);
+      0 0 0 9999px rgb(0 0 0 / 0.62),
+      0 0 0 2px oklch(0.96 0.004 160 / 0.6);
     transition:
       top 520ms cubic-bezier(0.22, 1, 0.36, 1),
       left 520ms cubic-bezier(0.22, 1, 0.36, 1),

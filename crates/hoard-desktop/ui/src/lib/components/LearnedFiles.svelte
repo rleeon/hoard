@@ -8,11 +8,10 @@
    * out or put one in; their choice wins over what was learned. Nothing shows
    * for a folder the backup takes whole.
    */
-  import { FileCheck2, FilePlus2, Undo2, X } from "@lucide/svelte";
+  import { FilePlus2, Undo2, X } from "@lucide/svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { _ } from "svelte-i18n";
 
-  import Button from "./Button.svelte";
   import * as api from "../api";
   import type { LearnedStatus } from "../api";
   import { toastError, toastSuccess } from "../stores/toasts";
@@ -70,89 +69,56 @@
 
 {#if status}
   {@const waiting = status.uploaded.length === 0}
-  <div
-    data-nav-layer
-    tabindex="-1"
-    class="mt-4 rounded-lg border p-3 {waiting
-      ? 'border-amber-500/30 bg-amber-500/[0.07]'
-      : 'border-white/[0.08] bg-layer-2'}"
-  >
-    <div class="flex items-start gap-2">
-      <FileCheck2
-        size={16}
-        class="mt-0.5 shrink-0 {waiting ? 'text-amber-400' : 'text-emerald-400'}"
-      />
-      <div class="min-w-0 flex-1">
-        <p class="text-sm font-medium {waiting ? 'text-amber-200' : 'text-zinc-100'}">
-          {$_("learned.title")}
-        </p>
-        <p class="mt-0.5 text-xs {waiting ? 'text-amber-200/80' : 'text-zinc-400'}">
-          {#if waiting}
-            {$_("learned.waiting")}
-          {:else}
-            {$_("learned.summary", {
-              values: { count: status.uploaded.length, total: status.total },
-            })}
-          {/if}
-        </p>
-        <div class="mt-2 flex flex-wrap items-center gap-2">
-          {#if !waiting}
-            <Button variant="ghost" onclick={() => (open = !open)}>
-              {open
-                ? $_("learned.hide")
-                : $_("learned.show", { values: { count: status.uploaded.length } })}
-            </Button>
-          {/if}
-          <Button variant="ghost" onclick={addFile}>
-            <FilePlus2 size={13} data-anim="pop" />
-            {$_("learned.add")}
-          </Button>
-        </div>
-
-        {#if open && !waiting}
-          <ul class="mt-2 max-h-72 divide-y divide-white/[0.06] overflow-y-auto rounded-md border border-white/[0.06]">
-            {#each status.uploaded.slice(0, SHOWN) as file (file)}
-              <li class="flex items-center justify-between gap-3 px-2.5 py-1.5">
-                <span class="truncate font-mono text-xs text-zinc-300" title={file}>{file}</span>
-                <button
-                  type="button"
-                  class="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-400 hover:text-red-300 disabled:opacity-50"
-                  disabled={busy === file}
-                  onclick={() => choose(file, false)}
-                >
-                  <X size={12} />
-                  {$_("learned.remove")}
-                </button>
-              </li>
-            {/each}
-          </ul>
-          {#if status.uploaded.length > SHOWN}
-            <p class="mt-1 text-[11px] text-zinc-500">
-              {$_("learned.more", { values: { count: status.uploaded.length - SHOWN } })}
-            </p>
-          {/if}
-        {/if}
-
-        {#if status.removed.length > 0}
-          <p class="mt-3 text-xs font-medium text-zinc-400">{$_("learned.removed_title")}</p>
-          <ul class="mt-1 space-y-1">
-            {#each status.removed as file (file)}
-              <li class="flex items-center justify-between gap-3">
-                <span class="truncate font-mono text-xs text-zinc-500" title={file}>{file}</span>
-                <button
-                  type="button"
-                  class="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-400 hover:text-emerald-300 disabled:opacity-50"
-                  disabled={busy === file}
-                  onclick={() => choose(file, true)}
-                >
-                  <Undo2 size={12} />
-                  {$_("learned.restore")}
-                </button>
-              </li>
-            {/each}
-          </ul>
+  <!-- Console rows: what the folder sends, the list on demand, and the files
+       taken out by hand with the way back for each. -->
+  <div class="cx-row cx-learned">
+    <div>
+      <div class="rt">{$_("learned.title")}</div>
+      <div class="rd" class:warnish={waiting}>
+        {#if waiting}
+          {$_("learned.waiting")}
+        {:else}
+          {$_("learned.summary", { values: { count: status.uploaded.length, total: status.total } })}
         {/if}
       </div>
     </div>
+    <div class="rc">
+      {#if !waiting}
+        <button type="button" class="cx-btn muted" aria-expanded={open} onclick={() => (open = !open)}>
+          {open ? $_("learned.hide") : $_("learned.show", { values: { count: status.uploaded.length } })}
+        </button>
+      {/if}
+      <button type="button" class="cx-btn muted" onclick={addFile}><FilePlus2 size="1.05em" />{$_("learned.add")}</button>
+    </div>
   </div>
+
+  {#if open && !waiting}
+    <div class="cx-learnlist">
+      {#each status.uploaded.slice(0, SHOWN) as file (file)}
+        <div class="f">
+          <span class="mono">{file}</span>
+          <button type="button" class="cx-chip" disabled={busy === file} onclick={() => choose(file, false)}
+            ><X size="1em" />{$_("learned.remove")}</button
+          >
+        </div>
+      {/each}
+      {#if status.uploaded.length > SHOWN}
+        <div class="more">{$_("learned.more", { values: { count: status.uploaded.length - SHOWN } })}</div>
+      {/if}
+    </div>
+  {/if}
+
+  {#if status.removed.length > 0}
+    <div class="cx-grp">{$_("learned.removed_title")}</div>
+    <div class="cx-learnlist">
+      {#each status.removed as file (file)}
+        <div class="f">
+          <span class="mono">{file}</span>
+          <button type="button" class="cx-chip" disabled={busy === file} onclick={() => choose(file, true)}
+            ><Undo2 size="1em" />{$_("learned.restore")}</button
+          >
+        </div>
+      {/each}
+    </div>
+  {/if}
 {/if}
