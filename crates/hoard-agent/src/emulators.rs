@@ -147,6 +147,9 @@ pub const CATALOG: &[EmulatorDef] = &[
             "<winAppData>/Vita3K/Vita3K/ux0/user/00/savedata",
             "<xdgConfig>/Vita3K/Vita3K/ux0/user/00/savedata",
             "<home>/.local/share/Vita3K/Vita3K/ux0/user/00/savedata",
+            // EmuDeck moves `ux0` into its storage folder, on the SD card as often
+            // as not: 4 people had it as a game called `ux0` (09-12-2026).
+            "<home>/Emulation/storage/Vita3K/ux0/user/00/savedata",
         ],
         title_layout: None,
     },
@@ -1093,6 +1096,11 @@ mod tests {
             ("/home/u/.local/share/dolphin-emu/Wii", Some("dolphin")),
             ("/home/u/.local/share/yuzu/nand/user/save", Some("yuzu")),
             ("/home/u/.local/share/Cemu/mlc01/usr/save", Some("cemu")),
+            // Vita3K under EmuDeck, on its SD card: a game called `ux0` before.
+            (
+                "/run/media/EE4S5/Emulation/storage/Vita3K/ux0/user/00/savedata",
+                Some("vita3k"),
+            ),
             // And what no emulator may claim: the folder of ONE title inside
             // the root, and any ordinary game save.
             (

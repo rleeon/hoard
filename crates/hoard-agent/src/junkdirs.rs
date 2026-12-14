@@ -56,6 +56,10 @@ const CACHE_DIR_NAMES: &[&str] = &[
     "crashreports",
     "webcache",
     "mediacache",
+    // Unreal's download cache (`Saved/PersistentDownloadDir`): what a game
+    // fetched from its servers. Hogwarts Legacy keeps WB Games' SDK in it,
+    // `WBASDK/Save`, and that was a game called `wbasdk` for 3 people.
+    "persistentdownloaddir",
 ];
 
 /// Suffixes that give away the same family when the game prefixes them with its
@@ -1228,6 +1232,7 @@ mod tests {
     fn a_cache_named_save_is_still_a_cache() {
         // Order matters: cache is checked before save.
         assert!(is_cache_dir_name("SaveCache"));
+        assert!(is_cache_dir_name("PersistentDownloadDir"));
         assert!(!looks_like_save_dir_name("SaveCache"));
     }
 

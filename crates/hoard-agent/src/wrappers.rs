@@ -234,8 +234,20 @@ fn collect(
 }
 
 /// `true` when the folder name is a Steam AppID: digits only.
-fn is_app_id(name: &str) -> bool {
+pub(crate) fn is_app_id(name: &str) -> bool {
     !name.is_empty() && name.len() <= 10 && name.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `true` for the folder of one of [`WRAPPERS`] wherever it turns up: the
+/// generic walk meets them in places the templates do not spell out
+/// (`Documents/Steam/CODEX` in a Proton prefix, not `Public`'s). The generic
+/// `Steam` one is left out, because a folder called `Steam` is not that.
+pub(crate) fn is_wrapper_folder(name: &str) -> bool {
+    WRAPPERS
+        .iter()
+        .filter(|w| !w.numeric_only)
+        .filter_map(|w| w.template.rsplit('/').next())
+        .any(|folder| folder.eq_ignore_ascii_case(name))
 }
 
 /// Narrows a CONTAINER folder down to the one that really holds the saves.

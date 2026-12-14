@@ -375,10 +375,42 @@ fn manifest_data() -> &'static (Vec<LudusaviEntry>, Vec<TitleEntry>) {
 }
 
 fn load_catalog() -> Vec<LudusaviEntry> {
-    if let Some(override_) = load_runtime_override() {
-        return override_;
-    }
-    embedded_catalog()
+    let mut entries = load_runtime_override().unwrap_or_else(embedded_catalog);
+    drop_shared_paths(&mut entries);
+    entries
+}
+
+// ---- paths that are not one game's
+
+/// Save paths the manifest gives one game that other games write too, so a
+/// folder there names no game at all. `~/.insomniac/InsomniacEngine` is made by
+/// Insomniac's engine on PC, the Spider-Man games and Ratchet & Clank among
+/// them, yet the manifest lists it for Edge of Nowhere alone, a VR game: 30
+/// people were offered it, 11 of them with a Spider-Man or Ratchet save and
+/// none with one of Edge of Nowhere (Dec 2026).
+const SHARED_PATHS: &[(&str, &str)] = &[("edge-of-nowhere", "<home>/.insomniac/InsomniacEngine")];
+
+/// Take the [`SHARED_PATHS`] out of the games they were given to. Done on load,
+/// so a downloaded catalogue is corrected the same as the embedded one. A game
+/// left with no save path at all leaves the catalogue, which only holds games
+/// with one (its title stays in the titles list).
+fn drop_shared_paths(entries: &mut Vec<LudusaviEntry>) {
+    entries.retain_mut(|entry| {
+        let mut touched = false;
+        for (slug, path) in SHARED_PATHS {
+            if entry.slug != *slug {
+                continue;
+            }
+            touched = true;
+            let paths = &mut entry.paths;
+            for list in [&mut paths.windows, &mut paths.linux, &mut paths.mac] {
+                list.retain(|p| p.path != *path);
+            }
+        }
+        let paths = &entry.paths;
+        let left = paths.windows.len() + paths.linux.len() + paths.mac.len() + entry.registry.len();
+        !touched || left > 0
+    });
 }
 
 #[cfg(feature = "bundled-catalog")]
@@ -1302,6 +1334,42 @@ pub use hoard_core::ids::slugify;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_several_games_write_names_none_of_them() {
+        let mut entries: Vec<LudusaviEntry> = serde_json::from_value(serde_json::json!([
+            {"slug": "edge-of-nowhere", "display_name": "Edge of Nowhere", "paths": {"windows": [
+                {"path": "<home>/.insomniac/InsomniacEngine"},
+                {"path": "<winDocuments>/Edge of Nowhere"},
+            ]}},
+            {"slug": "other-game", "display_name": "Other Game", "paths": {"windows": [
+                {"path": "<home>/.insomniac/InsomniacEngine"},
+            ]}},
+        ]))
+        .unwrap();
+        drop_shared_paths(&mut entries);
+        let paths = |i: usize| -> Vec<&str> {
+            entries[i]
+                .paths
+                .windows
+                .iter()
+                .map(|p| p.path.as_str())
+                .collect()
+        };
+        assert_eq!(paths(0), ["<winDocuments>/Edge of Nowhere"]);
+        // Only the game it was wrongly given to loses it.
+        assert_eq!(paths(1), ["<home>/.insomniac/InsomniacEngine"]);
+
+        // With nothing else to look in, the game leaves the catalogue.
+        let mut alone: Vec<LudusaviEntry> = serde_json::from_value(serde_json::json!([
+            {"slug": "edge-of-nowhere", "display_name": "Edge of Nowhere", "paths": {"windows": [
+                {"path": "<home>/.insomniac/InsomniacEngine"},
+            ]}},
+        ]))
+        .unwrap();
+        drop_shared_paths(&mut alone);
+        assert!(alone.is_empty());
+    }
 
     const SPLIT_SAMPLE: &str = r#"---
 # a comment before the first game

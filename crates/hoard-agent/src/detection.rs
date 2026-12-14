@@ -3533,7 +3533,10 @@ pub(crate) const WALK_SKIP: &[&str] = &[
     "fonts",
     "shaders",
     "content",
+    "translations",
+    "licenses",
     "_commonredist",
+    "redist",
     "vcredist",
     "dotnet",
     "node_modules",
@@ -4403,6 +4406,9 @@ const PHASE4_DEEP_WALK_TIMEOUT: Duration = Duration::from_millis(5000);
 /// [`crate::agent::is_generic_identity_token`] for the components of THIS
 /// user's home path, which no static list can know: an OEM Windows box whose
 /// account is literally `user` was the single biggest source of the bad names.
+///
+/// Plus [`is_tool_folder`], which only naming vetoes: a save already filed under
+/// one of those names still loads.
 fn segment_names_no_game(name: &str) -> bool {
     // A name in another script (`アヤカシガミ`, `Сталкер`) has no ASCII to judge
     // it by, and the generic rules below read it as empty. Two letters of its own
@@ -4418,6 +4424,157 @@ fn segment_names_no_game(name: &str) -> bool {
     }
     hoard_core::ids::is_generic_name(name)
         || crate::agent::is_generic_identity_token(&hoard_core::ids::canon_token(name))
+        || is_tool_folder(name)
+}
+
+/// Folders that belong to a tool rather than to the game they sit in: the Steam
+/// emulators of cracked copies, an engine plugin's or a publisher SDK's own data,
+/// a launcher's. Each was a game in production (`detection led`, 09-12-2026):
+/// `steamemu` for 6 people, `codex` 3, `wbasdk` 3, `naninoveldata` 3, two Goldberg
+/// roots named `pfx` by 1.2.1, `dialogic` and `epicgameslauncher` 1 each. Compared
+/// without case or separators, so `GSE Saves` and `steam_settings` are covered.
+const TOOL_FOLDERS: &[&str] = &[
+    // Cracked copies: the emulator's folder, or the group's.
+    "steamemu",
+    "smartsteamemu",
+    "gsesaves",
+    "goldbergsteamemusaves",
+    "goldberguplayemusaves",
+    "steamsettings",
+    "codex",
+    "skidrow",
+    "steamrip",
+    "cpysaves",
+    "onlinefix",
+    "3dmgame",
+    "uplay",
+    // Engine plugins and SDKs, inside the game's own folder: Godot's dialogue
+    // plugin (`app_userdata/<game>/dialogic/saves`), the Naninovel engine, WB
+    // Games' SDK in Hogwarts Legacy.
+    "dialogic",
+    "naninoveldata",
+    "wbasdk",
+    "epicgameslauncher",
+];
+
+fn is_tool_folder(name: &str) -> bool {
+    TOOL_FOLDERS.contains(&junkdirs::normalize_dir_name(name).as_str())
+}
+
+/// Folders of a console's own filesystem as its emulator lays it out: rpcs3's
+/// `dev_hdd0`, Vita3K's `ux0`, the Switch's `nand` and `sdmc`. What is below one
+/// is the emulator's: the emulator stage names its titles ([`emulator_candidates`])
+/// or nobody does. Climbing past one landed on the emulator's plumbing, and on
+/// 09-12-2026 `dev-hdd0` was a game for 5 people, `ux0` for 4 and a Switch fork's
+/// whole `nand` a game called `eglantine`.
+const EMULATOR_DRIVES: &[&str] = &[
+    "dev_hdd0",
+    "dev_hdd1",
+    "dev_flash",
+    "dev_usb000",
+    "ux0",
+    "ur0",
+    "uma0",
+    "nand",
+    "sdmc",
+];
+
+/// How PlayStation title ids start (`BLUS30443`, `CUSA01740`, `PCSE00120`,
+/// `ULUS10041`, `SLUS20062`): four letters for the region and the kind of disc,
+/// then five digits. A folder named like one is a console title an emulator
+/// keeps; no PC game names its folder that way. PS1 and PS2, PS3, PSP, Vita and
+/// PS4, in that order.
+const CONSOLE_SERIAL_PREFIXES: &[&str] = &[
+    "slus", "sles", "scus", "sces", "slps", "slpm", "scps", "slka", "scka", "blus", "bles", "bljm",
+    "bljs", "blas", "blks", "bcus", "bces", "bcjs", "bcas", "bcks", "npub", "npeb", "npjb", "npua",
+    "npea", "npja", "npha", "nphb", "npkb", "ulus", "ules", "ucus", "uces", "uljm", "uljs", "ulas",
+    "ucas", "ulks", "npuh", "npug", "npeh", "npeg", "npjh", "npjg", "nphh", "nphg", "pcse", "pcsb",
+    "pcsa", "pcsg", "pcsh", "pcsd", "pcsc", "pcsf", "cusa", "plas", "pljs", "pljm", "pcas", "pcjs",
+    "pcks",
+];
+
+fn is_console_serial(name: &str) -> bool {
+    let b = name.as_bytes();
+    b.len() >= 9
+        && b[4..9].iter().all(u8::is_ascii_digit)
+        && name.is_char_boundary(4)
+        && CONSOLE_SERIAL_PREFIXES.contains(&name[..4].to_ascii_lowercase().as_str())
+}
+
+/// `true` when `path` is inside a console's filesystem as an emulator keeps it
+/// (see [`EMULATOR_DRIVES`]), in a console title's folder, or in the tree an
+/// emulation frontend files every emulator under (EmuDeck's `Emulation/saves`,
+/// `Emulation/storage`; RetroDECK's `retrodeck`). Rosalie's Mupen GUI at
+/// `Emulation/saves/RMG/saves` was a game called `RMG` for 2 people.
+fn inside_emulator_tree(path: &Path) -> bool {
+    let segments: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => s.to_str().map(str::to_ascii_lowercase),
+            _ => None,
+        })
+        .collect();
+    segments.iter().enumerate().any(|(i, s)| {
+        EMULATOR_DRIVES.contains(&s.as_str())
+            || is_console_serial(s)
+            || s == "retrodeck"
+            || (s == "emulation"
+                && matches!(
+                    segments.get(i + 1).map(String::as_str),
+                    Some("saves" | "storage" | "states")
+                ))
+    })
+}
+
+/// The Steam appid a save's own path gives it, where a cracked copy or Steam's
+/// own tree files the save under one: `userdata/<account>/<appid>`,
+/// `<appid>/SteamEmu` (the SKIDROW and STEAMRIP layout) and a Steam emulator's
+/// folder of appids (`GSE Saves/<appid>`, see [`wrappers::is_wrapper_folder`]).
+/// The deepest one, the nearest to the save, when there are several.
+fn steam_app_id_on_path(path: &Path) -> Option<u64> {
+    let segments: Vec<&str> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => s.to_str(),
+            _ => None,
+        })
+        .collect();
+    (0..segments.len()).rev().find_map(|i| {
+        let seg = segments[i];
+        if !wrappers::is_app_id(seg) {
+            return None;
+        }
+        let prev = |back: usize| i.checked_sub(back).map(|j| segments[j]);
+        let under_userdata = prev(2).is_some_and(|s| s.eq_ignore_ascii_case("userdata"))
+            && prev(1).is_some_and(wrappers::is_app_id);
+        let over_emulator = segments
+            .get(i + 1)
+            .is_some_and(|s| junkdirs::normalize_dir_name(s) == "steamemu");
+        let in_wrapper = prev(1).is_some_and(wrappers::is_wrapper_folder);
+        if under_userdata || over_emulator || in_wrapper {
+            seg.parse().ok()
+        } else {
+            None
+        }
+    })
+}
+
+/// The Steam game whose Proton prefix `path` is in: `compatdata/<appid>`. Not a
+/// shortcut's, whose appid is minted by Steam with the top bit set and names
+/// nothing in the catalogue.
+fn proton_prefix_app_id(path: &Path) -> Option<u64> {
+    let mut previous: Option<&str> = None;
+    for c in path.components() {
+        let std::path::Component::Normal(s) = c else {
+            continue;
+        };
+        let s = s.to_str()?;
+        if previous.is_some_and(|p| p.eq_ignore_ascii_case("compatdata")) {
+            return s.parse::<u64>().ok().filter(|id| *id < 1 << 31);
+        }
+        previous = Some(s);
+    }
+    None
 }
 
 /// A save folder discovered catalog-free (phase 4) and attributed to a game.
@@ -4640,6 +4797,17 @@ pub fn discover_in_folder(
         if !is_root && dir_name_is_negative(&dir) {
             continue;
         }
+        // Mods, Workshop items, screenshots: what is in there is added content,
+        // one folder per item. Pointing at Farming Simulator 25's folder listed 57
+        // "games", one per unpacked mod (09-12-2026).
+        if !is_root
+            && dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(junkdirs::is_foreign_dir_name)
+        {
+            continue;
+        }
         // Emulator save root: it's a container of one folder per title, so
         // what's offered is those, and the walk stops here. Without the stop
         // the same titles come back a second time from below, and any
@@ -4662,7 +4830,12 @@ pub fn discover_in_folder(
             }
             continue;
         }
-        if holds_own_data(&dir) {
+        // A program's folder is gone through but not offered: its saves, if it
+        // keeps them there, are in a folder of their own below or carry a save's
+        // name (`is_program_folder`). Pointed at `C:\Program Files`, every
+        // folder in it was a "game" (`windows-defender`, `internet-explorer`, 22
+        // in one minute), and in an emulator's install every Qt plugin folder.
+        if holds_own_data(&dir) && (is_root || !is_program_folder(&dir)) {
             if !path_already_known(&dir, known_paths) {
                 push_attributed(&mut out, &dir, store);
             }
@@ -4725,18 +4898,27 @@ const EXPLICIT_WALK_MAX_CANDIDATES: usize = 64;
 /// the games inside it.
 const OS_JUNK_FILES: &[&str] = &["desktop.ini", "thumbs.db", ".ds_store", "icon\r"];
 
+/// Pictures, sound, video and fonts: a folder of nothing else is screenshots or
+/// a game's assets, never a save. GTA San Andreas's radio stations were eleven
+/// "games" in one scan (09-12-2026).
+const MEDIA_EXTENSIONS: &[&str] = &[
+    "png", "jpg", "jpeg", "bmp", "gif", "webp", "ogg", "mp3", "wav", "flac", "opus", "wma", "m4a",
+    "aac", "mp4", "webm", "avi", "mkv", "mov", "wmv", "ogv", "bik", "bk2", "usm", "ttf", "otf",
+];
+
 /// `true` when the directory holds data of its own: at least one file that is not
-/// system noise, and not everything being images (those are screenshots).
+/// system noise, and not everything being media ([`MEDIA_EXTENSIONS`]).
 ///
 /// It is the predicate that separates "a container to descend through" from "this
-/// is the folder". It looks at neither names nor extensions on purpose: a
-/// proprietary extension is exactly what the scored sweep cannot recognise.
+/// is the folder". It looks at no names on purpose, and at extensions only to
+/// rule media out: a proprietary extension is exactly what the scored sweep
+/// cannot recognise.
 fn holds_own_data(dir: &Path) -> bool {
     let Ok(read) = std::fs::read_dir(dir) else {
         return false;
     };
     let mut files = 0usize;
-    let mut images = 0usize;
+    let mut media = 0usize;
     for entry in read.flatten() {
         let Ok(ft) = entry.file_type() else { continue };
         if !ft.is_file() {
@@ -4748,14 +4930,38 @@ fn holds_own_data(dir: &Path) -> bool {
             continue;
         }
         files += 1;
-        if matches!(
-            lower.rsplit_once('.').map(|(_, e)| e),
-            Some("png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp")
-        ) {
-            images += 1;
+        if lower
+            .rsplit_once('.')
+            .is_some_and(|(_, e)| MEDIA_EXTENSIONS.contains(&e))
+        {
+            media += 1;
         }
     }
-    files > 0 && images < files
+    files > 0 && media < files
+}
+
+/// `true` when the folder's own files include a program or a library and none of
+/// them looks like a save: an installation, not where it saves. A game that
+/// writes `save1.sav` or `savegame.dat` next to its executable still counts as a
+/// save folder.
+fn is_program_folder(dir: &Path) -> bool {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    let mut program = false;
+    for entry in read.flatten() {
+        if !entry.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        let lower = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or_default();
+        if lower.contains("save") || matches!(ext, "sav" | "save" | "sl2" | "ess" | "dsav") {
+            return false;
+        }
+        program |= matches!(ext, "exe" | "dll" | "so" | "dylib" | "msi" | "sys" | "pyd")
+            || lower.contains(".so.");
+    }
+    program
 }
 
 /// `true` when the folder keeps its saves not in files of its own but in **one
@@ -5180,6 +5386,11 @@ fn attribute_game_name_in(
     store: &CorrelationStore,
     root: Option<&Path>,
 ) -> Option<String> {
+    // Both callers have already offered what the emulator stage recognises, so
+    // what is left in there has no name a game would have.
+    if inside_emulator_tree(path) {
+        return None;
+    }
     let obs = store.signal_for(path);
     // The attributed process name, only when it still passes the CURRENT rules: an
     // attribution poisoned before the `is_installer_like` fix (say
@@ -5245,6 +5456,15 @@ fn attribute_game_name_in(
     if let Some(entry) = ancestor.as_deref().and_then(ludusavi::find_by_name_prefix) {
         return Some(entry.display_name.clone());
     }
+    // 6. The appid the path files the save under, in Steam's own tree or a
+    //    cracked copy's: `Documents/SKIDROW/746850/SteamEmu/Saves` is that game's,
+    //    whatever the folders around it are called. When the appid names nothing
+    //    the catalogue knows, no process name may stand in for it either: Steam's
+    //    `userdata/<account>/1868140/remote` came out as "Backend".
+    let pinned = steam_app_id_on_path(path);
+    if let Some(title) = pinned.and_then(ludusavi::title_for_app_id) {
+        return Some(title.to_string());
+    }
 
     // ---- and when the catalogue recognises nothing, the raw names
     //
@@ -5260,6 +5480,21 @@ fn attribute_game_name_in(
     };
     if let Some(ancestor) = ancestor {
         return Some(ancestor);
+    }
+    // A Proton prefix belongs to one Steam game, so a save in it with no folder
+    // to name it is most likely that game's. Below the folder's name, not above:
+    // the prefix also holds whatever that game installed with it.
+    if let Some(title) = proton_prefix_app_id(path).and_then(ludusavi::title_for_app_id) {
+        return Some(title.to_string());
+    }
+    // Nor in a tool's folder (`GSE Saves`, `uplay/CODEX`): one of those holds
+    // every game the tool runs, and naming it after the one busy when it was
+    // written filed them all under that.
+    let in_tool_folder = path
+        .components()
+        .any(|c| c.as_os_str().to_str().is_some_and(is_tool_folder));
+    if pinned.is_some() || in_tool_folder {
+        return None;
     }
     // Raw, but through the same gate: a process called `game.exe` or `steam.exe`
     // names things as badly as the path segment already vetoed. `path`'s last
@@ -5371,7 +5606,9 @@ fn meaningful_ancestor(path: &Path, root: Option<&Path>) -> Option<String> {
         .ancestors()
         .take_while(|d| root.is_none_or(|r| *d != r && d.starts_with(r)))
         .filter_map(|d| d.file_name().and_then(|s| s.to_str()))
-        .filter(|n| !is_shared_folder_name(n))
+        // A tool's folder is out of both passes: with its save word taken off,
+        // `GSE Saves` would still have been a game called "GSE".
+        .filter(|n| !is_shared_folder_name(n) && !is_tool_folder(n))
         .collect();
     if let Some(name) = names
         .iter()
@@ -8517,6 +8754,80 @@ mod tests {
         }
     }
 
+    /// The paths production named after a tool or an emulator's plumbing
+    /// (`detection led`, 09-12-2026), and what they are. Against the real catalogue:
+    /// the appids are games every build of it carries.
+    #[test]
+    fn attribution_sees_past_tools_and_emulators() {
+        let compat = "/home/u/.local/share/Steam/steamapps/compatdata";
+        let cases: Vec<(String, Option<&str>)> = vec![
+            // ---- a cracked copy's Steam emulator files the save under its appid
+            (
+                "C:/Users/u/Documents/SKIDROW/477160/SteamEmu/Saves".into(),
+                Some("Human: Fall Flat"),
+            ),
+            (
+                "/home/u/Games/hff/drive_c/users/u/Documents/STEAMRIP/477160/SteamEmu/Saves".into(),
+                Some("Human: Fall Flat"),
+            ),
+            ("C:/Users/u/AppData/Roaming/GSE Saves/477160/remote".into(), Some("Human: Fall Flat")),
+            // ---- and so does Steam: these were "GameInstall" and, with Steam's
+            // web helper busy, "Backend"
+            (
+                "/home/u/.local/share/Steam/userdata/317744465/232790/ac/GameInstall/saves".into(),
+                Some("Broken Age"),
+            ),
+            // ---- a tool's folder holding every game the tool runs is nobody's
+            (format!("{compat}/3743298976/pfx/drive_c/users/steamuser/AppData/Roaming/GSE Saves"), None),
+            (format!("{compat}/2959424195/pfx/drive_c/users/steamuser/AppData/Roaming/uplay/CODEX/Saves"), None),
+            (format!("{compat}/4206469918/pfx/drive_c/users/steamuser/AppData/Local/EpicGamesLauncher/Saved/Saves"), None),
+            // ---- a plugin's folder inside the game's own
+            (
+                "C:/Users/u/AppData/Roaming/Godot/app_userdata/The Counter Gambit Demo/dialogic/saves".into(),
+                Some("The Counter Gambit Demo"),
+            ),
+            // ---- an emulator's tree, where the emulator stage has had its turn
+            ("/home/u/.config/rpcs3/dev_hdd0/savedata".into(), None),
+            ("C:/Users/u/AppData/Roaming/eglantine/nand/user/save".into(), None),
+            ("/run/media/SD1T5/Emulation/saves/RMG/saves".into(), None),
+            (
+                "/home/u/.local/share/spartanport/user/savedata_backups/20261028-203041/1/CUSA01740/AUTOSAVE".into(),
+                None,
+            ),
+            // ---- a Proton prefix names the game below a folder that does
+            (
+                format!("{compat}/3288210/pfx/drive_c/users/steamuser/AppData/Local/SMB"),
+                Some("SMB"),
+            ),
+            (
+                format!("{compat}/477160/pfx/drive_c/users/steamuser/AppData/LocalLow/Saves"),
+                Some("Human: Fall Flat"),
+            ),
+        ];
+        let empty = CorrelationStore::default();
+        for (raw, expected) in &cases {
+            let got = attribute_game_name(Path::new(raw), &empty);
+            assert_eq!(got.as_deref(), *expected, "{raw}\n{}", catalog_source());
+        }
+
+        // A busy process names none of the nobody's above, nor an appid the
+        // catalogue does not know.
+        for raw in [
+            format!("{compat}/3743298976/pfx/drive_c/users/steamuser/AppData/Roaming/GSE Saves"),
+            "/home/u/.local/share/Steam/userdata/128937287/4294000001/remote".to_string(),
+        ] {
+            let mut store = CorrelationStore::default();
+            store.record(
+                Path::new(&raw),
+                &[crate::correlation::GameProcess {
+                    name: "backend".into(),
+                    exe: None,
+                }],
+            );
+            assert_eq!(attribute_game_name(Path::new(&raw), &store), None, "{raw}");
+        }
+    }
+
     /// Attribution (phase 4): the name of the process that wrote the folder beats
     /// the ancestor heuristic; with no process, the first non-generic segment
     /// climbing the tree is used.
@@ -9235,6 +9546,43 @@ mod tests {
         let found = discover_in_folder(&base, &store, &HashSet::new());
         let paths: Vec<_> = found.iter().map(|a| a.path.clone()).collect();
         assert_eq!(paths, vec![base.join("Saves")], "got {paths:?}");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Pointed at a folder of programs, the scan offers where they save, not the
+    /// programs: `C:\\Program Files` gave 22 "games" in one minute, an emulator's
+    /// install every Qt plugin folder, Farming Simulator 25 a game per mod.
+    #[test]
+    fn discover_in_folder_passes_over_programs_media_and_mods() {
+        let base = scratch_dir("scan-programs");
+        for (file, body) in [
+            ("Frobnitz Tool/tool.exe", &b"MZ"[..]),
+            ("Frobnitz Tool/qt.dll", b"MZ"),
+            ("Frobnitz Tool/Saves/profile.dat", b"x"),
+            ("Zork Classic/classic.exe", b"MZ"),
+            ("Zork Classic/save1.sav", b"x"),
+            ("Radio/track1.ogg", b"x"),
+            ("Radio/track2.mp3", b"x"),
+            ("mods/BigTractor/modDesc.xml", b"x"),
+            ("licenses/LICENSE.txt", b"x"),
+        ] {
+            let path = base.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, body).unwrap();
+        }
+
+        let store = CorrelationStore::default();
+        let mut paths: Vec<_> = discover_in_folder(&base, &store, &HashSet::new())
+            .into_iter()
+            .map(|a| a.path)
+            .collect();
+        paths.sort();
+        assert_eq!(
+            paths,
+            vec![base.join("Frobnitz Tool/Saves"), base.join("Zork Classic")],
+            "got {paths:?}"
+        );
 
         let _ = std::fs::remove_dir_all(&base);
     }
