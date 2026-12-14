@@ -48,6 +48,7 @@ pub mod detect;
 pub mod endpoint;
 pub mod engine;
 pub mod journal;
+pub mod launch;
 pub mod notify;
 pub mod server;
 pub mod setup;

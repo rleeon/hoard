@@ -136,6 +136,10 @@ pub struct LudusaviEntry {
     /// vetoed at lookup time, not here (see `exe_index`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub launch_exes: Vec<String>,
+    /// Executable paths relative to `<base>` (lowercased, forward slashes), so
+    /// the launcher disambiguates binaries that share a filename across folders.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launch_paths: Vec<String>,
     /// Additional Steam appids the same game ships under: regional SKUs,
     /// demos, dev builds (`id.steamExtra` upstream). An installed app whose
     /// id only matches here is still this game, and without them the appid
@@ -255,11 +259,12 @@ pub fn runtime_override_path() -> Option<PathBuf> {
 /// from before those fields existed. Checking a bounded prefix keeps this
 /// O(1) on a 20k-entry catalog.
 fn is_outdated_override(entries: &[LudusaviEntry]) -> bool {
+    let mut sample = entries.iter().take(2000);
     !entries.is_empty()
-        && !entries
-            .iter()
-            .take(2000)
+        && (!sample
+            .clone()
             .any(|e| !e.launch_exes.is_empty() || !e.install_dirs.is_empty())
+            || !sample.any(|e| !e.launch_paths.is_empty()))
 }
 
 /// Sibling of [`runtime_override_path`] for the title-only index.
@@ -493,6 +498,8 @@ struct Indexes {
     /// Executable basename → display name, across catalog **and** titles.
     /// Same uniqueness rule.
     exe_to_title: HashMap<&'static str, &'static str>,
+    /// Runtimes and executable basenames claimed by more than one game.
+    shared_exes: HashSet<&'static str>,
     /// Steam appid → display name, across catalog and titles.
     app_id_to_title: HashMap<u64, &'static str>,
     /// Canonical name to display name, across catalog **and** titles. The twin of
@@ -606,6 +613,12 @@ fn indexes() -> &'static Indexes {
             }
         }
 
+        let shared_exes: HashSet<&'static str> = title_owners
+            .into_iter()
+            .filter(|(_, count)| *count > 1)
+            .map(|(name, _)| name)
+            .collect();
+
         let mut title_by_slug: HashMap<String, usize> = HashMap::with_capacity(tit.len());
         for (i, t) in tit.iter().enumerate() {
             let slug = slugify(&t.display_name);
@@ -622,6 +635,7 @@ fn indexes() -> &'static Indexes {
             by_canon,
             exe_to_slug,
             exe_to_title,
+            shared_exes,
             app_id_to_title,
             canon_to_title,
         }
@@ -698,6 +712,13 @@ pub fn find_by_exe(exe: &str) -> Option<&'static LudusaviEntry> {
         .exe_to_slug
         .get(leaf.as_str())
         .map(|i| &catalog()[*i])
+}
+
+/// `true` for runtimes (`java`, `steam`, `python3`, ...) and executable names
+/// claimed by more than one game in the catalog or title index.
+pub fn is_shared_exe(exe: &str) -> bool {
+    let leaf = exe_leaf(exe);
+    indexes().shared_exes.contains(leaf.as_str())
 }
 
 /// Display name for an executable, from the catalog or the title-only
@@ -983,6 +1004,7 @@ struct Converted {
     paths: LudusaviPaths,
     registry: Vec<RegistryPath>,
     launch_exes: Vec<String>,
+    launch_paths: Vec<String>,
     steam_app_id: Option<u64>,
     install_dirs: Vec<String>,
     steam_extra_ids: Vec<u64>,
@@ -999,6 +1021,7 @@ fn convert_entry(entry: YamlEntry) -> Option<Converted> {
         paths: transform_files(&entry.files),
         registry: transform_registry(&entry.registry),
         launch_exes: launch_basenames(&entry.launch),
+        launch_paths: launch_rel_paths(&entry.launch),
         steam_app_id: entry.steam.as_ref().map(|s| s.id),
         install_dirs: entry.install_dir.keys().cloned().collect(),
         steam_extra_ids: entry
@@ -1086,6 +1109,7 @@ fn finish_conversion(games: BTreeMap<String, Converted>) -> (Vec<LudusaviEntry>,
             paths,
             registry,
             launch_exes,
+            launch_paths,
             steam_app_id,
             install_dirs,
             steam_extra_ids,
@@ -1132,6 +1156,7 @@ fn finish_conversion(games: BTreeMap<String, Converted>) -> (Vec<LudusaviEntry>,
             registry,
             install_dirs,
             launch_exes,
+            launch_paths,
             steam_extra_ids,
             lutris_slug,
             cloud_steam,
@@ -1171,6 +1196,29 @@ const RUNTIME_EXES: &[&str] = &[
     "wine64",
     "cmd.exe",
 ];
+
+fn launch_rel_paths(launch: &BTreeMap<String, serde::de::IgnoredAny>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for key in launch.keys() {
+        let norm = key.replace('\\', "/");
+        let trimmed = norm.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        let rest = lower
+            .strip_prefix("<base>/")
+            .or_else(|| lower.strip_prefix("<game>/"))
+            .unwrap_or(&lower)
+            .trim_start_matches('/');
+        let leaf = rest.rsplit('/').next().unwrap_or_default();
+        if rest.is_empty() || rest.contains('<') || leaf.len() < 3 {
+            continue;
+        }
+        let rel = rest.to_string();
+        if !out.contains(&rel) {
+            out.push(rel);
+        }
+    }
+    out
+}
 
 fn launch_basenames(launch: &BTreeMap<String, serde::de::IgnoredAny>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -1588,6 +1636,7 @@ Game X:
             registry: Vec::new(),
             install_dirs: Vec::new(),
             launch_exes: Vec::new(),
+            launch_paths: Vec::new(),
             steam_extra_ids: Vec::new(),
             lutris_slug: None,
             cloud_steam: false,
@@ -1768,6 +1817,10 @@ Elden Ring:
         assert_eq!(e.install_dirs, ["ELDEN RING"]);
         // Basenames only, lowercased, in key order.
         assert_eq!(e.launch_exes, ["eldenring.exe", "start_protected_game.exe"]);
+        assert_eq!(
+            e.launch_paths,
+            ["game/eldenring.exe", "start_protected_game.exe"]
+        );
         assert_eq!(e.steam_extra_ids, [1245621, 1245622]);
         assert_eq!(e.lutris_slug.as_deref(), Some("elden-ring"));
         assert!(e.cloud_steam);
@@ -1842,6 +1895,16 @@ Nameless:
                 "{shared} should be ambiguous"
             );
         }
+    }
+
+    #[test]
+    fn override_without_launch_paths_counts_as_outdated() {
+        let mut old = entry("elden-ring", Some(1245620));
+        old.launch_exes.push("eldenring.exe".into());
+        assert!(is_outdated_override(&[old.clone()]));
+        old.launch_paths.push("game/eldenring.exe".into());
+        assert!(!is_outdated_override(&[old]));
+        assert!(!is_outdated_override(catalog()));
     }
 
     #[test]

@@ -473,6 +473,182 @@ impl Daemon {
                     Err(err) => internal(err.into()),
                 }
             }
+            Request::GameLaunch { slug } => launch_info(slug).await,
+            Request::SetGameLaunch { slug, config } => {
+                let config: hoard_agent::launch::LaunchConfig = match serde_json::from_value(config)
+                {
+                    Ok(c) => c,
+                    Err(err) => return internal(err.into()),
+                };
+                let saved = slug.clone();
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::launch::set_config(&saved, &config)
+                })
+                .await
+                {
+                    Ok(Ok(())) => launch_info(slug).await,
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            // Blocking for as long as Steam takes to close, when asked to.
+            Request::SteamLaunchSetup {
+                slug,
+                runner,
+                proton,
+                close_steam,
+            } => {
+                let game = slug.clone();
+                let done = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+                    use hoard_agent::launch;
+                    if close_steam && launch::steam::running() {
+                        let libs = hoard_agent::steam::detect_steam_libraries(
+                            hoard_agent::manifest::Os::current(),
+                        );
+                        launch::steam::shutdown(&libs)?;
+                    }
+                    let info = launch::info(&game)?;
+                    if let Some(on) = runner {
+                        launch::set_steam_runner(&info, on)?;
+                    }
+                    if let Some(tool) = proton {
+                        launch::set_proton(&info, (!tool.is_empty()).then_some(tool.as_str()))?;
+                    }
+                    Ok(())
+                })
+                .await;
+                match done {
+                    Ok(Ok(())) => launch_info(slug).await,
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::PrepareLaunch { slug } => {
+                let game = slug.clone();
+                let config = match tokio::task::spawn_blocking(move || {
+                    hoard_agent::launch::config_for(&game)
+                })
+                .await
+                {
+                    Ok(config) => config,
+                    Err(err) => return internal(err.into()),
+                };
+                let cloud = if config.cloud_first {
+                    crate::launch::cloud_first(&self.engine, &slug).await
+                } else {
+                    "skipped"
+                };
+                let wrapping =
+                    hoard_agent::launch::wrapping(&config, hoard_agent::manifest::Os::current());
+                match serde_json::to_value(&wrapping) {
+                    Ok(wrapping) => Reply::Ok(Payload::LaunchReady {
+                        wrapping,
+                        start: None,
+                        cloud: cloud.to_string(),
+                    }),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            // Blocking for as long as the folder takes to walk.
+            Request::DiagnoseLaunch { slug, offline } => {
+                use hoard_agent::launch;
+                let info = match tokio::task::spawn_blocking(move || launch::info(&slug)).await {
+                    Ok(Ok(info)) => info,
+                    Ok(Err(err)) => return internal(err),
+                    Err(err) => return internal(err.into()),
+                };
+                // On Windows the anti-cheat runs as made; the lists are about Proton.
+                let online = !offline && launch::diagnose::wants_compat(&info);
+                let (app, name) = (info.steam_app_id, info.name.clone());
+                let mut diagnosis =
+                    match tokio::task::spawn_blocking(move || launch::diagnose::check(&info)).await
+                    {
+                        Ok(d) => d,
+                        Err(err) => return internal(err.into()),
+                    };
+                if online {
+                    let compat = launch::compat::for_game(app, &name).await;
+                    launch::diagnose::add_compat(&mut diagnosis, compat);
+                }
+                json_payload(&diagnosis, |diagnosis| Payload::LaunchDiagnosis {
+                    diagnosis,
+                })
+            }
+            Request::GameCompat { slug } => {
+                use hoard_agent::launch;
+                let info = match tokio::task::spawn_blocking(move || launch::info(&slug)).await {
+                    Ok(Ok(info)) => info,
+                    Ok(Err(err)) => return internal(err),
+                    Err(err) => return internal(err.into()),
+                };
+                let compat = launch::compat::for_game(info.steam_app_id, &info.name).await;
+                json_payload(&compat, |compat| Payload::GameCompat { compat })
+            }
+            Request::CompatTools { online } => {
+                let status = hoard_agent::launch::compat_tools::status(online).await;
+                json_payload(&status, |status| Payload::CompatTools { status })
+            }
+            Request::InstallCompatTool { kind, version } => {
+                use hoard_agent::launch::compat_tools;
+                match compat_tools::Kind::parse(&kind)
+                    .and_then(|kind| compat_tools::start(kind, version))
+                {
+                    Ok(()) => Reply::Ok(Payload::Ack),
+                    Err(err) => internal(err),
+                }
+            }
+            Request::RemoveCompatTool { kind, version } => {
+                use hoard_agent::launch::compat_tools;
+                let done = tokio::task::spawn_blocking(move || {
+                    compat_tools::remove(compat_tools::Kind::parse(&kind)?, &version)
+                })
+                .await;
+                match done {
+                    Ok(Ok(())) => Reply::Ok(Payload::Ack),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::InstallSize { slug } => {
+                match tokio::task::spawn_blocking(move || hoard_agent::launch::install_size(&slug))
+                    .await
+                {
+                    Ok(Ok(bytes)) => Reply::Ok(Payload::Size { bytes }),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::PickLaunchFolder { slug, dir } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::launch::pick_in_folder(&slug, std::path::Path::new(&dir))
+                })
+                .await
+                {
+                    Ok(Ok(candidates)) => json_payload(&candidates, |candidates| {
+                        Payload::LaunchCandidates { candidates }
+                    }),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::StopGame { slug, force } => {
+                let task =
+                    tokio::task::spawn_blocking(move || hoard_agent::launch::stop(&slug, force));
+                match tokio::time::timeout(std::time::Duration::from_secs(3), task).await {
+                    Ok(Ok(Ok(res))) => Reply::Ok(Payload::GameStopped {
+                        signaled: res.signaled,
+                        needs_force: res.needs_force,
+                        denied: res.denied,
+                    }),
+                    Ok(Ok(Err(err))) => internal(err),
+                    Ok(Err(err)) => internal(err.into()),
+                    Err(_) => Reply::Ok(Payload::GameStopped {
+                        signaled: 0,
+                        needs_force: !force,
+                        denied: false,
+                    }),
+                }
+            }
             // Blocking for seconds on a NAS: it sweeps the disks for Steam libraries.
             Request::PlaytimeGames => {
                 match tokio::task::spawn_blocking(hoard_agent::library::playtime_games).await {
@@ -599,6 +775,14 @@ impl Daemon {
 fn release_hold() {
     if let Err(e) = hoard_agent::credentials::release_hold() {
         tracing::warn!(error = %format!("{e:#}"), "hoardd: couldn't release the self-hosted hold");
+    }
+}
+
+async fn launch_info(slug: String) -> Reply {
+    match tokio::task::spawn_blocking(move || hoard_agent::launch::info(&slug)).await {
+        Ok(Ok(info)) => json_payload(&info, |info| Payload::GameLaunch { info }),
+        Ok(Err(err)) => internal(err),
+        Err(err) => internal(err.into()),
     }
 }
 

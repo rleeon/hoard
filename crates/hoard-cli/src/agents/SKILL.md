@@ -80,6 +80,33 @@ run it as given: the `save_id` in it is the one that matters, and assembling
 your own is how the wrong save gets changed. `doctor` changes nothing itself and
 exits 0 even when it finds problems.
 
+## When a game does not start
+
+Run `hoard launch diagnose <slug> --json`. It starts nothing. Each finding has
+a stable `code` (`runner_missing`, `proton_missing`, `missing_dll`,
+`crashed_at_start`, `anticheat_denied`…), a `message`, its values in `params`,
+and when there is one, a `fix` with the exact `hoard` command. `runs` holds the
+last starts through `hoard run`, each with its exit code, how long it lasted and
+the end of its stderr; `log` is that stderr whole. On Linux it adds ProtonDB's
+rating and the anti-cheat's status (`--offline` leaves both out).
+
+`hoard launch show <slug> --json` says how the game opens: `opener` (Steam, a
+Steam shortcut, the launcher that installed it, or a program), `store` (Epic,
+GOG, Amazon, Xbox; through which launcher), `install_dir`, the Wine prefixes,
+what Steam has for it, and `candidates`, the programs in its folder, likeliest
+first. A program Hoard picked itself has `guessed: true`.
+
+A crash with no clue in the tail: turn Proton's log on
+(`hoard launch set <slug> proton.log=on`), have the user start the game once,
+and diagnose again; Proton's own log is read too.
+
+On Linux, `hoard compat list --json` says which GE-Proton and umu are here and
+the newest of each. `hoard compat install ge-proton|umu` is the fix for
+`no_wine` and `umu_downloads_proton`: it downloads 0.5 to 0.7 GB for GE-Proton
+and puts it in Steam's `compatibilitytools.d`, so propose it and wait for a
+yes. It waits until done; `--json` gives where it went. `hoard compat remove`
+takes away only what Hoard installed.
+
 ## When a command fails
 
 With `--json` the failure is an envelope too, with a stable `error.code` and an
@@ -147,15 +174,21 @@ dangerous thing here.
 Settings are the user's call too. `hoard config set`, `hoard cloud
 max-save-size <size>`, `hoard games played --exclude`/`--include`,
 `hoard scan --refresh`, `hoard scan --exclude`/`--unexclude`,
-`hoard notifications on`/`off`, `hoard sync autostart on`/`off` and
-`hoard upgrade --snooze` change how Hoard behaves from then on: run them only
-when the user asks for that change. Lowering the per-save size cap is the one with a
-cost: a save bigger than the new cap goes up without its oldest files.
+`hoard notifications on`/`off`, `hoard sync autostart on`/`off`,
+`hoard upgrade --snooze`, `hoard launch set`, `hoard launch steam` and
+`hoard compat install`/`remove` change how Hoard behaves from then on: run
+them only when the user asks for that change. `hoard launch steam …
+--close-steam` closes Steam, games in it included: say so first. `hoard play`
+starts a game on the user's screen; only when asked. Lowering the per-save size
+cap is the one with a cost: a save bigger than the new cap goes up without its
+oldest files.
 
 Reading is free: `saves`, `save show`, `snapshots list`, `status`,
 `sync status`, `devices`, `scan`, `scan --folder`, `games diagnose`,
-`games played` and `games catalog` without flags, and `cloud max-save-size`
-without a value. Prefer reading and proposing over acting.
+`games played` and `games catalog` without flags, `launch show`,
+`launch diagnose`, `launch size`, `compat list`, and `cloud max-save-size`
+without a value.
+Prefer reading and proposing over acting.
 
 Save folder paths say what the user has installed and where. Do not send them
 anywhere or include them in anything published.

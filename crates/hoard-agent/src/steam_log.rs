@@ -21,6 +21,10 @@
 //! `steam.pipe` (Steam died and stayed down, see [`nobody_listens`]).
 //! `registry.vdf` would have been the obvious source, but on Linux it carries no
 //! `RunningAppID`.
+//!
+//! Outside the Flatpak it runs too, next to the process table: a game is found
+//! by its AppID even when its executable's name says nothing, and on Windows,
+//! where Steam keeps the same log. There the poll also wants the client alive.
 
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
@@ -50,13 +54,25 @@ impl Session {
     /// The game's executable: the last absolute path on the command line. Steam
     /// puts the game last (`... proton waitforexitandrun "/.../Game.exe"`) and
     /// whatever follows it is the game's own arguments.
+    ///
+    /// On Windows there is no wrapper in front: the game comes first, quoted when
+    /// it has arguments (`"C:\...\Game.exe" -arg`) and bare when it has none.
     pub fn image(&self) -> Option<PathBuf> {
-        split_command(&self.command)
-            .into_iter()
+        let args = split_command(&self.command);
+        if let Some(exe) = args.iter().find(|a| is_drive_path(a)) {
+            return Some(PathBuf::from(exe));
+        }
+        args.into_iter()
             .rev()
             .find(|a| a.starts_with('/'))
             .map(PathBuf::from)
     }
+}
+
+/// `C:\...`, the way Steam on Windows writes a game.
+fn is_drive_path(a: &str) -> bool {
+    let b = a.as_bytes();
+    b.len() > 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
 }
 
 #[derive(Default)]
@@ -121,10 +137,15 @@ impl SteamLog {
 
 /// `logs/console_log.txt` of every Steam install, each once (`~/.steam/steam`
 /// is a symlink to `~/.local/share/Steam` on a standard install), with that
-/// Steam's `steam.pipe`.
+/// Steam's `steam.pipe`. Steam on Windows keeps the same log, lines and all.
 fn log_paths() -> Vec<(PathBuf, Option<PathBuf>)> {
+    let roots = if cfg!(windows) {
+        crate::steam::windows_roots()
+    } else {
+        crate::steam::linux_roots()
+    };
     let mut out: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
-    for root in crate::steam::linux_roots() {
+    for root in roots {
         let Ok(p) = std::fs::canonicalize(root.join("logs/console_log.txt")) else {
             continue;
         };
@@ -411,6 +432,30 @@ mod tests {
         append(&l.path, &format!("{DDLC_REMOVED}\n"));
         l.refresh(0);
         assert!(l.by_app.is_empty());
+    }
+
+    // Steam on Windows, 24-11-2026 and 04-12-2026: the game first, quoted when it
+    // has arguments, bare when it has none.
+    const WIN_ARGS: &str = r#"[2026-11-24 15:43:51] Game process added : AppID 252490 ""C:\Program Files (x86)\Steam\steamapps\common\Rust\rust.exe" -logfile "output_log.txt" -timestamps", ProcID 9700, IP 0.0.0.0:0"#;
+    const WIN_BARE: &str = r#"[2026-12-04 16:17:01] Game process added : AppID 480 "C:\Users\u\Downloads\Bodycam\Binaries\Win64\Bodycam-Win64-Shipping.exe", ProcID 23880, IP 0.0.0.0:0"#;
+
+    #[test]
+    fn windows_lines_name_the_game_first() {
+        for (line, exe) in [
+            (
+                WIN_ARGS,
+                r"C:\Program Files (x86)\Steam\steamapps\common\Rust\rust.exe",
+            ),
+            (
+                WIN_BARE,
+                r"C:\Users\u\Downloads\Bodycam\Binaries\Win64\Bodycam-Win64-Shipping.exe",
+            ),
+        ] {
+            let Some(Event::Added(session)) = parse_line(line) else {
+                panic!("not parsed: {line}");
+            };
+            assert_eq!(session.image(), Some(PathBuf::from(exe)));
+        }
     }
 
     #[test]

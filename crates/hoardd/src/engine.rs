@@ -244,6 +244,16 @@ impl Engine {
         guard.in_flight_since = None;
     }
 
+    /// Is a transfer for `save_id` halfway through? Expires like
+    /// [`Self::transfers_in_flight`].
+    pub fn transferring(&self, save_id: &str) -> bool {
+        let guard = self.lock();
+        guard.in_flight.contains(save_id)
+            && guard
+                .in_flight_since
+                .is_some_and(|since| since.elapsed() < TRANSFER_STALE)
+    }
+
     /// Is anything halfway through right now?
     ///
     /// **It expires.** Pairing events can still go out of balance if a future

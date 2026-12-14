@@ -148,6 +148,34 @@ enum Commands {
         #[arg(long)]
         skill: bool,
     },
+    /// Start a game the way the app's Play button does: the cloud first, then
+    /// Steam or the program picked for it
+    Play { slug: String },
+    /// Run a game's command with its options around it. What Steam puts in
+    /// front of `%command%` (`hoard launch steam <slug> --runner on`)
+    Run {
+        /// The game whose options apply
+        #[arg(long)]
+        game: Option<String>,
+        /// Answer `ok` and do nothing: how Hoard checks this binary can run games
+        #[arg(long)]
+        probe: bool,
+        /// The game's command, after `--`
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    /// How each game starts: what opens it, GameMode, MangoHud, gamescope,
+    /// Proton's switches, variables, programs before and after, and Steam's side
+    Launch {
+        #[command(subcommand)]
+        action: commands::play::LaunchCommand,
+    },
+    /// GE-Proton and umu on Linux: what is here, and downloading or removing
+    /// one for the Windows games Hoard starts
+    Compat {
+        #[command(subcommand)]
+        action: commands::compat::CompatCommand,
+    },
     /// Games: search the catalog, see why detection finds or misses one, the
     /// played list, and the catalog in use
     Games {
@@ -372,6 +400,9 @@ fn init_tracing(cli: &Cli) -> Option<WorkerGuard> {
 /// `notifications` is also `notifications off updates`.
 const JSON_COMMANDS: &[&str] = &[
     "saves",
+    "play",
+    "launch",
+    "compat",
     "doctor",
     "status",
     "devices",
@@ -478,6 +509,14 @@ async fn dispatch(cli: Cli, path: &str) -> Result<()> {
         Commands::Whoami => commands::auth::whoami().await,
         Commands::Agents { skill } => commands::agents::run(skill),
         Commands::Games { action } => commands::games::run(action).await,
+        Commands::Play { slug } => commands::play::play(slug).await,
+        Commands::Run {
+            game,
+            probe,
+            command,
+        } => commands::play::run(game, probe, command).await,
+        Commands::Launch { action } => commands::play::launch(action).await,
+        Commands::Compat { action } => commands::compat::run(action).await,
         Commands::Cloud { action } => commands::cloud::run(action).await,
         Commands::Scan {
             verbose,

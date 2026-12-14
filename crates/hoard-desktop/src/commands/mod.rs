@@ -17,6 +17,7 @@ pub mod emulators;
 pub mod error;
 pub mod feedback;
 pub mod history;
+pub mod launch;
 pub mod library;
 pub mod loopback;
 pub mod misc;

@@ -48,6 +48,11 @@ pub struct LauncherApp {
     pub app_id: String,
     pub name: String,
     pub install_dir: PathBuf,
+    /// What the launcher itself starts, when it says.
+    pub exe: Option<PathBuf>,
+    /// How the launcher is asked to start it (sign-in, overlay and its own
+    /// cloud included), when it has a way.
+    pub uri: Option<String>,
 }
 
 // ---- Epic Games --------------------------------------------------------
@@ -63,6 +68,9 @@ struct EpicManifest {
     install_location: Option<String>,
     display_name: Option<String>,
     catalog_item_id: Option<String>,
+    catalog_namespace: Option<String>,
+    app_name: Option<String>,
+    launch_executable: Option<String>,
     /// Some entries (DLCs, prereqs) populate `MainGameAppName` instead of
     /// `CatalogItemId`; we fall back to it when the catalog id is empty.
     main_game_app_name: Option<String>,
@@ -133,6 +141,7 @@ pub fn list_installed_epic_games(os: Os) -> Vec<LauncherApp> {
         }
         let app_id = manifest
             .catalog_item_id
+            .clone()
             .filter(|s| !s.is_empty())
             .or(manifest.main_game_app_name)
             .unwrap_or_default();
@@ -140,11 +149,27 @@ pub fn list_installed_epic_games(os: Os) -> Vec<LauncherApp> {
             continue;
         }
         let name = manifest.display_name.unwrap_or_else(|| app_id.clone());
+        let exe = manifest
+            .launch_executable
+            .filter(|e| !e.is_empty())
+            .map(|e| install_location.join(e));
+        // The launcher's own link starts a game the way its desktop shortcut
+        // does: namespace, item and app name, `:` escaped.
+        let uri = manifest.app_name.filter(|a| !a.is_empty()).map(|app| {
+            match (&manifest.catalog_namespace, &manifest.catalog_item_id) {
+                (Some(ns), Some(item)) if !ns.is_empty() && !item.is_empty() => format!(
+                    "com.epicgames.launcher://apps/{ns}%3A{item}%3A{app}?action=launch&silent=true"
+                ),
+                _ => format!("com.epicgames.launcher://apps/{app}?action=launch&silent=true"),
+            }
+        });
         out.push(LauncherApp {
             launcher: LauncherKind::Epic,
             app_id,
             name,
             install_dir: install_location,
+            exe,
+            uri,
         });
     }
 
@@ -156,44 +181,143 @@ pub fn list_installed_epic_games(os: Os) -> Vec<LauncherApp> {
 
 // ---- GOG Galaxy --------------------------------------------------------
 
-/// Enumerate games tracked by GOG Galaxy.
+/// Enumerate games installed from GOG (Galaxy database and Windows registry).
 ///
-/// Reads `%LOCALAPPDATA%\GOG.com\Galaxy\storage\galaxy-2.0.db` in
-/// read-only mode and probes the tables the various Galaxy releases use
-/// to record installed products. Returns `Vec::new()` if the database is
-/// absent, unreadable, or none of the probed shapes are present, and never
-/// panics, never propagates a sqlite error.
-///
-/// Like the Epic reader this runs on any host: tests can hand-build a
-/// sqlite fixture on Linux and pass `Os::Windows` to exercise it.
+/// Checks both `%PROGRAMDATA%\GOG.com\Galaxy\storage\galaxy-2.0.db` (where
+/// Galaxy 2.0 writes its database) and `%LOCALAPPDATA%` in read-only mode, and
+/// on Windows also reads `HKLM\SOFTWARE\{WOW6432Node\,}GOG.com\Games` so games
+/// installed without Galaxy are picked up directly with their `exe`. Returns
+/// `Vec::new()` when nothing is present or readable, and never panics.
 pub fn list_installed_gog_games(os: Os) -> Vec<LauncherApp> {
     if !matches!(os, Os::Windows) {
         return Vec::new();
     }
-    // `rusqlite` is a `cfg(windows)` prod dep and a `cfg(not(windows))`
-    // dev-dep; the reader is available in real Windows builds and in
-    // tests on any host, but not in a non-Windows release build (the
-    // function still honours its public contract because the caller
-    // already has to claim `Os::Windows` to reach this branch).
     #[cfg(any(windows, test))]
     {
-        let Some(local) = std::env::var_os("LOCALAPPDATA") else {
-            return Vec::new();
-        };
-        let db = PathBuf::from(local)
-            .join("GOG.com")
-            .join("Galaxy")
-            .join("storage")
-            .join("galaxy-2.0.db");
-        if !db.is_file() {
-            return Vec::new();
+        let mut out = Vec::new();
+        for var in ["PROGRAMDATA", "LOCALAPPDATA"] {
+            let Some(root) = std::env::var_os(var) else {
+                continue;
+            };
+            let db = PathBuf::from(root)
+                .join("GOG.com")
+                .join("Galaxy")
+                .join("storage")
+                .join("galaxy-2.0.db");
+            if db.is_file() {
+                out.extend(gog_read_db(&db));
+            }
         }
-        gog_read_db(&db)
+        #[cfg(windows)]
+        out.extend(gog_read_registry());
+        merge_gog_apps(out)
     }
     #[cfg(not(any(windows, test)))]
     {
         Vec::new()
     }
+}
+
+#[cfg(windows)]
+fn gog_read_registry() -> Vec<LauncherApp> {
+    use winreg::enums::{HKEY_LOCAL_MACHINE, KEY_READ};
+    use winreg::RegKey;
+
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    let mut out = Vec::new();
+    for root in [
+        r"SOFTWARE\WOW6432Node\GOG.com\Games",
+        r"SOFTWARE\GOG.com\Games",
+    ] {
+        let Ok(games_key) = hklm.open_subkey_with_flags(root, KEY_READ) else {
+            continue;
+        };
+        for sub_name in games_key.enum_keys().flatten() {
+            let Ok(sub) = games_key.open_subkey_with_flags(&sub_name, KEY_READ) else {
+                continue;
+            };
+            // DLC keys share the base game's folder with an empty `exe` and link
+            // back to it via `dependsOn`.
+            if sub
+                .get_value::<String, _>("dependsOn")
+                .is_ok_and(|d| !d.trim().is_empty())
+            {
+                continue;
+            }
+            let Ok(raw_path) = sub.get_value::<String, _>("path") else {
+                continue;
+            };
+            let trimmed_path = raw_path.trim();
+            if trimmed_path.is_empty() {
+                continue;
+            }
+            let install_dir = PathBuf::from(trimmed_path);
+            if !install_dir.is_dir() {
+                continue;
+            }
+            let app_id = sub
+                .get_value::<String, _>("gameID")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or(sub_name);
+            let name = sub
+                .get_value::<String, _>("gameName")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    install_dir
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(str::to_string)
+                })
+                .unwrap_or_else(|| app_id.clone());
+            let exe = sub
+                .get_value::<String, _>("exe")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .filter(|p| p.is_file())
+                .or_else(|| crate::launch::stores::gog_primary_exe(&install_dir, &app_id));
+            out.push(LauncherApp {
+                launcher: LauncherKind::Gog,
+                app_id,
+                name,
+                install_dir,
+                exe,
+                uri: None,
+            });
+        }
+    }
+    tracing::info!(apps = out.len(), "GOG registry scan complete");
+    out
+}
+
+#[cfg(any(windows, test))]
+fn merge_gog_apps(mut apps: Vec<LauncherApp>) -> Vec<LauncherApp> {
+    let dir_key = |p: &std::path::Path| {
+        p.to_string_lossy()
+            .replace('\\', "/")
+            .trim_end_matches('/')
+            .to_ascii_lowercase()
+    };
+    apps.sort_by(|a, b| {
+        a.app_id
+            .cmp(&b.app_id)
+            .then(a.exe.is_none().cmp(&b.exe.is_none()))
+    });
+    apps.dedup_by(|a, b| a.app_id == b.app_id);
+    let dirs_with_exe: std::collections::HashSet<String> = apps
+        .iter()
+        .filter(|a| a.exe.is_some())
+        .map(|a| dir_key(&a.install_dir))
+        .collect();
+    // Drop executable-less DLC rows that omit `dependsOn` when the base game
+    // sharing that directory already resolved an executable.
+    apps.retain(|a| a.exe.is_some() || !dirs_with_exe.contains(&dir_key(&a.install_dir)));
+    apps
 }
 
 /// Open the Galaxy database read-only and try the known table shapes in
@@ -258,11 +382,14 @@ fn gog_read_db(db: &std::path::Path) -> Vec<LauncherApp> {
             if !install_dir.is_dir() {
                 continue;
             }
+            let exe = crate::launch::stores::gog_primary_exe(&install_dir, &product_id.to_string());
             out.push(LauncherApp {
                 launcher: LauncherKind::Gog,
                 app_id: product_id.to_string(),
                 name,
                 install_dir,
+                exe,
+                uri: None,
             });
         }
         if !out.is_empty() {
@@ -340,11 +467,14 @@ fn msstore_impl() -> Vec<LauncherApp> {
         if !install_dir.is_dir() {
             continue;
         }
+        let (display_name, uri) = msstore_appx_meta(&install_dir, &name);
         out.push(LauncherApp {
             launcher: LauncherKind::MicrosoftStore,
             app_id: name.clone(),
-            name,
+            name: display_name.unwrap_or(name),
             install_dir,
+            exe: None,
+            uri,
         });
     }
 
@@ -357,6 +487,57 @@ fn msstore_impl() -> Vec<LauncherApp> {
 #[cfg(not(windows))]
 fn msstore_impl() -> Vec<LauncherApp> {
     Vec::new()
+}
+
+/// Reads the display name and first application id from `AppxManifest.xml`
+/// (in the package root or `Content/` for GDK titles) so MS Store games match
+/// by real title and open via `shell:AppsFolder\<pfn>!<app_id>`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn msstore_appx_meta(install_dir: &std::path::Path, pfn: &str) -> (Option<String>, Option<String>) {
+    let xml = [
+        install_dir.join("AppxManifest.xml"),
+        install_dir.join("Content").join("AppxManifest.xml"),
+    ]
+    .into_iter()
+    .find_map(|p| std::fs::read_to_string(p).ok());
+    let Some(xml) = xml else {
+        return (None, None);
+    };
+    let display = xml_tag_text(&xml, "DisplayName")
+        .filter(|s| !s.is_empty() && !s.starts_with("ms-resource:"));
+    let app_id = xml_application_id(&xml);
+    let uri = app_id.map(|id| format!("shell:AppsFolder\\{pfn}!{id}"));
+    (display, uri)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn xml_tag_text(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let start = xml.find(&open)? + open.len();
+    let end = xml[start..].find(&close)?;
+    let text = xml[start..start + end]
+        .trim()
+        .replace("&amp;", "&")
+        .replace("&apos;", "'")
+        .replace("&quot;", "\"");
+    (!text.is_empty()).then_some(text)
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn xml_application_id(xml: &str) -> Option<String> {
+    let after = xml.split("<Application ").nth(1)?;
+    let tag = after.split('>').next()?;
+    for attr in ["Id=\"", "Id='"] {
+        if let Some(rest) = tag.split(attr).nth(1) {
+            let quote = attr.as_bytes()[3] as char;
+            let val = rest.split(quote).next()?.trim();
+            if !val.is_empty() {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]
@@ -419,6 +600,8 @@ mod tests {
             "InstallLocation": install_dir.to_string_lossy(),
             "DisplayName": "Some Game",
             "CatalogItemId": "abc123",
+            "CatalogNamespace": "ns9",
+            "AppName": "SomeGame",
             "MainGameAppName": "SomeGame",
             "LaunchExecutable": "SomeGame.exe",
         });
@@ -452,6 +635,11 @@ mod tests {
             assert_eq!(apps[0].app_id, "abc123");
             assert_eq!(apps[0].name, "Some Game");
             assert_eq!(apps[0].install_dir, install_dir);
+            assert_eq!(apps[0].exe, Some(install_dir.join("SomeGame.exe")));
+            assert_eq!(
+                apps[0].uri.as_deref(),
+                Some("com.epicgames.launcher://apps/ns9%3Aabc123%3ASomeGame?action=launch&silent=true")
+            );
         });
     }
 
@@ -537,7 +725,61 @@ mod tests {
         });
     }
 
+    #[test]
+    fn gog_merge_prefers_entry_with_exe_and_drops_sibling_dlcs() {
+        let dir = PathBuf::from(r"C:\GOG Games\Offworld Trading Company");
+        let exe = dir.join("Offworld.exe");
+        let merged = merge_gog_apps(vec![
+            LauncherApp {
+                launcher: LauncherKind::Gog,
+                app_id: "1094440425".into(),
+                name: "Offworld DLC".into(),
+                install_dir: dir.clone(),
+                exe: None,
+                uri: None,
+            },
+            LauncherApp {
+                launcher: LauncherKind::Gog,
+                app_id: "1574464714".into(),
+                name: "Offworld Trading Company".into(),
+                install_dir: dir.clone(),
+                exe: None,
+                uri: None,
+            },
+            LauncherApp {
+                launcher: LauncherKind::Gog,
+                app_id: "1574464714".into(),
+                name: "Offworld Trading Company".into(),
+                install_dir: dir,
+                exe: Some(exe.clone()),
+                uri: None,
+            },
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].app_id, "1574464714");
+        assert_eq!(merged[0].exe, Some(exe));
+    }
+
     // ---- Microsoft Store ----------------------------------------------
+
+    #[test]
+    fn msstore_reads_appx_manifest_name_and_uri() {
+        let tmp = tempfile::tempdir().unwrap();
+        let content = tmp.path().join("Content");
+        std::fs::create_dir_all(&content).unwrap();
+        std::fs::write(
+            content.join("AppxManifest.xml"),
+            r#"<Package><Properties><DisplayName>Starfield</DisplayName></Properties>
+               <Applications><Application Id="Game" Executable="Starfield.exe" /></Applications></Package>"#,
+        )
+        .unwrap();
+        let (name, uri) = msstore_appx_meta(tmp.path(), "Bethesda.Starfield_abc");
+        assert_eq!(name.as_deref(), Some("Starfield"));
+        assert_eq!(
+            uri.as_deref(),
+            Some(r"shell:AppsFolder\Bethesda.Starfield_abc!Game")
+        );
+    }
 
     #[test]
     fn msstore_returns_empty_on_non_windows() {

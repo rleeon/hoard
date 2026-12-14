@@ -124,32 +124,16 @@ async fn poll_loop(
     }
 }
 
-/// One manifest pull: it feeds the agent's version cache and, with global sync,
-/// forces the restore of the saves that advanced since the last pass.
-async fn run_pull(
-    client: &ApiClient,
-    handle: &AgentHandle,
-    global_sync: bool,
-    seen: &mut HashMap<String, i64>,
-) {
-    let manifest = match client.cloud_sync().await {
-        Ok(m) => m,
-        Err(e) => {
-            // A transient 401 (a token on the edge) or a network drop recovers on
-            // its own next tick; the daemon's periodic refresh keeps the client's
-            // token current.
-            tracing::debug!(error = %format!("{e:#}"), "cloud-live: the pull failed");
-            return;
-        }
-    };
+/// The heads the cloud has now: `save_id` to its latest version, and the
+/// name→id index from the same pass (without it the agent's cache can't answer
+/// for a save whose local id the cloud has never seen, see `CloudHeads::aliases`).
+type Heads = (HashMap<String, i64>, HashMap<(String, String), String>);
 
+async fn heads(client: &ApiClient) -> anyhow::Result<Heads> {
+    let manifest = client.cloud_sync().await?;
     let mut latest: HashMap<String, i64> = HashMap::with_capacity(manifest.saves.len());
-    // The name→id index from the same pass: without it the agent's cache can't
-    // answer for a save whose local id the cloud has never seen (see
-    // `CloudHeads::aliases`).
     let mut aliases: HashMap<(String, String), String> =
         HashMap::with_capacity(manifest.saves.len());
-    let mut advanced: Vec<String> = Vec::new();
     for e in &manifest.saves {
         latest.insert(e.save_id.clone(), e.latest_version_num);
         aliases.insert(
@@ -163,14 +147,44 @@ async fn run_pull(
             ),
             e.save_id.clone(),
         );
-        // It only counts as an advance when we already had a previous version and
-        // it went up. The ones seen for the first time (`None`) only set a baseline.
-        if let Some(prev) = seen.get(&e.save_id) {
-            if e.latest_version_num > *prev {
-                advanced.push(e.save_id.clone());
-            }
-        }
     }
+    Ok((latest, aliases))
+}
+
+/// One look at the cloud now, off the poll's cadence, for a game about to
+/// start: it feeds the version cache like a tick does, and the agent pulls
+/// what moved ahead on its own terms.
+pub async fn look_now(client: &ApiClient, handle: &AgentHandle) -> anyhow::Result<()> {
+    let (latest, aliases) = heads(client).await?;
+    handle.set_cloud_versions(latest, aliases).await
+}
+
+/// One manifest pull: it feeds the agent's version cache and, with global sync,
+/// forces the restore of the saves that advanced since the last pass.
+async fn run_pull(
+    client: &ApiClient,
+    handle: &AgentHandle,
+    global_sync: bool,
+    seen: &mut HashMap<String, i64>,
+) {
+    let (latest, aliases) = match heads(client).await {
+        Ok(h) => h,
+        Err(e) => {
+            // A transient 401 (a token on the edge) or a network drop recovers on
+            // its own next tick; the daemon's periodic refresh keeps the client's
+            // token current.
+            tracing::debug!(error = %format!("{e:#}"), "cloud-live: the pull failed");
+            return;
+        }
+    };
+
+    // It only counts as an advance when we already had a previous version and
+    // it went up. The ones seen for the first time (`None`) only set a baseline.
+    let advanced: Vec<String> = latest
+        .iter()
+        .filter(|(id, v)| seen.get(*id).is_some_and(|prev| *v > prev))
+        .map(|(id, _)| id.clone())
+        .collect();
     *seen = latest.clone();
 
     // Feed the agent's version cache on every pass rather than only on deltas, so

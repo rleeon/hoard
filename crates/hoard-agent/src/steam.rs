@@ -189,9 +189,18 @@ pub fn list_installed_steam_games(os: Os) -> Result<Vec<SteamApp>> {
         tracing::debug!(?os, "no Steam libraries found");
         return Ok(Vec::new());
     }
+    list_installed_steam_games_in(&libraries)
+}
+
+/// Same as [`list_installed_steam_games`], reusing an already-discovered list
+/// of Steam libraries so callers do not sweep disks twice.
+pub fn list_installed_steam_games_in(libraries: &[PathBuf]) -> Result<Vec<SteamApp>> {
+    if libraries.is_empty() {
+        return Ok(Vec::new());
+    }
 
     let mut out: Vec<SteamApp> = Vec::new();
-    for lib in &libraries {
+    for lib in libraries {
         let steamapps = lib.join("steamapps");
         let scan = match scan_library(&steamapps) {
             Ok(scan) => scan,
@@ -371,7 +380,7 @@ pub(crate) fn linux_roots() -> Vec<PathBuf> {
     v
 }
 
-fn windows_roots() -> Vec<PathBuf> {
+pub(crate) fn windows_roots() -> Vec<PathBuf> {
     let mut v = Vec::new();
     // Steam's own recorded install path first: this is the only source that
     // survives a non-default install drive (`D:\Steam`, etc.). The

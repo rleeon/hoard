@@ -2090,10 +2090,11 @@ async fn run_agent(
     // tracked or not. It is rebuilt on a TTL (see `playtime_index`); empty until the
     // first `refresh_if_stale`.
     let mut steam_index = crate::playtime_index::SteamPlaytimeIndex::new();
-    // Inside the Flatpak the process table is the sandbox's and shows no game;
-    // Steam's log is the one thing that still says what is running.
-    let mut steam_log =
-        crate::install::running_under_flatpak().then(crate::steam_log::SteamLog::default);
+    // What Steam says it runs, from its own log. Inside the Flatpak the process
+    // table is the sandbox's and this is the one thing that still sees a game;
+    // elsewhere it backs the process table up, by AppID and with Steam's exact
+    // start and end.
+    let mut steam_log = crate::steam_log::SteamLog::default();
 
     // The date of the second-folders store as last read ([`refresh_mirrors`]).
     let mut mirror_store_seen: Option<std::time::SystemTime> = None;
@@ -2740,7 +2741,7 @@ async fn run_agent(
                 let any_running = process_poll(
                     &mut sys, &mut slots, &events_tx, &config,
                     &mut playtime, playtime_path.as_deref(), &mut reported_heavy,
-                    &mut corr_store, corr_path.as_deref(), &steam_index, steam_log.as_mut(),
+                    &mut corr_store, corr_path.as_deref(), &steam_index, &mut steam_log,
                     &mut prev_pids, &mut corr_running,
                 );
                 // Watcher self-healing: a slot whose folder didn't exist when
@@ -6107,6 +6108,9 @@ fn by_process_name<'m, V>(idx: &'m HashMap<String, V>, name: &str) -> Option<&'m
         .or_else(|| crate::process_image::comm_cut(name).and_then(|cut| idx.get(cut)))
 }
 
+/// Spacewar, the AppID Steam's own samples use.
+const SHARED_APP_ID: u64 = 480;
+
 /// One sweep of the process table. It emits transitions and schedules a post-game
 /// backup when a watched game stops running.
 ///
@@ -6130,7 +6134,7 @@ fn process_poll(
     corr_store: &mut crate::correlation::CorrelationStore,
     corr_path: Option<&std::path::Path>,
     steam_index: &crate::playtime_index::SteamPlaytimeIndex,
-    steam_log: Option<&mut crate::steam_log::SteamLog>,
+    steam_log: &mut crate::steam_log::SteamLog,
     prev_pids: &mut HashSet<Pid>,
     corr_running: &mut HashMap<String, (Pid, u64)>,
 ) -> bool {
@@ -6490,6 +6494,21 @@ fn process_poll(
                     .or_else(|| exe_name.and_then(hoard_manifest::ludusavi::title_for_exe))
                     .map(str::to_string),
             };
+            // Where the exe lives is where the game is installed, which no launcher
+            // may know (copied into `C:\Games`, unpacked, a repack). Record it even
+            // for already-tracked games so the launcher learns the executable on
+            // the first play session.
+            if let Some(exe) = exe.filter(|_| emulator.is_none()) {
+                if hoard_manifest::ludusavi::find_by_exe(&exe.to_string_lossy()).is_some()
+                    && corr_store.record_launch(exe)
+                {
+                    if let Some(p) = corr_path {
+                        if let Err(e) = corr_store.save(p) {
+                            tracing::debug!(error = %e, "agent: failed to persist correlation store (launch)");
+                        }
+                    }
+                }
+            }
             // Last check before bothering anyone: if the title the manifest
             // puts on this executable is already one of the tracked slugs, the
             // game is in and all it's missing is a process list. Scanning for
@@ -6506,20 +6525,6 @@ fn process_poll(
                     continue;
                 }
             }
-            // Where the exe lives is where the game is installed, which no launcher
-            // may know (copied into `C:\Games`, unpacked, a repack). Noted before
-            // the scan is asked for, because that scan reads it.
-            if let Some(exe) = exe.filter(|_| emulator.is_none()) {
-                if hoard_manifest::ludusavi::find_by_exe(&exe.to_string_lossy()).is_some()
-                    && corr_store.record_launch(exe)
-                {
-                    if let Some(p) = corr_path {
-                        if let Err(e) = corr_store.save(p) {
-                            tracing::debug!(error = %e, "agent: failed to persist correlation store (launch)");
-                        }
-                    }
-                }
-            }
             tracing::info!(
                 process = %name,
                 title = %title.as_deref().unwrap_or("-"),
@@ -6532,13 +6537,27 @@ fn process_poll(
             reported_heavy.insert(*pid);
         }
     }
-    // What Steam says it is running, where the process table cannot (the Flatpak).
-    // Steam's word counts as a strong signal: its "removed" line is as exact as a
-    // process exiting, and the stale cases are cleared in `steam_log`.
-    let under_flatpak = steam_log.is_some();
-    if let Some(log) = steam_log {
-        for session in log.running() {
-            let slug = steam_index.slug_for_app_id(session.app_id);
+    // What Steam says it is running. Steam's word counts as a strong signal: its
+    // "removed" line is as exact as a process exiting, and the stale cases are
+    // cleared in `steam_log`. Where the process table sees Steam's own processes,
+    // a session also needs the client alive this tick: a Steam that crashed with
+    // a game in its log would otherwise hold that game "running" until it next
+    // starts.
+    let under_flatpak = crate::install::running_under_flatpak();
+    let sessions = steam_log.running();
+    let steam_up = under_flatpak
+        || sessions.is_empty()
+        || sys
+            .processes()
+            .values()
+            .any(|p| crate::launch::steam::is_client(p.name()));
+    if steam_up {
+        for session in sessions {
+            // 480 is Valve's sample app, borrowed by games that ship without an
+            // AppID of their own: the executable says which game it is.
+            let slug = (session.app_id != SHARED_APP_ID)
+                .then(|| steam_index.slug_for_app_id(session.app_id))
+                .flatten();
             let mut tokens: Vec<String> = slug.map(canon_token).into_iter().collect();
             if let Some(image) = session.image() {
                 let name = image

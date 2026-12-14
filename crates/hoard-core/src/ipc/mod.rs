@@ -506,6 +506,89 @@ pub enum Request {
     ClaimNotices {
         active: bool,
     },
+    /// How a game starts on this machine: what opens it, its options, its
+    /// install folder and prefixes, Steam's side. Answers
+    /// [`Payload::GameLaunch`]; an older service says [`IpcError::Unsupported`].
+    GameLaunch {
+        slug: String,
+    },
+    /// Keep a game's launch options (`hoard_agent::launch::LaunchConfig`, as
+    /// JSON). Answers [`Payload::GameLaunch`].
+    SetGameLaunch {
+        slug: String,
+        config: serde_json::Value,
+    },
+    /// Change what Steam keeps for the game: Hoard in front of its command
+    /// (`runner`) and its Proton build (`proton`, empty for Steam's default).
+    /// Steam overwrites both on exit, so it has to be closed: `close_steam`
+    /// closes it first, otherwise an open Steam is a `steam_running` error.
+    /// Answers [`Payload::GameLaunch`].
+    SteamLaunchSetup {
+        slug: String,
+        #[serde(default)]
+        runner: Option<bool>,
+        #[serde(default)]
+        proton: Option<String>,
+        #[serde(default)]
+        close_steam: bool,
+    },
+    /// A game is about to start: bring a newer cloud version of its saves down
+    /// first (when the game and the sync settings allow it) and answer with
+    /// what goes around it. Answers [`Payload::LaunchReady`].
+    PrepareLaunch {
+        slug: String,
+    },
+    /// Bytes in the game's install folder. Slow on a big game: a connection of
+    /// its own. Answers [`Payload::Size`].
+    InstallSize {
+        slug: String,
+    },
+    /// Scan a user-picked folder for `slug`'s likeliest executable candidates.
+    /// Answers [`Payload::LaunchCandidates`].
+    PickLaunchFolder {
+        slug: String,
+        dir: String,
+    },
+    /// Ask the running process(es) belonging to `slug` to close without waiting
+    /// for exit (`force` terminates immediately). Answers [`Payload::GameStopped`].
+    StopGame {
+        slug: String,
+        #[serde(default)]
+        force: bool,
+    },
+    /// Why a game does not start, or will not, with the command that fixes
+    /// each thing (`hoard_agent::launch::diagnose`). `offline` leaves out what
+    /// other players found. Answers [`Payload::LaunchDiagnosis`].
+    DiagnoseLaunch {
+        slug: String,
+        #[serde(default)]
+        offline: bool,
+    },
+    /// ProtonDB's rating and the anti-cheat's word on Linux for a game. Asks
+    /// the network at most weekly. Answers [`Payload::GameCompat`].
+    GameCompat {
+        slug: String,
+    },
+    /// GE-Proton and umu as Hoard installs them: what is here, the download
+    /// under way, and with `online` the newest of each
+    /// (`hoard_agent::launch::compat_tools`). Answers [`Payload::CompatTools`].
+    CompatTools {
+        #[serde(default)]
+        online: bool,
+    },
+    /// Starts downloading one (`ge-proton` or `umu`), the newest without a
+    /// `version`. Answers [`Payload::Ack`] at once; [`Request::CompatTools`]
+    /// follows the download.
+    InstallCompatTool {
+        kind: String,
+        #[serde(default)]
+        version: Option<String>,
+    },
+    /// Removes one Hoard installed. Answers [`Payload::Ack`].
+    RemoveCompatTool {
+        kind: String,
+        version: String,
+    },
     /// A request this daemon does not know, sent by a newer client.
     ///
     /// Without this variant the first unknown request would be a *framing* error,
@@ -638,6 +721,44 @@ pub enum Payload {
     /// The saves a [`Request::BackupAll`] asked the engine for.
     BackupAll {
         saves: Vec<BackupAllTarget>,
+    },
+    /// `hoard_agent::launch::GameLaunch`, as JSON.
+    GameLaunch {
+        info: serde_json::Value,
+    },
+    /// `hoard_agent::launch::diagnose::Diagnosis`, as JSON.
+    LaunchDiagnosis {
+        diagnosis: serde_json::Value,
+    },
+    /// `hoard_agent::launch::compat::Compat`, as JSON.
+    GameCompat {
+        compat: serde_json::Value,
+    },
+    /// `hoard_agent::launch::compat_tools::Status`, as JSON.
+    CompatTools {
+        status: serde_json::Value,
+    },
+    /// The answer to [`Request::PrepareLaunch`]: `hoard_agent::launch::Wrapping`
+    /// and `Start` as JSON, and what happened with the cloud (`checked`,
+    /// `skipped`, `offline`).
+    LaunchReady {
+        wrapping: serde_json::Value,
+        #[serde(default)]
+        start: Option<serde_json::Value>,
+        cloud: String,
+    },
+    Size {
+        bytes: Option<u64>,
+    },
+    /// `Vec<hoard_agent::launch::pick::Candidate>`, as JSON.
+    LaunchCandidates {
+        candidates: serde_json::Value,
+    },
+    /// Result of sending a close or terminate signal to a game's processes.
+    GameStopped {
+        signaled: u32,
+        needs_force: bool,
+        denied: bool,
     },
 }
 
