@@ -32,8 +32,6 @@ use std::time::Instant;
 
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
-use crate::commands::overlay::OVERLAY_LABEL;
-
 #[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2ProcessFailedEventArgs, COREWEBVIEW2_PROCESS_FAILED_KIND,
@@ -63,6 +61,66 @@ const RELEASE_AFTER: Duration = Duration::from_secs(10 * 60);
 const MAX_RECOVERIES: usize = 3;
 #[cfg(any(windows, target_os = "linux", test))]
 const RECOVERY_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+// ---- size
+
+/// The main window's size when it opens, in logical px, and `tauri.conf.json`'s
+/// too. Big on purpose: the console scales with the window (`--u` in
+/// `console.css`), so a bigger window is more room around the same few things,
+/// not more things.
+const OPEN_SIZE: (f64, f64) = (1600.0, 1000.0);
+
+/// The most of its screen's free area the window takes when it opens. Only a
+/// small screen brings it down: a Deck is 1280x800, and a 4K TV at 300 % is
+/// 1280x720 in logical px. A 1080p screen keeps the whole size.
+const SCREEN_SHARE: f64 = 0.95;
+
+/// [`OPEN_SIZE`] within [`SCREEN_SHARE`] of a free area this big (logical px).
+fn fitted(area: (f64, f64)) -> (f64, f64) {
+    if area.0 <= 0.0 || area.1 <= 0.0 {
+        return OPEN_SIZE;
+    }
+    (
+        OPEN_SIZE.0.min((area.0 * SCREEN_SHARE).floor()),
+        OPEN_SIZE.1.min((area.1 * SCREEN_SHARE).floor()),
+    )
+}
+
+/// Brings the main window down to fit its screen, before it is first shown:
+/// the screen it is on, else the primary one, else (Wayland names neither
+/// before the window is mapped) the smallest, so it fits whichever it is.
+pub(crate) fn fit_to_screen(window: &WebviewWindow) {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())
+        .or_else(|| {
+            window
+                .available_monitors()
+                .ok()?
+                .into_iter()
+                .min_by_key(|m| u64::from(m.size().width) * u64::from(m.size().height))
+        });
+    let Some(monitor) = monitor else { return };
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area().size;
+    let size = fitted((
+        f64::from(area.width) / scale,
+        f64::from(area.height) / scale,
+    ));
+    if size == OPEN_SIZE {
+        return;
+    }
+    match window.set_size(tauri::LogicalSize::new(size.0, size.1)) {
+        Ok(()) => tracing::info!(
+            width = size.0,
+            height = size.1,
+            "window: brought down to fit its screen"
+        ),
+        Err(e) => tracing::warn!(error = %e, "window: could not fit the screen"),
+    }
+}
 
 /// Decides whether the window should be shown on this start.
 ///
@@ -106,17 +164,19 @@ pub struct WindowLife {
     /// Bumped whenever a window is shown or hidden: a release armed by an older
     /// hide finds a different number and leaves the window alone.
     main_epoch: AtomicU64,
-    overlay_epoch: AtomicU64,
     /// Set when the main window is rebuilt. The UI reads it once, through
     /// [`ui_ready`], to land back where the user was instead of on the start page.
     reopened: AtomicBool,
     /// Set just before this module drops a window, so the "last window closed"
     /// that follows is not taken for the user quitting.
     releasing: AtomicBool,
-    /// Games running right now, per the service. The HUD is kept while any is.
+    /// Games running right now, per the service. With a shortcut set, the main
+    /// window is kept loaded while any is.
     pub(crate) games: AtomicUsize,
-    /// The HUD's shortcut, when one is registered (`overlay_bind`).
-    pub(crate) overlay_accel: Mutex<Option<String>>,
+    /// The shortcut that brings the app over a game (`hotkey_bind`), when set.
+    pub(crate) hotkey_accel: Mutex<Option<String>>,
+    /// The shortcut put the window in full screen, so hiding it takes it out.
+    pub(crate) hotkey_fullscreen: AtomicBool,
     /// A tray action for a UI that had to be rebuilt first, and so had no listener
     /// yet when it was sent.
     pending_intent: Mutex<Option<String>>,
@@ -125,16 +185,8 @@ pub struct WindowLife {
 }
 
 impl WindowLife {
-    fn epoch(&self, label: &str) -> &AtomicU64 {
-        if label == OVERLAY_LABEL {
-            &self.overlay_epoch
-        } else {
-            &self.main_epoch
-        }
-    }
-
-    fn bump(&self, label: &str) -> u64 {
-        self.epoch(label).fetch_add(1, Ordering::SeqCst) + 1
+    fn bump(&self) -> u64 {
+        self.main_epoch.fetch_add(1, Ordering::SeqCst) + 1
     }
 }
 
@@ -212,7 +264,7 @@ pub fn reveal_main(app: &AppHandle) {
             }
         },
     };
-    foreground(app, &window, MAIN_LABEL);
+    foreground(app, &window);
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
@@ -224,6 +276,13 @@ pub fn stash_main(app: &AppHandle) {
         return;
     };
     let _ = window.hide();
+    if app
+        .state::<WindowLife>()
+        .hotkey_fullscreen
+        .swap(false, Ordering::SeqCst)
+    {
+        let _ = window.set_fullscreen(false);
+    }
     background(app, &window, MAIN_LABEL);
 }
 
@@ -258,18 +317,20 @@ pub fn keep_running_after_last_window(app: &AppHandle) -> bool {
 }
 
 /// A window has come back on screen, or is about to.
-pub(crate) fn foreground(app: &AppHandle, window: &WebviewWindow, label: &str) {
-    app.state::<WindowLife>().bump(label);
+pub(crate) fn foreground(app: &AppHandle, window: &WebviewWindow) {
+    app.state::<WindowLife>().bump();
     set_backgrounded(window, false);
 }
 
 /// A window has just been hidden: what it does with its memory, per engine (see
 /// the module docs).
 pub(crate) fn background(app: &AppHandle, window: &WebviewWindow, label: &'static str) {
-    let _epoch = app.state::<WindowLife>().bump(label);
+    let _epoch = app.state::<WindowLife>().bump();
     set_backgrounded(window, true);
     #[cfg(target_os = "linux")]
     release_later(app.clone(), label, _epoch);
+    #[cfg(not(target_os = "linux"))]
+    let _ = label;
 }
 
 /// Builds the main window again from its `tauri.conf.json` entry, the one it was
@@ -291,6 +352,7 @@ fn rebuild_main(app: &AppHandle) -> Result<WebviewWindow, String> {
     // also where a change to the switch in Settings lands, since the window the
     // user was looking at keeps the bar it opened with.
     crate::titlebar::apply(app, &window);
+    fit_to_screen(&window);
     #[cfg(any(windows, target_os = "linux"))]
     watch_engine(&window);
     app.state::<WindowLife>()
@@ -315,12 +377,13 @@ fn release_later(app: AppHandle, label: &'static str, epoch: u64) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(release_after()).await;
         let life = app.state::<WindowLife>();
-        if life.epoch(label).load(Ordering::SeqCst) != epoch {
+        if life.main_epoch.load(Ordering::SeqCst) != epoch {
             return;
         }
-        // The HUD stays while a game is on, so the next Alt+H is instant;
-        // `overlay::game_stopped` arms this again when the last one ends.
-        if label == OVERLAY_LABEL && life.games.load(Ordering::SeqCst) > 0 {
+        // The window stays while a game is on and a shortcut can call it, so the
+        // next Alt+H is instant; `hotkey::game_stopped` arms this again when the
+        // last one ends.
+        if life.games.load(Ordering::SeqCst) > 0 && life.hotkey_accel.lock().unwrap().is_some() {
             return;
         }
         let Some(window) = app.get_webview_window(label) else {
@@ -605,10 +668,6 @@ fn recover(
 #[cfg(windows)]
 async fn rebuild_dead_main(app: &AppHandle) {
     let life = app.state::<WindowLife>();
-    // The HUD ran on the same browser process. Dropped, its next use builds a live one.
-    if let Some(hud) = app.get_webview_window(OVERLAY_LABEL) {
-        let _ = hud.destroy();
-    }
     let Some(dead) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
@@ -674,9 +733,8 @@ fn reason_name(reason: COREWEBVIEW2_PROCESS_FAILED_REASON) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        RecoveryBudget, StartHidden, WindowLife, MAIN_LABEL, MAX_RECOVERIES, RECOVERY_WINDOW,
+        fitted, RecoveryBudget, StartHidden, WindowLife, MAX_RECOVERIES, OPEN_SIZE, RECOVERY_WINDOW,
     };
-    use crate::commands::overlay::OVERLAY_LABEL;
     use std::time::{Duration, Instant};
 
     #[test]
@@ -689,6 +747,17 @@ mod tests {
         assert!(!budget.take(start + Duration::from_secs(1)));
         // Once the first ones fall out of the window there is room again.
         assert!(budget.take(start + RECOVERY_WINDOW));
+    }
+
+    #[test]
+    fn the_window_opens_big_and_only_shrinks_to_fit() {
+        assert_eq!(fitted((1920.0, 1080.0)), (1600.0, 1000.0));
+        assert_eq!(fitted((2560.0, 1400.0)), (1600.0, 1000.0));
+        // A Deck, and a 4K TV at 300 %.
+        assert_eq!(fitted((1280.0, 800.0)), (1216.0, 760.0));
+        assert_eq!(fitted((1280.0, 720.0)), (1216.0, 684.0));
+        // A screen that reports nothing keeps the size.
+        assert_eq!(fitted((0.0, 0.0)), OPEN_SIZE);
     }
 
     #[test]
@@ -708,19 +777,12 @@ mod tests {
     #[test]
     fn a_release_armed_before_the_window_was_used_again_is_stale() {
         let life = WindowLife::default();
-        let armed = life.bump(MAIN_LABEL);
+        let armed = life.bump();
         // Shown and hidden again before the timer fired: a newer epoch.
-        life.bump(MAIN_LABEL);
+        life.bump();
         assert_ne!(
-            life.epoch(MAIN_LABEL)
-                .load(std::sync::atomic::Ordering::SeqCst),
+            life.main_epoch.load(std::sync::atomic::Ordering::SeqCst),
             armed
-        );
-        // The HUD counts on its own.
-        assert_eq!(
-            life.epoch(OVERLAY_LABEL)
-                .load(std::sync::atomic::Ordering::SeqCst),
-            0
         );
     }
 }

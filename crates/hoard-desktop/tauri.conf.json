@@ -14,8 +14,8 @@
     "windows": [
       {
         "title": "Hoard",
-        "width": 1100,
-        "height": 720,
+        "width": 1600,
+        "height": 1000,
         "minWidth": 800,
         "minHeight": 600,
         "decorations": true,

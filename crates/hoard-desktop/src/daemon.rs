@@ -975,10 +975,10 @@ fn emit_event(app: &AppHandle, ev: &AgentEvent) {
         crate::commands::automatic::request_scan(app.clone());
     }
 
-    // The HUD waits loaded while a game runs (see `overlay::game_started`).
+    // The window waits loaded while a game runs (see `hotkey::game_started`).
     match ev {
-        AgentEvent::GameStarted { .. } => crate::commands::overlay::game_started(app),
-        AgentEvent::GameStopped { .. } => crate::commands::overlay::game_stopped(app),
+        AgentEvent::GameStarted { .. } => crate::commands::hotkey::game_started(app),
+        AgentEvent::GameStopped { .. } => crate::commands::hotkey::game_stopped(app),
         _ => {}
     }
 

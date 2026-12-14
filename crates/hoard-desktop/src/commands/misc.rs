@@ -142,13 +142,178 @@ pub async fn open_folder(path: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     let mut cmd = {
         let mut c = tokio::process::Command::new("explorer.exe");
-        c.arg(&path);
+        c.arg(explorer_path(&path));
         c
     };
 
     cmd.spawn()
         .map(|_| ())
         .map_err(|e| format!("could not open {}: {e}", path.display()))
+}
+
+/// The path as Explorer reads it: backslashes only, without the `\\?\` prefix.
+/// Save folders on Windows mix both slashes (`Documents\My Games/Fallout3/Saves`,
+/// a manifest template joined onto a known folder), and Explorer handed a
+/// forward slash does not fail: it opens Documents, or the Desktop for
+/// `/select,` (tried on his Windows, 13-12-2026).
+#[cfg(any(target_os = "windows", test))]
+fn explorer_path(path: &std::path::Path) -> String {
+    let s = path.to_string_lossy().replace('/', "\\");
+    if let Some(share) = s.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{share}");
+    }
+    s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(s)
+}
+
+/// Show a path the window printed in the system's file manager. The window has
+/// already put the path on the clipboard, so an `Err` only means nothing opened:
+/// the user can still paste it.
+///
+/// A folder opens. A file is shown selected in its folder, never opened: an
+/// opener handed a file runs it, and some of these are game executables. A path
+/// that is gone (an export moved away, a save folder the game deleted) opens the
+/// nearest folder above it that is still there.
+#[tauri::command]
+pub async fn reveal_path(path: String) -> Result<(), String> {
+    use std::path::PathBuf;
+    #[cfg(target_os = "windows")]
+    let home = std::env::var_os("USERPROFILE");
+    #[cfg(not(target_os = "windows"))]
+    let home = std::env::var_os("HOME");
+    let home = home.filter(|h| !h.is_empty()).map(PathBuf::from);
+
+    let wanted = expand_home(path.trim(), home.as_deref())
+        .ok_or_else(|| format!("{path} isn't a path on this device"))?;
+    let target = wanted
+        .ancestors()
+        .find(|p| p.exists())
+        .ok_or_else(|| format!("nothing of {} is left", wanted.display()))?;
+    if target.is_dir() {
+        show_folder(target).await
+    } else {
+        show_file(target).await
+    }
+}
+
+/// `~` and `~/…`, as some screens print the home folder, made whole. `None` for
+/// what is still not absolute after that: a path from another device's system
+/// (`C:\Users\…` on Linux) is relative here, and would resolve against wherever
+/// the app was started.
+fn expand_home(path: &str, home: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let full = match path.strip_prefix('~') {
+        Some("") => home?.to_path_buf(),
+        Some(rest) if rest.starts_with(['/', '\\']) => home?.join(&rest[1..]),
+        _ => std::path::PathBuf::from(path),
+    };
+    full.is_absolute().then_some(full)
+}
+
+#[cfg(target_os = "windows")]
+async fn show_folder(dir: &std::path::Path) -> Result<(), String> {
+    // explorer.exe exits with 1 even when its window opened: only a start that
+    // failed says anything.
+    let mut c = tokio::process::Command::new("explorer.exe");
+    c.arg(explorer_path(dir));
+    c.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not open {}: {e}", dir.display()))
+}
+
+#[cfg(not(target_os = "windows"))]
+async fn show_folder(dir: &std::path::Path) -> Result<(), String> {
+    settle(opener(dir.as_os_str()), OPENER_WAIT, true)
+        .await
+        .map_err(|e| format!("could not open {}: {e}", dir.display()))
+}
+
+#[cfg(target_os = "windows")]
+async fn show_file(file: &std::path::Path) -> Result<(), String> {
+    // Explorer reads its own command line: the quotes go around the path, after
+    // the comma, which the standard quoting of a whole argument does not do.
+    let mut c = tokio::process::Command::new("explorer.exe");
+    c.raw_arg(format!("/select,\"{}\"", explorer_path(file)));
+    c.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not show {}: {e}", file.display()))
+}
+
+#[cfg(target_os = "macos")]
+async fn show_file(file: &std::path::Path) -> Result<(), String> {
+    let mut c = tokio::process::Command::new("open");
+    c.arg("-R").arg(file);
+    settle(c, OPENER_WAIT, true)
+        .await
+        .map_err(|e| format!("could not show {}: {e}", file.display()))
+}
+
+#[cfg(target_os = "linux")]
+async fn show_file(file: &std::path::Path) -> Result<(), String> {
+    // The file manager's own "show this item", which Nautilus, Dolphin, Nemo,
+    // Caja and Thunar answer on the session bus.
+    let mut c = tokio::process::Command::new("dbus-send");
+    c.args([
+        "--session",
+        "--print-reply",
+        "--dest=org.freedesktop.FileManager1",
+        "--type=method_call",
+        "/org/freedesktop/FileManager1",
+        "org.freedesktop.FileManager1.ShowItems",
+    ])
+    .arg(format!("array:string:{}", file_uri(file)))
+    .arg("string:")
+    .stdout(std::process::Stdio::null())
+    .stderr(std::process::Stdio::null());
+    host_env(&mut c);
+    // A file manager that answers does so at once. One that hangs never came
+    // up (started by the bus without a display, say), so it is not waited for.
+    c.kill_on_drop(true);
+    if settle(c, std::time::Duration::from_secs(3), false)
+        .await
+        .is_ok()
+    {
+        return Ok(());
+    }
+    // Nobody on the bus answers it, or there is no dbus-send (a Flatpak
+    // runtime): the folder, without the file picked out.
+    show_folder(file.parent().unwrap_or(file)).await
+}
+
+/// `file://` plus the path with every byte outside the unreserved set escaped.
+/// `dbus-send` splits an `array:` on commas, so a comma in a folder name has to
+/// arrive as `%2C`.
+#[cfg(target_os = "linux")]
+fn file_uri(path: &std::path::Path) -> String {
+    use std::fmt::Write as _;
+    use std::os::unix::ffi::OsStrExt as _;
+    let mut uri = String::from("file://");
+    for &b in path.as_os_str().as_bytes() {
+        if b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+            uri.push(char::from(b));
+        } else {
+            let _ = write!(uri, "%{b:02X}");
+        }
+    }
+    uri
+}
+
+/// The opener, waited on for `wait`: `xdg-open`, `open` and `dbus-send` answer
+/// at once, and a non-zero answer is a failure the window can tell. One still
+/// running after that is, for an opener, the file manager itself in the
+/// foreground (`still_running_ok`); for `dbus-send`, nobody answering.
+#[cfg(not(target_os = "windows"))]
+async fn settle(
+    mut cmd: tokio::process::Command,
+    wait: std::time::Duration,
+    still_running_ok: bool,
+) -> Result<(), String> {
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    match tokio::time::timeout(wait, child.wait()).await {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => Err(format!("the opener failed ({status})")),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) if still_running_ok => Ok(()),
+        Err(_) => Err("no answer".into()),
+    }
 }
 
 /// The platform's opener for `target`, on Linux with what the AppImage did to
@@ -336,6 +501,58 @@ mod tests {
             "https://hoard.services"
         );
         assert_eq!(super::site_of("mailto:someone@example.com"), "mailto");
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn a_path_from_the_home_folder_is_made_whole() {
+        use super::expand_home;
+        use std::path::PathBuf;
+        let home = Some(Path::new("/home/deck"));
+        assert_eq!(expand_home("~", home), Some(PathBuf::from("/home/deck")));
+        assert_eq!(
+            expand_home("~/.local/share/x", home),
+            Some(PathBuf::from("/home/deck/.local/share/x"))
+        );
+        assert_eq!(
+            expand_home("/opt/game", home),
+            Some(PathBuf::from("/opt/game"))
+        );
+        // Another device's path, someone else's home, or no home to expand to.
+        assert_eq!(expand_home("C:\\Users\\x\\Saves", home), None);
+        assert_eq!(expand_home("~other/saves", home), None);
+        assert_eq!(expand_home("~/saves", None), None);
+        assert_eq!(expand_home("", home), None);
+    }
+
+    #[test]
+    fn explorer_gets_backslashes_only() {
+        use super::explorer_path;
+        // As `hoard saves` printed them on his Windows (13-12-2026).
+        assert_eq!(
+            explorer_path(Path::new(
+                r"C:\Users\rl261\Documents\My Games/Fallout3/Saves"
+            )),
+            r"C:\Users\rl261\Documents\My Games\Fallout3\Saves"
+        );
+        assert_eq!(
+            explorer_path(Path::new("c:/program files (x86)/steam\\steamapps\\common")),
+            r"c:\program files (x86)\steam\steamapps\common"
+        );
+        assert_eq!(explorer_path(Path::new(r"\\?\C:\Games\x")), r"C:\Games\x");
+        assert_eq!(
+            explorer_path(Path::new(r"\\?\UNC\nas\games")),
+            r"\\nas\games"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_comma_cannot_split_the_items_dbus_send_gets() {
+        assert_eq!(
+            super::file_uri(Path::new("/home/deck/My Games/Saves, old/ñ.sav")),
+            "file:///home/deck/My%20Games/Saves%2C%20old/%C3%B1.sav"
+        );
     }
 
     #[test]

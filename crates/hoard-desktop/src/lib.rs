@@ -215,8 +215,8 @@ pub fn run() {
         // is forwarded to the frontend via the `deep-link://new-url` event
         // and consumed by the cloud store in /account.
         .plugin(tauri_plugin_deep_link::init())
-        // Global hotkey support. No accelerator is bound here; the Pro overlay
-        // UI registers Ctrl+O at runtime when present. Community build: unused.
+        // Global shortcuts. None is bound here: the UI asks for its own through
+        // `hotkey_bind` (Alt+H out of the box).
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::from_disk())
         .manage(TrayController::default())
@@ -238,13 +238,13 @@ pub fn run() {
             commands::window::ui_ready,
             commands::window::window_take_intent,
             titlebar::window_titlebar,
-            // HUD sobre el juego.
-            commands::overlay::overlay_toggle,
-            commands::overlay::overlay_set_visible,
-            commands::overlay::overlay_is_visible,
-            commands::overlay::overlay_bind,
+            // The shortcut that brings the app over a game, and the keyboards.
+            commands::hotkey::hotkey_bind,
+            commands::hotkey::hotkey_toggle,
+            commands::keyboard::system_keyboard,
             commands::misc::open_external,
             commands::misc::open_folder,
+            commands::misc::reveal_path,
             commands::misc::ui_log,
             commands::misc::track_event,
             commands::misc::app_install_channel,
@@ -350,7 +350,6 @@ pub fn run() {
             commands::prefs::set_live_activity_visible,
             commands::prefs::set_data_saving,
             commands::prefs::set_tray_state,
-            commands::prefs::set_tray_dress,
             commands::playtime::list_playtime,
             commands::playtime::list_playtime_games,
             commands::playtime::exclude_playtime_game,
@@ -427,6 +426,7 @@ pub fn run() {
             // bars stacking.
             if let Some(window) = app.get_webview_window("main") {
                 titlebar::apply(app.handle(), &window);
+                commands::window::fit_to_screen(&window);
                 #[cfg(any(windows, target_os = "linux"))]
                 commands::window::watch_engine(&window);
             }
@@ -678,7 +678,7 @@ pub fn run() {
         } = &event
         {
             if let Some(window) = app_handle.get_webview_window(label) {
-                commands::window::foreground(app_handle, &window, label);
+                commands::window::foreground(app_handle, &window);
             }
             return;
         }
