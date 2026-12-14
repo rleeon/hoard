@@ -24,6 +24,7 @@ pub mod overlay;
 pub mod playtime;
 pub mod prefs;
 pub mod selfhosted_events;
+pub mod space;
 pub mod supervisor;
 pub mod updates;
 pub mod window;

@@ -28,14 +28,29 @@ pub fn local_wins_on_mtime(local: Option<SystemTime>, remote: Option<SystemTime>
 pub enum ConflictResolution {
     KeepLocal,
     BackupThenTakeRemote,
+    /// The local copy is already a version in the cloud: replace it, with no
+    /// copy kept aside.
+    TakeRemote,
 }
 
 /// `local_wins` comes from [`local_wins_on_mtime`]; `has_backup_dir` says
-/// whether a conflict dir is configured. The hard fallback is keeping the local
-/// copy: with nowhere to stash it we never destroy the user's data, however new
-/// the remote looks.
-pub fn resolve_conflict(local_wins: bool, has_backup_dir: bool) -> ConflictResolution {
-    if local_wins || !has_backup_dir {
+/// whether a conflict dir is configured; `local_in_cloud` that the local folder
+/// is still exactly as the last sync left it, so every file in it is a version
+/// the cloud already keeps. The hard fallback is keeping the local copy: with
+/// nowhere to stash it we never destroy the user's data, however new the remote
+/// looks. A copy the cloud already has is not the user's only one, and stashing
+/// it again only duplicated history: a game autosaving every minute on another
+/// machine parked 22 MB a minute here (Factorio, 11 GB in twelve days).
+pub fn resolve_conflict(
+    local_wins: bool,
+    has_backup_dir: bool,
+    local_in_cloud: bool,
+) -> ConflictResolution {
+    if local_wins {
+        ConflictResolution::KeepLocal
+    } else if local_in_cloud {
+        ConflictResolution::TakeRemote
+    } else if !has_backup_dir {
         ConflictResolution::KeepLocal
     } else {
         ConflictResolution::BackupThenTakeRemote
@@ -68,15 +83,38 @@ mod tests {
 
     #[test]
     fn conflict_policy_matches_the_original_branches() {
-        assert_eq!(resolve_conflict(true, true), ConflictResolution::KeepLocal);
-        assert_eq!(resolve_conflict(true, false), ConflictResolution::KeepLocal);
         assert_eq!(
-            resolve_conflict(false, true),
+            resolve_conflict(true, true, false),
+            ConflictResolution::KeepLocal
+        );
+        assert_eq!(
+            resolve_conflict(true, false, false),
+            ConflictResolution::KeepLocal
+        );
+        assert_eq!(
+            resolve_conflict(false, true, false),
             ConflictResolution::BackupThenTakeRemote
         );
         // Remote wins but there is nowhere to stash the local copy, so keep it.
         assert_eq!(
-            resolve_conflict(false, false),
+            resolve_conflict(false, false, false),
+            ConflictResolution::KeepLocal
+        );
+    }
+
+    #[test]
+    fn a_local_copy_the_cloud_already_has_is_replaced_without_a_copy() {
+        assert_eq!(
+            resolve_conflict(false, true, true),
+            ConflictResolution::TakeRemote
+        );
+        assert_eq!(
+            resolve_conflict(false, false, true),
+            ConflictResolution::TakeRemote
+        );
+        // A local file newer than the remote one still stays, synced or not.
+        assert_eq!(
+            resolve_conflict(true, true, true),
             ConflictResolution::KeepLocal
         );
     }

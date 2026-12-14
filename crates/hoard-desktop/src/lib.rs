@@ -249,6 +249,8 @@ pub fn run() {
             commands::misc::track_event,
             commands::misc::app_install_channel,
             commands::covers::cover_bytes,
+            commands::space::local_space,
+            commands::space::clear_conflicts,
             commands::covers::steam_app_id_for_slug,
             commands::covers::has_custom_cover,
             commands::covers::set_custom_cover,

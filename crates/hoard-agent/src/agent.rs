@@ -1956,8 +1956,8 @@ fn execute_restore(
     cmd_tx: &mpsc::Sender<AgentCommand>,
     config: &AgentConfig,
 ) {
-    let (save, known_version) = match slots.get(id) {
-        Some(s) => (s.save.clone(), s.known_version),
+    let (save, known_version, synced_set_hash) = match slots.get(id) {
+        Some(s) => (s.save.clone(), s.known_version, s.last_set_hash.clone()),
         None => return,
     };
     tracing::info!(save_id = %id, "agent: reconcile → restore");
@@ -1969,6 +1969,7 @@ fn execute_restore(
         config.conflict_root.clone(),
         config.conflict_retention_days,
         known_version,
+        synced_set_hash,
         // Authoritative: the reducer already decided there is something to pull
         // (empty, or the cloud ahead), so look for the real head rather than trusting
         // a cache that may be a tick stale. The internal version gate makes it free
@@ -3283,6 +3284,9 @@ fn spawn_auto_restore(
     conflict_root: Option<PathBuf>,
     conflict_retention_days: u32,
     known_version: Option<i64>,
+    // The folder's set signature when it was last uploaded or pulled (the
+    // slot's `last_set_hash`): see `run_auto_restore`.
+    synced_set_hash: Option<String>,
     // Latest cloud version the `cloud_pull` poller last reported for this save,
     // when known. Lets `run_auto_restore` version-gate without its own metadata
     // fetch. `None` falls back to the per-save network call (self-hosted,
@@ -3319,6 +3323,7 @@ fn spawn_auto_restore(
             conflict_root.as_deref(),
             retention,
             known_version,
+            synced_set_hash.as_deref(),
             cached_latest,
             shared_manifest,
         )
@@ -3356,6 +3361,7 @@ fn spawn_auto_restore(
                             version_num: outcome.version_num,
                             files_extracted: touched,
                             bytes_extracted: outcome.bytes_extracted,
+                            set_hash: post_restore_set_hash.clone(),
                         })
                         .await;
                     if outcome.conflicts_backed_up > 0 {
@@ -3663,6 +3669,11 @@ async fn run_auto_restore(
     conflict_root: Option<&Path>,
     retention: Duration,
     known_version: Option<i64>,
+    // The folder's set signature when it was last uploaded or pulled. When the
+    // folder still has it, every file in it is a version the cloud keeps, and
+    // the newer head replaces them with no conflict copies. `None` (a backup
+    // the server turned down: local has news) keeps every copy.
+    synced_set_hash: Option<&str>,
     // A head somebody else already learned, to skip the fetch. It carries a
     // version but no id, so it can only be trusted for a save whose local id
     // *is* the cloud's, and every caller today passes `None` and takes the
@@ -3859,11 +3870,41 @@ async fn run_auto_restore(
         root.join(&save.save_id).join(ts)
     });
 
-    let copy_result = restore_files_into(
+    // Still as the last sync left it? Same walk, same cheap signature (paths,
+    // sizes, mtimes, no bytes read) as the backup's own skip.
+    let local_in_cloud = match synced_set_hash {
+        Some(synced) => {
+            let synced = synced
+                .split_once(':')
+                .map_or(synced, |(c, _)| c)
+                .to_string();
+            let path = save.local_path.clone();
+            let filter = crate::backup::SourceFilter::for_slug(&save.game_slug);
+            tokio::task::spawn_blocking(move || {
+                crate::backup::walk_source(&path, &filter)
+                    .ok()
+                    .map(|files| crate::backup::compute_set_signature(&files))
+            })
+            .await
+            .ok()
+            .flatten()
+            .is_some_and(|now| now == synced)
+        }
+        None => false,
+    };
+    if local_in_cloud {
+        tracing::debug!(
+            save_id = %save.save_id,
+            "agent: auto-restore: folder unchanged since the last sync, no conflict copies"
+        );
+    }
+
+    let copy_result = restore_files_into_with(
         &save.local_path,
         &staging,
         conflict_backup_dir.as_deref(),
         &crate::backup::SourceFilter::for_slug(&save.game_slug),
+        local_in_cloud,
     )
     .await;
     cleanup_staging(&staging).await;
@@ -4024,11 +4065,16 @@ pub(crate) async fn cleanup_old_conflicts(conflict_root: &Path, retention: Durat
 ///
 /// Errors propagate only for I/O failures we can't classify (e.g.
 /// permission denied reading a file we just listed).
-pub(crate) async fn restore_files_into(
+///
+/// `local_in_cloud` says `target` is still exactly as the last sync left it:
+/// then a file the remote replaces is a version the cloud already keeps, and it
+/// is replaced with no conflict copy.
+pub(crate) async fn restore_files_into_with(
     target: &Path,
     source: &Path,
     conflict_backup_dir: Option<&Path>,
     filter: &crate::backup::SourceFilter,
+    local_in_cloud: bool,
 ) -> Result<RestoreStats> {
     let narrowing = crate::backup::Narrowing::of(target, filter);
     let in_prefix = crate::restore::in_wine_prefix(target);
@@ -4081,6 +4127,7 @@ pub(crate) async fn restore_files_into(
                 let backup_root = match kernel::restore_merge::resolve_conflict(
                     local_wins,
                     conflict_backup_dir.is_some(),
+                    local_in_cloud,
                 ) {
                     kernel::restore_merge::ConflictResolution::KeepLocal => {
                         if local_wins {
@@ -4098,6 +4145,15 @@ pub(crate) async fn restore_files_into(
                             );
                         }
                         stats.conflicts_resolved_local += 1;
+                        continue;
+                    }
+                    kernel::restore_merge::ConflictResolution::TakeRemote => {
+                        let copied = tokio::fs::copy(&path, &dest).await.with_context(|| {
+                            format!("copying {} → {}", path.display(), dest.display())
+                        })?;
+                        preserve_staging_mtime(&path, &dest).await;
+                        stats.conflicts_resolved_remote += 1;
+                        stats.bytes_restored += copied;
                         continue;
                     }
                     kernel::restore_merge::ConflictResolution::BackupThenTakeRemote => {
@@ -5132,6 +5188,9 @@ async fn run_backup_with_retry(
                         conflict_root.as_deref(),
                         retention,
                         base_version,
+                        // The server turned a backup down: local has something
+                        // the cloud lacks, and its copies are kept.
+                        None,
                         None,
                         None,
                     )
@@ -5147,6 +5206,8 @@ async fn run_backup_with_retry(
                                         version_num: outcome.version_num,
                                         files_extracted: touched,
                                         bytes_extracted: outcome.bytes_extracted,
+                                        // The backup retried next records its own.
+                                        set_hash: None,
                                     })
                                     .await;
                                 if outcome.conflicts_backed_up > 0 {
@@ -7969,6 +8030,15 @@ mod tests {
 
     /// Source has A, B, C. Target has only A (identical to source). The
     /// diff restore copies B and C and leaves A alone.
+    async fn restore_files_into(
+        target: &Path,
+        source: &Path,
+        conflict_backup_dir: Option<&Path>,
+        filter: &crate::backup::SourceFilter,
+    ) -> Result<RestoreStats> {
+        restore_files_into_with(target, source, conflict_backup_dir, filter, false).await
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn restore_files_into_copies_missing_files() {
         let source_tmp = tempfile::tempdir().unwrap();
@@ -8274,6 +8344,51 @@ mod tests {
         assert_eq!(std::fs::read(target.join("a.dat")).unwrap(), b"remote-new");
         // The previous local bytes were parked in the backup root.
         assert_eq!(std::fs::read(backup.join("a.dat")).unwrap(), b"local-old");
+    }
+
+    /// The same pull with the folder still as the last sync left it: the local
+    /// file is a version the cloud keeps, so the remote replaces it and nothing
+    /// is parked (Factorio's minute autosaves on another machine filled 11 GB
+    /// of conflict copies with versions the history already had).
+    #[tokio::test(flavor = "current_thread")]
+    async fn restore_files_into_parks_nothing_when_local_is_already_in_the_cloud() {
+        let source_tmp = tempfile::tempdir().unwrap();
+        let target_tmp = tempfile::tempdir().unwrap();
+        let backup_tmp = tempfile::tempdir().unwrap();
+        let source = source_tmp.path();
+        let target = target_tmp.path();
+        let backup = backup_tmp.path();
+
+        write_file(&source.join("_autosave2.zip"), b"remote-new");
+        write_file(&target.join("_autosave2.zip"), b"pulled-before");
+        let now = std::time::SystemTime::now();
+        set_mtime(
+            &target.join("_autosave2.zip"),
+            now - Duration::from_secs(60),
+        );
+        set_mtime(&source.join("_autosave2.zip"), now);
+
+        let stats = restore_files_into_with(
+            target,
+            source,
+            Some(backup),
+            &crate::backup::SourceFilter::default(),
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(stats.conflicts_resolved_remote, 1);
+        assert_eq!(stats.conflicts_backed_up, 0);
+        assert_eq!(
+            std::fs::read(target.join("_autosave2.zip")).unwrap(),
+            b"remote-new"
+        );
+        assert_eq!(
+            std::fs::read_dir(backup).unwrap().count(),
+            0,
+            "nothing parked"
+        );
     }
 
     /// Local newer than remote (well past the 1s tolerance) → local wins.

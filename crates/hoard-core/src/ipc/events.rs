@@ -224,6 +224,13 @@ pub enum AgentEvent {
         version_num: i64,
         files_extracted: u64,
         bytes_extracted: u64,
+        /// The folder's set signature after the merge, when it left the folder
+        /// equal to the cloud head (`None` when local kept something of its
+        /// own). The daemon persists it like an upload's: without it a restart
+        /// compared the folder against the last upload's signature, saw a change
+        /// that was only the pull, and uploaded the pulled version again.
+        #[serde(default)]
+        set_hash: Option<String>,
     },
     /// Auto-restore was attempted but failed (network error, sha mismatch,
     /// permission denied writing to the local path). Surfaced separately
