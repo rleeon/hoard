@@ -292,6 +292,8 @@ pub fn run() {
             commands::library::adopt_save,
             commands::library::advise_track_folder,
             commands::library::list_tracked_saves,
+            commands::library::list_library,
+            commands::library::list_local_saves,
             commands::library::untrack_save,
             commands::library::list_save_mirrors,
             commands::library::add_save_mirror,

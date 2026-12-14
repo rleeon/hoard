@@ -314,12 +314,58 @@ pub async fn list_tracked_saves(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Vec<TrackedSave>, String> {
-    let client = current_client(&app, &state).await?;
-    let (out, detached) = library::list_tracked(&client).await.map_err(pretty_error)?;
+    Ok(listing(&app, &state).await?.saves)
+}
+
+/// [`list_tracked_saves`] plus whether the server's word is in it. The
+/// Collection draws a stand-in for the cloud's games while it is not, instead
+/// of leaving them out as if they were gone.
+#[derive(Serialize)]
+pub struct LibraryListing {
+    saves: Vec<TrackedSave>,
+    server: bool,
+}
+
+#[tauri::command]
+pub async fn list_library(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LibraryListing, String> {
+    listing(&app, &state).await
+}
+
+/// This machine's saves straight from disk, without their sizes and without
+/// asking anybody: the Collection's first paint. Nothing on this road waits
+/// for the network, so the window never opens onto an empty page.
+#[tauri::command]
+pub async fn list_local_saves() -> Result<Vec<TrackedSave>, String> {
+    tokio::task::spawn_blocking(library::list_local_unsized)
+        .await
+        .map_err(|e| format!("Couldn't read the saves on this machine: {e}"))?
+        .map_err(pretty_error)
+}
+
+async fn listing(app: &AppHandle, state: &State<'_, AppState>) -> Result<LibraryListing, String> {
+    let client = match current_client(app, state).await {
+        Ok(client) => client,
+        // Signed in, but no token to ask with (it could not be renewed
+        // offline): the folders on this machine still show.
+        Err(e) if signed_in(state) => {
+            tracing::warn!(error = %e, "library: no client, listing this machine's saves");
+            let saves = library::list_local().map_err(pretty_error)?;
+            return Ok(LibraryListing {
+                saves,
+                server: false,
+            });
+        }
+        Err(e) => return Err(e),
+    };
+    let (saves, detached) = library::list_tracked(&client).await.map_err(pretty_error)?;
+    let server = library::server_answered();
     for id in detached {
-        detach_save_if_running(&state, id).await;
+        detach_save_if_running(state, id).await;
     }
-    Ok(out)
+    Ok(LibraryListing { saves, server })
 }
 
 /// Name a folder without touching its number. The number is what pairs it with
@@ -663,6 +709,13 @@ pub async fn delete_save_completely(
 }
 
 // ---- helpers ----------------------------------------------------------
+
+/// A session on this machine, self-hosted or Cloud, whether or not its token
+/// works right now. Read from disk, without the network.
+fn signed_in(state: &State<'_, AppState>) -> bool {
+    state.user.lock().unwrap().is_some()
+        || matches!(crate::commands::cloud::active_user_id(), Ok(Some(_)))
+}
 
 /// Build an `ApiClient` from the credentials on disk. We don't reuse a
 /// long-lived client on `AppState` because the user can log out at any time

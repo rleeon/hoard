@@ -61,6 +61,12 @@ const TRANSIENT_BACKOFF: [Duration; 3] = [
 /// refresh before starting with the stored token.
 const BOOT_REFRESH_GRACE: Duration = Duration::from_secs(60);
 
+/// How long the boot waits for `/v1/me` once the session is renewed. Past it the
+/// engine starts on the stored session, as with no network at all: the window
+/// shows "no engine" for as long as this lasts, and the client's own 30 s read as
+/// the service being stopped.
+const BOOT_ME_WAIT: Duration = Duration::from_secs(8);
+
 /// How long the boot waits for a self-hosted server to answer `/v1/health`.
 ///
 /// The service starts at boot, and a self-hosted server on the same box may still
@@ -155,7 +161,16 @@ async fn resolve_cloud_owned(sess: cloud_auth::Session) -> Result<Active> {
     });
     lend_to_logship(&sess.server_url, &access);
 
-    match cloud_auth::fetch_me(&sess.server_url, &access).await {
+    let me = match tokio::time::timeout(
+        BOOT_ME_WAIT,
+        cloud_auth::fetch_me(&sess.server_url, &access),
+    )
+    .await
+    {
+        Ok(answer) => answer,
+        Err(elapsed) => Err(anyhow::Error::new(elapsed).context("GET /v1/me")),
+    };
+    match me {
         Ok(me) => {
             state::set_active_context(Some(state::cloud_context(&me.user_id)));
             Ok(Active {
@@ -165,11 +180,16 @@ async fn resolve_cloud_owned(sess: cloud_auth::Session) -> Result<Active> {
                 cloud,
             })
         }
-        // The same network cut that sank the refresh. The context is set from the
-        // stored JWT's `sub`, with no network, and it is the same id `/v1/me`
-        // would have given. If it cannot be read we abort: running under the wrong
-        // context would sync another account's save map.
-        Err(err) if degraded => {
+        // The same network cut that sank the refresh, or one that let the refresh
+        // through and then swallowed `/v1/me`: a network that drops some packets
+        // does both, and on 07-12-2026 a Windows machine waited out 30 s here,
+        // the engine counted the start as failed and the window said the service
+        // was stopped. Either way the context is set from the stored JWT's `sub`,
+        // with no network, and it is the same id `/v1/me` would have given. If it
+        // cannot be read we abort: running under the wrong context would sync
+        // another account's save map. An answer that is not a network failure
+        // (an expired session, a 5xx) still stops the start.
+        Err(err) if degraded || unanswered(&err) => {
             let user_id = cloud_auth::session_user_id()?.context(
                 "Cloud is unreachable and the stored session is unreadable: run `hoard login`",
             )?;
@@ -184,6 +204,13 @@ async fn resolve_cloud_owned(sess: cloud_auth::Session) -> Result<Active> {
         }
         Err(err) => Err(err),
     }
+}
+
+/// `/v1/me` never answered: no route, a timeout of the client's, or the boot's own
+/// [`BOOT_ME_WAIT`]. An answer of any kind (an expired session, a 5xx) is not this.
+fn unanswered(err: &anyhow::Error) -> bool {
+    crate::agent::is_network_unreachable(err)
+        || err.chain().any(|c| c.is::<tokio::time::error::Elapsed>())
 }
 
 /// The boot refresh, retried inside the grace window. `Ok(None)` means the grace
@@ -1038,5 +1065,23 @@ mod tests {
         assert!(stale_token_hint(&jwt(1_000), 2_000).is_some());
         assert!(stale_token_hint(&jwt(3_000), 2_000).is_none());
         assert!(stale_token_hint("opaque", 2_000).is_none());
+    }
+
+    // The boot starts on the stored session when `/v1/me` never answered, and
+    // only then: an answer that says no (expired, 5xx) still stops it.
+    #[tokio::test]
+    async fn only_an_unanswered_me_starts_on_the_stored_session() {
+        let elapsed = tokio::time::timeout(Duration::ZERO, std::future::pending::<()>())
+            .await
+            .unwrap_err();
+        assert!(unanswered(
+            &anyhow::Error::new(elapsed).context("GET /v1/me")
+        ));
+        assert!(!unanswered(&anyhow::anyhow!(
+            "/v1/me answered 503 Service Unavailable: "
+        )));
+        assert!(!unanswered(&anyhow::anyhow!(
+            "the Hoard One session expired; sign in again"
+        )));
     }
 }

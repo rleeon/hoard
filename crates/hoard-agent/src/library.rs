@@ -2903,99 +2903,139 @@ pub async fn reconcile_with_server(client: &ApiClient) -> Result<Reconciliation>
     Ok(out)
 }
 
-/// Lists the saves Hoard tracks for the signed-in user. The server decides
-/// `latest_version_num`; the local path comes from `CliState`. It also returns the
-/// "losing" `save_id`s that were pruned (duplicates or poisoned ones) so the
-/// frontend can detach them from the live agent.
-pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<String>)> {
-    let mut detached: Vec<String> = Vec::new();
+// ---- the server, when it answers
 
-    if client.is_cloud().await {
-        let manifest = client.cloud_sync().await?;
-        let (mut cli_state, path) = CliState::load_default()?;
+/// How long a listing waits for the server before it shows what is on disk.
+/// The folders are here; the server only adds versions and other machines'
+/// rows. With the client's own 60 s the Library sat empty for a minute on a
+/// network that dropped packets (Windows, 05-12-2026).
+const SERVER_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+/// After the server did not answer, how long listings stop asking it, so each
+/// page does not wait its own five seconds again.
+const SERVER_QUIET: std::time::Duration = std::time::Duration::from_secs(30);
+/// The least a 429 leaves the server alone, whatever wait it names.
+const BUSY_MIN: std::time::Duration = std::time::Duration::from_secs(1);
 
-        // Self-healing duplicate rows: cloud forces one per (slug, label). The
-        // winner is the one with an uploaded version (in the manifest), then the one
-        // with a local folder.
-        let score = |id: &str, local: &Path| -> u8 {
-            let in_manifest = manifest.saves.iter().any(|e| e.save_id == id) as u8;
-            let exists = local.exists() as u8;
-            in_manifest * 2 + exists
-        };
-        // Walked in id ORDER: a HashMap's is not, so on a tie every listing pruned
-        // a different row and the churn never ended. With a fixed order the lowest
-        // id always wins.
-        let mut rows: Vec<(String, String, String, PathBuf)> = cli_state
-            .saves
-            .iter()
-            .map(|(id, st)| {
-                (
-                    id.clone(),
-                    st.game_slug.clone(),
-                    st.label.clone(),
-                    st.local_path.clone(),
-                )
-            })
-            .collect();
-        rows.sort_by(|a, b| a.0.cmp(&b.0));
+struct LastAnswer {
+    /// The last manifest the cloud sent, for the listings it does not answer,
+    /// with the session it belongs to.
+    manifest: Option<(String, crate::api::CloudManifest)>,
+    failed_at: Option<std::time::Instant>,
+    /// Until when the server asked to be left alone (a 429). It answered, so
+    /// its last word stands meanwhile and the window is not told it is waiting
+    /// for the connection. Hopping between sections fast, each visit to the
+    /// Collection asked for the manifest, the budget said "again in 2 s", and
+    /// that was taken as no answer: 30 s of "waiting for the connection" with
+    /// the server right there (Windows, 12-12-2026).
+    busy_until: Option<std::time::Instant>,
+}
 
-        let mut winners: std::collections::HashMap<(String, String), (String, u8)> =
-            std::collections::HashMap::new();
-        let mut losers: Vec<String> = Vec::new();
-        for (id, slug, label, local) in &rows {
-            let key = (slug.clone(), label.clone());
-            let s = score(id, local);
-            match winners.get(&key) {
-                None => {
-                    winners.insert(key, (id.clone(), s));
-                }
-                Some((cur_id, cur_s)) => {
-                    if s > *cur_s {
-                        losers.push(cur_id.clone());
-                        winners.insert(key, (id.clone(), s));
-                    } else {
-                        losers.push(id.clone());
-                    }
-                }
-            }
+static LAST_ANSWER: std::sync::Mutex<LastAnswer> = std::sync::Mutex::new(LastAnswer {
+    manifest: None,
+    failed_at: None,
+    busy_until: None,
+});
+
+fn last_answer() -> std::sync::MutexGuard<'static, LastAnswer> {
+    LAST_ANSWER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The server's answer within [`SERVER_WAIT`], or `None` when it failed, took
+/// longer, or failed a moment ago.
+async fn from_server<T>(
+    what: &str,
+    ask: impl std::future::Future<Output = Result<T>>,
+) -> Option<T> {
+    {
+        let last = last_answer();
+        let quiet = last.failed_at.is_some_and(|t| t.elapsed() < SERVER_QUIET);
+        let busy = last
+            .busy_until
+            .is_some_and(|t| std::time::Instant::now() < t);
+        if quiet || busy {
+            return None;
         }
-        for id in &losers {
-            cli_state.saves.remove(id);
+    }
+    let err = match tokio::time::timeout(SERVER_WAIT, ask).await {
+        Ok(Ok(v)) => {
+            let mut last = last_answer();
+            last.failed_at = None;
+            last.busy_until = None;
+            return Some(v);
         }
-        losers.extend(prune_poisoned_rows(&mut cli_state));
-        losers.extend(relink_cloud_ids(&mut cli_state, &manifest));
-        if !losers.is_empty() {
-            cli_state.save(&path)?;
-            detached = losers;
-        }
-
-        // The server's label wins over the local copy. A rename travels through the
-        // row, so a machine that keeps its old copy uploads under the old label, the
-        // server UPSERTs on (user, slug, label) and the save forks in two, one row
-        // per machine, each with half the history. Renaming was rare enough for this
-        // to stay hidden; naming a folder makes it routine.
-        let mut relabelled = false;
-        for (id, st) in cli_state.saves.iter_mut() {
-            let Some(entry) = manifest.saves.iter().find(|e| &e.save_id == id) else {
-                continue;
-            };
-            if st.label != entry.label {
+        Ok(Err(e)) => {
+            if let Some(wait) = retry_after(&e) {
                 tracing::info!(
-                    save_id = %id, from = %st.label, to = %entry.label,
-                    "adopting the server's label for this save"
+                    what,
+                    wait_s = wait.as_secs(),
+                    "library: the server asked to slow down; listing with its last word"
                 );
-                st.label = entry.label.clone();
-                relabelled = true;
+                let mut last = last_answer();
+                last.failed_at = None;
+                last.busy_until =
+                    Some(std::time::Instant::now() + wait.clamp(BUSY_MIN, SERVER_QUIET));
+                return None;
             }
+            format!("{e:#}")
         }
-        if relabelled {
-            cli_state.save(&path)?;
-        }
+        Err(_) => format!("no answer in {} s", SERVER_WAIT.as_secs()),
+    };
+    tracing::warn!(what, error = %err, "library: listing what is on disk without the server");
+    last_answer().failed_at = Some(std::time::Instant::now());
+    None
+}
 
-        let mut out = Vec::with_capacity(cli_state.saves.len());
-        for (id, st) in &cli_state.saves {
-            let entry = manifest.saves.iter().find(|e| &e.save_id == id);
-            out.push(TrackedSave {
+/// The wait a 429 names, anywhere in the error's chain.
+fn retry_after(e: &anyhow::Error) -> Option<std::time::Duration> {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<crate::api::ApiError>())
+        .and_then(|api| match api {
+            crate::api::ApiError::RateLimited {
+                retry_after_seconds,
+                ..
+            } => Some(std::time::Duration::from_secs(u64::from(
+                *retry_after_seconds,
+            ))),
+            _ => None,
+        })
+}
+
+/// Cloud or self-hosted, without the network when the probe cannot answer:
+/// the session in use says which.
+async fn is_cloud(client: &ApiClient) -> bool {
+    if let Some(known) = client.probed_is_cloud() {
+        return known;
+    }
+    let session = crate::state::current_context_id().starts_with("cloud-");
+    let probed = from_server("health", async { Ok(client.server_mode().await) }).await;
+    match probed.flatten() {
+        Some(mode) => mode == "cloud",
+        None => session,
+    }
+}
+
+/// The last manifest of the session in use, if the cloud sent one.
+fn last_manifest() -> Option<crate::api::CloudManifest> {
+    let ctx = crate::state::current_context_id();
+    last_answer()
+        .manifest
+        .clone()
+        .filter(|(c, _)| *c == ctx)
+        .map(|(_, m)| m)
+}
+
+/// The rows on this machine. With a manifest, versions, sizes and the last
+/// backup are the cloud's; without one, the last backup is this machine's.
+fn rows_here(
+    cli_state: &CliState,
+    manifest: Option<&crate::api::CloudManifest>,
+) -> Vec<TrackedSave> {
+    cli_state
+        .saves
+        .iter()
+        .map(|(id, st)| {
+            let entry = manifest.and_then(|m| m.saves.iter().find(|e| &e.save_id == id));
+            TrackedSave {
                 save_id: id.clone(),
                 game_slug: st.game_slug.clone(),
                 name: slots::name_of(&st.label).map(str::to_string),
@@ -3006,7 +3046,10 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 local_version_num: st.last_version_num,
                 // Manifest `updated_at` bumps on every committed upload, so it
                 // doubles as "last backup" for cloud rows (the panel sorts on it).
-                last_backup_at: entry.map(|e| e.updated_at.clone()),
+                last_backup_at: match manifest {
+                    Some(_) => entry.map(|e| e.updated_at.clone()),
+                    None => format_optional_time(st.last_backup_at),
+                },
                 paused: st.paused,
                 total_size_bytes: entry.map(|e| e.latest_size_bytes).unwrap_or(0),
                 orphan: false,
@@ -3014,13 +3057,154 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 preset: st.preset.clone(),
                 allow_device_local: st.allow_device_local,
                 backup_on_close: st.backup_on_close,
-            });
+            }
+        })
+        .collect()
+}
+
+/// What [`list_tracked`] shows without the server, for when there is not even
+/// a client to ask with: signed in, but the token could not be renewed
+/// offline. Changes nothing.
+pub fn list_local() -> Result<Vec<TrackedSave>> {
+    let (cli_state, _) = CliState::load_default()?;
+    let mut out = rows_here(&cli_state, last_manifest().as_ref());
+    fill_local_sizes(&mut out);
+    Ok(out)
+}
+
+/// [`list_local`] without the folder sizes: what the window draws the moment
+/// it opens, before anything else has answered. Walking every folder to size
+/// it is the one slow step on this road, and the full listing brings the sizes
+/// a moment later.
+pub fn list_local_unsized() -> Result<Vec<TrackedSave>> {
+    let (cli_state, _) = CliState::load_default()?;
+    Ok(rows_here(&cli_state, last_manifest().as_ref()))
+}
+
+/// Whether the last listing that asked the server got its answer. `false` from
+/// one it left unanswered until one it answers: the window then says it is
+/// waiting for the connection, instead of drawing the games that live only in
+/// the cloud as gone.
+pub fn server_answered() -> bool {
+    let last = last_answer();
+    if last.failed_at.is_some() {
+        return false;
+    }
+    // Busy, it is there: what it last said stands, if it said anything to this
+    // session. With nothing yet, the cloud's own games would be missing, so the
+    // window waits, as it would for a server not answering.
+    last.busy_until.is_none()
+        || last
+            .manifest
+            .as_ref()
+            .is_some_and(|(ctx, _)| *ctx == crate::state::current_context_id())
+}
+
+/// Lists the saves Hoard tracks for the signed-in user. The server decides
+/// `latest_version_num`; the local path comes from `CliState`. It also returns the
+/// "losing" `save_id`s that were pruned (duplicates or poisoned ones) so the
+/// frontend can detach them from the live agent.
+///
+/// Without an answer from the server in a few seconds it lists what is on disk,
+/// with what the cloud said last, and changes nothing: pruning and relabelling
+/// need the server's word of now.
+pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<String>)> {
+    let mut detached: Vec<String> = Vec::new();
+
+    if is_cloud(client).await {
+        let fresh = from_server("cloud manifest", client.cloud_sync()).await;
+        if let Some(m) = &fresh {
+            last_answer().manifest = Some((crate::state::current_context_id(), m.clone()));
         }
+        let (mut cli_state, path) = CliState::load_default()?;
+
+        if let Some(manifest) = &fresh {
+            // Self-healing duplicate rows: cloud forces one per (slug, label). The
+            // winner is the one with an uploaded version (in the manifest), then the one
+            // with a local folder.
+            let score = |id: &str, local: &Path| -> u8 {
+                let in_manifest = manifest.saves.iter().any(|e| e.save_id == id) as u8;
+                let exists = local.exists() as u8;
+                in_manifest * 2 + exists
+            };
+            // Walked in id ORDER: a HashMap's is not, so on a tie every listing pruned
+            // a different row and the churn never ended. With a fixed order the lowest
+            // id always wins.
+            let mut rows: Vec<(String, String, String, PathBuf)> = cli_state
+                .saves
+                .iter()
+                .map(|(id, st)| {
+                    (
+                        id.clone(),
+                        st.game_slug.clone(),
+                        st.label.clone(),
+                        st.local_path.clone(),
+                    )
+                })
+                .collect();
+            rows.sort_by(|a, b| a.0.cmp(&b.0));
+
+            let mut winners: std::collections::HashMap<(String, String), (String, u8)> =
+                std::collections::HashMap::new();
+            let mut losers: Vec<String> = Vec::new();
+            for (id, slug, label, local) in &rows {
+                let key = (slug.clone(), label.clone());
+                let s = score(id, local);
+                match winners.get(&key) {
+                    None => {
+                        winners.insert(key, (id.clone(), s));
+                    }
+                    Some((cur_id, cur_s)) => {
+                        if s > *cur_s {
+                            losers.push(cur_id.clone());
+                            winners.insert(key, (id.clone(), s));
+                        } else {
+                            losers.push(id.clone());
+                        }
+                    }
+                }
+            }
+            for id in &losers {
+                cli_state.saves.remove(id);
+            }
+            losers.extend(prune_poisoned_rows(&mut cli_state));
+            losers.extend(relink_cloud_ids(&mut cli_state, manifest));
+            if !losers.is_empty() {
+                cli_state.save(&path)?;
+                detached = losers;
+            }
+
+            // The server's label wins over the local copy. A rename travels through the
+            // row, so a machine that keeps its old copy uploads under the old label, the
+            // server UPSERTs on (user, slug, label) and the save forks in two, one row
+            // per machine, each with half the history. Renaming was rare enough for this
+            // to stay hidden; naming a folder makes it routine.
+            let mut relabelled = false;
+            for (id, st) in cli_state.saves.iter_mut() {
+                let Some(entry) = manifest.saves.iter().find(|e| &e.save_id == id) else {
+                    continue;
+                };
+                if st.label != entry.label {
+                    tracing::info!(
+                        save_id = %id, from = %st.label, to = %entry.label,
+                        "adopting the server's label for this save"
+                    );
+                    st.label = entry.label.clone();
+                    relabelled = true;
+                }
+            }
+            if relabelled {
+                cli_state.save(&path)?;
+            }
+        }
+
+        let manifest = fresh.or_else(last_manifest);
+        let mut out = rows_here(&cli_state, manifest.as_ref());
 
         // Cross-device visibility: a save uploaded from ANOTHER machine lives in the
         // manifest with no local row here. Emit it as an orphan so the user can adopt
         // or restore it.
-        for entry in &manifest.saves {
+        for entry in manifest.iter().flat_map(|m| &m.saves) {
             if cli_state.saves.contains_key(&entry.save_id) {
                 continue;
             }
@@ -3048,8 +3232,13 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
     }
 
     // Self-hosted: the server lists every row; we enrich with CliState.
-    let saves = client.list_saves(None).await?;
+    let listed = from_server("saves", client.list_saves(None)).await;
     let (mut cli_state, state_path) = CliState::load_default()?;
+    let Some(saves) = listed else {
+        let mut out = rows_here(&cli_state, None);
+        fill_local_sizes(&mut out);
+        return Ok((out, detached));
+    };
     // Pruning by (slug, label) is cloud-only (the manifest is its arbiter), but
     // pruning poisoned rows needs no cloud: its arbiters are the name and the folder.
     // A self-hoster suffers the same attribution churn.
@@ -4904,6 +5093,142 @@ mod slug_gate_tests {
 #[cfg(test)]
 mod twin_tests {
     use super::*;
+
+    /// `LAST_ANSWER` is one for the whole process: these tests take turns.
+    static ANSWER_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    fn forget_answers() {
+        let mut last = last_answer();
+        last.failed_at = None;
+        last.busy_until = None;
+        last.manifest = None;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_server_that_does_not_answer_is_left_alone_a_while() {
+        let _turn = ANSWER_TESTS.lock().await;
+        forget_answers();
+        let hangs = from_server("test", std::future::pending::<Result<u8>>()).await;
+        assert_eq!(hangs, None);
+        // Within the quiet spell it is not even asked.
+        let asked = std::sync::atomic::AtomicBool::new(false);
+        let quiet = from_server("test", async {
+            asked.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(1u8)
+        })
+        .await;
+        assert_eq!(quiet, None);
+        assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
+        last_answer().failed_at = None;
+        assert_eq!(from_server("test", async { Ok(2u8) }).await, Some(2));
+    }
+
+    /// A 429 is the server there and busy: left alone for the wait it names,
+    /// not the quiet spell of one that does not answer, and its last word
+    /// still counts as an answer.
+    #[tokio::test]
+    async fn a_busy_server_is_waited_for_as_it_asks_and_still_answered() {
+        let _turn = ANSWER_TESTS.lock().await;
+        forget_answers();
+        let busy = || async {
+            Err::<u8, _>(anyhow::Error::new(crate::api::ApiError::RateLimited {
+                kind: crate::api::RateLimitKind::Budget,
+                retry_after_seconds: 2,
+                body: String::new(),
+            }))
+        };
+        assert_eq!(from_server("test", busy()).await, None);
+        {
+            let last = last_answer();
+            assert!(last.failed_at.is_none(), "a 429 is not a server gone");
+            let left = last
+                .busy_until
+                .expect("left alone a while")
+                .saturating_duration_since(std::time::Instant::now());
+            assert!(left <= std::time::Duration::from_secs(2), "{left:?}");
+            assert!(left > std::time::Duration::from_secs(1), "{left:?}");
+        }
+        // Not asked again while it is busy.
+        let asked = std::sync::atomic::AtomicBool::new(false);
+        let during = from_server("test", async {
+            asked.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(1u8)
+        })
+        .await;
+        assert_eq!(during, None);
+        assert!(!asked.load(std::sync::atomic::Ordering::SeqCst));
+        // With nothing heard from it yet, the window waits; with its last word
+        // for this session, that is the answer.
+        assert!(!server_answered());
+        last_answer().manifest = Some((
+            crate::state::current_context_id(),
+            crate::api::CloudManifest {
+                generated_at: String::new(),
+                saves: Vec::new(),
+            },
+        ));
+        assert!(server_answered());
+        // Once the wait is over it is asked, and the busy spell ends.
+        last_answer().busy_until = Some(std::time::Instant::now());
+        assert_eq!(from_server("test", async { Ok(3u8) }).await, Some(3));
+        assert!(last_answer().busy_until.is_none());
+        forget_answers();
+    }
+
+    /// Offline, a row keeps this machine's last backup; with the cloud's word,
+    /// versions, size and time are the cloud's.
+    #[test]
+    fn rows_here_take_the_cloud_only_when_it_spoke() {
+        let mut state = crate::state::CliState::default();
+        let at = time::macros::datetime!(2026-12-01 10:00 UTC);
+        state.saves.insert(
+            "a".into(),
+            crate::state::SaveState {
+                local_path: PathBuf::from("/saves/a"),
+                game_slug: "factorio".into(),
+                label: "main".into(),
+                last_backup_at: Some(at),
+                last_version_num: Some(7),
+                paused: false,
+                preset: None,
+                allow_device_local: None,
+                backup_on_close: None,
+                set_hash: None,
+                processes: Vec::new(),
+                shared_processes: false,
+            },
+        );
+        let alone = rows_here(&state, None);
+        assert_eq!(alone.len(), 1);
+        assert_eq!(alone[0].local_version_num, Some(7));
+        assert_eq!(alone[0].cloud_version_num, None);
+        assert_eq!(
+            alone[0].last_backup_at.as_deref(),
+            Some("2026-12-01T10:00:00Z")
+        );
+
+        let manifest = crate::api::CloudManifest {
+            generated_at: String::new(),
+            saves: vec![crate::api::CloudManifestEntry {
+                save_id: "a".into(),
+                game_slug: "factorio".into(),
+                label: "main".into(),
+                latest_version_num: 9,
+                latest_parent_version: None,
+                latest_size_bytes: 2048,
+                latest_file_count: 1,
+                latest_sha256: String::new(),
+                updated_at: "2026-12-02T00:00:00Z".into(),
+            }],
+        };
+        let heard = rows_here(&state, Some(&manifest));
+        assert_eq!(heard[0].cloud_version_num, Some(9));
+        assert_eq!(heard[0].total_size_bytes, 2048);
+        assert_eq!(
+            heard[0].last_backup_at.as_deref(),
+            Some("2026-12-02T00:00:00Z")
+        );
+    }
 
     fn tracked_save(id: &str, slug: &str, path: &str, orphan: bool) -> TrackedSave {
         TrackedSave {
