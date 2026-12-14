@@ -579,18 +579,130 @@ fn playtime_watched_save(slug: &str, install_dir: Option<PathBuf>) -> WatchedSav
     }
 }
 
-/// One row of the "Played, no backup" list. `excluded` is the user's opt-out:
-/// installed, but its hours are not counted.
+/// One row of the "Played, no backup" list. `excluded` is the user's explicit
+/// opt-out from playtime tracking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlaytimeGameInfo {
     pub slug: String,
     pub display_name: String,
     pub excluded: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_app_id: Option<u64>,
 }
 
-/// The "Played, no backup" list: installed playtime-catalogue games not tracked
-/// as saves, plus the excluded ones no longer installed so they can still be
-/// switched back on.
+/// Candidate entry gathered before merging and removing tracked saves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PlaytimeCandidate {
+    slug: String,
+    display_name: String,
+    steam_app_id: Option<u64>,
+}
+
+fn catalog_steam_id(slug: &str) -> Option<u64> {
+    hoard_manifest::ludusavi::find_by_slug(slug)
+        .and_then(|e| e.steam_app_id)
+        .or_else(|| hoard_manifest::ludusavi::find_title_by_slug(slug).and_then(|t| t.steam_app_id))
+}
+
+fn prettify_slug(slug: &str) -> String {
+    slug.split('-')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn resolve_playtime_meta(slug: &str) -> (String, Option<u64>) {
+    if let Some(g) = playtime_catalog::by_slug(slug) {
+        return (g.display_name.to_string(), catalog_steam_id(slug));
+    }
+    if let Some(e) = hoard_manifest::ludusavi::find_by_slug(slug) {
+        return (e.display_name.clone(), e.steam_app_id);
+    }
+    if let Some(t) = hoard_manifest::ludusavi::find_title_by_slug(slug) {
+        return (t.display_name.clone(), t.steam_app_id);
+    }
+    (prettify_slug(slug), None)
+}
+
+fn installed_playtime_candidates(os: Os) -> Vec<PlaytimeCandidate> {
+    let mut sources: Vec<(String, Option<u64>)> = Vec::new();
+    for app in steam::list_installed_steam_games(os).unwrap_or_default() {
+        sources.push((app.name, Some(app.app_id)));
+    }
+    for app in launchers::list_installed_epic_games(os) {
+        sources.push((app.name, None));
+    }
+    for app in launchers::list_installed_gog_games(os) {
+        sources.push((app.name, None));
+    }
+    for app in launchers::list_installed_msstore_games(os) {
+        sources.push((app.name, None));
+    }
+    let mut out = Vec::new();
+    for (name, steam_id) in sources {
+        if let Some(g) = playtime_catalog::game_for_store_name(&name) {
+            out.push(PlaytimeCandidate {
+                slug: g.slug.to_string(),
+                display_name: g.display_name.to_string(),
+                steam_app_id: steam_id.or_else(|| catalog_steam_id(g.slug)),
+            });
+            continue;
+        }
+        if let Some(id) = steam_id {
+            // Skip runtimes and redistributables by requiring a match in the
+            // game catalog or the title-only index.
+            if let Some(e) = hoard_manifest::ludusavi::find_by_steam_app_id(id) {
+                out.push(PlaytimeCandidate {
+                    slug: e.slug.clone(),
+                    display_name: e.display_name.clone(),
+                    steam_app_id: Some(id),
+                });
+            } else if let Some(title) = hoard_manifest::ludusavi::title_for_app_id(id) {
+                out.push(PlaytimeCandidate {
+                    slug: hoard_manifest::ludusavi::slugify(title),
+                    display_name: title.to_string(),
+                    steam_app_id: Some(id),
+                });
+            }
+            continue;
+        }
+        let slug = hoard_manifest::ludusavi::slugify(&name);
+        if let Some(e) = hoard_manifest::ludusavi::find_by_slug(&slug) {
+            out.push(PlaytimeCandidate {
+                slug: e.slug.clone(),
+                display_name: e.display_name.clone(),
+                steam_app_id: e.steam_app_id,
+            });
+        } else if let Some(title) = hoard_manifest::ludusavi::title_for_canon_name(&name) {
+            let s = hoard_manifest::ludusavi::slugify(title);
+            let app_id = catalog_steam_id(&s);
+            out.push(PlaytimeCandidate {
+                slug: s,
+                display_name: title.to_string(),
+                steam_app_id: app_id,
+            });
+        } else if let Some(t) = hoard_manifest::ludusavi::find_title_by_slug(&slug) {
+            out.push(PlaytimeCandidate {
+                slug,
+                display_name: t.display_name.clone(),
+                steam_app_id: t.steam_app_id,
+            });
+        }
+    }
+    out
+}
+
+/// The "Played, no backup" list: every installed store game known to Hoard's
+/// curated list, save catalog or title-only index (not already tracked as a
+/// save), plus any game with recorded local playtime hours (installed or not)
+/// and any explicit opt-out so it can still be switched back on.
 ///
 /// Knowing what is installed sweeps the disks for Steam libraries, network
 /// shares included, and that takes seconds against a NAS. The service answers
@@ -598,15 +710,28 @@ pub struct PlaytimeGameInfo {
 /// not responding (issue #67).
 pub fn playtime_games() -> Result<Vec<PlaytimeGameInfo>> {
     let (cli_state, _) = CliState::load_default()?;
-    let installed = installed_catalog_games(Os::current());
-    Ok(playtime_game_rows(
-        installed.iter().map(|(slug, _)| *slug),
-        &cli_state,
-    ))
+    let mut candidates = installed_playtime_candidates(Os::current());
+    if let Ok(path) = crate::playtime::PlaytimeStore::default_path() {
+        if path.is_file() {
+            let summary = crate::playtime::PlaytimeStore::load(&path).summary();
+            for (slug, secs) in summary.by_game {
+                if secs == 0 {
+                    continue;
+                }
+                let (display_name, steam_app_id) = resolve_playtime_meta(&slug);
+                candidates.push(PlaytimeCandidate {
+                    slug,
+                    display_name,
+                    steam_app_id,
+                });
+            }
+        }
+    }
+    Ok(merge_playtime_rows(candidates, &cli_state))
 }
 
-fn playtime_game_rows<'a>(
-    installed: impl IntoIterator<Item = &'a str>,
+fn merge_playtime_rows(
+    candidates: impl IntoIterator<Item = PlaytimeCandidate>,
     cli_state: &CliState,
 ) -> Vec<PlaytimeGameInfo> {
     let tracked: HashSet<&str> = cli_state
@@ -614,25 +739,58 @@ fn playtime_game_rows<'a>(
         .values()
         .map(|s| s.game_slug.as_str())
         .collect();
-    let mut out: Vec<PlaytimeGameInfo> = Vec::new();
-    let mut seen: HashSet<&str> = HashSet::new();
-    let excluded_gone = cli_state.playtime_excluded.iter().map(String::as_str);
-    let listed = installed.into_iter().map(|slug| (slug, true));
-    for (slug, installed) in listed.chain(excluded_gone.map(|slug| (slug, false))) {
-        if tracked.contains(slug) || !seen.insert(slug) {
+    let mut by_slug: std::collections::HashMap<String, PlaytimeGameInfo> =
+        std::collections::HashMap::new();
+    let excluded_rows = cli_state.playtime_excluded.iter().map(|slug| {
+        let (display_name, steam_app_id) = resolve_playtime_meta(slug);
+        PlaytimeCandidate {
+            slug: slug.clone(),
+            display_name,
+            steam_app_id,
+        }
+    });
+    for c in candidates.into_iter().chain(excluded_rows) {
+        if c.slug.is_empty() || tracked.contains(c.slug.as_str()) {
             continue;
         }
-        let Some(game) = playtime_catalog::by_slug(slug) else {
-            continue;
-        };
-        out.push(PlaytimeGameInfo {
-            slug: slug.to_string(),
-            display_name: game.display_name.to_string(),
-            excluded: !installed || cli_state.is_playtime_excluded(slug),
-        });
+        let excluded = cli_state.is_playtime_excluded(&c.slug);
+        by_slug
+            .entry(c.slug)
+            .and_modify(|existing| {
+                if existing.steam_app_id.is_none() {
+                    existing.steam_app_id = c.steam_app_id;
+                }
+            })
+            .or_insert_with_key(|slug| PlaytimeGameInfo {
+                slug: slug.clone(),
+                display_name: c.display_name,
+                excluded,
+                steam_app_id: c.steam_app_id,
+            });
     }
+    let mut out: Vec<PlaytimeGameInfo> = by_slug.into_values().collect();
     out.sort_by_key(|g| g.display_name.to_lowercase());
     out
+}
+
+#[cfg(test)]
+fn playtime_game_rows<'a>(
+    installed: impl IntoIterator<Item = &'a str>,
+    cli_state: &CliState,
+) -> Vec<PlaytimeGameInfo> {
+    let candidates = installed.into_iter().filter_map(|slug| {
+        let g = playtime_catalog::by_slug(slug)?;
+        Some(PlaytimeCandidate {
+            slug: g.slug.to_string(),
+            display_name: g.display_name.to_string(),
+            steam_app_id: None,
+        })
+    });
+    let mut rows = merge_playtime_rows(candidates, cli_state);
+    for r in &mut rows {
+        r.steam_app_id = None;
+    }
+    rows
 }
 
 /// The `track_only` slots to seed: every installed catalogue game that is not
@@ -4993,7 +5151,7 @@ mod folder_note_tests {
 
 #[cfg(test)]
 mod playtime_list_tests {
-    use super::{playtime_game_rows, PlaytimeGameInfo};
+    use super::{merge_playtime_rows, playtime_game_rows, PlaytimeCandidate, PlaytimeGameInfo};
     use crate::state::{CliState, SaveState};
     use std::path::PathBuf;
 
@@ -5002,6 +5160,7 @@ mod playtime_list_tests {
             slug: slug.into(),
             display_name: display_name.into(),
             excluded,
+            steam_app_id: None,
         }
     }
 
@@ -5048,6 +5207,38 @@ mod playtime_list_tests {
                 row("valorant", "VALORANT", true),
             ]
         );
+    }
+
+    #[test]
+    fn merge_playtime_rows_keeps_uninstalled_and_title_index_games_as_not_excluded() {
+        let state = CliState::default();
+        let rows = merge_playtime_rows(
+            [
+                PlaytimeCandidate {
+                    slug: "war-selection".into(),
+                    display_name: "War Selection".into(),
+                    steam_app_id: Some(1022450),
+                },
+                PlaytimeCandidate {
+                    slug: "war-selection".into(),
+                    display_name: "War Selection".into(),
+                    steam_app_id: None,
+                },
+                PlaytimeCandidate {
+                    slug: "rust".into(),
+                    display_name: "Rust".into(),
+                    steam_app_id: Some(252490),
+                },
+            ],
+            &state,
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].slug, "rust");
+        assert!(!rows[0].excluded);
+        assert_eq!(rows[0].steam_app_id, Some(252490));
+        assert_eq!(rows[1].slug, "war-selection");
+        assert!(!rows[1].excluded);
+        assert_eq!(rows[1].steam_app_id, Some(1022450));
     }
 
     /// It crosses the service's socket as JSON and lands in the UI's

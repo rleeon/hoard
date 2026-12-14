@@ -6666,6 +6666,8 @@ fn process_poll(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
+    // A game the user switched off is still watched for its save, just not timed.
+    running_games.retain(|(_, slug)| !crate::playtime::is_excluded(slug));
     let max_step = config.poll_secs.saturating_mul(4).max(30);
     playtime.accrue(&running_games, now_ms, max_step);
 

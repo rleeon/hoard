@@ -17,7 +17,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock, RwLock};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,27 @@ use serde::{Deserialize, Serialize};
 /// nobody seeds it (the headless CLI) we fall back to UTC; the recap is a desktop
 /// feature, so the CLI loses nothing visible.
 static LOCAL_OFFSET: OnceLock<time::UtcOffset> = OnceLock::new();
+
+/// The games the user asked not to count (`state.json`'s `playtime_excluded`).
+/// The service sets it on start and on every reload, and the tick leaves these
+/// games out before accruing: the switch on a game's page stops its hours
+/// whether it has a save here, only hours, or is a Steam game nobody tracks.
+/// Before 13-12-2026 the set only kept hours-only slots from being created,
+/// so switching off a game with a save changed nothing.
+static EXCLUDED: LazyLock<RwLock<HashSet<String>>> = LazyLock::new(Default::default);
+
+/// Replaces the set of games not to count.
+pub fn set_excluded(slugs: HashSet<String>) {
+    *EXCLUDED.write().unwrap_or_else(|e| e.into_inner()) = slugs;
+}
+
+/// True when the user switched `slug` off; its time is not accrued.
+pub fn is_excluded(slug: &str) -> bool {
+    EXCLUDED
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(slug)
+}
 
 /// Seeds the local offset. Idempotent; only the first value counts.
 pub fn set_local_offset(off: time::UtcOffset) {
@@ -78,6 +99,10 @@ pub struct PlaytimeStore {
     /// [`Self::upload_rows`], which adds a remainder row to balance it).
     #[serde(default)]
     daily_by_game: BTreeMap<String, BTreeMap<String, u64>>,
+    /// `game_slug` to the latest epoch-ms instant accrued for that game, so
+    /// "Recent" ordering and relative labels know the exact session time.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    last_played_ms: BTreeMap<String, u64>,
     /// Seconds played, accumulated over all time.
     #[serde(default)]
     total_secs: u64,
@@ -114,6 +139,8 @@ pub struct PlaytimeSummary {
     /// square).
     #[serde(default)]
     pub daily_by_game: BTreeMap<String, BTreeMap<String, u64>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub last_played_ms: BTreeMap<String, u64>,
     pub total_secs: u64,
 }
 
@@ -277,6 +304,10 @@ impl PlaytimeStore {
                 .or_default()
                 .entry(slug.clone())
                 .or_insert(0) += secs;
+            self.last_played_ms
+                .entry(slug.clone())
+                .and_modify(|t| *t = (*t).max(now))
+                .or_insert(now);
             self.total_secs += secs;
             self.dirty = true;
         }
@@ -318,6 +349,7 @@ impl PlaytimeStore {
             days: self.days.clone(),
             by_game: self.by_game.clone(),
             daily_by_game: self.daily_by_game.clone(),
+            last_played_ms: self.last_played_ms.clone(),
             total_secs: self.total_secs,
         }
     }
@@ -446,6 +478,23 @@ mod tests {
         let loaded = PlaytimeStore::load(&tmp);
         assert_eq!(loaded.total_secs, 5);
         assert_eq!(*loaded.by_game.get("g").unwrap(), 5);
+        assert_eq!(loaded.last_played_ms.get("g").copied(), Some(5_000));
+        assert_eq!(
+            loaded.summary().last_played_ms.get("g").copied(),
+            Some(5_000)
+        );
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn a_switched_off_game_is_known_until_switched_on_again() {
+        // A slug of its own: the set is process-wide and other tests tick too.
+        let slug = "__excluded_test_game__";
+        assert!(!is_excluded(slug));
+        set_excluded(HashSet::from([slug.to_string()]));
+        assert!(is_excluded(slug));
+        assert!(!is_excluded("g"));
+        set_excluded(HashSet::new());
+        assert!(!is_excluded(slug));
     }
 }

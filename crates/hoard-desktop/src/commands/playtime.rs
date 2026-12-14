@@ -78,8 +78,9 @@ pub async fn list_playtime_games(
         .map_err(|e| e.to_string())
 }
 
-/// Drop `slug` from playtime tracking: persist the opt-out and detach its live
-/// slot so its hours stop accruing immediately. Idempotent.
+/// Drop `slug` from playtime tracking: persist the opt-out, detach its live
+/// hours-only slot, and have the service re-read the set so a game with a save
+/// stops accruing too. Idempotent.
 #[tauri::command]
 pub async fn exclude_playtime_game(state: State<'_, AppState>, slug: String) -> Result<(), String> {
     let slug = slug.trim().to_string();
@@ -90,6 +91,7 @@ pub async fn exclude_playtime_game(state: State<'_, AppState>, slug: String) -> 
     cli_state.exclude_playtime(slug.clone());
     cli_state.save(&path).map_err(|e| e.to_string())?;
     super::agent::detach_save_if_running(&state, playtime_save_id(&slug)).await;
+    state.daemon.notify_reload().await;
     Ok(())
 }
 

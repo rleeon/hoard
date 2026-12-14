@@ -691,6 +691,7 @@ async fn start(events_tx: mpsc::Sender<AgentEvent>) -> anyhow::Result<Started> {
         Err(e) => tracing::warn!(error = %e, "hoardd: couldn't reconcile with the server"),
     }
     let (state, _path) = CliState::load_default()?;
+    hoard_agent::playtime::set_excluded(state.playtime_excluded.clone());
     let archived = archived_save_ids(&active.client).await;
     // With no tracked saves the engine starts anyway (unlike `hoard sync`, which is
     // a command and may abort): a resident service has to be there when the user
@@ -1050,6 +1051,7 @@ pub async fn reload(engine: &Engine) -> anyhow::Result<usize> {
         anyhow::bail!("the engine isn't running");
     };
     let (state, _path) = CliState::load_default()?;
+    hoard_agent::playtime::set_excluded(state.playtime_excluded.clone());
     let archived = match engine.client() {
         Some(client) => archived_save_ids(&client).await,
         None => HashSet::new(),

@@ -479,6 +479,7 @@ pub fn titles() -> &'static [TitleEntry] {
 struct Indexes {
     by_app_id: HashMap<u64, usize>,
     by_slug: HashMap<&'static str, usize>,
+    title_by_slug: HashMap<String, usize>,
     /// Lutris game slug → catalog index, for naming a Lutris prefix.
     by_lutris: HashMap<&'static str, usize>,
     /// Canonical name (letters+digits only) → catalog index. Recognises the
@@ -605,9 +606,18 @@ fn indexes() -> &'static Indexes {
             }
         }
 
+        let mut title_by_slug: HashMap<String, usize> = HashMap::with_capacity(tit.len());
+        for (i, t) in tit.iter().enumerate() {
+            let slug = slugify(&t.display_name);
+            if !slug.is_empty() {
+                title_by_slug.entry(slug).or_insert(i);
+            }
+        }
+
         Indexes {
             by_app_id,
             by_slug,
+            title_by_slug,
             by_lutris,
             by_canon,
             exe_to_slug,
@@ -665,6 +675,11 @@ pub fn find_by_steam_app_id(app_id: u64) -> Option<&'static LudusaviEntry> {
 /// Look up a Ludusavi entry by its exact slug.
 pub fn find_by_slug(slug: &str) -> Option<&'static LudusaviEntry> {
     indexes().by_slug.get(slug).map(|i| &catalog()[*i])
+}
+
+/// Look up a title-only entry (games without save paths) by slug.
+pub fn find_title_by_slug(slug: &str) -> Option<&'static TitleEntry> {
+    indexes().title_by_slug.get(slug).map(|i| &titles()[*i])
 }
 
 /// The catalog game this executable belongs to, when exactly one claims it.
