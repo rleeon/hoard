@@ -478,6 +478,13 @@ pub enum Request {
     GameFacts {
         slug: String,
     },
+    /// The catalogue's games whose name looks like `query`, for picking a
+    /// cover or a background by hand. Answers [`Payload::ArtMatches`]; an
+    /// older service says [`IpcError::Unsupported`] and the window searches
+    /// the catalogue itself.
+    ArtSearch {
+        query: String,
+    },
     /// The "Played, no backup" list. Answers [`Payload::PlaytimeGames`].
     /// Knowing what is installed sweeps the disks, network shares included, so
     /// the service works it out and no window waits on it.
@@ -708,6 +715,10 @@ pub enum Payload {
         trace: serde_json::Value,
     },
     GameFacts(GameFacts),
+    /// The answer to [`Request::ArtSearch`], best match first.
+    ArtMatches {
+        games: Vec<ArtMatch>,
+    },
     /// `Vec<hoard_agent::library::PlaytimeGameInfo>`, as JSON.
     PlaytimeGames {
         games: serde_json::Value,
@@ -812,6 +823,25 @@ pub struct GameFacts {
     /// writes those and not the game. Empty from a service that predates it.
     #[serde(default)]
     pub install_saves: Vec<String>,
+    /// The game's name as the catalogue writes it, for a store search: the
+    /// slug has lost every letter outside ASCII, and three Russian games are
+    /// slugged `game`, `2` and `3`. `None` from a service that predates it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+}
+
+/// One game the catalogue finds for a name (see [`Request::ArtSearch`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtMatch {
+    /// The name as the catalogue writes it.
+    pub name: String,
+    /// Where its art is: only games with one are listed.
+    pub steam_app_id: u64,
+    /// Every word asked for is in the name. When no match is, what came back
+    /// is the series (`GTA 6`, which the catalogue lacks, brings every Grand
+    /// Theft Auto) and the window says so.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// The catalogue in use.
@@ -1283,6 +1313,9 @@ mod tests {
             Request::Scan { deep: true },
             Request::GameFacts {
                 slug: "factorio".into(),
+            },
+            Request::ArtSearch {
+                query: "gta".into(),
             },
             Request::CatalogRefresh,
             Request::AutomaticChanged,

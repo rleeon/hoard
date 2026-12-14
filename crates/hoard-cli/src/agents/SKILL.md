@@ -185,7 +185,7 @@ oldest files.
 
 Reading is free: `saves`, `save show`, `snapshots list`, `status`,
 `sync status`, `devices`, `scan`, `scan --folder`, `games diagnose`,
-`games played` and `games catalog` without flags, `launch show`,
+`games art`, `games played` and `games catalog` without flags, `launch show`,
 `launch diagnose`, `launch size`, `compat list`, and `cloud max-save-size`
 without a value.
 Prefer reading and proposing over acting.

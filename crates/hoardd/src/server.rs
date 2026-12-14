@@ -473,6 +473,18 @@ impl Daemon {
                     Err(err) => internal(err.into()),
                 }
             }
+            // Blocking: every name in the catalogue is compared.
+            Request::ArtSearch { query } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::catalog::art_search(&query, hoard_agent::catalog::ART_SEARCH_LIMIT)
+                })
+                .await
+                {
+                    Ok(games) => Reply::Ok(Payload::ArtMatches { games }),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            // Blocking: it reads Steam's files and, the first time, the catalogue.
             Request::GameLaunch { slug } => launch_info(slug).await,
             Request::SetGameLaunch { slug, config } => {
                 let config: hoard_agent::launch::LaunchConfig = match serde_json::from_value(config)

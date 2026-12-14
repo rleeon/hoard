@@ -24,6 +24,9 @@ const DIAGNOSE_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// most in the service. This only catches one that stopped answering.
 const PLAYED_LIMIT: Duration = Duration::from_secs(2 * 60);
 
+/// Comparing every name in the catalogue, the first time after loading it.
+const ART_LIMIT: Duration = Duration::from_secs(30);
+
 /// A 17 MB download and its conversion, on a slow line.
 const CATALOG_REFRESH_LIMIT: Duration = Duration::from_secs(5 * 60);
 
@@ -36,6 +39,14 @@ pub enum GameCommand {
     },
     /// Show details for a single game
     Show { slug: String },
+    /// Games whose cover and background can be picked for a name: what the
+    /// app's "Covers and backgrounds" lists. Initials count (`gta` is Grand
+    /// Theft Auto) and so do roman numerals (`6` finds `VI`); when no game
+    /// has every word, the series comes back, marked `whole: false`.
+    Art {
+        /// The name to look for
+        query: String,
+    },
     /// Explain how detection looks for one game: every step, the folders it
     /// tried, and why it kept or dropped each. The answer to "why doesn't this
     /// game show up?". Reads only.
@@ -67,6 +78,7 @@ pub async fn run(cmd: GameCommand) -> Result<()> {
     match cmd {
         GameCommand::Search { query } => search(query).await,
         GameCommand::Show { slug } => show(slug).await,
+        GameCommand::Art { query } => art(query).await,
         GameCommand::Diagnose { slug } => diagnose(slug).await,
         GameCommand::Played { exclude, include } => played(exclude, include).await,
         GameCommand::Catalog { refresh } => catalog_status(refresh).await,
@@ -123,6 +135,45 @@ async fn show(slug: String) -> Result<()> {
         println!("paths:   {}", p);
     }
     Ok(())
+}
+
+/// The service compares the names when it keeps the catalogue; an older one,
+/// or none, and this reads the catalogue itself.
+async fn art(query: String) -> Result<()> {
+    let asked = match link::detecting("catalog").await {
+        Some(mut client) => {
+            let request = Request::ArtSearch {
+                query: query.clone(),
+            };
+            match link::ask_within(&mut client, request, ART_LIMIT).await {
+                Ok(Payload::ArtMatches { games }) => Some(games),
+                _ => None,
+            }
+        }
+        None => None,
+    };
+    let games = match asked {
+        Some(games) => games,
+        None => {
+            tokio::task::spawn_blocking(move || {
+                catalog::art_search(&query, catalog::ART_SEARCH_LIMIT)
+            })
+            .await?
+        }
+    };
+    output::emit(&games, |games| {
+        if games.is_empty() {
+            println!("(no games)");
+            return;
+        }
+        if games.iter().all(|g| !g.whole) {
+            println!("(no game has every word: the series instead)");
+        }
+        println!("{:<10} NAME", "STEAM ID");
+        for g in games {
+            println!("{:<10} {}", g.steam_app_id, g.name);
+        }
+    })
 }
 
 // ---- diagnose

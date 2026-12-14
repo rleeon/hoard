@@ -18,7 +18,7 @@
 use std::time::Duration;
 
 use hoard_agent::catalog::{self, CatalogStatus, CatalogUpdate};
-use hoard_core::ipc::{GameFacts, Payload, Request};
+use hoard_core::ipc::{ArtMatch, GameFacts, Payload, Request};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::AppState;
@@ -113,6 +113,30 @@ pub async fn game_facts(state: &AppState, slug: &str) -> GameFacts {
     }
     let slug = slug.to_string();
     tokio::task::spawn_blocking(move || catalog::facts(&slug))
+        .await
+        .unwrap_or_default()
+}
+
+/// The catalogue's games for a name, for picking art (`Request::ArtSearch`).
+/// The service compares the names when it keeps the catalogue; against one
+/// from before the shop (`Unsupported`), or none, this reads it here, the way
+/// [`game_facts`] does.
+pub async fn art_matches(state: &AppState, query: &str) -> Vec<ArtMatch> {
+    if state.daemon.owns_detection().await {
+        let request = Request::ArtSearch {
+            query: query.to_string(),
+        };
+        match state.daemon.request(request).await {
+            Ok(Payload::ArtMatches { games }) => return games,
+            Ok(other) => tracing::warn!(?other, "unexpected answer to an art search"),
+            Err(e) => tracing::debug!(
+                error = %format!("{e:#}"),
+                "the service can't search for art; reading the catalogue here"
+            ),
+        }
+    }
+    let query = query.to_string();
+    tokio::task::spawn_blocking(move || catalog::art_search(&query, catalog::ART_SEARCH_LIMIT))
         .await
         .unwrap_or_default()
 }

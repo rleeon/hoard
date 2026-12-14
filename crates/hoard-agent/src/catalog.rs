@@ -185,5 +185,320 @@ pub fn facts(slug: &str) -> hoard_core::ipc::GameFacts {
         steam_app_id: steam_app_id(slug),
         shields: crate::savefilter::shields_for_slug(slug),
         install_saves: crate::savefilter::install_save_patterns(slug),
+        display_name: hoard_manifest::ludusavi::find_by_slug(slug).map(|e| e.display_name.clone()),
+    }
+}
+
+/// How many games one art search answers with: two rows of covers.
+pub const ART_SEARCH_LIMIT: usize = 24;
+
+/// The catalogue's games whose name looks like `query`, for picking a cover or
+/// a background by hand: the catalogue and its title-only index both, only the
+/// games with a Steam app id (that is where the art is), best first and once
+/// each. See [`art_matches`] for what "looks like" means.
+pub fn art_search(query: &str, limit: usize) -> Vec<hoard_core::ipc::ArtMatch> {
+    let catalogue = hoard_manifest::ludusavi::catalog()
+        .iter()
+        .map(|e| (e.display_name.as_str(), e.steam_app_id));
+    let titles = hoard_manifest::ludusavi::titles()
+        .iter()
+        .map(|t| (t.display_name.as_str(), t.steam_app_id));
+    art_matches(query, catalogue.chain(titles), limit)
+}
+
+/// The games among `names` that answer `query`, best first.
+///
+/// A name answers whole when every word asked for is in it, the last one
+/// possibly half typed, and a number the same as its roman numeral (`gta 6`
+/// and `Grand Theft Auto VI`). The first word may also stand for the
+/// initials of the name's first words: `gta`, `cod`, `re 4`.
+///
+/// When no name answers whole, the words at the end are let go one by one
+/// until some do, and those come back marked not whole: `GTA 6` is in no
+/// catalogue yet, and every Grand Theft Auto is. That is the series, and the
+/// window says so.
+///
+/// Initials are loose: `gta` is also Get to a Gun and Golden Tee Arcade. The
+/// names they stand for come grouped, the biggest group first, and once one
+/// is a series (three games or more) a name alone in its group is left out.
+/// A series goes right after the name itself: `cod` is Call of Duty before
+/// it is Code 7, which `cod` only starts.
+pub fn art_matches<'a>(
+    query: &str,
+    names: impl Iterator<Item = (&'a str, Option<u64>)>,
+    limit: usize,
+) -> Vec<hoard_core::ipc::ArtMatch> {
+    let mut asked = art_words(query);
+    if asked.is_empty() {
+        return Vec::new();
+    }
+    let names: Vec<(&str, u64, Vec<String>)> = names
+        .filter_map(|(name, id)| Some((name, id?, art_words(name))))
+        .collect();
+    let mut whole = true;
+    loop {
+        let mut hits: Vec<ArtHit> = names
+            .iter()
+            .filter_map(|(name, id, words)| {
+                let (rank, initials) = art_rank(&asked, words)?;
+                Some(ArtHit {
+                    rank,
+                    group: initials.map(|n| words[..n].join(" ")),
+                    name,
+                    id: *id,
+                    words,
+                })
+            })
+            .collect();
+        if !hits.is_empty() || asked.len() == 1 {
+            let mut sizes: std::collections::HashMap<String, usize> = Default::default();
+            for group in hits.iter().filter_map(|h| h.group.clone()) {
+                *sizes.entry(group).or_default() += 1;
+            }
+            let size = |h: &ArtHit| h.group.as_ref().map_or(0, |g| sizes[g]);
+            if sizes.values().any(|n| *n >= 3) {
+                hits.retain(|h| h.group.is_none() || size(h) > 1);
+            }
+            let rank = |h: &ArtHit| if size(h) >= 3 { 1 } else { h.rank };
+            hits.sort_by(|a, b| {
+                rank(a)
+                    .cmp(&rank(b))
+                    .then_with(|| size(b).cmp(&size(a)))
+                    .then_with(|| natural(a.words, b.words))
+            });
+            let mut seen = std::collections::HashSet::new();
+            return hits
+                .into_iter()
+                .filter(|h| seen.insert(h.id))
+                .take(limit)
+                .map(|h| hoard_core::ipc::ArtMatch {
+                    name: h.name.to_string(),
+                    steam_app_id: h.id,
+                    whole,
+                })
+                .collect();
+        }
+        asked.pop();
+        whole = false;
+    }
+}
+
+/// One name that answers an art search, while they are put in order.
+struct ArtHit<'a> {
+    /// See [`art_rank`].
+    rank: u8,
+    /// The name's words its initials stood for, when that is how it answered.
+    group: Option<String>,
+    name: &'a str,
+    id: u64,
+    words: &'a [String],
+}
+
+/// A name as the words a search compares: lowercased, accents and punctuation
+/// gone, a roman numeral up to XX as its number.
+fn art_words(name: &str) -> Vec<String> {
+    const ROMAN: [&str; 20] = [
+        "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv",
+        "xv", "xvi", "xvii", "xviii", "xix", "xx",
+    ];
+    let folded: String = name.to_lowercase().chars().map(unaccent).collect();
+    folded
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(|w| match ROMAN.iter().position(|r| *r == w) {
+            Some(i) => (i + 1).to_string(),
+            None => w.to_string(),
+        })
+        .collect()
+}
+
+/// The plain letter under the accents games are named with: `pokemon` finds
+/// Pokémon, `nier` NieR.
+fn unaccent(c: char) -> char {
+    match c {
+        'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ë' | 'ê' => 'e',
+        'í' | 'ì' | 'ï' | 'î' => 'i',
+        'ó' | 'ò' | 'ö' | 'ô' | 'õ' | 'ø' => 'o',
+        'ú' | 'ù' | 'ü' | 'û' => 'u',
+        'ñ' => 'n',
+        'ç' => 'c',
+        other => other,
+    }
+}
+
+/// How well a name's `words` answer the `asked` ones, lower is better: 0 the
+/// name itself, 1 the name starting with them, 2 every word somewhere in it,
+/// 3 the same through the initials, with how many of the name's words they
+/// stood for. `None` when it does not answer.
+fn art_rank(asked: &[String], words: &[String]) -> Option<(u8, Option<usize>)> {
+    if asked == words {
+        return Some((0, None));
+    }
+    if all_in(asked, words) {
+        let leads = asked.len() <= words.len()
+            && asked
+                .iter()
+                .zip(words)
+                .enumerate()
+                .all(|(i, (a, w))| a == w || (i + 1 == asked.len() && typed(a, w)));
+        return Some((if leads { 1 } else { 2 }, None));
+    }
+    // `gta` for Grand Theft Auto: two letters or more, all letters, and the
+    // name has at least as many words to give them.
+    let first = &asked[0];
+    let n = first.chars().count();
+    if n >= 2 && n <= words.len() && first.chars().all(char::is_alphabetic) {
+        let initials: String = words[..n].iter().filter_map(|w| w.chars().next()).collect();
+        if initials == *first && all_in(&asked[1..], &words[n..]) {
+            return Some((3, Some(n)));
+        }
+    }
+    None
+}
+
+/// Every asked word is a word of the name, each its own; the last one may be
+/// half typed. A number never is: `1` is not the start of `12`.
+fn all_in(asked: &[String], words: &[String]) -> bool {
+    let mut used = vec![false; words.len()];
+    asked.iter().enumerate().all(|(i, a)| {
+        let last = i + 1 == asked.len();
+        let found = words
+            .iter()
+            .enumerate()
+            .find(|(j, w)| !used[*j] && (*w == a || (last && typed(a, w))));
+        match found {
+            Some((j, _)) => {
+                used[j] = true;
+                true
+            }
+            None => false,
+        }
+    })
+}
+
+/// `a` is the start of the word `w`, and not a number.
+fn typed(a: &str, w: &str) -> bool {
+    !a.chars().all(|c| c.is_ascii_digit()) && w.starts_with(a)
+}
+
+/// Names in the order a person counts them: `Grand Theft Auto 2` before
+/// `Grand Theft Auto 4` (once `IV`), and both before `… Vice City`.
+fn natural(a: &[String], b: &[String]) -> std::cmp::Ordering {
+    for (x, y) in a.iter().zip(b) {
+        let order = match (x.parse::<u64>(), y.parse::<u64>()) {
+            (Ok(x), Ok(y)) => x.cmp(&y),
+            (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+            (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+            (Err(_), Err(_)) => x.cmp(y),
+        };
+        if order.is_ne() {
+            return order;
+        }
+    }
+    a.len().cmp(&b.len())
+}
+
+#[cfg(test)]
+mod art_tests {
+    use super::*;
+
+    const NAMES: &[(&str, Option<u64>)] = &[
+        ("Grand Theft Auto V", Some(271590)),
+        ("Grand Theft Auto IV: The Complete Edition", Some(12210)),
+        ("Grand Theft Auto 2", Some(12180)),
+        ("Grand Theft Auto: Vice City", Some(12110)),
+        ("Grand Theft Auto", Some(12170)),
+        ("Grand Theft Auto: San Andreas", Some(12120)),
+        ("Grand Theft Auto: San Andreas", Some(12120)),
+        ("Great Train Adventure", None),
+        ("Get to a Gun", Some(935320)),
+        ("Golden Tee Arcade Classics", Some(3698680)),
+        ("Factorio", Some(427520)),
+        ("Pokémon Legends", Some(1)),
+        ("Resident Evil 4", Some(2050650)),
+    ];
+
+    fn ask(query: &str) -> Vec<(String, bool)> {
+        art_matches(query, NAMES.iter().copied(), ART_SEARCH_LIMIT)
+            .into_iter()
+            .map(|m| (m.name, m.whole))
+            .collect()
+    }
+
+    #[test]
+    fn initials_bring_the_whole_series_in_counting_order() {
+        let names: Vec<String> = ask("GTA").into_iter().map(|(n, _)| n).collect();
+        assert_eq!(
+            names,
+            [
+                "Grand Theft Auto",
+                "Grand Theft Auto 2",
+                "Grand Theft Auto IV: The Complete Edition",
+                "Grand Theft Auto V",
+                "Grand Theft Auto: San Andreas",
+                "Grand Theft Auto: Vice City",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_number_finds_its_roman_numeral_and_a_missing_one_falls_back_to_the_series() {
+        assert_eq!(ask("gta 5"), [("Grand Theft Auto V".to_string(), true)]);
+        assert_eq!(
+            ask("grand theft auto iv")[0].0,
+            "Grand Theft Auto IV: The Complete Edition"
+        );
+        let six = ask("GTA 6");
+        assert_eq!(six.len(), 6);
+        assert!(six.iter().all(|(_, whole)| !whole));
+    }
+
+    #[test]
+    fn the_name_itself_comes_first_and_half_a_word_is_enough() {
+        assert_eq!(ask("factorio"), [("Factorio".to_string(), true)]);
+        assert_eq!(ask("fact")[0].0, "Factorio");
+        assert_eq!(ask("pokemon")[0].0, "Pokémon Legends");
+        assert_eq!(ask("re 4")[0].0, "Resident Evil 4");
+        // A number is never half typed.
+        assert!(ask("gta 1").iter().all(|(_, whole)| !whole));
+    }
+
+    #[test]
+    fn a_name_that_only_shares_the_initials_makes_way_for_the_series() {
+        let names: Vec<String> = ask("gta").into_iter().map(|(n, _)| n).collect();
+        assert!(!names
+            .iter()
+            .any(|n| n.starts_with("Get") || n.starts_with("Golden")));
+        // A series before a name `cod` only starts.
+        let cod = art_matches(
+            "cod",
+            [
+                ("Code 7", Some(1)),
+                ("Call of Duty", Some(2)),
+                ("Call of Duty 2", Some(3)),
+                ("Call of Duty 4", Some(4)),
+            ]
+            .into_iter(),
+            ART_SEARCH_LIMIT,
+        );
+        let cod: Vec<&str> = cod.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(
+            cod,
+            ["Call of Duty", "Call of Duty 2", "Call of Duty 4", "Code 7"]
+        );
+        // With no series to make way for, they stay.
+        let few = art_matches(
+            "gta",
+            [("Get to a Gun", Some(1)), ("Grand Theft Auto", Some(2))].into_iter(),
+            ART_SEARCH_LIMIT,
+        );
+        assert_eq!(few.len(), 2);
+    }
+
+    #[test]
+    fn nothing_for_nothing() {
+        assert!(ask("  ").is_empty());
+        assert!(ask("zzzz").is_empty());
     }
 }
