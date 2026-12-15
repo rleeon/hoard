@@ -44,6 +44,13 @@ struct Cli {
 }
 
 fn main() -> Result<()> {
+    // `hoardd run …` is Steam starting a game through Hoard on Windows, not the
+    // service: handed on before the service's log or socket is touched.
+    if std::env::args_os().nth(1).is_some_and(|a| a == "run") {
+        std::process::exit(hoardd::runner::pass_on(
+            std::env::args_os().skip(1).collect(),
+        ));
+    }
     let cli = Cli::parse();
     let _guard = init_tracing();
     hoardd::install_panic_logger();

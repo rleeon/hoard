@@ -1204,10 +1204,16 @@ fn program_start(info: &GameLaunch, program: &str, wine: bool) -> Result<Start> 
     })
 }
 
-/// The binary Steam is told to put in front of a game: the `hoard` next to
-/// the running service or CLI when there is one, the installed one otherwise.
+/// The binary Steam is told to put in front of a game: the one next to the
+/// running service or CLI when there is one, the installed one otherwise.
+///
+/// On Windows that is the service, `hoardd`, which hands `run` on to `hoard`
+/// with no window (`hoardd::runner`): `hoard` is a console program, and in
+/// front of a game it kept a terminal open behind it all through the game.
+/// Elsewhere there is no such terminal and it is `hoard` itself.
 pub fn runner_binary() -> Result<PathBuf> {
-    let name = format!("hoard{}", std::env::consts::EXE_SUFFIX);
+    let bare = runner_name(cfg!(windows));
+    let name = format!("{bare}{}", std::env::consts::EXE_SUFFIX);
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -1217,7 +1223,16 @@ pub fn runner_binary() -> Result<PathBuf> {
             return Ok(here);
         }
     }
-    crate::install::layout::core_binary("hoard")
+    crate::install::layout::core_binary(bare)
+}
+
+/// See [`runner_binary`].
+fn runner_name(windows: bool) -> &'static str {
+    if windows {
+        "hoardd"
+    } else {
+        "hoard"
+    }
 }
 
 /// Hoard in front of the game in Steam, or out of it. The runner is asked
@@ -1236,9 +1251,9 @@ pub fn set_steam_runner(info: &GameLaunch, on: bool) -> Result<()> {
             .args(["run", "--probe"])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        // `CREATE_NO_WINDOW`: `hoard` is a console program and the service has no
-        // console to lend it, so Windows opened a terminal each time the switch was
-        // pressed (Dec 2026).
+        // `CREATE_NO_WINDOW`: `hoard` was the runner once, a console program, and
+        // the service has no console to lend it, so Windows opened a terminal each
+        // time the switch was pressed (Dec 2026). Harmless for `hoardd`.
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -1334,6 +1349,12 @@ pub fn split_args(raw: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_starts_the_service_on_windows_and_hoard_elsewhere() {
+        assert_eq!(runner_name(true), "hoardd");
+        assert_eq!(runner_name(false), "hoard");
+    }
 
     #[test]
     fn finds_protons_prefix_and_its_number() {

@@ -50,6 +50,7 @@ pub mod engine;
 pub mod journal;
 pub mod launch;
 pub mod notify;
+pub mod runner;
 pub mod server;
 pub mod setup;
 pub mod transport;

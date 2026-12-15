@@ -475,7 +475,12 @@ fn find_wrapper(line: &str) -> Option<(usize, usize, &str)> {
             .rsplit(['/', '\\'])
             .next()
             .unwrap_or("");
-        if !(file.eq_ignore_ascii_case("hoard") || file.eq_ignore_ascii_case("hoard.exe")) {
+        // `hoardd` is the runner on Windows (`super::runner_binary`).
+        let file = file
+            .get(file.len().saturating_sub(4)..)
+            .filter(|ext| ext.eq_ignore_ascii_case(".exe"))
+            .map_or(file, |_| &file[..file.len() - 4]);
+        if !(file.eq_ignore_ascii_case("hoard") || file.eq_ignore_ascii_case("hoardd")) {
             continue;
         }
         let rest = &line[from..];
@@ -568,6 +573,28 @@ mod tests {
         let w = wrap("-novid -console", hoard, "factorio");
         assert!(w.ends_with("-- %command% -novid -console"));
         assert_eq!(unwrap(&w), "%command% -novid -console");
+    }
+
+    #[test]
+    fn the_service_in_front_on_windows_is_found_and_taken_out() {
+        let hoardd = Path::new("C:\\Users\\u\\AppData\\Local\\hoard\\bin\\hoardd.exe");
+        let w = wrap("-novid", hoardd, "factorio");
+        assert_eq!(wrapped_game(&w), Some("factorio"));
+        assert_eq!(
+            wrapped_runner(&w),
+            Some((
+                "C:\\Users\\u\\AppData\\Local\\hoard\\bin\\hoardd.exe",
+                "factorio"
+            ))
+        );
+        assert_eq!(unwrap(&w), "%command% -novid");
+        // A line `hoard.exe` was put in front of comes out with the service.
+        let before = wrap("", Path::new("C:\\h\\HOARD.EXE"), "factorio");
+        assert_eq!(wrapped_game(&before), Some("factorio"));
+        assert_eq!(
+            wrap(&before, hoardd, "factorio"),
+            "\"C:\\Users\\u\\AppData\\Local\\hoard\\bin\\hoardd.exe\" run --game factorio -- %command%"
+        );
     }
 
     #[test]
