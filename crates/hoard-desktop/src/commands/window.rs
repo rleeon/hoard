@@ -261,6 +261,9 @@ pub fn keep_running_after_last_window(app: &AppHandle) -> bool {
 pub(crate) fn foreground(app: &AppHandle, window: &WebviewWindow, label: &str) {
     app.state::<WindowLife>().bump(label);
     set_backgrounded(window, false);
+    if label == MAIN_LABEL {
+        set_in_dock(app, true);
+    }
 }
 
 /// A window has just been hidden: what it does with its memory, per engine (see
@@ -268,9 +271,32 @@ pub(crate) fn foreground(app: &AppHandle, window: &WebviewWindow, label: &str) {
 pub(crate) fn background(app: &AppHandle, window: &WebviewWindow, label: &'static str) {
     let _epoch = app.state::<WindowLife>().bump(label);
     set_backgrounded(window, true);
+    if label == MAIN_LABEL {
+        set_in_dock(app, false);
+    }
     #[cfg(target_os = "linux")]
     release_later(app.clone(), label, _epoch);
 }
+
+/// The Dock icon follows the main window, the way the taskbar button does on
+/// Windows and Linux: hidden to the menu bar, Hoard leaves the Dock and Cmd+Tab,
+/// and comes back with the window (#134).
+#[cfg(target_os = "macos")]
+fn set_in_dock(app: &AppHandle, visible: bool) {
+    // Only on a change, not on every focus: tao drops a hide that comes within a
+    // second of a show (a quick hide and show leaves macOS with two Dock icons),
+    // so a show per focus would swallow the close that follows it.
+    static IN_DOCK: AtomicBool = AtomicBool::new(true);
+    if IN_DOCK.swap(visible, Ordering::SeqCst) == visible {
+        return;
+    }
+    if let Err(e) = app.set_dock_visibility(visible) {
+        tracing::warn!(error = %e, visible, "window: couldn't change the Dock icon");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_in_dock(_app: &AppHandle, _visible: bool) {}
 
 /// Builds the main window again from its `tauri.conf.json` entry, the one it was
 /// born from at startup.

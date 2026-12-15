@@ -645,6 +645,20 @@ pub fn run() {
             }
             return;
         }
+        // Opening Hoard again (Finder, Launchpad, Spotlight) while it lives in the
+        // menu bar: macOS hands that to the running app as a reopen, never as a
+        // second launch, so the single-instance callback doesn't hear it.
+        #[cfg(target_os = "macos")]
+        {
+            if let RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = &event
+            {
+                commands::window::reveal_main(app_handle);
+                return;
+            }
+        }
         // A window with the focus is on screen, whatever path showed it: if that
         // path skipped `reveal_main`, its webview comes out of the background here.
         if let RunEvent::WindowEvent {
