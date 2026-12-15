@@ -13,9 +13,9 @@
 //! The base image is the bundled app icon (embedded at compile time), so the
 //! tray always matches the current branding. The status dot is composited
 //! onto it at runtime in the bottom-right quarter. On macOS the icon is
-//! registered as a *template* (the OS renders its alpha as a monochrome
-//! silhouette that adapts to light/dark menu bars), so the dot is skipped
-//! there and the state lives in the tooltip instead.
+//! registered as a *template* (the OS paints only its alpha, in the menu bar's
+//! text colour), so it gets a glyph of its own, [`MENU_BAR_PNG`], the dot is
+//! skipped there and the state lives in the tooltip instead.
 //!
 //! At Christmas the icon wears the same hat as the H inside the app, or the
 //! Three Kings' crown on the 5th and 6th of January, and so does the window's
@@ -234,8 +234,8 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(handle_menu_event)
         .on_tray_icon_event(handle_icon_event);
-    // macOS: register as a template so the menu bar renders the icon's alpha
-    // as a monochrome silhouette matching light/dark mode (Apple HIG); the
+    // macOS: register as a template so the menu bar paints the glyph's alpha
+    // in its own text colour, matching light/dark mode (Apple HIG); the
     // status dot is skipped there (see `render_icon`).
     #[cfg(target_os = "macos")]
     {
@@ -369,35 +369,41 @@ fn toggle_main_window(app: &AppHandle) {
 /// updates the tray with no code change.
 const ICON_PNG: &[u8] = include_bytes!("../icons/64x64.png");
 
+/// The macOS menu bar glyph: the H alone, black on transparent, 36 px for the
+/// bar's 18 pt at 2x. A template is drawn from its alpha alone, and the app icon
+/// is an opaque square, so handed that one the bar showed a solid square in the
+/// text colour, light or dark mode alike (#133).
+const MENU_BAR_PNG: &[u8] = include_bytes!("../icons/macos-menubar.png");
+
 /// Compose the tray icon: the app icon with a status-coloured dot in the
-/// lower-right (except on macOS: see the module docs, where the template
-/// silhouette would flatten any colour, so the base icon is returned untouched and
-/// the tooltip carries the state).
+/// lower-right. On macOS, the menu bar glyph as it is: a template flattens
+/// any colour, so the tooltip carries the state there.
 fn render_icon(state: TrayState, dress: Dress) -> tauri::Result<Image<'static>> {
+    if cfg!(target_os = "macos") {
+        return Image::from_bytes(MENU_BAR_PNG);
+    }
     let base = Image::from_bytes(dress.tray_png())?;
     let (w, h) = (base.width(), base.height());
     let mut buf = base.rgba().to_vec();
 
-    if !cfg!(target_os = "macos") {
-        // Geometry scales off the icon size, keeping the proportions of the
-        // old 32px design: dot radius = w/8, centred 2r from the right/bottom
-        // edges, with a 1-ish px dark ring so it reads on any artwork.
-        let dot = state.dot_rgba();
-        let ring_rgba = [24u8, 24, 27, 255];
-        let r = (w / 8) as i32;
-        let ring = r + (w / 32).max(1) as i32;
-        let cx = w as i32 - 2 * r;
-        let cy = h as i32 - 2 * r;
-        for y in (cy - ring)..=(cy + ring) {
-            for x in (cx - ring)..=(cx + ring) {
-                let dx = x - cx;
-                let dy = y - cy;
-                let d2 = dx * dx + dy * dy;
-                if d2 <= r * r {
-                    put_pixel(&mut buf, w, h, x, y, dot);
-                } else if d2 <= ring * ring {
-                    put_pixel(&mut buf, w, h, x, y, ring_rgba);
-                }
+    // Geometry scales off the icon size, keeping the proportions of the
+    // old 32px design: dot radius = w/8, centred 2r from the right/bottom
+    // edges, with a 1-ish px dark ring so it reads on any artwork.
+    let dot = state.dot_rgba();
+    let ring_rgba = [24u8, 24, 27, 255];
+    let r = (w / 8) as i32;
+    let ring = r + (w / 32).max(1) as i32;
+    let cx = w as i32 - 2 * r;
+    let cy = h as i32 - 2 * r;
+    for y in (cy - ring)..=(cy + ring) {
+        for x in (cx - ring)..=(cx + ring) {
+            let dx = x - cx;
+            let dy = y - cy;
+            let d2 = dx * dx + dy * dy;
+            if d2 <= r * r {
+                put_pixel(&mut buf, w, h, x, y, dot);
+            } else if d2 <= ring * ring {
+                put_pixel(&mut buf, w, h, x, y, ring_rgba);
             }
         }
     }
