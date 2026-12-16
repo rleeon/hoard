@@ -27,9 +27,9 @@
  *  1. **Tray colouring**, we collapse all per-save states into a single
  *     "global state" and push it down to Rust so the tray icon recolours.
  *  2. **Notices the service hands us.** Every notification is decided by the
- *     service, the only one that is there with the app closed. On a platform
- *     where it can't reach the OS by itself (macOS) it hands them to this window
- *     over `agent://notice`, and this store only paints them. Nothing here
+ *     service, the only one that is there with the app closed. Where it can't
+ *     reach the OS by itself (mobile) it hands them to this window over
+ *     `agent://notice`, and this store only paints them. Nothing here
  *     decides what deserves one.
  *
  * Doing this in the same place avoids a separate listener subscription per

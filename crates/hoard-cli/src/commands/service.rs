@@ -277,7 +277,7 @@ async fn service_detail() {
         if status.notifications {
             "the service sends them (even with the app closed)"
         } else {
-            "the app shows them while it's open (the service can't reach this OS yet)"
+            "the app shows them while it's open (the service can't reach the OS's notifications here)"
         }
     );
 }

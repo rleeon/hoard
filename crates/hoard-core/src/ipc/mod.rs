@@ -938,10 +938,11 @@ pub struct DaemonStatus {
     pub uptime_secs: u64,
     /// The journal cursor, for starting a subscription with no backlog.
     pub cursor: u64,
-    /// The service reaches the OS's notifications by itself on this platform
-    /// (ADR 0021 D.14.1). `false` means it cannot here (today: macOS), and then
-    /// it hands each notice to the app, which only works with the app open. Either
-    /// way the service decides; a client reads this to say so, not to act on it.
+    /// The service reaches the OS's notifications by itself on this machine
+    /// (ADR 0021 D.14.1). `false` means it cannot here (mobile, a Mac with no Hoard
+    /// app to send them as), and then it hands each notice to the app, which only
+    /// works with the app open. Either way the service decides; a client reads
+    /// this to say so, not to act on it.
     #[serde(default)]
     pub notifications: bool,
     pub engine: EngineStatus,

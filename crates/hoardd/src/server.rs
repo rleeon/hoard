@@ -148,9 +148,8 @@ impl Daemon {
             epoch: self.epoch.clone(),
             uptime_secs: self.started.elapsed().as_secs(),
             cursor: self.log.cursor(),
-            // Una constante de este build (hay backend de notificaciones para esta
-            // plataforma o no), no algo que cambie mientras corremos.
-            notifications: crate::notify::SUPPORTED,
+            // Settled when the service starts, and it does not change while it runs.
+            notifications: self.notifier.reaches_the_os(),
             engine: engine_status,
             slots,
         }
