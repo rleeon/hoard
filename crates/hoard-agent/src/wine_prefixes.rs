@@ -1,10 +1,10 @@
 //! Unified enumerator for Wine and Proton-style prefixes: Steam (Proton),
-//! Lutris and Bottles.
+//! Lutris and Bottles on Linux, CrossOver and Whisky on macOS.
 //!
 //! `steam::list_proton_prefixes` keeps its existing shape and remains the
 //! sole detector of Steam-managed compatdata prefixes (it is `pub` API
 //! consumed by `detection.rs` and the integration tests). This module
-//! wraps it and adds two Linux-only sources:
+//! wraps it and adds the launchers' own:
 //!
 //! - **Lutris**: the prefix each game's config names (`games/*.yml`), and the
 //!   per-runner prefixes under
@@ -14,10 +14,15 @@
 //!   directly inside, both for the native install
 //!   (`~/.local/share/bottles/bottles/<bottle>/`) and the Flatpak install
 //!   (`~/.var/app/com.usebottles.bottles/data/bottles/bottles/<bottle>/`).
+//! - **CrossOver and Whisky** (macOS): bottles too, `drive_c/` straight inside.
+//!   See [`discover_mac_bottles`].
+//!
+//! Plain Wine prefixes (`~/.wine`, `$WINEPREFIX`) count on both, which on a Mac
+//! is where a Homebrew Wine or Apple's porting toolkit leaves them.
 //!
 //! Failures (missing `HOME`, unreadable directories, missing `drive_c/`)
-//! collapse to an empty vector for that source, never a panic. On
-//! non-Linux hosts only the Proton wrapper contributes.
+//! collapse to an empty vector for that source, never a panic. On Windows
+//! only the Proton wrapper is asked, and it finds nothing there.
 //!
 //! Identifiers: the Proton wrapper passes the Steam appid as a string;
 //! Lutris and Bottles use the directory name as the identifier, which is
@@ -33,6 +38,7 @@ use crate::steam;
 pub enum PrefixKind {
     Proton,
     Lutris,
+    /// A bottle the user named: Bottles on Linux, CrossOver and Whisky on macOS.
     Bottles,
     Faugus,
     /// A plain Wine prefix not managed by any of the launchers above:
@@ -70,10 +76,15 @@ pub struct LauncherGame {
     pub exe: Option<PathBuf>,
 }
 
+/// Where Windows games run in Wine prefixes, so detection looks inside them.
+pub fn hosts_wine(os: Os) -> bool {
+    matches!(os, Os::Linux | Os::Mac)
+}
+
 /// Enumerate every Wine-style prefix this host has.
 ///
-/// Returns an empty vector when nothing matches; never panics. On
-/// non-Linux hosts only the Proton wrapper has a chance to contribute.
+/// Returns an empty vector when nothing matches; never panics. On Windows
+/// only the Proton wrapper is asked.
 pub fn list_wine_prefixes(os: Os) -> Vec<WinePrefix> {
     list_wine_prefixes_mode(os, false)
 }
@@ -98,28 +109,31 @@ fn list_wine_prefixes_mode(os: Os, deep: bool) -> Vec<WinePrefix> {
         });
     }
 
-    // Lutris and Bottles are Linux-only (Lutris/Bottles do not ship for
-    // Windows or macOS; we do not pretend to scan their data dirs from a
-    // foreign OS).
-    if matches!(os, Os::Linux) {
-        out.extend(discover_lutris_prefixes());
-        out.extend(discover_faugus_prefixes());
-        out.extend(discover_bottles_prefixes());
-        // Generic prefixes come last and are deduplicated against everything
-        // already found, so a prefix Steam/Lutris/Bottles already own isn't
-        // re-reported as Generic.
-        let mut known: std::collections::HashSet<PathBuf> =
-            out.iter().map(|p| canonical(&p.prefix_root)).collect();
-        for p in discover_generic_prefixes() {
+    // Each launcher only on the OS it ships for: we do not pretend to scan its
+    // data dirs from a foreign one.
+    match os {
+        Os::Linux => {
+            out.extend(discover_lutris_prefixes());
+            out.extend(discover_faugus_prefixes());
+            out.extend(discover_bottles_prefixes());
+        }
+        Os::Mac => out.extend(discover_mac_bottles()),
+        Os::Windows => return out,
+    }
+    // Generic prefixes come last and are deduplicated against everything
+    // already found, so a prefix a launcher already owns isn't re-reported
+    // as Generic.
+    let mut known: std::collections::HashSet<PathBuf> =
+        out.iter().map(|p| canonical(&p.prefix_root)).collect();
+    for p in discover_generic_prefixes() {
+        if known.insert(canonical(&p.prefix_root)) {
+            out.push(p);
+        }
+    }
+    if deep {
+        for p in discover_deep_prefixes() {
             if known.insert(canonical(&p.prefix_root)) {
                 out.push(p);
-            }
-        }
-        if deep {
-            for p in discover_deep_prefixes() {
-                if known.insert(canonical(&p.prefix_root)) {
-                    out.push(p);
-                }
             }
         }
     }
@@ -612,6 +626,91 @@ fn discover_bottles_prefixes() -> Vec<WinePrefix> {
     out
 }
 
+/// CrossOver's and Whisky's bottles. CrossOver keeps them all in one folder, and
+/// by default makes one per program, named after it. Whisky makes new ones in its
+/// own container, named by a UUID, but can put one anywhere, and lists every
+/// bottle's folder in `BottleVM.plist`: an XML property list whose `paths` are
+/// `file://` URLs.
+fn discover_mac_bottles() -> Vec<WinePrefix> {
+    let Some(home) = home() else {
+        return Vec::new();
+    };
+    let whisky = home.join("Library/Containers/com.isaacmarovitz.Whisky");
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    for parent in [
+        home.join("Library/Application Support/CrossOver/Bottles"),
+        whisky.join("Bottles"),
+    ] {
+        if let Ok(entries) = std::fs::read_dir(&parent) {
+            dirs.extend(entries.flatten().map(|e| e.path()));
+        }
+    }
+    if let Ok(list) = std::fs::read_to_string(whisky.join("BottleVM.plist")) {
+        dirs.extend(file_urls_in_plist(&list));
+    }
+
+    let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    let mut out: Vec<WinePrefix> = Vec::new();
+    for dir in dirs {
+        if !dir.join("drive_c").is_dir() || !seen.insert(canonical(&dir)) {
+            continue;
+        }
+        let Some(name) = dir.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        out.push(WinePrefix {
+            kind: PrefixKind::Bottles,
+            identifier: name.to_string(),
+            prefix_root: dir.clone(),
+            game: None,
+        });
+    }
+    out
+}
+
+/// The local paths among the `file://` strings of an XML property list. Only the
+/// strings matter, so the shape around them can change without breaking this.
+fn file_urls_in_plist(xml: &str) -> Vec<PathBuf> {
+    xml.split("<string>")
+        .skip(1)
+        .filter_map(|s| s.split_once("</string>").map(|(value, _)| value.trim()))
+        .filter_map(|value| value.strip_prefix("file://"))
+        .filter(|path| path.starts_with('/'))
+        .map(|path| {
+            let path = path
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+                .replace("&amp;", "&");
+            PathBuf::from(percent_decode(path.trim_end_matches('/')))
+        })
+        .collect()
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%')
+            .then(|| s.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(b) => {
+                out.push(b);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -790,6 +889,63 @@ mod tests {
             assert_eq!(bottles.len(), 1, "got {prefixes:?}");
             assert_eq!(bottles[0].identifier, "MyBottle");
             assert_eq!(bottles[0].prefix_root, bottle_root);
+        });
+    }
+
+    /// A CrossOver bottle, a Whisky one in its own folder (also on its list) and a
+    /// Whisky one made elsewhere, found only through the list; a folder without
+    /// `drive_c` is not a bottle, and Linux's launchers are not asked on a Mac.
+    #[test]
+    fn mac_bottles_come_from_crossover_and_whisky() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path();
+        let crossover = home.join("Library/Application Support/CrossOver/Bottles/Steam");
+        let whisky_dir = home.join("Library/Containers/com.isaacmarovitz.Whisky");
+        let whisky = whisky_dir.join("Bottles/3F2A9C1E-0B7D-4E43-9C55-2D1E6B0A7F10");
+        let elsewhere = home.join("Games/Elden Ring & DLC");
+        for bottle in [&crossover, &whisky, &elsewhere] {
+            std::fs::create_dir_all(bottle.join("drive_c/users/crossover")).unwrap();
+        }
+        std::fs::create_dir_all(
+            home.join("Library/Application Support/CrossOver/Bottles/half-made"),
+        )
+        .unwrap();
+        std::fs::create_dir_all(home.join(".local/share/bottles/bottles/Linux/drive_c")).unwrap();
+        // As Whisky writes it: each URL a dictionary with its string, escaped for
+        // the URL and then for the XML.
+        let url = |p: &Path| {
+            let s = p.display().to_string();
+            format!("file://{}/", s.replace(' ', "%20").replace('&', "&amp;"))
+        };
+        std::fs::write(
+            whisky_dir.join("BottleVM.plist"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\
+                 \t<key>paths</key>\n\t<array>\n\
+                 \t\t<dict><key>relative</key><string>{}</string></dict>\n\
+                 \t\t<dict><key>relative</key><string>{}</string></dict>\n\
+                 \t</array>\n</dict>\n</plist>\n",
+                url(&whisky),
+                url(&elsewhere)
+            ),
+        )
+        .unwrap();
+
+        with_home(home, || {
+            let prefixes = list_wine_prefixes(Os::Mac);
+            let mut bottles: Vec<(&str, &Path)> = prefixes
+                .iter()
+                .filter(|p| p.kind == PrefixKind::Bottles)
+                .map(|p| (p.identifier.as_str(), p.prefix_root.as_path()))
+                .collect();
+            bottles.sort();
+            let mut want = vec![
+                ("3F2A9C1E-0B7D-4E43-9C55-2D1E6B0A7F10", whisky.as_path()),
+                ("Elden Ring & DLC", elsewhere.as_path()),
+                ("Steam", crossover.as_path()),
+            ];
+            want.sort();
+            assert_eq!(bottles, want, "got {prefixes:?}");
         });
     }
 

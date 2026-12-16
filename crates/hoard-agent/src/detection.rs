@@ -719,7 +719,7 @@ where
     // on both machines, so neither tracked it nor took the other's save (a
     // tester's Deck and Bazzite PC, Oct 2026).
     let mut prefix_owners: HashMap<PathBuf, shortcuts::PrefixOwner> = HashMap::new();
-    if os == Os::Linux {
+    if wine_prefixes::hosts_wine(os) {
         let all_prefixes = if deep {
             wine_prefixes::list_wine_prefixes_deep(os)
         } else {
@@ -890,11 +890,11 @@ where
     // and friends. The subfolder IS the Steam appid, so the game resolves
     // against the catalog with its real name and cover instead of whatever
     // the generic walk guessed. That guess is where "GSE Saves tracked under
-    // the Windows username" came from. On Linux the same repacks run under
-    // Proton, so the prefixes get the same treatment.
+    // the Windows username" came from. On Linux and macOS the same repacks run
+    // under Wine, so the prefixes get the same treatment.
     {
         let mut hits: Vec<wrappers::WrapperHit> = wrappers::discover_wrappers(os);
-        if os == Os::Linux {
+        if wine_prefixes::hosts_wine(os) {
             let prefixes = if deep {
                 wine_prefixes::list_wine_prefixes_deep(os)
             } else {
@@ -1961,8 +1961,8 @@ fn apply_launcher_name_fallback(
 ///     and used as the key (best-effort, with no catalog lookup, since the
 ///     identifier is whatever the user named the bottle / game dir).
 ///
-/// On non-Linux hosts only the Proton wrapper has a chance to contribute,
-/// matching the contract of [`wine_prefixes::list_wine_prefixes`].
+/// On Windows only the Proton wrapper is asked, matching the contract of
+/// [`wine_prefixes::list_wine_prefixes`].
 fn build_prefix_root_by_slug(os: Os) -> HashMap<String, PathBuf> {
     let mut map: HashMap<String, PathBuf> = HashMap::new();
     for prefix in wine_prefixes::list_wine_prefixes(os) {
@@ -3225,11 +3225,11 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
     // can honour the same "only walk when nothing found a path" gate.
     let mut merged_direct: Vec<PathBuf> = Vec::new();
 
-    // ---- Step 8: generic_prefix (Linux only) ------------------------
+    // ---- Step 8: generic_prefix (Linux and macOS) -------------------
     // Wine prefixes not owned by a catalog-resolvable Proton appid: expand
     // this entry's Windows templates against every real Windows user inside
     // each prefix, exactly like the whole-catalog cross-reference does.
-    if os == Os::Linux && !entry.paths.windows.is_empty() {
+    if wine_prefixes::hosts_wine(os) && !entry.paths.windows.is_empty() {
         let prefixes = wine_prefixes::list_wine_prefixes(os);
         let owners = all_prefix_owners(os, &prefixes);
         for prefix in prefixes {
@@ -3339,7 +3339,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
             dropped: Vec::new(),
         };
         let mut hits = wrappers::discover_wrappers(os);
-        if os == Os::Linux {
+        if wine_prefixes::hosts_wine(os) {
             for p in wine_prefixes::list_wine_prefixes(os) {
                 for user in roots::prefix_windows_users(&p.prefix_root) {
                     hits.extend(wrappers::discover_wrappers_in_prefix(&p.prefix_root, &user));
@@ -7732,6 +7732,39 @@ mod tests {
             assert!(
                 stardew.found_paths.iter().any(|p| p == &save_dir),
                 "found_paths should contain the prefix save dir; got {:?}",
+                stardew.found_paths
+            );
+        });
+    }
+
+    /// The same game in a CrossOver bottle on a Mac: no Steam and no appid, only
+    /// the bottle, so the whole catalogue is matched against it, as against any
+    /// prefix no launcher vouches for.
+    #[test]
+    fn a_crossover_bottle_surfaces_stardew_save_on_macos() {
+        with_isolated_home(|home| {
+            let save_dir = home.join(
+                "Library/Application Support/CrossOver/Bottles/Stardew Valley/drive_c/users/crossover/AppData/Roaming/StardewValley/Saves",
+            );
+            std::fs::create_dir_all(save_dir.join("Farmer_123")).unwrap();
+            std::fs::write(save_dir.join("Farmer_123/Farmer_123"), b"<SaveGame/>").unwrap();
+
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let report = rt
+                .block_on(detect_all(Os::Mac, &CliState::default(), |_, _| {}))
+                .unwrap();
+
+            let stardew = report
+                .games
+                .iter()
+                .find(|g| g.slug == "stardew-valley")
+                .expect("stardew-valley should appear in the report");
+            assert!(
+                stardew.found_paths.iter().any(|p| p == &save_dir),
+                "found_paths should contain the bottle's save dir; got {:?}",
                 stardew.found_paths
             );
         });
