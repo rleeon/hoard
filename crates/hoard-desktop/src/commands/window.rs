@@ -21,8 +21,9 @@
 //!   which is a cold start (~0.6 s) instead of 5 ms. What the screens paint from
 //!   lives on this side (the session, the service's journal, the notifications), so
 //!   the rebuilt UI comes up with it and lands back on the page the user left.
-//!
-//! macOS keeps the old behaviour: neither path has been tried there.
+//! - **WKWebView** (macOS) has no knob either, so it goes the Linux way, minus
+//!   the kill: only WebKitGTK crashes on its way out (`end_web_process`).
+//!   Untried on a real Mac.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -51,9 +52,9 @@ pub const MAIN_LABEL: &str = "main";
 /// is the broken page, which is what the user can report.
 const FALLBACK_SHOW_AFTER: Duration = Duration::from_secs(8);
 
-/// How long a hidden window keeps its webview on Linux. Long enough that closing
-/// the window to glance at a game and opening it again never pays a rebuild.
-#[cfg(target_os = "linux")]
+/// How long a hidden window keeps its webview on Linux and macOS. Long enough that
+/// closing the window to glance at a game and opening it again never pays a rebuild.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const RELEASE_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// Rebuilds a dead engine gets within [`RECOVERY_WINDOW`]. A runtime that dies on
@@ -274,7 +275,7 @@ pub(crate) fn background(app: &AppHandle, window: &WebviewWindow, label: &'stati
     if label == MAIN_LABEL {
         set_in_dock(app, false);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     release_later(app.clone(), label, _epoch);
 }
 
@@ -326,7 +327,7 @@ fn rebuild_main(app: &AppHandle) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn release_after() -> Duration {
     // For trying the release by hand without waiting ten minutes.
     std::env::var("HOARD_RELEASE_HIDDEN_SECS")
@@ -336,7 +337,7 @@ fn release_after() -> Duration {
         .unwrap_or(RELEASE_AFTER)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn release_later(app: AppHandle, label: &'static str, epoch: u64) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(release_after()).await;
@@ -360,6 +361,7 @@ fn release_later(app: AppHandle, label: &'static str, epoch: u64) {
             "window: dropping a webview that has been hidden for a while"
         );
         life.releasing.store(true, Ordering::SeqCst);
+        #[cfg(target_os = "linux")]
         end_web_process(&window);
         if window.destroy().is_err() {
             life.releasing.store(false, Ordering::SeqCst);
