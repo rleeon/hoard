@@ -12,11 +12,13 @@
 //! `/proc/<pid>/maps` names the real `.exe` by its Unix path, whatever drive
 //! Windows sees it on: Doki Doki Literature Club under Proton Experimental shows
 //! `.../steamapps/common/Doki Doki Literature Club/lib/windows-i686/DDLC.exe`,
-//! and Wine's own `services.exe` the copy inside Proton (02-12-2026). Only the
-//! paths are read: not the process's memory, command line or environment, which
-//! `EXPLAINING.md` promises Hoard never reads. When nothing fits, the process
-//! keeps the kernel's name and exe, which is exactly the behaviour before this
-//! existed.
+//! and Wine's own `services.exe` the copy inside Proton (02-12-2026). macOS has
+//! no `/proc`, but its kernel gives the same list (`proc_pidinfo`, what `lsof`
+//! shows as a process's `txt` files), so Wine's ports there (a bottle's
+//! `drive_c` under `~/Library`) go the same way. Only the paths are read: not the
+//! process's memory, command line or environment, which `EXPLAINING.md` promises
+//! Hoard never reads. When nothing fits, the process keeps the kernel's name and
+//! exe, which is exactly the behaviour before this existed.
 //!
 //! On Linux the name is also cut to 15 bytes for every process, Wine or not;
 //! [`untruncated`] gives it back from the executable's file name.
@@ -86,15 +88,19 @@ pub fn comm_cut(name: &str) -> Option<&str> {
 }
 
 /// Wine's loaders across versions: the preloaders of the classic layout and the
-/// bare `wine` of the WoW64 one (Proton Experimental ships both).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// bare `wine` of the WoW64 one (Proton Experimental ships both), and the
+/// `wineloader` of CrossOver's own builds on macOS.
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
 fn is_wine_loader(exe: &Path) -> bool {
-    exe.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| matches!(n, "wine" | "wine64" | "wine-preloader" | "wine64-preloader"))
+    exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        matches!(
+            n,
+            "wine" | "wine64" | "wine-preloader" | "wine64-preloader" | "wineloader"
+        )
+    })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn wine_image(pid: Pid, proc: &Process) -> Option<(String, PathBuf)> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -131,9 +137,7 @@ fn wine_image(pid: Pid, proc: &Process) -> Option<(String, PathBuf)> {
         }
         _ => {}
     }
-    let image = std::fs::read(format!("/proc/{pid}/maps"))
-        .ok()
-        .and_then(|maps| image_in_maps(&String::from_utf8_lossy(&maps), &comm));
+    let image = mapped_image(pid, &comm);
     let mut seen = seen.lock().unwrap_or_else(|e| e.into_inner());
     if seen.len() >= 4096 {
         seen.clear();
@@ -149,10 +153,34 @@ fn wine_image(pid: Pid, proc: &Process) -> Option<(String, PathBuf)> {
     image
 }
 
-// Wine runs on macOS too, but neither the loader names nor `/proc` hold there.
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "linux")]
+fn mapped_image(pid: Pid, comm: &str) -> Option<(String, PathBuf)> {
+    let maps = std::fs::read(format!("/proc/{pid}/maps")).ok()?;
+    image_in_maps(&String::from_utf8_lossy(&maps), comm)
+}
+
+#[cfg(target_os = "macos")]
+fn mapped_image(pid: Pid, comm: &str) -> Option<(String, PathBuf)> {
+    let paths = macos::mapped_files(pid.as_u32() as libc::c_int);
+    image_among(paths.iter().map(String::as_str), comm)
+}
+
+// Windows runs the programs itself, with no loader in between.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn wine_image(_pid: Pid, _proc: &Process) -> Option<(String, PathBuf)> {
     None
+}
+
+/// [`image_among`] the files `/proc/<pid>/maps` lists.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn image_in_maps(maps: &str, comm: &str) -> Option<(String, PathBuf)> {
+    // `address perms offset dev inode   path`: only a file mapping has a path,
+    // the fields before it hold no `/`, and the path may hold spaces.
+    let paths = maps.lines().filter_map(|line| {
+        let path = &line[line.find(" /")? + 1..];
+        (!path.ends_with(" (deleted)")).then_some(path)
+    });
+    image_among(paths, comm)
 }
 
 /// The program among the files a Wine process has mapped: the one named like
@@ -161,19 +189,13 @@ fn wine_image(_pid: Pid, _proc: &Process) -> Option<(String, PathBuf)> {
 /// own `winedevice.exe`, so two `.exe` with neither named like the process give
 /// nothing rather than a guess. Right after the start, before Wine renames the
 /// process, its name is the loader's, and the loader is never the answer.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn image_in_maps(maps: &str, comm: &str) -> Option<(String, PathBuf)> {
+#[cfg_attr(not(any(target_os = "linux", target_os = "macos")), allow(dead_code))]
+fn image_among<'p>(paths: impl Iterator<Item = &'p str>, comm: &str) -> Option<(String, PathBuf)> {
     let comm = comm.to_lowercase();
     let mut named: Vec<&str> = Vec::new();
     let mut exes: Vec<&str> = Vec::new();
-    for line in maps.lines() {
-        // `address perms offset dev inode   path`: only a file mapping has a
-        // path, the fields before it hold no `/`, and the path may hold spaces.
-        let Some(at) = line.find(" /") else {
-            continue;
-        };
-        let path = &line[at + 1..];
-        if path.ends_with(" (deleted)") || is_wine_loader(Path::new(path)) {
+    for path in paths {
+        if is_wine_loader(Path::new(path)) {
             continue;
         }
         let base = path.rsplit('/').next().unwrap_or_default().to_lowercase();
@@ -191,6 +213,98 @@ fn image_in_maps(maps: &str, comm: &str) -> Option<(String, PathBuf)> {
     };
     let name = path.file_name()?.to_str()?.to_string();
     Some((name, path))
+}
+
+/// The files a process has mapped, from the kernel's region info: the region at
+/// or after an address, its path, then on from its end, the walk `lsof` does for
+/// a process's `txt` files. A process of the same user needs no extra rights.
+#[cfg(target_os = "macos")]
+mod macos {
+    /// `PROC_PIDREGIONPATHINFO` in `<sys/proc_info.h>`. `libc` has the path half
+    /// of the answer (`vnode_info_path`), not this flavour nor the region half.
+    const PROC_PIDREGIONPATHINFO: libc::c_int = 8;
+
+    #[repr(C)]
+    struct RegionInfo {
+        protection: u32,
+        max_protection: u32,
+        inheritance: u32,
+        flags: u32,
+        offset: u64,
+        behavior: u32,
+        user_wired_count: u32,
+        user_tag: u32,
+        pages_resident: u32,
+        pages_shared_now_private: u32,
+        pages_swapped_out: u32,
+        pages_dirtied: u32,
+        ref_count: u32,
+        shadow_depth: u32,
+        share_mode: u32,
+        private_pages_resident: u32,
+        shared_pages_resident: u32,
+        obj_id: u32,
+        depth: u32,
+        address: u64,
+        size: u64,
+    }
+
+    // `PROC_PIDREGIONINFO_SIZE`. A struct of another size gets an error or a
+    // short answer from the kernel, and with it no paths, never wrong ones.
+    const _: () = assert!(std::mem::size_of::<RegionInfo>() == 96);
+
+    #[repr(C)]
+    struct RegionWithPath {
+        region: RegionInfo,
+        file: libc::vnode_info_path,
+    }
+
+    /// A game maps a few thousand regions; past this the walk is going in circles.
+    const MAX_REGIONS: usize = 65_536;
+
+    pub(super) fn mapped_files(pid: libc::c_int) -> Vec<String> {
+        let mut paths: Vec<String> = Vec::new();
+        let size = std::mem::size_of::<RegionWithPath>() as libc::c_int;
+        let mut address = 0u64;
+        for _ in 0..MAX_REGIONS {
+            // SAFETY: plain integers and arrays, for which all zeroes is a value.
+            let mut info: RegionWithPath = unsafe { std::mem::zeroed() };
+            // SAFETY: the kernel writes at most `size` bytes, the size of `info`.
+            let got = unsafe {
+                libc::proc_pidinfo(
+                    pid,
+                    PROC_PIDREGIONPATHINFO,
+                    address,
+                    (&mut info as *mut RegionWithPath).cast(),
+                    size,
+                )
+            };
+            // Nothing past the last region, a process gone, or one not ours.
+            if got < size {
+                break;
+            }
+            let bytes: Vec<u8> = info
+                .file
+                .vip_path
+                .as_flattened()
+                .iter()
+                .take_while(|&&c| c != 0)
+                .map(|&c| c as u8)
+                .collect();
+            if !bytes.is_empty() {
+                let path = String::from_utf8_lossy(&bytes).into_owned();
+                if paths.last() != Some(&path) {
+                    paths.push(path);
+                }
+            }
+            let next = info.region.address.saturating_add(info.region.size);
+            if next <= address {
+                break;
+            }
+            address = next;
+        }
+        paths
+    }
 }
 
 #[cfg(test)]
@@ -233,6 +347,9 @@ mod tests {
                 "{n}"
             );
         }
+        let crossover =
+            "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineloader";
+        assert!(is_wine_loader(Path::new(crossover)));
         for n in ["wineserver", "winedevice.exe", "game.exe", "wine-tkg"] {
             assert!(!is_wine_loader(&Path::new("/usr/bin").join(n)), "{n}");
         }
@@ -288,6 +405,29 @@ mod tests {
         );
         let gone = DDLC_MAPS.replace("DDLC.exe\n", "DDLC.exe (deleted)\n");
         assert_eq!(image_in_maps(&gone, "DDLC.exe"), None);
+    }
+
+    // What a game in a macOS Wine bottle maps (paths as the kernel gives them,
+    // the user's folder shortened): the bottle's `.exe` and its DLLs, the
+    // loader, and the system's own libraries.
+    const BOTTLE_FILES: [&str; 5] = [
+        "/Users/u/Library/Application Support/CrossOver/Bottles/Steam/drive_c/Program Files (x86)/Steam/steamapps/common/Balatro/Balatro.exe",
+        "/Users/u/Library/Application Support/CrossOver/Bottles/Steam/drive_c/windows/system32/kernel32.dll",
+        "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/lib/wine/x86_64-unix/wine64-preloader",
+        "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver/bin/wineloader",
+        "/usr/lib/dyld",
+    ];
+
+    #[test]
+    fn a_bottle_on_macos_gives_its_exe_the_same_way() {
+        // The kernel's name there is the loader's, so the lone `.exe` decides.
+        for comm in ["wine64-preloader", "wineloader", "Balatro.exe"] {
+            let (name, exe) = image_among(BOTTLE_FILES.into_iter(), comm).unwrap();
+            assert_eq!(name, "Balatro.exe", "{comm}");
+            assert_eq!(exe, PathBuf::from(BOTTLE_FILES[0]));
+        }
+        let no_exe = BOTTLE_FILES[1..].iter().copied();
+        assert_eq!(image_among(no_exe, "wineloader"), None);
     }
 
     #[cfg(target_os = "linux")]

@@ -41,9 +41,11 @@ point. It does not open the files.
 
 **Under Wine and Proton** the system names Wine's own loader as the executable
 of every Windows program, so that path says nothing about the game. For those
-processes only, Hoard reads `/proc/<pid>/maps`, the list of files the process
-has loaded, and finds the game's `.exe` there. It reads the paths once per
-process, not the files and not the memory they are loaded into.
+processes only, Hoard reads the list of files the process has loaded
+(`/proc/<pid>/maps` on Linux; on macOS, where Windows games run through Wine
+too, the same list from the system) and finds the game's `.exe` there. It reads
+the paths once per process, not the files and not the memory they are loaded
+into.
 
 **On Windows**, while a game is running, Hoard tries to open up to 64 of the
 save's files read-only. If Windows says another process holds one, the game is
