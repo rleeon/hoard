@@ -35,6 +35,7 @@
   import { _ } from "svelte-i18n";
   import Button from "./Button.svelte";
   import StepDots from "./StepDots.svelte";
+  import { osTag } from "../os";
 
   type Props = {
     onClose: () => void;
@@ -142,7 +143,9 @@
     {
       icon: RotateCw,
       titleKey: "tour.automatic_title",
-      bodyKey: "tour.automatic_body",
+      // macOS calls the tray the menu bar.
+      bodyKey:
+        osTag() === "macos" ? "tour.automatic_body_macos" : "tour.automatic_body",
       // Concept, the toggle lives in the sidebar footer; don't change route.
       route: null,
       focus: "item",

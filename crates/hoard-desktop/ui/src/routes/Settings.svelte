@@ -90,8 +90,11 @@
     triggerServerUpgrade,
   } from "../lib/stores/updates";
   import { clearOnboarding, clearTourSeen } from "../lib/stores/onboarding";
+  import { osTag } from "../lib/os";
 
   let saving = $state<string | null>(null);
+  /** macOS calls the tray the menu bar, and so do its texts. */
+  const onMac = osTag() === "macos";
   /** Whether the switch for the system title bar is offered at all: on macOS
    *  there is no bar of ours to turn off, and under gamescope or with
    *  `HOARD_SYSTEM_TITLEBAR` set the answer is already decided (`titlebar.rs`). */
@@ -728,8 +731,12 @@
   const generalRows: Row[] = $derived([
     {
       field: "close_to_tray",
-      label: $_("settings.close_to_tray_label"),
-      description: $_("settings.close_to_tray_desc"),
+      label: $_(
+        onMac ? "settings.close_to_tray_label_macos" : "settings.close_to_tray_label",
+      ),
+      description: $_(
+        onMac ? "settings.close_to_tray_desc_macos" : "settings.close_to_tray_desc",
+      ),
       icon: Minimize2,
     },
     // The escape hatch for a desktop that draws an undecorated window badly.
@@ -759,7 +766,11 @@
           {
             field: "start_minimised",
             label: $_("settings.start_minimised_label"),
-            description: $_("settings.start_minimised_desc"),
+            description: $_(
+              onMac
+                ? "settings.start_minimised_desc_macos"
+                : "settings.start_minimised_desc",
+            ),
             icon: Power,
             anim: "pop",
           },
