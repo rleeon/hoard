@@ -1334,6 +1334,7 @@ async fn commit_with_raw(
 ) -> u16 {
     use axum::response::IntoResponse;
     let body = hoard_server::cloud::routes::saves::CasCommitIn {
+        lepton: Vec::new(),
         zstd: Vec::new(),
         raw: raw.iter().map(|s| sha(*s)).collect(),
         patches: Vec::new(),
@@ -1474,6 +1475,7 @@ async fn commit_patch_as(
 ) -> u16 {
     use axum::response::IntoResponse;
     let body = hoard_server::cloud::routes::saves::CasCommitIn {
+        lepton: Vec::new(),
         zstd: Vec::new(),
         raw: Vec::new(),
         patches: vec![hoard_server::cloud::routes::saves::PatchIn {
@@ -1508,6 +1510,7 @@ async fn manifest(
         axum::extract::Path((save_id.to_string(), v)),
         axum::http::HeaderMap::new(),
         axum::extract::Query(hoard_server::cloud::routes::saves::ManifestQuery {
+            encodings: None,
             presign: true,
             zstd: true,
             patch,
@@ -1812,6 +1815,7 @@ async fn init(
 ) -> (u16, serde_json::Value) {
     use axum::response::IntoResponse;
     let body = hoard_server::cloud::routes::saves::CasInit {
+        lepton_shas: Vec::new(),
         save_id: save_id.to_string(),
         game_slug: "game-c".into(),
         label: Some("default".into()),
@@ -1862,6 +1866,7 @@ async fn manifest_status(state: &CloudState, user: Uuid, save_id: &str, v: i64) 
         axum::extract::Path((save_id.to_string(), v)),
         axum::http::HeaderMap::new(),
         axum::extract::Query(hoard_server::cloud::routes::saves::ManifestQuery {
+            encodings: None,
             presign: true,
             zstd: true,
             patch: true,
@@ -2736,6 +2741,7 @@ async fn concurrent_commits_cannot_overshoot_the_quota() {
         ("race-d", 904),
     ] {
         let body = CasInit {
+            lepton_shas: Vec::new(),
             save_id: Uuid::new_v4().to_string(),
             game_slug: slug.into(),
             label: Some("default".into()),

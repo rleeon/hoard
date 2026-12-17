@@ -49,6 +49,7 @@ async fn manifest_files(
         axum::extract::Path((save_id.to_string(), 1i64)),
         axum::http::HeaderMap::new(),
         axum::extract::Query(hoard_server::cloud::routes::saves::ManifestQuery {
+            encodings: None,
             presign: true,
             zstd,
             patch: false,
@@ -470,6 +471,7 @@ async fn a_commit_interns_each_distinct_content_once() {
     // end up with three entries and not four.
     for (version, second_sha) in [(1u8, sha(10)), (2u8, sha(11))] {
         let body = hoard_server::cloud::routes::saves::CasInit {
+            lepton_shas: Vec::new(),
             save_id: Uuid::new_v4().to_string(),
             game_slug: "interned-game".into(),
             label: Some("default".into()),
@@ -628,6 +630,7 @@ async fn a_large_init_streams_the_same_answer() {
         base: b.into(),
     };
     let body = hoard_server::cloud::routes::saves::CasInit {
+        lepton_shas: Vec::new(),
         save_id: Uuid::new_v4().to_string(),
         game_slug: "big-game".into(),
         label: Some("default".into()),
@@ -739,6 +742,7 @@ async fn the_init_offers_patch_links_only_for_a_base_held_whole() {
         base: b.into(),
     };
     let body = hoard_server::cloud::routes::saves::CasInit {
+        lepton_shas: Vec::new(),
         save_id: Uuid::new_v4().to_string(),
         game_slug: "patch-game".into(),
         label: Some("default".into()),
@@ -944,6 +948,7 @@ async fn a_blocked_install_is_refused_before_anything_is_minted() {
         .blocked_saves = format!("{}, {save_id}", Uuid::new_v4());
 
     let push = |n: u32| CasInit {
+        lepton_shas: Vec::new(),
         save_id: save_id.clone(),
         game_slug: "test-game".into(),
         label: Some("default".into()),

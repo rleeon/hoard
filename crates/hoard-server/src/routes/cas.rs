@@ -575,10 +575,10 @@ pub async fn upload_blob(
         .and_then(|v| v.to_str().ok())
         .map(str::to_ascii_lowercase);
     let body_is_zstd = encoding.as_deref() == Some("zstd");
+    let body_is_lepton = encoding.as_deref() == Some(crate::patch::LEPTON_JPEG);
     let user_id = user.user_id.to_string();
     if let Some(enc) = encoding.as_deref().filter(|e| crate::patch::is_patch(e)) {
-        let inflated = enc == crate::patch::INFLATED;
-        return upload_patch(&state, &user_id, &upload_id, &sha, &headers, inflated, body).await;
+        return upload_patch(&state, &user_id, &upload_id, &sha, &headers, enc, body).await;
     }
     // The body is taken as a stream before the first validation: every error
     // from here on has to empty it before answering, or the client never gets
@@ -626,7 +626,50 @@ pub async fn upload_blob(
     };
     let mut hasher = Sha256::new();
     let mut size: i64 = 0;
-    if body_is_zstd {
+    if body_is_lepton {
+        let mut encoded = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = match chunk {
+                Ok(c) => c,
+                Err(e) => {
+                    warn!(error = %e, "cas lepton stream error");
+                    let _ = tokio::fs::remove_file(&part).await;
+                    return Err(err(StatusCode::BAD_REQUEST, "stream error"));
+                }
+            };
+            if (encoded.len() + chunk.len()) as i64 > max_per_blob {
+                let _ = tokio::fs::remove_file(&part).await;
+                let e = snapshot_too_large(max_per_blob, (encoded.len() + chunk.len()) as i64);
+                return Err(drain_then(&mut stream, e, encoded.len() as u64).await);
+            }
+            encoded.extend_from_slice(&chunk);
+        }
+        let cap = max_per_blob.max(0) as u64;
+        let decoded =
+            tokio::task::spawn_blocking(move || crate::patch::decode_lepton_bytes(&encoded, cap))
+                .await;
+        let raw = match decoded {
+            Ok(Ok(r)) => r,
+            _ => {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(err(
+                    StatusCode::BAD_REQUEST,
+                    "the lepton-jpeg body could not be decoded",
+                ));
+            }
+        };
+        size = raw.len() as i64;
+        if size > max_per_blob {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(snapshot_too_large(max_per_blob, size));
+        }
+        hasher.update(&raw);
+        if let Err(e) = file.write_all(&raw).await {
+            warn!(error = %e, "cas lepton write error");
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(internal_logged("writing the uploaded blob", e));
+        }
+    } else if body_is_zstd {
         // Same loop, one decoder in front. The size cap is applied to the
         // decoded bytes, which is both the number that matters (it is what the
         // disk and the quota see) and the guard against a small body that
@@ -735,9 +778,11 @@ async fn upload_patch(
     upload_id: &str,
     sha: &str,
     headers: &axum::http::HeaderMap,
-    inflated: bool,
+    encoding: &str,
     body: Body,
 ) -> Result<StatusCode, ApiError> {
+    let inflated = crate::patch::is_inflated_patch(encoding);
+    let inflated_v2 = encoding == crate::patch::INFLATED_V2;
     // Same rules as a whole blob: every answer before the body is read in
     // full drains it first, and the body goes to disk, never to memory.
     let mut stream = body.into_data_stream();
@@ -849,7 +894,9 @@ async fn upload_patch(
     };
     let (bp, pp, op) = (base_ref.path.clone(), patch_path.clone(), part.clone());
     let rebuilt = tokio::task::spawn_blocking(move || {
-        if inflated {
+        if inflated_v2 {
+            crate::patch::apply_inflated_v2_files(&bp, &pp, &op, size)
+        } else if inflated {
             crate::patch::apply_inflated_files(&bp, &pp, &op, size)
         } else {
             crate::patch::apply_files(&bp, &pp, &op, size)

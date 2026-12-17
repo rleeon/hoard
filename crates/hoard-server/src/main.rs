@@ -91,6 +91,9 @@ enum Cmd {
         /// A `zstd-patch-inflated` blob.
         #[arg(long)]
         inflated: bool,
+        /// A `zstd-patch-inflated-v2` blob.
+        #[arg(long)]
+        inflated_v2: bool,
     },
 
     /// Email the download link of finished exports whose mail never went out.
@@ -124,8 +127,12 @@ async fn main() -> Result<()> {
         out,
         size,
         inflated,
+        inflated_v2,
     }) = &args.cmd
     {
+        if *inflated_v2 {
+            return hoard_server::patch::apply_inflated_v2_files(base, patch, out, *size);
+        }
         if *inflated {
             return hoard_server::patch::apply_inflated_files(base, patch, out, *size);
         }

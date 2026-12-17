@@ -144,8 +144,11 @@ pub async fn download(
     let Some((encoding, stored_bytes, size_bytes)) = row else {
         return Err(StatusCode::NOT_FOUND);
     };
-    // Only a client that can apply a patch gets one, and those never come here.
-    if encoding.as_deref().is_some_and(crate::patch::is_patch) {
+    // Clients that support patches or lepton fetch them directly from R2.
+    if encoding
+        .as_deref()
+        .is_some_and(|e| crate::patch::is_patch(e) || e == crate::patch::LEPTON_JPEG)
+    {
         return Err(StatusCode::CONFLICT);
     }
     let decode = encoding.as_deref() == Some("zstd") && stored_bytes.is_some();

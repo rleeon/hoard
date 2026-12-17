@@ -51,6 +51,13 @@ fn body(status: &str, uptime_secs: u64) -> Health {
         blob_patch: true,
         save_version_cap: false,
         version_counts: false,
+        blob_encodings: vec![
+            "zstd".to_string(),
+            crate::patch::ENCODING.to_string(),
+            crate::patch::INFLATED.to_string(),
+            crate::patch::INFLATED_V2.to_string(),
+            crate::patch::LEPTON_JPEG.to_string(),
+        ],
     }
 }
 

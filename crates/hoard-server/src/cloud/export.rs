@@ -292,11 +292,27 @@ async fn write_export_zip(
                     }
                     continue;
                 }
+                let blob_enc = blob_encoding(state, user_id, &sha).await;
+                if blob_enc.as_deref() == Some(crate::patch::LEPTON_JPEG) {
+                    let key = r2::key_for_lepton(user_id, &sha);
+                    match decode_lepton_blob(state, &key, &sha).await {
+                        Ok(raw) => {
+                            zip.start_file(format!("{dir}/{}", sanitize_rel(&rel)))
+                                .await?;
+                            copy_entry(std::io::Cursor::new(raw), false, Some(size), zip).await?;
+                            file_count += 1;
+                        }
+                        Err(e) => {
+                            tracing::warn!(%save_id, rel, error = %format!("{e:#}"), "export skipped lepton blob it could not decode");
+                            incidents::record(
+                                Kind::Other,
+                                "export skipped lepton blob it could not decode",
+                            );
+                        }
+                    }
+                    continue;
+                }
                 let key = r2::key_for_blob(user_id, &sha);
-                // Opening the stream is what fails for a missing object, and it
-                // fails before `start_file`, so a skip still leaves no entry
-                // behind. A read that dies mid-blob cannot be taken back once
-                // the entry is open, so that one fails the job instead.
                 let reader = match state.r2.get_reader(&key).await {
                     Ok(r) => r,
                     Err(e) => {
@@ -305,10 +321,7 @@ async fn write_export_zip(
                         continue;
                     }
                 };
-                // The export must contain the RAW file: undo the at-rest
-                // zstd rewrite when (and only when) it completed, the same
-                // rule as the blob proxy (`stored_bytes` set).
-                let compressed = blob_is_compressed(state, user_id, &sha).await;
+                let compressed = blob_enc.as_deref() == Some("zstd");
                 let name = format!("{dir}/{}", sanitize_rel(&rel));
                 zip.start_file(name).await?;
                 copy_entry(reader, compressed, Some(size), zip).await?;
@@ -504,8 +517,8 @@ async fn expire_due(state: &CloudState) -> Result<(), sqlx::Error> {
 /// only state where the stored object is zstd instead of raw (same rule as
 /// `routes::blob_proxy`). Errors and missing rows read as "raw": worst case
 /// the ZIP carries the object as-is instead of failing the whole export.
-async fn blob_is_compressed(state: &CloudState, user_id: Uuid, sha: &str) -> bool {
-    sqlx::query_as::<_, (Option<String>, Option<i64>)>(
+async fn blob_encoding(state: &CloudState, user_id: Uuid, sha: &str) -> Option<String> {
+    let (enc, stored) = sqlx::query_as::<_, (Option<String>, Option<i64>)>(
         "SELECT encoding, stored_bytes FROM cloud_blobs
             WHERE user_id = $1 AND sha256 = decode($2, 'hex')",
     )
@@ -514,22 +527,40 @@ async fn blob_is_compressed(state: &CloudState, user_id: Uuid, sha: &str) -> boo
     .fetch_optional(&state.pool)
     .await
     .ok()
-    .flatten()
-    .map(|(enc, stored)| enc.as_deref() == Some("zstd") && stored.is_some())
-    .unwrap_or(false)
+    .flatten()?;
+    match enc.as_deref() {
+        Some("zstd") if stored.is_some() => Some("zstd".to_string()),
+        Some(e) if e == crate::patch::LEPTON_JPEG => Some(e.to_string()),
+        _ => None,
+    }
 }
 
-/// A patch blob's base, whether that base is stored as zstd, whether the
-/// patch is an inflated one, and the base's size.
+async fn decode_lepton_blob(state: &CloudState, key: &str, sha: &str) -> anyhow::Result<Vec<u8>> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+    let mut reader = state.r2.get_reader(key).await?;
+    let mut encoded = Vec::new();
+    reader.read_to_end(&mut encoded).await?;
+    let raw =
+        tokio::task::spawn_blocking(move || crate::patch::decode_lepton_bytes(&encoded, 128 << 20))
+            .await??;
+    let got = hex::encode(Sha256::digest(&raw));
+    anyhow::ensure!(got == sha, "decoded lepton blob hashes to {got}, not {sha}");
+    Ok(raw)
+}
+
+/// A patch blob's base, whether that base is stored as zstd, the patch's
+/// encoding (`zstd-patch`, `zstd-patch-inflated`, `zstd-patch-inflated-v2`),
+/// and the base's size.
 async fn patch_base(
     state: &CloudState,
     user_id: Uuid,
     sha: &str,
-) -> Option<(String, bool, bool, i64)> {
-    sqlx::query_as::<_, (String, bool, bool, i64)>(
+) -> Option<(String, bool, String, i64)> {
+    sqlx::query_as::<_, (String, bool, String, i64)>(
         "SELECT encode(p.base_sha256, 'hex'),
                 coalesce(b.encoding = 'zstd' AND b.stored_bytes IS NOT NULL, false),
-                p.encoding = $3,
+                p.encoding,
                 b.size_bytes
            FROM cloud_blobs p
            JOIN cloud_blobs b ON b.user_id = p.user_id AND b.sha256 = p.base_sha256
@@ -537,7 +568,6 @@ async fn patch_base(
     )
     .bind(user_id)
     .bind(sha)
-    .bind(crate::patch::INFLATED)
     .fetch_optional(&state.pool)
     .await
     .ok()
@@ -551,7 +581,7 @@ async fn rebuild_patch(
     state: &CloudState,
     user_id: Uuid,
     sha: &str,
-    base: &(String, bool, bool, i64),
+    base: &(String, bool, String, i64),
 ) -> anyhow::Result<(tempfile::TempDir, std::path::PathBuf)> {
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncReadExt;
@@ -571,7 +601,7 @@ async fn rebuild_patch(
     .await?;
     fetch_to(
         state,
-        &r2::key_for_patch(user_id, sha, &base.0, base.2),
+        &r2::key_for_row(user_id, sha, Some(&base.0), Some(&base.2)),
         false,
         None,
         &patch_path,
@@ -590,7 +620,9 @@ async fn rebuild_patch(
         .arg(&patch_path)
         .arg(&out)
         .arg(size.max(0).to_string());
-    if base.2 {
+    if base.2 == crate::patch::INFLATED_V2 {
+        cmd.arg("--inflated-v2");
+    } else if base.2 == crate::patch::INFLATED {
         cmd.arg("--inflated");
     }
     let status = cmd.status().await?;

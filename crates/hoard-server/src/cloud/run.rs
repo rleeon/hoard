@@ -622,6 +622,7 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         mode: "cloud",
         blob_zstd: true,
         blob_patch: crate::cloud::patches::enabled(&state),
+        blob_encodings: crate::cloud::patches::advertised_encodings(&state),
         save_version_cap: true,
         version_counts: true,
         log_min_level: "warn",
@@ -650,6 +651,8 @@ struct HealthBody {
     /// This server stores patch blobs (see `cloud::patches`); whether an
     /// account may send them is up to `cas_init`.
     blob_patch: bool,
+    /// Client-side encodings this server accepts and stores verbatim.
+    blob_encodings: Vec<String>,
     /// Saves carry a cap of their own (`/v1/cloud/saves/:id/max-versions`),
     /// and one created by an app that sends `initial_version_cap` starts there
     /// once `cloud.save_version_cap_default` is on.
