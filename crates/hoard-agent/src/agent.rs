@@ -6606,6 +6606,7 @@ fn process_poll(
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
     let max_step = config.poll_secs.saturating_mul(4).max(30);
+    crate::ai::compress::set_game_active(!running_games.is_empty());
     playtime.accrue(&running_games, now_ms, max_step);
 
     // Diff against previous tick to fire transition events.

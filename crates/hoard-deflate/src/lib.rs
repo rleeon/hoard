@@ -11,18 +11,28 @@
 //! reproduce stays deflated.
 
 use std::io::Write;
+use std::time::Instant;
 
 use anyhow::{bail, ensure, Context, Result};
+use preflate_rs::{preflate_whole_deflate_stream, recreate_whole_deflate_stream, PreflateConfig};
 
+mod lepton;
 mod zip;
 mod zlib;
 
+pub use lepton::{
+    decode_jpeg as decode_lepton_jpeg, encode_jpeg as encode_lepton_jpeg, is_jpeg_head,
+    ENCODING_LEPTON,
+};
 pub use zlib::Wrap;
 
 pub const ENCODING: &str = "zstd-patch-inflated";
+pub const ENCODING_V2: &str = "zstd-patch-inflated-v2";
 
-/// Inflated bytes allowed per file: a zip bomb stops here.
+/// Inflated bytes allowed per file for HDF1: a zip bomb stops here.
 pub const MAX_INFLATED: usize = 256 << 20;
+/// Inflated bytes allowed per file for HDF2 (covers large strategy saves).
+pub const MAX_INFLATED_V2: usize = 384 << 20;
 
 /// A deflate stream at `offset`, `len` bytes long.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,7 +47,7 @@ pub struct Stream {
 pub fn streams(d: &[u8]) -> Vec<Stream> {
     let mut out: Vec<Stream> = zip::entries(d)
         .into_iter()
-        .filter_map(|(offset, len, method)| {
+        .filter_map(|(offset, len, method, _)| {
             let wrap = match method {
                 8 => Wrap::Raw,
                 0 if zlib_header(&d[offset as usize..(offset + len) as usize]) => Wrap::Zlib,
@@ -59,6 +69,186 @@ pub fn streams(d: &[u8]) -> Vec<Stream> {
     out
 }
 
+/// Fast header check for files that may hold deflate streams (ZIP, GZIP, or embedded zlib).
+pub fn has_embedded_streams(head: &[u8]) -> bool {
+    if head.len() < 16 {
+        return false;
+    }
+    if head.starts_with(b"PK\x03\x04") || head.starts_with(&[0x1f, 0x8b, 0x08]) || zlib_header(head)
+    {
+        return true;
+    }
+    if head.starts_with(&[0x28, 0xb5, 0x2f, 0xfd])
+        || head.starts_with(&[0xff, 0xd8, 0xff])
+        || head.starts_with(b"\x89PNG\r\n\x1a\n")
+        || head.starts_with(b"OggS")
+    {
+        return false;
+    }
+    if head[1..].windows(4).any(|w| w == b"PK\x03\x04") {
+        return true;
+    }
+    let lim = head.len().saturating_sub(4).min(128);
+    (0..lim).any(|i| head[i] == 0x78 && matches!(head[i + 1], 0x01 | 0x5e | 0x9c | 0xda))
+}
+
+fn gzip_span(d: &[u8]) -> Option<Stream> {
+    if d.len() < 18 || d[0] != 0x1f || d[1] != 0x8b || d[2] != 8 {
+        return None;
+    }
+    let flg = d[3];
+    let mut pos = 10usize;
+    if (flg & 0x04) != 0 {
+        if pos + 2 > d.len() {
+            return None;
+        }
+        let xlen = u16::from_le_bytes([d[pos], d[pos + 1]]) as usize;
+        pos += 2 + xlen;
+    }
+    if (flg & 0x08) != 0 {
+        while pos < d.len() && d[pos] != 0 {
+            pos += 1;
+        }
+        pos += 1;
+    }
+    if (flg & 0x10) != 0 {
+        while pos < d.len() && d[pos] != 0 {
+            pos += 1;
+        }
+        pos += 1;
+    }
+    if (flg & 0x02) != 0 {
+        pos += 2;
+    }
+    if pos + 8 >= d.len() {
+        return None;
+    }
+    let end = d.len() - 8;
+    if end.saturating_sub(pos) < 32 {
+        return None;
+    }
+    Some(Stream {
+        offset: pos as u64,
+        len: (end - pos) as u64,
+        wrap: Wrap::Raw,
+    })
+}
+
+fn probe_embedded_zlib(
+    data: &[u8],
+    pos: usize,
+    max_plain: usize,
+) -> Option<(usize, usize, Vec<u8>)> {
+    if pos + 10 >= data.len() {
+        return None;
+    }
+    if (data[pos + 2] & 0x06) == 0x06 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(4096);
+    let (consumed, ended) =
+        zlib::inflate_into(&data[pos + 2..], Wrap::Raw, max_plain, false, |p| {
+            out.extend_from_slice(p);
+        })?;
+    if !ended || consumed < 96 || out.len() < 512 || pos + 2 + consumed + 4 > data.len() {
+        return None;
+    }
+    let expected = u32::from_be_bytes([
+        data[pos + 2 + consumed],
+        data[pos + 2 + consumed + 1],
+        data[pos + 2 + consumed + 2],
+        data[pos + 2 + consumed + 3],
+    ]);
+    if zlib::adler32(&out) != expected {
+        return None;
+    }
+    Some((pos + 2, pos + 2 + consumed, out))
+}
+
+/// Discovers deflate streams for HDF2: ZIP (including prefix-header and ZIP64),
+/// GZIP, or embedded Adler-32-verified zlib streams inside custom containers.
+pub fn streams_v2(d: &[u8], max_inflated: usize) -> Vec<Stream> {
+    if d.len() < 64
+        || d.starts_with(&[0x28, 0xb5, 0x2f, 0xfd])
+        || d.starts_with(&[0xff, 0xd8, 0xff])
+        || d.starts_with(b"\x89PNG\r\n\x1a\n")
+        || d.starts_with(b"OggS")
+    {
+        return Vec::new();
+    }
+
+    let mut out: Vec<Stream> = zip::entries_v2(d)
+        .into_iter()
+        .filter_map(|(offset, len, method, _)| {
+            let wrap = match method {
+                8 => Wrap::Raw,
+                0 if zlib_header(&d[offset as usize..(offset + len) as usize]) => Wrap::Zlib,
+                _ => return None,
+            };
+            Some(Stream { offset, len, wrap })
+        })
+        .collect();
+    if !out.is_empty() {
+        out.sort_by_key(|s| s.offset);
+        let mut end = 0;
+        out.retain(|s| {
+            let ok = s.offset >= end;
+            if ok {
+                end = s.offset + s.len;
+            }
+            ok
+        });
+        return out;
+    }
+
+    if let Some(gz) = gzip_span(d) {
+        return vec![gz];
+    }
+
+    let mut embedded = Vec::new();
+    let mut plain_used = 0usize;
+    let mut pos = 0usize;
+    let early_lim = d.len().saturating_sub(16).min(64);
+    for p in 0..early_lim {
+        if zlib_header(&d[p..]) {
+            if let Some((s, e, plain)) = probe_embedded_zlib(d, p, max_inflated) {
+                plain_used += plain.len();
+                embedded.push(Stream {
+                    offset: p as u64,
+                    len: (e + 4 - p) as u64,
+                    wrap: Wrap::Zlib,
+                });
+                let _ = s;
+                pos = e + 4;
+                break;
+            }
+        }
+    }
+    let mut consecutive_misses = 0usize;
+    while pos + 16 < d.len() && plain_used < max_inflated {
+        if d[pos] == 0x78 && matches!(d[pos + 1], 0x01 | 0x5e | 0x9c | 0xda) {
+            let rem = max_inflated - plain_used;
+            if let Some((_, e, plain)) = probe_embedded_zlib(d, pos, rem) {
+                plain_used += plain.len();
+                embedded.push(Stream {
+                    offset: pos as u64,
+                    len: (e + 4 - pos) as u64,
+                    wrap: Wrap::Zlib,
+                });
+                pos = e + 4;
+                consecutive_misses = 0;
+                continue;
+            }
+            consecutive_misses += 1;
+            if (embedded.is_empty() && consecutive_misses >= 48) || consecutive_misses >= 160 {
+                break;
+            }
+        }
+        pos += 1;
+    }
+    embedded
+}
+
 fn zlib_header(d: &[u8]) -> bool {
     d.len() >= 2
         && d[0] & 0x0F == 8
@@ -71,8 +261,26 @@ fn zlib_header(d: &[u8]) -> bool {
 /// ever inflates, so any zlib gives the same bytes. `streams` may come from a
 /// patch blob, so it's checked against `d` rather than trusted.
 pub fn reference(d: &[u8], streams: &[Stream], out: &mut impl Write) -> Result<()> {
+    reference_capped(d, streams, MAX_INFLATED, out)
+}
+
+pub fn reference_v2(
+    d: &[u8],
+    streams: &[Stream],
+    max_inflated: usize,
+    out: &mut impl Write,
+) -> Result<()> {
+    reference_capped(d, streams, max_inflated, out)
+}
+
+fn reference_capped(
+    d: &[u8],
+    streams: &[Stream],
+    max_inflated: usize,
+    out: &mut impl Write,
+) -> Result<()> {
     let mut at = 0usize;
-    let mut budget = MAX_INFLATED;
+    let mut budget = max_inflated;
     for s in streams {
         let start = usize::try_from(s.offset).ok();
         let end = s
@@ -113,14 +321,115 @@ pub fn reference(d: &[u8], streams: &[Stream], out: &mut impl Write) -> Result<(
 // memory level, wrap (0 bare, 1 zlib), u64 deflated length, u64 inflated
 // length, the inflated bytes. 0xFF ends it. Frozen: a patch made with it has
 // to rebuild for as long as the version is kept.
+//
+// "HDF2" extends "HDF1" with piece type 2 (preflate fallback): wrap (0 bare),
+// u64 deflated length, u64 recon length, u64 inflated length, recon bytes,
+// inflated bytes.
 
 const FORM: &[u8; 4] = b"HDF1";
+const FORM_V2: &[u8; 4] = b"HDF2";
 const KEPT: u8 = 0;
 const INFLATED: u8 = 1;
+const PREFLATE: u8 = 2;
 const END: u8 = 0xFF;
 
 /// The order saves use them in. Level 0 is stored blocks, kept as they are.
 const LEVELS: [u8; 9] = [6, 9, 1, 5, 4, 3, 2, 7, 8];
+
+fn flevel_levels(flg: u8) -> &'static [u8] {
+    match (flg >> 6) & 3 {
+        0 => &[1],
+        1 => &[4, 5, 3, 2],
+        2 => &[6],
+        _ => &[9, 8, 7],
+    }
+}
+
+fn zip_flag_levels(gp_flags: u16) -> &'static [u8] {
+    match (gp_flags >> 1) & 3 {
+        1 => &[9, 8, 7, 6],
+        2 => &[4, 3, 2, 1],
+        3 => &[1, 2, 3],
+        _ => &LEVELS,
+    }
+}
+
+fn build_tries(
+    last: (u8, u8),
+    wrap: Wrap,
+    comp: &[u8],
+    gp_flags: Option<u16>,
+    allow_slow: bool,
+) -> Vec<(u8, u8)> {
+    let mut out = Vec::with_capacity(18);
+    let mut push = |l: u8, m: u8| {
+        if !allow_slow && l >= 7 {
+            return;
+        }
+        if !out.contains(&(l, m)) {
+            out.push((l, m));
+        }
+    };
+
+    if wrap == Wrap::Zlib && comp.len() >= 2 {
+        let f_lvls = flevel_levels(comp[1]);
+        if f_lvls.contains(&last.0) {
+            push(last.0, last.1);
+        }
+        for &l in f_lvls {
+            push(l, 8);
+            push(l, 9);
+        }
+        return out;
+    }
+
+    push(last.0, last.1);
+    let ordered = gp_flags.map(zip_flag_levels).unwrap_or(&LEVELS);
+    for &l in ordered {
+        push(l, 8);
+        push(l, 9);
+    }
+    if gp_flags.is_some() {
+        for &l in &LEVELS {
+            push(l, 8);
+            push(l, 9);
+        }
+    }
+    out
+}
+
+/// Controls CPU and memory ceilings for HDF2 inflation.
+#[derive(Clone, Copy, Debug)]
+pub struct InflateOpts {
+    pub max_inflated: usize,
+    /// When `false` (LIVE mode while a game is running), skips slow level 7-9
+    /// trials and preflate fallback so the background thread stays lightweight.
+    pub allow_slow: bool,
+    pub preflate_chain_len: u32,
+    pub hint_raw: Option<(u8, u8)>,
+    pub hint_zlib: Option<(u8, u8)>,
+}
+
+impl Default for InflateOpts {
+    fn default() -> Self {
+        Self {
+            max_inflated: MAX_INFLATED_V2,
+            allow_slow: true,
+            preflate_chain_len: 32,
+            hint_raw: None,
+            hint_zlib: None,
+        }
+    }
+}
+
+pub struct InflateV2Out {
+    pub form: Vec<u8>,
+    pub hint_raw: Option<(u8, u8)>,
+    pub hint_zlib: Option<(u8, u8)>,
+    pub libz_streams: usize,
+    pub preflate_streams: usize,
+    pub elapsed_ms: f64,
+}
 
 /// Inflated bytes each setting is first tried on. Victoria 3 and EU5 streams
 /// (133 and 213 MB inflated) match none and are ruled out within this.
@@ -138,7 +447,8 @@ pub fn inflate(d: &[u8]) -> Result<Option<Vec<u8>>> {
     let mut at = 0usize;
     let mut budget = MAX_INFLATED;
     let mut hits = 0usize;
-    // Entries of one file share their settings: try the last ones first.
+    // Entries of one file share their settings: try the last ones first,
+    // guided by RFC 1950 FLEVEL when available.
     let mut last = (6u8, 8u8);
     for s in &found {
         let start = s.offset as usize;
@@ -147,12 +457,7 @@ pub fn inflate(d: &[u8]) -> Result<Option<Vec<u8>>> {
             continue;
         };
         let probed = if whole { &comp[..used] } else { comp };
-        let tries = std::iter::once(last).chain(
-            LEVELS
-                .iter()
-                .flat_map(|&l| [(l, 8), (l, 9)])
-                .filter(|&t| t != last),
-        );
+        let tries = build_tries(last, s.wrap, comp, None, true);
         // The piece goes in with a blank header, filled in once a setting
         // checks out, and comes out again if none does.
         let mark = out.len();
@@ -213,6 +518,233 @@ pub fn inflate(d: &[u8]) -> Result<Option<Vec<u8>>> {
     Ok(Some(out))
 }
 
+/// Inflates ZIP, GZIP, or embedded-zlib streams using classic `libz` fastpath
+/// with optional `zthaw-preflate` fallback (`HDF2` format).
+pub fn inflate_v2(d: &[u8], opts: InflateOpts) -> Result<Option<InflateV2Out>> {
+    let t0 = Instant::now();
+    let zip_list = zip::entries_v2(d);
+    let mut flagged: Vec<(Stream, Option<u16>)> = if !zip_list.is_empty() {
+        let mut v: Vec<(Stream, Option<u16>)> = zip_list
+            .into_iter()
+            .filter_map(|(offset, len, method, gp)| {
+                let wrap = match method {
+                    8 => Wrap::Raw,
+                    0 if zlib_header(&d[offset as usize..(offset + len) as usize]) => Wrap::Zlib,
+                    _ => return None,
+                };
+                let flags = (method == 8).then_some(gp);
+                Some((Stream { offset, len, wrap }, flags))
+            })
+            .collect();
+        v.sort_by_key(|(s, _)| s.offset);
+        let mut end = 0u64;
+        v.retain(|(s, _)| {
+            let ok = s.offset >= end;
+            if ok {
+                end = s.offset + s.len;
+            }
+            ok
+        });
+        v
+    } else {
+        streams_v2(d, opts.max_inflated)
+            .into_iter()
+            .map(|s| (s, None))
+            .collect()
+    };
+
+    if flagged.is_empty() {
+        return Ok(None);
+    }
+
+    let mut out = Vec::with_capacity(d.len().saturating_mul(3).min(opts.max_inflated));
+    out.extend_from_slice(FORM_V2);
+    let mut at = 0usize;
+    let mut budget = opts.max_inflated;
+    let mut libz_streams = 0usize;
+    let mut preflate_streams = 0usize;
+    let mut hint_raw = opts.hint_raw;
+    let mut hint_zlib = opts.hint_zlib;
+    let mut raw_consec_fails = 0u8;
+    let mut zlib_consec_fails = 0u8;
+    let mut raw_libz_dead = false;
+    let mut zlib_libz_dead = false;
+
+    for (s, gp_flags) in flagged.drain(..) {
+        if budget < 512 {
+            break;
+        }
+        let start = s.offset as usize;
+        let end = (s.offset + s.len) as usize;
+        if start < at || end > d.len() {
+            continue;
+        }
+        let comp = &d[start..end];
+        if comp.len() < 32 {
+            continue;
+        }
+
+        // In LIVE mode, reject streams whose header already declares slow level 7-9.
+        if !opts.allow_slow {
+            if s.wrap == Wrap::Zlib && comp.len() >= 2 && ((comp[1] >> 6) & 3) == 3 {
+                continue;
+            }
+            if let Some(gp) = gp_flags {
+                if ((gp >> 1) & 3) == 1 {
+                    continue;
+                }
+            }
+        }
+
+        let is_zlib = s.wrap == Wrap::Zlib;
+        let libz_dead = if is_zlib {
+            zlib_libz_dead
+        } else {
+            raw_libz_dead
+        };
+        let last = if is_zlib {
+            hint_zlib.unwrap_or((1, 8))
+        } else {
+            hint_raw.unwrap_or((6, 8))
+        };
+
+        let mut matched_libz = false;
+        if !libz_dead {
+            if let Some((head, used, whole)) = zlib::inflate_head(comp, s.wrap, PROBE.min(budget)) {
+                let probed = if whole { &comp[..used] } else { comp };
+                let tries = build_tries(last, s.wrap, comp, gp_flags, opts.allow_slow);
+                let mark = out.len();
+                kept(&mut out, &d[at..start]);
+                let header = out.len();
+                out.extend_from_slice(&[INFLATED, 0, 0, is_zlib as u8]);
+                out.extend_from_slice(&[0; 16]);
+                let body = out.len();
+                let mut inflated = whole.then_some(used);
+                if whole {
+                    out.extend_from_slice(&head);
+                }
+                let mut hit = None;
+                for (l, m) in tries {
+                    if !zlib::starts_like(&head, whole, probed, l, m, s.wrap) {
+                        continue;
+                    }
+                    if whole {
+                        hit = Some((l, m));
+                        break;
+                    }
+                    if inflated.is_none() {
+                        match zlib::inflate_into(comp, s.wrap, budget, false, |p| {
+                            out.extend_from_slice(p);
+                        }) {
+                            Some((u, true)) => inflated = Some(u),
+                            _ => break,
+                        }
+                    }
+                    let u = inflated.unwrap_or_default();
+                    if deflates_to(&out[body..], &comp[..u], l, m, s.wrap) {
+                        hit = Some((l, m));
+                        break;
+                    }
+                }
+                drop(head);
+
+                if let (Some((level, mem)), Some(u)) = (hit, inflated) {
+                    let raw_len = out.len() - body;
+                    out[header + 1] = level;
+                    out[header + 2] = mem;
+                    out[header + 4..header + 12].copy_from_slice(&(u as u64).to_le_bytes());
+                    out[header + 12..header + 20].copy_from_slice(&(raw_len as u64).to_le_bytes());
+                    if is_zlib {
+                        hint_zlib = Some((level, mem));
+                        zlib_consec_fails = 0;
+                    } else {
+                        hint_raw = Some((level, mem));
+                        raw_consec_fails = 0;
+                    }
+                    budget -= raw_len;
+                    libz_streams += 1;
+                    at = start + u;
+                    matched_libz = true;
+                } else {
+                    out.truncate(mark);
+                    if is_zlib {
+                        zlib_consec_fails = zlib_consec_fails.saturating_add(1);
+                        let lim = if hint_zlib.is_none() { 2 } else { 4 };
+                        if zlib_consec_fails >= lim {
+                            zlib_libz_dead = true;
+                        }
+                    } else {
+                        raw_consec_fails = raw_consec_fails.saturating_add(1);
+                        let lim = if hint_raw.is_none() { 2 } else { 4 };
+                        if raw_consec_fails >= lim {
+                            raw_libz_dead = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if matched_libz || !opts.allow_slow {
+            continue;
+        }
+
+        // Preflate fallback operates strictly on the raw deflate span so zlib
+        // headers and Adler-32 trailers stay verbatim in KEPT.
+        let (raw_start, raw_end) = if is_zlib {
+            if comp.len() < 16 {
+                continue;
+            }
+            (start + 2, end - 4)
+        } else {
+            (start, end)
+        };
+        let raw_comp = &d[raw_start..raw_end];
+        if raw_comp.len() < 512 {
+            continue;
+        }
+        let cfg = PreflateConfig {
+            max_chain_length: opts.preflate_chain_len,
+            plain_text_limit: budget,
+            verify_compression: false,
+        };
+        let Ok((res, plain)) = preflate_whole_deflate_stream(raw_comp, &cfg) else {
+            continue;
+        };
+        let plain_bytes = plain.text();
+        if res.compressed_size != raw_comp.len()
+            || plain_bytes.len() < 512
+            || plain_bytes.len() > budget
+        {
+            continue;
+        }
+        kept(&mut out, &d[at..raw_start]);
+        out.push(PREFLATE);
+        out.push(0); // bare raw deflate
+        out.extend_from_slice(&(raw_comp.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(res.corrections.len() as u64).to_le_bytes());
+        out.extend_from_slice(&(plain_bytes.len() as u64).to_le_bytes());
+        out.extend_from_slice(&res.corrections);
+        out.extend_from_slice(plain_bytes);
+        budget -= plain_bytes.len();
+        preflate_streams += 1;
+        at = raw_end;
+    }
+
+    if libz_streams + preflate_streams == 0 {
+        return Ok(None);
+    }
+    kept(&mut out, &d[at..]);
+    out.push(END);
+    Ok(Some(InflateV2Out {
+        form: out,
+        hint_raw,
+        hint_zlib,
+        libz_streams,
+        preflate_streams,
+        elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
+    }))
+}
+
 fn kept(out: &mut Vec<u8>, bytes: &[u8]) {
     if !bytes.is_empty() {
         out.push(KEPT);
@@ -232,9 +764,14 @@ fn deflates_to(raw: &[u8], comp: &[u8], level: u8, mem: u8, wrap: Wrap) -> bool 
     matches!(done, Ok(true)) && at == comp.len()
 }
 
-/// Back from what [`inflate`] made to the original bytes.
+/// Back from what [`inflate`] or [`inflate_v2`] made to the original bytes.
 pub fn deflate(mut form: &[u8], out: &mut impl Write) -> Result<()> {
-    ensure!(take(&mut form, 4)? == FORM, "not an inflated form");
+    let magic = take(&mut form, 4)?;
+    let allow_v2 = match magic {
+        m if m == FORM => false,
+        m if m == FORM_V2 => true,
+        _ => bail!("not an inflated form"),
+    };
     loop {
         match take(&mut form, 1)?[0] {
             KEPT => {
@@ -274,6 +811,23 @@ pub fn deflate(mut form: &[u8], out: &mut impl Write) -> Result<()> {
                     "deflated back to {wrote} bytes, not {comp_len}"
                 );
             }
+            PREFLATE if allow_v2 => {
+                let wrap = take(&mut form, 1)?[0];
+                ensure!(wrap == 0, "unsupported preflate wrap {wrap}");
+                let comp_len = take_len(&mut form)?;
+                let recon_len = take_len(&mut form)?;
+                let raw_len = take_len(&mut form)?;
+                let recon = take(&mut form, recon_len)?;
+                let raw = take(&mut form, raw_len)?;
+                let comp = recreate_whole_deflate_stream(raw, recon)
+                    .map_err(|e| anyhow::anyhow!("preflate recreate failed: {e:?}"))?;
+                ensure!(
+                    comp.len() == comp_len,
+                    "preflate recreated {} bytes, not {comp_len}",
+                    comp.len()
+                );
+                out.write_all(&comp)?;
+            }
             END => return Ok(()),
             t => bail!("unknown piece {t}"),
         }
@@ -300,17 +854,32 @@ pub fn max_form_len(file_len: u64) -> u64 {
         .saturating_add(MAX_INFLATED as u64 + 64)
 }
 
+pub fn max_form_len_v2(file_len: u64) -> u64 {
+    file_len
+        .saturating_mul(2)
+        .saturating_add(MAX_INFLATED_V2 as u64 + 64)
+}
+
 // ---- the patch blob
 //
-// "HDP1", u32 stream count, then per stream of the base: u64 offset, u64
-// length, wrap; then the zstd frame. The restoring side rebuilds the base's
-// reference from these without searching for anything.
+// "HDP1" (or "HDP2" for v2), u32 stream count, then per stream of the base:
+// u64 offset, u64 length, wrap; then the zstd frame. The restoring side
+// rebuilds the base's reference from these without searching for anything.
 
 const BLOB: &[u8; 4] = b"HDP1";
+const BLOB_V2: &[u8; 4] = b"HDP2";
 
 pub fn pack(base_streams: &[Stream], frame: &[u8]) -> Vec<u8> {
+    pack_with_magic(BLOB, base_streams, frame)
+}
+
+pub fn pack_v2(base_streams: &[Stream], frame: &[u8]) -> Vec<u8> {
+    pack_with_magic(BLOB_V2, base_streams, frame)
+}
+
+fn pack_with_magic(magic: &[u8; 4], base_streams: &[Stream], frame: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + base_streams.len() * 17 + frame.len());
-    out.extend_from_slice(BLOB);
+    out.extend_from_slice(magic);
     out.extend_from_slice(&(base_streams.len() as u32).to_le_bytes());
     for s in base_streams {
         out.extend_from_slice(&s.offset.to_le_bytes());
@@ -321,9 +890,10 @@ pub fn pack(base_streams: &[Stream], frame: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The base's streams and the zstd frame of a patch blob.
+/// The base's streams and the zstd frame of a patch blob (`HDP1` or `HDP2`).
 pub fn unpack(mut blob: &[u8]) -> Result<(Vec<Stream>, &[u8])> {
-    ensure!(take(&mut blob, 4)? == BLOB, "not an inflated patch");
+    let magic = take(&mut blob, 4)?;
+    ensure!(magic == BLOB || magic == BLOB_V2, "not an inflated patch");
     let n = u32::from_le_bytes(take(&mut blob, 4)?.try_into()?) as usize;
     ensure!(n <= blob.len() / 17, "more streams than the blob holds");
     let mut streams = Vec::with_capacity(n);
@@ -564,4 +1134,60 @@ mod tests {
     }
 
     const GOLDEN: [&str; 3] = ["b60bd44ad84c56e9", "5bc6177131aeee60", "c2bdbda8e52a17c8"];
+
+    #[test]
+    fn hdf2_handles_embedded_zlib_gzip_and_preflate_fallback() {
+        // 1. Custom container with embedded zlib stream.
+        let payload = text(80_000, 11);
+        let z = deflated(&payload, 6, 8, Wrap::Zlib);
+        let mut embedded = Vec::new();
+        embedded.extend_from_slice(b"CUST0001\x00\x00\x00\x10\xaa\xbb\xcc\xdd");
+        embedded.extend_from_slice(&z);
+        embedded.extend_from_slice(b"TAIL_END");
+        assert!(has_embedded_streams(&embedded));
+        let st = streams_v2(&embedded, MAX_INFLATED_V2);
+        assert_eq!(st.len(), 1);
+        let res = inflate_v2(&embedded, InflateOpts::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(res.libz_streams, 1);
+        assert_eq!(res.preflate_streams, 0);
+        let mut back = Vec::new();
+        deflate(&res.form, &mut back).unwrap();
+        assert_eq!(back, embedded);
+
+        // 2. Non-standard deflate stream (stored block) falls back to preflate in BG,
+        // and is skipped cleanly in LIVE mode.
+        let raw_odd = text(4_000, 22);
+        let zip_odd = zip_of(&[("odd", 8, stored_block(&raw_odd))]);
+        let live_opts = InflateOpts {
+            allow_slow: false,
+            ..InflateOpts::default()
+        };
+        assert!(inflate_v2(&zip_odd, live_opts).unwrap().is_none());
+        let bg_res = inflate_v2(&zip_odd, InflateOpts::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(bg_res.preflate_streams, 1);
+        let mut back_odd = Vec::new();
+        deflate(&bg_res.form, &mut back_odd).unwrap();
+        assert_eq!(back_odd, zip_odd);
+
+        // 3. GZIP container round-trips bit-exact.
+        let mut gz = vec![0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0, 0xff];
+        gz.extend_from_slice(&deflated(&payload, 1, 8, Wrap::Raw));
+        gz.extend_from_slice(&[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
+        let gz_res = inflate_v2(&gz, InflateOpts::default()).unwrap().unwrap();
+        assert_eq!(gz_res.libz_streams, 1);
+        let mut back_gz = Vec::new();
+        deflate(&gz_res.form, &mut back_gz).unwrap();
+        assert_eq!(back_gz, gz);
+    }
+
+    #[test]
+    fn lepton_rejects_non_jpeg_cleanly() {
+        assert!(!is_jpeg_head(b"not a jpeg"));
+        assert_eq!(encode_lepton_jpeg(b"not a jpeg").unwrap(), None);
+        assert!(decode_lepton_jpeg(b"junk", 1024).is_err());
+    }
 }

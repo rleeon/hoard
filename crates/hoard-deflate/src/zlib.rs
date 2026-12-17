@@ -175,28 +175,49 @@ pub fn deflate(
 }
 
 /// Whether `head`, the start of what `comp` inflates to, deflates at these
-/// settings to the start of `comp`. A wrong setting shows within the first
-/// block, so the whole stream never has to be inflated to rule it out.
+/// settings to the start of `comp`. Uses a tight 512-byte initial slice so
+/// wrong settings reject on the very first deflate block.
 /// `whole` when `head` is all of it.
 pub fn starts_like(head: &[u8], whole: bool, comp: &[u8], level: u8, mem: u8, wrap: Wrap) -> bool {
     let Some(mut d) = Deflater::new(level, mem, wrap) else {
         return false;
     };
     let mut at = 0usize;
-    let mut same = |piece: &[u8]| {
-        let ok = comp.get(at..at + piece.len()) == Some(piece);
-        at += piece.len();
-        ok
-    };
-    for piece in head.chunks(1 << 16) {
-        if !matches!(d.push(piece, false, &mut same), Ok(true)) {
+    for (idx, piece) in head.chunks(1 << 16).enumerate() {
+        let mut same = |out: &[u8]| {
+            let ok = comp.get(at..at + out.len()) == Some(out);
+            at += out.len();
+            ok
+        };
+        if !matches!(d.push_capped(piece, false, idx == 0, &mut same), Ok(true)) {
             return false;
         }
     }
     if whole {
-        return matches!(d.push(&[], true, &mut same), Ok(true)) && at == comp.len();
+        let tight = at < 512;
+        let mut same = |out: &[u8]| {
+            let ok = comp.get(at..at + out.len()) == Some(out);
+            at += out.len();
+            ok
+        };
+        return matches!(d.push_capped(&[], true, tight, &mut same), Ok(true)) && at == comp.len();
     }
     true
+}
+
+pub fn adler32(data: &[u8]) -> u32 {
+    const MOD: u32 = 65521;
+    let mut s1 = 1u32;
+    let mut s2 = 0u32;
+    for chunk in data.chunks(5552) {
+        for &b in chunk {
+            s1 += u32::from(b);
+            s2 += s1;
+        }
+        s1 %= MOD;
+        s2 %= MOD;
+    }
+    (s2 << 16) | s1
 }
 
 struct Deflater(Box<z::z_stream>);
@@ -228,17 +249,30 @@ impl Deflater {
         finish: bool,
         sink: &mut impl FnMut(&[u8]) -> bool,
     ) -> Result<bool> {
+        self.push_capped(raw, finish, false, sink)
+    }
+
+    fn push_capped(
+        &mut self,
+        raw: &[u8],
+        finish: bool,
+        tight_prefix: bool,
+        sink: &mut impl FnMut(&[u8]) -> bool,
+    ) -> Result<bool> {
         let s = &mut *self.0;
         s.next_in = raw.as_ptr().cast_mut();
         s.avail_in = c_uint::try_from(raw.len())?;
         let flush = if finish { z::Z_FINISH } else { z::Z_NO_FLUSH };
         let mut buf = vec![0u8; 1 << 16];
+        let mut first = tight_prefix;
         loop {
+            let cap = if first { 512 } else { buf.len() };
+            first = false;
             s.next_out = buf.as_mut_ptr();
-            s.avail_out = buf.len() as c_uint;
+            s.avail_out = cap as c_uint;
             // SAFETY: as in `inflate`.
             let rc = unsafe { z::deflate(s, flush) };
-            let n = buf.len() - s.avail_out as usize;
+            let n = cap - s.avail_out as usize;
             if !sink(&buf[..n]) {
                 return Ok(false);
             }

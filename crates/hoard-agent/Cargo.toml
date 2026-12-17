@@ -123,6 +123,12 @@ windows-sys = { version = "0.59", features = [
     # `SHChangeNotify` in `install::icons`: Explorer keeps an updated app's old icon
     # on its shortcuts until it is told.
     "Win32_UI_Shell",
+    # `GetCurrentThread` and `SetThreadPriority` in `ai::compress::worker` so
+    # the single background compression thread runs below normal priority.
+    "Win32_System_Threading",
+    # `K32GetProcessMemoryInfo` in `ai::process`: the memory of the one process
+    # the model is asked about, which the engine's poll does not read.
+    "Win32_System_ProcessStatus",
 ] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 

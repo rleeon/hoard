@@ -1440,8 +1440,8 @@ where
         });
     }
 
-    let mut patching = Patching::open(client, root).await;
-    let candidates = patching.candidates(files);
+    let mut patching = Patching::open(client, root, save_id).await;
+    let candidates = patching.candidates(files).await;
     let offered = offered_bases(&candidates)
         .iter()
         .filter_map(|s| Sha256Hex::parse(s).ok())
@@ -1541,10 +1541,17 @@ where
         let base = candidates
             .get(f.relative_path.as_str())
             .filter(|b| bases_ok.contains(b.as_str()) && **b != sha);
+        let allow_v2 = patching.allow_inflated_v2 && crate::ai::compress::is_enabled();
+        let try_lepton = patching.allow_lepton
+            && upload_compression_enabled()
+            && crate::ai::compress::is_enabled()
+            && is_jpeg_candidate(f);
         put_futs.push(
             async move {
                 if let Some(base) = base {
-                    if let Some((patch, encoding)) = patching.try_patch(f, &sha, base).await {
+                    if let Some((patch, encoding)) =
+                        patching.try_patch(f, &sha, base, allow_v2).await
+                    {
                         put_blob_paced(&f.relative_path, paced_wait_ms, || async {
                             client
                                 .cas_upload_patch(upload_id, &sha, patch.clone(), base, encoding)
@@ -1560,8 +1567,29 @@ where
                         return Ok::<_, anyhow::Error>(());
                     }
                 }
+                if try_lepton {
+                    if let Some(lep) = make_lepton_for(f, &sha).await {
+                        put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                            client
+                                .cas_upload_encoded_blob(
+                                    upload_id,
+                                    &sha,
+                                    lep.clone(),
+                                    crate::delta::LEPTON_JPEG,
+                                )
+                                .await
+                                .with_context(|| format!("uploading {}", f.relative_path))?;
+                            Ok(())
+                        })
+                        .await?;
+                        let done =
+                            uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
+                        progress(done, denom);
+                        return Ok::<_, anyhow::Error>(());
+                    }
+                }
                 let staged = match staging {
-                    Some(dir) => prepare_compressed(dir, &sha, f).await,
+                    Some(dir) => prepare_compressed(save_id, dir, &sha, f).await,
                     None => Staged::Unknown,
                 };
                 if let Staged::Zstd(tmp, stored) = &staged {
@@ -1659,6 +1687,7 @@ where
         }
     };
     patching.landed().await;
+    crate::ai::compress::flush_memory();
 
     Ok(UploadOutcome {
         snapshot,
@@ -1770,8 +1799,8 @@ where
         }
     }
 
-    let mut patching = Patching::open(client, root).await;
-    let candidates = patching.candidates(files);
+    let mut patching = Patching::open(client, root, save_id).await;
+    let candidates = patching.candidates(files).await;
     // One base per new content: files sharing a sha upload once.
     let mut patch_from: Vec<crate::api::CloudPatchFrom> = Vec::new();
     for (rel, base) in &candidates {
@@ -1784,6 +1813,15 @@ where
         }
     }
     patch_from.sort_by(|a, b| a.sha256.cmp(&b.sha256));
+
+    let lepton_shas = if patching.allow_lepton
+        && upload_compression_enabled()
+        && crate::ai::compress::is_enabled()
+    {
+        collect_lepton_shas(&working, &sha_by_path).await
+    } else {
+        Vec::new()
+    };
 
     // 2/3/4. Declare manifest → upload missing blobs → commit. Wrapped in a
     // loop so a per-save-cap 413 can trim the working set and retry exactly
@@ -1816,6 +1854,7 @@ where
                 base_version,
                 files: manifest,
                 patch_from: patch_from.clone(),
+                lepton_shas: lepton_shas.clone(),
                 conditional_put: true,
             })
             .await
@@ -1939,6 +1978,7 @@ where
     };
     let compressed_shas = std::sync::Mutex::new(Vec::<String>::new());
     let raw_shas = std::sync::Mutex::new(Vec::<String>::new());
+    let lepton_committed = std::sync::Mutex::new(Vec::<String>::new());
     if staging.is_none() {
         patching.store = None;
     }
@@ -1952,6 +1992,7 @@ where
         let staging = staging.as_deref();
         let compressed_shas = &compressed_shas;
         let raw_shas = &raw_shas;
+        let lepton_committed = &lepton_committed;
         let patching = &patching;
         // The server's word on the base, and its own links: a patch never goes
         // where the whole blob does.
@@ -1964,14 +2005,20 @@ where
         queue.push(
             async move {
                 if let Some(to) = patch_to {
-                    if let Some((patch, encoding)) =
-                        patching.try_patch(f, &blob.sha256, &to.base).await
+                    let allow_v2 =
+                        to.inflated_v2_upload.is_some() && crate::ai::compress::is_enabled();
+                    if let Some((patch, encoding)) = patching
+                        .try_patch(f, &blob.sha256, &to.base, allow_v2)
+                        .await
                     {
                         let base = &to.base;
-                        let url = if encoding == crate::delta::INFLATED {
-                            &to.inflated_upload
-                        } else {
-                            &to.upload
+                        let url = match encoding {
+                            crate::delta::INFLATED_V2 => to
+                                .inflated_v2_upload
+                                .as_ref()
+                                .unwrap_or(&to.inflated_upload),
+                            crate::delta::INFLATED => &to.inflated_upload,
+                            _ => &to.upload,
                         };
                         let len = patch.len() as u64;
                         let patch = bytes::Bytes::from(patch);
@@ -1991,8 +2038,35 @@ where
                         return Ok::<_, anyhow::Error>(());
                     }
                 }
+                if let Some(lep_url) = blob
+                    .lepton_upload
+                    .as_ref()
+                    .filter(|_| staging.is_some() && crate::ai::compress::is_enabled())
+                {
+                    if let Some(lep) = make_lepton_for(f, &blob.sha256).await {
+                        let len = lep.len() as u64;
+                        let lep = bytes::Bytes::from(lep);
+                        let outcome = put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                            let body = stream::once(std::future::ready(Ok(lep.clone())));
+                            client
+                                .put_presigned(lep_url, body, len)
+                                .await
+                                .with_context(|| format!("uploading {}", f.relative_path))
+                        })
+                        .await?;
+                        if matches!(outcome, PutOutcome::Stored) {
+                            if let Ok(mut l) = lepton_committed.lock() {
+                                l.push(blob.sha256.clone());
+                            }
+                        }
+                        let done =
+                            uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
+                        progress(done, denom);
+                        return Ok::<_, anyhow::Error>(());
+                    }
+                }
                 let staged = match staging {
-                    Some(dir) => prepare_compressed(dir, &blob.sha256, f).await,
+                    Some(dir) => prepare_compressed(save_id, dir, &blob.sha256, f).await,
                     None => Staged::Unknown,
                 };
 
@@ -2111,6 +2185,9 @@ where
     let raw_shas = raw_shas
         .into_inner()
         .map_err(|_| anyhow!("raw blob list poisoned"))?;
+    let lepton_committed = lepton_committed
+        .into_inner()
+        .map_err(|_| anyhow!("lepton blob list poisoned"))?;
     let commit = client
         .cloud_cas_commit(
             canonical_id,
@@ -2118,6 +2195,7 @@ where
             &compressed_shas,
             &raw_shas,
             &patching.patches(),
+            &lepton_committed,
         )
         .await;
     let commit = match commit {
@@ -2128,6 +2206,7 @@ where
         }
     };
     patching.landed().await;
+    crate::ai::compress::flush_memory();
 
     // Synthesize a Snapshot for the shared `UploadOutcome` shape.
     // `total_size_bytes` is the logical save size (sum of file sizes), matching
@@ -2168,11 +2247,15 @@ where
 /// was, and what this upload leaves behind for the next one. Empty when the
 /// server doesn't take patches.
 struct Patching {
+    save_id: String,
     store: Option<crate::bases::BaseStore>,
     keyframes: Option<crate::bases::Keyframes>,
+    allow_inflated_v2: bool,
+    allow_lepton: bool,
     // One patch at a time: base and file are both held in memory.
     gate: tokio::sync::Semaphore,
     uploaded: std::sync::Mutex<Vec<Uploaded>>,
+    refreshed: std::sync::Mutex<Vec<(String, PathBuf, u64)>>,
 }
 
 enum Uploaded {
@@ -2187,8 +2270,9 @@ enum Uploaded {
         sha: String,
         rel: String,
         tmp: PathBuf,
+        orig_path: PathBuf,
     },
-    /// The user's file, sent raw (a zip): copied, never moved or deleted.
+    /// The user's file, sent raw (zip/gzip/embedded-zlib): copied, never moved or deleted.
     Original {
         sha: String,
         rel: String,
@@ -2197,36 +2281,69 @@ enum Uploaded {
 }
 
 impl Patching {
-    async fn open(client: &ApiClient, root: &Path) -> Self {
+    async fn open(client: &ApiClient, root: &Path, save_id: &str) -> Self {
         let store = if upload_compression_enabled() && client.accepts_patches().await {
             crate::bases::BaseStore::open()
         } else {
             None
         };
+        let allow_inflated_v2 = client.accepts_encoding(crate::delta::INFLATED_V2).await;
+        let allow_lepton = client.accepts_encoding(crate::delta::LEPTON_JPEG).await;
         let keyframes = store.as_ref().map(|_| crate::bases::Keyframes::open(root));
         Self {
+            save_id: save_id.to_string(),
             store,
             keyframes,
+            allow_inflated_v2,
+            allow_lepton,
             gate: tokio::sync::Semaphore::new(1),
             uploaded: Default::default(),
+            refreshed: Default::default(),
         }
     }
 
-    /// Each big file's last whole copy here, or a sibling's.
-    fn candidates<'a>(&self, files: &'a [UploadFile]) -> HashMap<&'a str, String> {
+    /// Each qualifying file's best local base copy: own previous copy, SimHash
+    /// similar copy, or newest sibling with the same extension. Files whose
+    /// patch drift passed the keyframe-refresh bar skip patching so they upload
+    /// whole as a fresh depth-1 base.
+    async fn candidates<'a>(&self, files: &'a [UploadFile]) -> HashMap<&'a str, String> {
         let (Some(st), Some(kf)) = (&self.store, &self.keyframes) else {
             return HashMap::new();
         };
-        files
-            .iter()
-            .filter(|f| keeps(f))
-            .filter_map(|f| {
-                Some((
-                    f.relative_path.as_str(),
-                    kf.candidate(&f.relative_path, st)?,
-                ))
-            })
-            .collect()
+        let ai_on = crate::ai::compress::is_enabled();
+        let mut out = HashMap::new();
+        for f in files.iter().filter(|f| keeps(f)) {
+            if ai_on
+                && crate::ai::compress::should_refresh_keyframe(
+                    &self.save_id,
+                    &f.relative_path,
+                    &f.absolute_path,
+                    f.size_bytes,
+                )
+            {
+                if let Ok(mut r) = self.refreshed.lock() {
+                    r.push((
+                        f.relative_path.clone(),
+                        f.absolute_path.clone(),
+                        f.size_bytes,
+                    ));
+                }
+                continue;
+            }
+            let fp = if !kf.has_exact(&f.relative_path, st) && kf.has_fingerprints() {
+                let p = f.absolute_path.clone();
+                crate::ai::compress::worker::run(move || crate::bases::compute_simhash_file(&p))
+                    .await
+                    .ok()
+                    .flatten()
+            } else {
+                None
+            };
+            if let Some(base) = kf.candidate_for(&f.relative_path, fp.as_ref(), st) {
+                out.insert(f.relative_path.as_str(), base);
+            }
+        }
+        out
     }
 
     async fn try_patch(
@@ -2234,8 +2351,18 @@ impl Patching {
         f: &UploadFile,
         sha: &str,
         base: &str,
+        allow_v2: bool,
     ) -> Option<(Vec<u8>, &'static str)> {
-        make_patch_for(self.store.as_ref()?, base, f, sha, &self.gate).await
+        make_patch_for(
+            &self.save_id,
+            self.store.as_ref()?,
+            base,
+            f,
+            sha,
+            allow_v2,
+            &self.gate,
+        )
+        .await
     }
 
     fn push(&self, s: Uploaded) {
@@ -2255,19 +2382,38 @@ impl Patching {
 
     /// Whether `tmp` stays as the next base; if not, the caller deletes it.
     fn keep_staged(&self, f: &UploadFile, sha: &str, tmp: &Path) -> bool {
-        let kept = self.store.is_some() && keeps(f);
+        let keep_mem = !crate::ai::compress::is_enabled()
+            || crate::ai::compress::should_keep_base(
+                &self.save_id,
+                &f.relative_path,
+                &f.absolute_path,
+                f.size_bytes,
+            );
+        let kept = self.store.is_some() && keeps(f) && keep_mem;
         if kept {
             self.push(Uploaded::Staged {
                 sha: sha.to_string(),
                 rel: f.relative_path.clone(),
                 tmp: tmp.to_path_buf(),
+                orig_path: f.absolute_path.clone(),
             });
         }
         kept
     }
 
     fn keep_original(&self, f: &UploadFile, sha: &str) {
-        if self.store.is_some() && keeps(f) && crate::bases::is_zip(&f.absolute_path) {
+        let keep_mem = !crate::ai::compress::is_enabled()
+            || crate::ai::compress::should_keep_base(
+                &self.save_id,
+                &f.relative_path,
+                &f.absolute_path,
+                f.size_bytes,
+            );
+        if self.store.is_some()
+            && keeps(f)
+            && keep_mem
+            && crate::bases::keeps_raw_base(&f.absolute_path)
+        {
             self.push(Uploaded::Original {
                 sha: sha.to_string(),
                 rel: f.relative_path.clone(),
@@ -2323,19 +2469,45 @@ impl Patching {
     /// What went up whole is the next base; a patched file keeps its base.
     async fn landed(&mut self) {
         let sent = self.take_uploaded();
+        let refreshed = self
+            .refreshed
+            .get_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        for (rel, path, size) in refreshed {
+            crate::ai::compress::note_keyframe_refreshed(&self.save_id, &rel, &path, size);
+        }
         let (Some(st), Some(kf)) = (&self.store, self.keyframes.as_mut()) else {
             return;
         };
         for s in sent {
             match s {
                 Uploaded::Patch { base, rel, .. } => kf.set(&rel, &base),
-                Uploaded::Staged { sha, rel, tmp } => {
+                Uploaded::Staged {
+                    sha,
+                    rel,
+                    tmp,
+                    orig_path,
+                } => {
+                    let fp = crate::ai::compress::worker::run(move || {
+                        crate::bases::compute_simhash_file(&orig_path)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
                     st.adopt(&sha, &tmp);
-                    kf.set(&rel, &sha);
+                    kf.set_with_fp(&rel, &sha, fp);
                 }
                 Uploaded::Original { sha, rel, path } => {
+                    let fp_path = path.clone();
+                    let fp = crate::ai::compress::worker::run(move || {
+                        crate::bases::compute_simhash_file(&fp_path)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
                     st.keep_file(&sha, &path).await;
-                    kf.set(&rel, &sha);
+                    kf.set_with_fp(&rel, &sha, fp);
                 }
             }
         }
@@ -2349,6 +2521,81 @@ fn keeps(f: &UploadFile) -> bool {
     (crate::bases::PATCH_MIN_BYTES..=crate::bases::PATCH_MAX_BYTES).contains(&f.size_bytes)
 }
 
+const LEPTON_MIN_BYTES: u64 = 4096;
+const LEPTON_MAX_BYTES: u64 = 64 << 20;
+
+fn is_jpeg_candidate(f: &UploadFile) -> bool {
+    if !(LEPTON_MIN_BYTES..=LEPTON_MAX_BYTES).contains(&f.size_bytes) {
+        return false;
+    }
+    let ext = f
+        .relative_path
+        .rsplit('/')
+        .next()
+        .and_then(|n| n.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()))
+        .unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "jpg" | "jpeg" | "jfif" | "thm" | "thumb" | "pic" | "img" | ""
+    )
+}
+
+async fn collect_lepton_shas(
+    working: &[&UploadFile],
+    sha_by_path: &HashMap<&str, String>,
+) -> Vec<String> {
+    let candidates: Vec<(PathBuf, String)> = working
+        .iter()
+        .filter(|f| is_jpeg_candidate(f))
+        .map(|f| {
+            (
+                f.absolute_path.clone(),
+                sha_by_path[f.relative_path.as_str()].clone(),
+            )
+        })
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    crate::ai::compress::worker::run(move || {
+        use std::io::Read;
+        let mut out = Vec::new();
+        for (path, sha) in candidates {
+            let mut head = [0u8; 3];
+            let is_jpg = std::fs::File::open(&path)
+                .and_then(|mut f| f.read_exact(&mut head))
+                .is_ok()
+                && head == [0xff, 0xd8, 0xff];
+            if is_jpg && !out.contains(&sha) {
+                out.push(sha);
+            }
+        }
+        out.sort();
+        out
+    })
+    .await
+    .unwrap_or_default()
+}
+
+async fn make_lepton_for(f: &UploadFile, sha: &str) -> Option<Vec<u8>> {
+    let path = f.absolute_path.clone();
+    let sha = sha.to_string();
+    let rel = f.relative_path.clone();
+    match crate::ai::compress::worker::run(move || -> Result<Option<Vec<u8>>> {
+        let raw = std::fs::read(&path)?;
+        crate::delta::make_lepton(&raw, &sha)
+    })
+    .await
+    {
+        Ok(Ok(v)) => v,
+        Ok(Err(e)) => {
+            tracing::warn!(path = %rel, error = %format!("{e:#}"), "lepton encode failed, falling back");
+            None
+        }
+        Err(_) => None,
+    }
+}
+
 fn offered_bases(candidates: &HashMap<&str, String>) -> Vec<String> {
     let mut offered: Vec<String> = candidates.values().cloned().collect();
     offered.sort();
@@ -2356,63 +2603,187 @@ fn offered_bases(candidates: &HashMap<&str, String>) -> Vec<String> {
     offered
 }
 
-/// The patch to upload for `f` against `base` and its encoding, when it beats
-/// plain zstd by half and rebuilds `sha` exactly. `None` sends the file the
-/// normal way.
+/// The patch to upload for `f` against `base` and its encoding, verified to
+/// rebuild `sha` bit-for-bit. Runs strictly on the single low-priority
+/// compression worker thread. `None` sends the file the normal way.
+#[allow(clippy::too_many_arguments)]
 async fn make_patch_for(
+    save_id: &str,
     store: &crate::bases::BaseStore,
     base: &str,
     f: &UploadFile,
     sha: &str,
+    allow_v2: bool,
     gate: &tokio::sync::Semaphore,
 ) -> Option<(Vec<u8>, &'static str)> {
     let _permit = gate.acquire().await.ok()?;
-    let (store, base, path, sha, rel) = (
+    let (save_id, store, base, path, sha, rel, size_bytes) = (
+        save_id.to_string(),
         store.clone(),
         base.to_string(),
         f.absolute_path.clone(),
         sha.to_string(),
         f.relative_path.clone(),
+        f.size_bytes,
     );
-    let made = tokio::task::spawn_blocking(move || -> Result<Option<(Vec<u8>, &'static str)>> {
-        let Some(base_raw) = store.load(&base) else {
-            return Ok(None);
-        };
-        let new = std::fs::read(&path)?;
-        // Changed since it was hashed: the normal path catches that properly.
-        if hex::encode(Sha256::digest(&new)) != sha {
-            return Ok(None);
-        }
-        let plain = crate::delta::plain_estimate(&new);
-        // A zip's deflated bytes differ all the way after the first change:
-        // only its inflated content patches.
-        match crate::delta::make_inflated(&base_raw, &new, &sha) {
-            Ok(Some(blob)) if blob.len() * 2 < plain => {
-                return Ok(Some((blob, crate::delta::INFLATED)))
+    let made =
+        crate::ai::compress::worker::run(move || -> Result<Option<(Vec<u8>, &'static str)>> {
+            use crate::ai::compress::features::CompressAction;
+            use crate::ai::compress::memory::CompressionMemory;
+
+            let Some(base_raw) = store.load(&base) else {
+                return Ok(None);
+            };
+            let new = std::fs::read(&path)?;
+            // Changed since it was hashed: the normal path catches that properly.
+            if hex::encode(Sha256::digest(&new)) != sha {
+                return Ok(None);
             }
-            Ok(_) => {}
-            Err(e) => {
-                tracing::warn!(path = %rel, error = %format!("{e:#}"), "inflated patch failed");
+            let plain = crate::delta::plain_estimate(&new);
+            let ai_on = crate::ai::compress::is_enabled();
+            let worthwhile = |patch_len: usize| -> bool {
+                if ai_on {
+                    CompressionMemory::patch_worthwhile(
+                        patch_len as u64,
+                        plain as u64,
+                        new.len() as u64,
+                    )
+                } else {
+                    patch_len * 2 < plain
+                }
+            };
+            let (magic_tag, ent_bucket, hint_raw, hint_zlib) = if ai_on {
+                crate::ai::compress::deflate_hints(&save_id, &rel, &path, size_bytes)
+            } else {
+                (0, 1, None, None)
+            };
+
+            let has_streams = hoard_deflate::has_embedded_streams(&new[..new.len().min(4096)]);
+            if has_streams {
+                if allow_v2 {
+                    let opts = hoard_deflate::InflateOpts {
+                        max_inflated: crate::ai::compress::max_inflated_bytes(),
+                        allow_slow: !crate::ai::compress::is_game_active(),
+                        preflate_chain_len: 32,
+                        hint_raw,
+                        hint_zlib,
+                    };
+                    match crate::delta::make_inflated_v2(&base_raw, &new, &sha, opts) {
+                        Ok(Some(res)) if worthwhile(res.blob.len()) => {
+                            if ai_on {
+                                let ratio = res.blob.len() as f32 / new.len().max(1) as f32;
+                                crate::ai::compress::record_outcome(
+                                    &save_id,
+                                    &rel,
+                                    magic_tag,
+                                    ent_bucket,
+                                    size_bytes,
+                                    CompressAction::UnwrapPreflate,
+                                    CompressAction::UnwrapPreflate,
+                                    ratio,
+                                    res.hint_raw,
+                                    res.hint_zlib,
+                                );
+                            }
+                            return Ok(Some((res.blob, crate::delta::INFLATED_V2)));
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            tracing::warn!(
+                                path = %rel,
+                                error = %format!("{e:#}"),
+                                "inflated-v2 patch failed"
+                            );
+                        }
+                    }
+                } else {
+                    match crate::delta::make_inflated(&base_raw, &new, &sha) {
+                        Ok(Some(blob)) if worthwhile(blob.len()) => {
+                            if ai_on {
+                                let ratio = blob.len() as f32 / new.len().max(1) as f32;
+                                crate::ai::compress::record_outcome(
+                                    &save_id,
+                                    &rel,
+                                    magic_tag,
+                                    ent_bucket,
+                                    size_bytes,
+                                    CompressAction::UnwrapPreflate,
+                                    CompressAction::UnwrapPreflate,
+                                    ratio,
+                                    None,
+                                    None,
+                                );
+                            }
+                            return Ok(Some((blob, crate::delta::INFLATED)));
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            tracing::warn!(
+                                path = %rel,
+                                error = %format!("{e:#}"),
+                                "inflated patch failed"
+                            );
+                        }
+                    }
+                }
             }
-        }
-        let patch = crate::delta::make(&base_raw, &new)?;
-        if patch.len() * 2 >= plain {
-            return Ok(None);
-        }
-        let len = new.len();
-        drop(new);
-        let rebuilt = crate::delta::apply(&base_raw, &patch, len)?;
-        anyhow::ensure!(
-            hex::encode(Sha256::digest(&rebuilt)) == sha,
-            "the patch doesn't rebuild the file"
-        );
-        Ok(Some((patch, crate::delta::ENCODING)))
-    })
-    .await;
+
+            let patch = crate::delta::make(&base_raw, &new)?;
+            if !worthwhile(patch.len()) {
+                if ai_on {
+                    let attempted = if has_streams {
+                        CompressAction::UnwrapPreflate
+                    } else {
+                        CompressAction::DeltaRaw
+                    };
+                    crate::ai::compress::record_outcome(
+                        &save_id,
+                        &rel,
+                        magic_tag,
+                        ent_bucket,
+                        size_bytes,
+                        attempted,
+                        CompressAction::Raw,
+                        1.0,
+                        None,
+                        None,
+                    );
+                }
+                return Ok(None);
+            }
+            let len = new.len();
+            drop(new);
+            let rebuilt = crate::delta::apply(&base_raw, &patch, len)?;
+            anyhow::ensure!(
+                hex::encode(Sha256::digest(&rebuilt)) == sha,
+                "the patch doesn't rebuild the file"
+            );
+            if ai_on {
+                let ratio = patch.len() as f32 / len.max(1) as f32;
+                crate::ai::compress::record_outcome(
+                    &save_id,
+                    &rel,
+                    magic_tag,
+                    ent_bucket,
+                    size_bytes,
+                    CompressAction::DeltaRaw,
+                    CompressAction::DeltaRaw,
+                    ratio,
+                    None,
+                    None,
+                );
+            }
+            Ok(Some((patch, crate::delta::ENCODING)))
+        })
+        .await;
     match made {
         Ok(Ok(p)) => p,
         Ok(Err(e)) => {
-            tracing::warn!(path = %f.relative_path, error = %format!("{e:#}"), "patch failed, sending it whole");
+            tracing::warn!(
+                path = %f.relative_path,
+                error = %format!("{e:#}"),
+                "patch failed, sending it whole"
+            );
             None
         }
         Err(_) => None,
@@ -2638,44 +3009,186 @@ enum Staged {
 /// answer for every case that goes wrong as well as every case that does not
 /// pay. Compression saves the user bandwidth; it must never be the reason a
 /// backup does not happen.
-async fn prepare_compressed(dir: &Path, sha: &str, f: &UploadFile) -> Staged {
-    if !worth_compressing(&f.relative_path, f.size_bytes) {
-        return Staged::Raw;
-    }
-    if !sample_compresses(&f.absolute_path, f.size_bytes).await {
-        return Staged::Raw;
-    }
-    let dest = dir.join(format!("{sha}.{}.zst", uuid::Uuid::new_v4().simple()));
-    match compress_for_upload(&f.absolute_path, &dest).await {
-        Ok((raw_sha, raw_len, stored)) => {
-            // Five percent or it is not worth a second copy of the bytes and a
-            // decode on the way back.
-            let pays = stored.saturating_add(stored / 20) < raw_len;
-            // The digest is taken over the raw bytes as they are read, so this
-            // is the same guarantee `verify_sent` gives the uncompressed path,
-            // just earlier: a file that changed under us is caught before
-            // anything is sent rather than after.
-            let intact = raw_sha == sha && raw_len == f.size_bytes;
-            if pays && intact {
-                return Staged::Zstd(dest, stored);
+async fn prepare_compressed(save_id: &str, dir: &Path, sha: &str, f: &UploadFile) -> Staged {
+    if !crate::ai::compress::is_enabled() {
+        if !worth_compressing(&f.relative_path, f.size_bytes) {
+            return Staged::Raw;
+        }
+        if !sample_compresses(&f.absolute_path, f.size_bytes).await {
+            return Staged::Raw;
+        }
+        let dest = dir.join(format!("{sha}.{}.zst", uuid::Uuid::new_v4().simple()));
+        let (src, dest_w) = (f.absolute_path.clone(), dest.clone());
+        let res =
+            crate::ai::compress::worker::run(move || compress_for_upload_sync(&src, &dest_w, 3))
+                .await;
+        return match res {
+            Ok(Ok((raw_sha, raw_len, stored))) => {
+                let pays = stored.saturating_add(stored / 20) < raw_len;
+                let intact = raw_sha == sha && raw_len == f.size_bytes;
+                if pays && intact {
+                    return Staged::Zstd(dest, stored);
+                }
+                let _ = tokio::fs::remove_file(&dest).await;
+                if intact {
+                    Staged::Raw
+                } else {
+                    Staged::Unknown
+                }
             }
-            let _ = tokio::fs::remove_file(&dest).await;
-            if intact {
-                Staged::Raw
-            } else {
+            Ok(Err(e)) => {
+                tracing::warn!(
+                    path = %f.relative_path,
+                    error = %format!("{e:#}"),
+                    "compressing for upload failed, sending it raw"
+                );
+                let _ = tokio::fs::remove_file(&dest).await;
                 Staged::Unknown
             }
+            Err(_) => {
+                let _ = tokio::fs::remove_file(&dest).await;
+                Staged::Unknown
+            }
+        };
+    }
+
+    let save_id_w = save_id.to_string();
+    let rel_w = f.relative_path.clone();
+    let src_w = f.absolute_path.clone();
+    let size_bytes = f.size_bytes;
+    let dest = dir.join(format!("{sha}.{}.zst", uuid::Uuid::new_v4().simple()));
+    let dest_w = dest.clone();
+    let sha_w = sha.to_string();
+
+    enum WorkerOutcome {
+        Zstd(u64),
+        Raw,
+        Unknown(Option<anyhow::Error>),
+    }
+
+    let res = crate::ai::compress::worker::run(move || {
+        use crate::ai::compress::features::CompressAction;
+
+        let decision =
+            crate::ai::compress::decide_whole_file(&save_id_w, &rel_w, &src_w, size_bytes);
+        let Some(level) = decision.action.zstd_level() else {
+            crate::ai::compress::record_outcome(
+                &save_id_w,
+                &rel_w,
+                decision.magic_tag,
+                decision.ent_bucket,
+                size_bytes,
+                CompressAction::Raw,
+                CompressAction::Raw,
+                1.0,
+                None,
+                None,
+            );
+            return WorkerOutcome::Raw;
+        };
+
+        match compress_for_upload_sync(&src_w, &dest_w, level) {
+            Ok((raw_sha, raw_len, stored)) => {
+                // Five percent or it is not worth a second copy of the bytes and a
+                // decode on the way back.
+                let pays = stored.saturating_add(stored / 20) < raw_len;
+                let intact = raw_sha == sha_w && raw_len == size_bytes;
+                let ratio = stored as f32 / raw_len.max(1) as f32;
+                if pays && intact {
+                    crate::ai::compress::record_outcome(
+                        &save_id_w,
+                        &rel_w,
+                        decision.magic_tag,
+                        decision.ent_bucket,
+                        size_bytes,
+                        decision.action,
+                        decision.action,
+                        ratio,
+                        None,
+                        None,
+                    );
+                    WorkerOutcome::Zstd(stored)
+                } else {
+                    let _ = std::fs::remove_file(&dest_w);
+                    if intact {
+                        crate::ai::compress::record_outcome(
+                            &save_id_w,
+                            &rel_w,
+                            decision.magic_tag,
+                            decision.ent_bucket,
+                            size_bytes,
+                            decision.action,
+                            CompressAction::Raw,
+                            ratio,
+                            None,
+                            None,
+                        );
+                        WorkerOutcome::Raw
+                    } else {
+                        WorkerOutcome::Unknown(None)
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = std::fs::remove_file(&dest_w);
+                WorkerOutcome::Unknown(Some(e))
+            }
         }
-        Err(e) => {
+    })
+    .await;
+
+    match res {
+        Ok(WorkerOutcome::Zstd(stored)) => Staged::Zstd(dest, stored),
+        Ok(WorkerOutcome::Raw) => Staged::Raw,
+        Ok(WorkerOutcome::Unknown(Some(e))) => {
             tracing::warn!(
                 path = %f.relative_path,
                 error = %format!("{e:#}"),
                 "compressing for upload failed, sending it raw"
             );
+            Staged::Unknown
+        }
+        Ok(WorkerOutcome::Unknown(None)) | Err(_) => {
             let _ = tokio::fs::remove_file(&dest).await;
             Staged::Unknown
         }
     }
+}
+
+/// Synchronous zstd compression run inside the single low-priority worker
+/// thread, hashing raw bytes on the fly.
+fn compress_for_upload_sync(src: &Path, dest: &Path, level: i32) -> Result<(String, u64, u64)> {
+    use std::io::{Read, Write};
+
+    let mut input =
+        std::fs::File::open(src).with_context(|| format!("opening {}", src.display()))?;
+    let out =
+        std::fs::File::create(dest).with_context(|| format!("creating {}", dest.display()))?;
+    let mut encoder = zstd::stream::write::Encoder::new(out, level)
+        .with_context(|| format!("initializing zstd encoder for {}", dest.display()))?;
+    let mut digest = Sha256::new();
+    let mut raw_len: u64 = 0;
+    let mut buf = vec![0u8; 128 * 1024];
+    loop {
+        let n = input
+            .read(&mut buf)
+            .with_context(|| format!("reading {}", src.display()))?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buf[..n]);
+        raw_len += n as u64;
+        encoder
+            .write_all(&buf[..n])
+            .with_context(|| format!("compressing into {}", dest.display()))?;
+    }
+    encoder
+        .finish()
+        .with_context(|| format!("finishing {}", dest.display()))?;
+    let stored = std::fs::metadata(dest)
+        .with_context(|| format!("sizing {}", dest.display()))?
+        .len();
+    Ok((hex::encode(digest.finalize()), raw_len, stored))
 }
 
 /// Scratch directory for blobs being compressed on their way out.
@@ -4301,10 +4814,12 @@ mod compress_upload_tests {
         };
         let stage_dir = tmp.path().join("stage");
         std::fs::create_dir_all(&stage_dir).unwrap();
-        let Staged::Zstd(p1, _) = prepare_compressed(&stage_dir, &sha, &f).await else {
+        let Staged::Zstd(p1, _) = prepare_compressed("test-save", &stage_dir, &sha, &f).await
+        else {
             panic!("expected compressible file to stage as zstd");
         };
-        let Staged::Zstd(p2, _) = prepare_compressed(&stage_dir, &sha, &f).await else {
+        let Staged::Zstd(p2, _) = prepare_compressed("test-save", &stage_dir, &sha, &f).await
+        else {
             panic!("expected compressible file to stage as zstd");
         };
         assert_ne!(p1, p2, "concurrent uploads must not share one staging path");

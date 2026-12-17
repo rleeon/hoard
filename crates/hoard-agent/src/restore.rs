@@ -1346,10 +1346,14 @@ where
                     }
                 }
 
-                let patch = file
-                    .encoding
-                    .as_deref()
-                    .filter(|e| [crate::delta::ENCODING, crate::delta::INFLATED].contains(e));
+                let patch = file.encoding.as_deref().filter(|e| {
+                    [
+                        crate::delta::ENCODING,
+                        crate::delta::INFLATED,
+                        crate::delta::INFLATED_V2,
+                    ]
+                    .contains(e)
+                });
                 if let Some(encoding) = patch {
                     fetch_patch(client, file, encoding, dest_path, store, patch_gate).await?;
                     let n = file.size_bytes.max(0) as u64;
@@ -1359,6 +1363,15 @@ where
                     if let (Some(base), Ok(mut kf)) = (&file.base_sha256, keyframes.lock()) {
                         kf.set(&file.relative_path, base);
                     }
+                    return Ok::<(u64, Origin), anyhow::Error>((n, Origin::Downloaded));
+                }
+
+                if file.encoding.as_deref() == Some(crate::delta::LEPTON_JPEG) {
+                    fetch_lepton(client, file, dest_path, patch_gate).await?;
+                    let n = file.size_bytes.max(0) as u64;
+                    let done = landed.fetch_add(n, Ordering::Relaxed) + n;
+                    progress(done, total);
+                    apply_manifest_mtime(file, dest_path);
                     return Ok::<(u64, Origin), anyhow::Error>((n, Origin::Downloaded));
                 }
 
@@ -1434,10 +1447,10 @@ where
                                 kf.set(&file.relative_path, &file.sha256);
                             }
                         } else if let (Some(st), Some(_), false) = (store, &got, zstd) {
-                            // A zip comes down raw and is kept the same way.
+                            // A zip, gzip, or embedded-zlib save comes down raw and is kept the same way.
                             if (crate::bases::PATCH_MIN_BYTES..=crate::bases::PATCH_MAX_BYTES)
                                 .contains(&size)
-                                && crate::bases::is_zip(dest_path)
+                                && crate::bases::keeps_raw_base(dest_path)
                             {
                                 st.keep_file(&file.sha256, dest_path).await;
                                 if let Ok(mut kf) = keyframes.lock() {
@@ -1643,18 +1656,44 @@ async fn fetch_patch(
         .as_ref()
         .ok_or_else(|| anyhow!("manifest missing download URL for {rel}"))?;
     let patch = download_capped(client, url, size as u64 + (1 << 20)).await?;
-    let inflated = encoding == crate::delta::INFLATED;
-    let out = tokio::task::spawn_blocking(move || {
-        if inflated {
-            crate::delta::apply_inflated(&base_raw, &patch, size)
-        } else {
-            crate::delta::apply(&base_raw, &patch, size)
-        }
+    let encoding = encoding.to_string();
+    let out = crate::ai::compress::worker::run(move || match encoding.as_str() {
+        crate::delta::INFLATED_V2 => crate::delta::apply_inflated_v2(&base_raw, &patch, size),
+        crate::delta::INFLATED => crate::delta::apply_inflated(&base_raw, &patch, size),
+        _ => crate::delta::apply(&base_raw, &patch, size),
     })
     .await??;
     anyhow::ensure!(
         hex::encode(Sha256::digest(&out)) == file.sha256,
         "{rel}: the rebuilt file doesn't match its sha"
+    );
+    tokio::fs::write(dest_path, &out)
+        .await
+        .with_context(|| format!("writing {}", dest_path.display()))?;
+    Ok(())
+}
+
+/// Download a `lepton-jpeg` blob, decode it bit-exactly back to the original
+/// JPEG, verify its SHA-256, and write it to `dest_path`.
+async fn fetch_lepton(
+    client: &ApiClient,
+    file: &crate::api::CloudManifestFile,
+    dest_path: &Path,
+    gate: &tokio::sync::Semaphore,
+) -> Result<()> {
+    let rel = &file.relative_path;
+    let size = file.size_bytes.max(0) as usize;
+    let _permit = gate.acquire().await?;
+    let url = file
+        .download
+        .as_ref()
+        .ok_or_else(|| anyhow!("manifest missing download URL for {rel}"))?;
+    let packed = download_capped(client, url, size as u64 + (1 << 20)).await?;
+    let out = crate::ai::compress::worker::run(move || crate::delta::apply_lepton(&packed, size))
+        .await??;
+    anyhow::ensure!(
+        hex::encode(Sha256::digest(&out)) == file.sha256,
+        "{rel}: the decoded lepton file doesn't match its sha"
     );
     tokio::fs::write(dest_path, &out)
         .await
