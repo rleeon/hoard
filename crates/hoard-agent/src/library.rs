@@ -2081,6 +2081,7 @@ where
     // dirs when cross-referencing other games on the same volume.
     report.games.retain(|g| !state.is_ignored(&g.slug));
     apply_excluded_paths(&mut report, &state);
+    drop_other_machines_folders(&mut report);
     Ok(report)
 }
 
@@ -2284,6 +2285,100 @@ fn twin_merges(locals: &[&TrackedSave], orphans: &[&TrackedSave]) -> Vec<(Tracke
     out
 }
 
+// ---- another machine's folder, seen through its disk
+
+/// Folders found to be another machine's own save, for as long as the service
+/// runs: the next automatic pass after a restart finds them again.
+static OTHER_MACHINES_FOLDERS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Links to another machine's save are made on their own only on this system's
+/// disks. A folder on a network share or on a disk with another system on it is
+/// most likely that machine's own folder, and linking it would leave two machines
+/// syncing one physical folder. When it holds every file of the save's newest
+/// version it is that folder for sure, and it leaves the suggestions as well;
+/// otherwise it stays a suggestion, for the user to decide.
+async fn keep_own_disk_links(
+    client: &ApiClient,
+    adopt: Vec<(TrackedSave, PathBuf)>,
+) -> Vec<(TrackedSave, PathBuf)> {
+    let mut out = Vec::with_capacity(adopt.len());
+    for (orphan, path) in adopt {
+        let Some(disk) = crate::roots::foreign_disk(&path) else {
+            out.push((orphan, path));
+            continue;
+        };
+        let why = if mirrors_cloud_head(client, &orphan, &path).await {
+            if let Ok(mut known) = OTHER_MACHINES_FOLDERS.lock() {
+                if !known.contains(&path) {
+                    known.push(path.clone());
+                }
+            }
+            format!(
+                "ignored: on {}, it holds the same files as the save another machine uploaded, so it is that machine's own folder",
+                disk.describe()
+            )
+        } else {
+            format!(
+                "not linked on its own: on {}; left for the user to add",
+                disk.describe()
+            )
+        };
+        crate::detection::verdict::auto_track(&orphan.game_slug, &path, &why);
+    }
+    out
+}
+
+/// Takes out of the suggestions the folders [`keep_own_disk_links`] found to be
+/// another machine's.
+fn drop_other_machines_folders(report: &mut DetectionReport) {
+    let Ok(known) = OTHER_MACHINES_FOLDERS.lock() else {
+        return;
+    };
+    if known.is_empty() {
+        return;
+    }
+    report.games.retain_mut(|g| {
+        let had = g.found_paths.len();
+        g.found_paths.retain(|p| !known.contains(p));
+        g.path_confidences.truncate(g.found_paths.len());
+        had == 0 || !g.found_paths.is_empty()
+    });
+}
+
+/// Whether `path` holds the newest version of `orphan`: every file the server
+/// lists, at the size it lists. Sizes and not hashes, because a save folder can
+/// weigh gigabytes (Factorio's, 1.3 GB) and a different folder does not match a
+/// whole listing by chance. Any failure, a self-hosted server without the route
+/// included, answers no.
+async fn mirrors_cloud_head(client: &ApiClient, orphan: &TrackedSave, path: &Path) -> bool {
+    let Some(version) = orphan.cloud_version_num.filter(|v| *v > 0) else {
+        return false;
+    };
+    let Ok(manifest) = client
+        .cloud_version_manifest(&orphan.save_id, version, false)
+        .await
+    else {
+        return false;
+    };
+    let files: Vec<(String, i64)> = manifest
+        .files
+        .into_iter()
+        .map(|f| (f.relative_path, f.size_bytes))
+        .collect();
+    let root = path.to_path_buf();
+    tokio::task::spawn_blocking(move || holds_every_file(&root, &files))
+        .await
+        .unwrap_or(false)
+}
+
+fn holds_every_file(root: &Path, files: &[(String, i64)]) -> bool {
+    !files.is_empty()
+        && files.iter().all(|(rel, size)| {
+            std::fs::metadata(root.join(rel))
+                .is_ok_and(|m| m.is_file() && i64::try_from(m.len()).is_ok_and(|len| len == *size))
+        })
+}
+
 /// How an automatic pass went.
 #[derive(Debug, Default)]
 pub struct AutoTrackRun {
@@ -2373,6 +2468,7 @@ pub async fn run_auto_track(
         plan.adopt.retain(|(_, p)| free(p));
         plan.probe.retain(|p| free(p));
     }
+    plan.adopt = keep_own_disk_links(client, plan.adopt).await;
     if let Some(cap) = auto_track_cap(client) {
         plan.track.retain(|g| {
             let path = &g.found_paths[0];
@@ -4121,6 +4217,37 @@ mod tests {
             manual_override_conflict(&state, None, "planet-s", &PathBuf::from(folder)).is_none(),
             "reapuntar el mismo juego no choca consigo mismo"
         );
+    }
+
+    #[test]
+    fn a_folder_mirrors_a_version_only_with_every_file_at_its_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("slot1")).unwrap();
+        std::fs::write(tmp.path().join("slot1/world.zip"), vec![0u8; 300]).unwrap();
+        std::fs::write(tmp.path().join("settings.ini"), b"vsync=1").unwrap();
+        let listing = |files: &[(&str, i64)]| -> Vec<(String, i64)> {
+            files.iter().map(|(p, s)| (p.to_string(), *s)).collect()
+        };
+
+        assert!(super::holds_every_file(
+            tmp.path(),
+            &listing(&[("slot1/world.zip", 300), ("settings.ini", 7)])
+        ));
+        // A file the cloud left out (a log the filter skips) does not matter.
+        assert!(super::holds_every_file(
+            tmp.path(),
+            &listing(&[("slot1/world.zip", 300)])
+        ));
+        // One size off, one file missing, or nothing listed: not the same folder.
+        assert!(!super::holds_every_file(
+            tmp.path(),
+            &listing(&[("slot1/world.zip", 301)])
+        ));
+        assert!(!super::holds_every_file(
+            tmp.path(),
+            &listing(&[("slot1/world.zip", 300), ("slot2/world.zip", 300)])
+        ));
+        assert!(!super::holds_every_file(tmp.path(), &[]));
     }
 
     /// The automatic add waits until there is something to keep. The four cases it
