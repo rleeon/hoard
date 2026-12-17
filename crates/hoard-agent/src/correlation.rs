@@ -462,6 +462,131 @@ pub fn is_game_like(name: &str, exe: Option<&Path>) -> bool {
     is_named_like_game(name, exe) && !exe.is_some_and(is_system_exe)
 }
 
+/// [`is_game_like`] with the process model deciding first, on one look. When it is
+/// off, unsure or the process has no executable on disk, the name lists decide as
+/// before. It may turn down a process inside a game's own folder: a crash handler or
+/// a launcher shipped with the game is no more the game than a browser is.
+///
+/// For a person picking from a list, who is the one watching. Where the agent acts
+/// on its own it asks [`is_game_like_live`].
+pub fn looks_like_game_now(
+    sys: &System,
+    pid: sysinfo::Pid,
+    proc: &sysinfo::Process,
+    name: &str,
+    exe: Option<&Path>,
+) -> bool {
+    use crate::ai::process::{decide_sysinfo, Verdict};
+    match exe
+        .and_then(|e| decide_sysinfo(sys, pid, proc, name, e))
+        .map(|d| d.verdict)
+    {
+        Some(Verdict::Game) => true,
+        Some(Verdict::NonGame) => false,
+        _ => is_game_like(name, exe),
+    }
+}
+
+/// [`looks_like_game_now`], watched. With the process model on, a process is a game
+/// only once it has lived a minute and kept looking like one across looks
+/// ([`crate::ai::process::watch`]): a helper a compile starts and ends inside a
+/// second never is. With the model off the lists decide on one look, as in 1.3.
+pub fn is_game_like_live(
+    sys: &System,
+    pid: sysinfo::Pid,
+    proc: &sysinfo::Process,
+    name: &str,
+    exe: Option<&Path>,
+) -> bool {
+    use crate::ai::process::{decide_sysinfo, watch, Verdict};
+    let Some(decision) = exe.and_then(|e| decide_sysinfo(sys, pid, proc, name, e)) else {
+        return is_game_like(name, exe);
+    };
+    let now = match decision.verdict {
+        Verdict::Game => true,
+        Verdict::NonGame => false,
+        Verdict::Uncertain => is_game_like(name, exe),
+    };
+    watch::held(pid.as_u32(), proc.start_time(), now)
+}
+
+/// Which of the live game processes wrote a tracked save's folder, when one can be
+/// named: the one whose executable shares a word with the game, else the only game
+/// running. Two games up and neither named like it: nobody, rather than whichever
+/// burned more CPU that second. A save may go on with no process; a wrong one would
+/// count its hours and hold its restores.
+///
+/// With the process model off it changes nothing, as in 1.3.
+pub fn writer_for(games: Vec<GameProcess>, slug: &str, display_name: &str) -> Vec<GameProcess> {
+    if !crate::ai::process::is_enabled() || games.len() <= 1 {
+        return games;
+    }
+    let words = game_words(slug, display_name);
+    let squashed: String = slug.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let named: Vec<GameProcess> = games
+        .into_iter()
+        .filter(|g| {
+            let path = g
+                .exe
+                .as_deref()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let haystack = format!("{path} {}", g.name.to_lowercase());
+            let squashed_hay: String = haystack
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect();
+            (squashed.len() >= 4 && squashed_hay.contains(&squashed))
+                || haystack
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|w| words.iter().any(|g| g == w))
+        })
+        .collect();
+    if named.len() == 1 {
+        named
+    } else {
+        Vec::new()
+    }
+}
+
+/// The words a game's name is made of, short and generic ones out: `edition` or
+/// `the` would name every process.
+fn game_words(slug: &str, display_name: &str) -> Vec<String> {
+    const GENERIC: &[&str] = &[
+        "the",
+        "and",
+        "game",
+        "games",
+        "edition",
+        "definitive",
+        "remastered",
+        "remake",
+        "deluxe",
+        "complete",
+        "collection",
+        "goty",
+        "enhanced",
+        "launcher",
+        "online",
+        "steam",
+        "steamapps",
+        "common",
+        "program",
+        "files",
+        "windows",
+    ];
+    let mut out: Vec<String> = Vec::new();
+    for w in format!("{slug} {display_name}")
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+    {
+        if w.chars().count() >= 4 && !GENERIC.contains(&w) && !out.iter().any(|o| o == w) {
+            out.push(w.to_string());
+        }
+    }
+    out
+}
+
 /// [`is_game_like`] without the system-path half: nothing in the process name or
 /// the executable's basename says system, launcher, browser or installer.
 ///
@@ -590,7 +715,7 @@ pub fn sample_game_processes(sys: &System) -> Vec<GameProcess> {
             continue;
         }
         let name = image.name().to_string();
-        if is_game_like(&name, Some(&exe)) {
+        if is_game_like_live(sys, *pid, proc, &name, Some(&exe)) {
             scored.push((
                 proc.cpu_usage(),
                 GameProcess {
@@ -1104,6 +1229,57 @@ mod tests {
         assert!(!is_game_like("runtimebroker.exe", Some(win)));
         let wine = Path::new(r"/home/u/pfx/drive_c\windows/system32\tabtip.exe");
         assert!(!is_game_like("tabtip.exe", Some(wine)));
+    }
+
+    #[test]
+    fn a_save_write_goes_to_the_game_named_like_it_or_to_nobody() {
+        let _switches = crate::ai::channel::switches_lock();
+        crate::ai::process::set_enabled(true);
+        let p = |name: &str, exe: &str| GameProcess {
+            name: name.into(),
+            exe: Some(PathBuf::from(exe)),
+        };
+        let factorio = p("factorio.exe", r"C:\Games\Factorio\bin\x64\factorio.exe");
+        let vctip = p(
+            "vctip.exe",
+            r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\bin\Hostx64\x64\vctip.exe",
+        );
+        let elden = p("eldenring.exe", r"C:\Games\ELDEN RING\Game\eldenring.exe");
+        let terraform = p(
+            "PlanBTerraform.exe",
+            r"D:\SteamLibrary\steamapps\common\Plan B Terraform\PlanBTerraform.exe",
+        );
+
+        // Named like the game: it, whatever burned more CPU that second.
+        assert_eq!(
+            writer_for(
+                vec![vctip.clone(), factorio.clone()],
+                "factorio",
+                "Factorio"
+            ),
+            vec![factorio.clone()]
+        );
+        assert_eq!(
+            writer_for(
+                vec![elden.clone(), terraform.clone()],
+                "plan-b-terraform",
+                "Plan B Terraform"
+            ),
+            vec![terraform]
+        );
+        // Two up and neither named like it: nobody.
+        assert!(writer_for(vec![vctip.clone(), elden.clone()], "factorio", "Factorio").is_empty());
+        // The only one up: that one, for the store's streak to confirm or not.
+        assert_eq!(
+            writer_for(vec![elden.clone()], "factorio", "Factorio"),
+            vec![elden.clone()]
+        );
+
+        // With the model off nothing changes.
+        crate::ai::process::set_enabled(false);
+        let both = vec![vctip, elden];
+        assert_eq!(writer_for(both.clone(), "factorio", "Factorio"), both);
+        crate::ai::process::set_enabled(true);
     }
 
     #[test]

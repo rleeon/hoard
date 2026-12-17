@@ -8,15 +8,16 @@
 //!
 //! This is a one-shot, on-demand sample (the desktop calls it from a Tauri
 //! command), *not* part of the agent's steady-state poll. It reuses
-//! [`crate::correlation::is_game_like`] and the same hard filters as
+//! [`crate::correlation::looks_like_game_now`] and the same hard filters as
 //! [`crate::correlation::sample_game_processes`] (drop threads, require an exe
-//! on disk) so the list matches what the engine would actually treat as a game.
+//! on disk). One look, not the watch the engine keeps: the user who just opened
+//! the emulator is the one watching.
 
 use serde::Serialize;
 use std::collections::HashMap;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
-use crate::correlation::is_game_like;
+use crate::correlation::looks_like_game_now;
 
 /// One candidate process for the picker, deduplicated by executable name.
 #[derive(Debug, Clone, Serialize)]
@@ -59,7 +60,7 @@ pub fn list_game_like_processes() -> Vec<RunningProcess> {
             continue;
         };
         let name = image.name().to_string();
-        if !is_game_like(&name, Some(&exe)) {
+        if !looks_like_game_now(&sys, *pid, proc, &name, Some(&exe)) {
             continue;
         }
         let slot = by_name.entry(name).or_insert(0.0);

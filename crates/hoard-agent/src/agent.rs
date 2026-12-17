@@ -2677,7 +2677,13 @@ async fn run_agent(
                     let should_sample = last_corr_sample
                         .get(&save_id)
                         .is_none_or(|t| corr_now.duration_since(*t) >= CORR_SAMPLE_MIN_INTERVAL);
-                    if should_sample {
+                    // Only a save whose game process is still unknown asks who wrote
+                    // it: one with its processes set is told apart by them, and the
+                    // correlation is read for those without (see `process_poll`).
+                    let unknown_process = slots
+                        .get(&save_id)
+                        .is_some_and(|s| s.save.processes.is_empty() && !s.save.shared_processes);
+                    if should_sample && unknown_process {
                         last_corr_sample.insert(save_id.clone(), corr_now);
                         sys.refresh_processes_specifics(
                             ProcessesToUpdate::All,
@@ -2685,6 +2691,14 @@ async fn run_agent(
                             proc_refresh_kind(),
                         );
                         let games = crate::correlation::sample_game_processes(&sys);
+                        let games = match slots.get(&save_id) {
+                            Some(s) => crate::correlation::writer_for(
+                                games,
+                                &s.save.game_slug,
+                                &s.save.display_name,
+                            ),
+                            None => games,
+                        };
                         if !games.is_empty() {
                             let dir = slots
                                 .get(&save_id)
@@ -6392,7 +6406,7 @@ fn process_poll(
             && by_process_name(&shared_name_index, &name).is_none()
             && by_process_name(&corr_index, &name).is_none()
             && !reported_heavy.contains(pid)
-            && crate::correlation::is_game_like(&name, exe)
+            && crate::correlation::is_game_like_live(sys, *pid, proc, &name, exe)
         {
             // The notice shows the TITLE when the manifest recognises the executable
             // (18k games declare it in `launch:`) and only falls back to the raw
