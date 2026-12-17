@@ -6,15 +6,19 @@
 //! ("Send diagnostics") and deduplicated on disk per `model.build_id` so normal
 //! detection ticks incur near-zero overhead after the first pass.
 
+pub mod explore;
 pub mod features;
+pub mod judge;
 pub mod model;
 pub mod store;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use crate::ai::channel::SavesMode;
 use crate::correlation::CorrelationStore;
 use crate::detection::{Confidence, DetectedGame, DetectionSource};
 use crate::manifest::Os;
@@ -27,7 +31,29 @@ use self::features::{
 };
 use self::model::{Decision, TriageModel, TriageOutput};
 
-pub use self::store::{active_model, is_stale, refresh, ModelUpdate};
+pub use self::store::{active_build_id, active_model, reload_from_bytes};
+
+pub const SCHEMA_VERSION: u32 = features::FEATURE_SCHEMA_VERSION;
+
+static MODE: AtomicU8 = AtomicU8::new(1);
+
+/// Set by the AI channel; `judge` until it has spoken.
+pub fn set_mode(mode: SavesMode) {
+    let v = match mode {
+        SavesMode::Off => 0,
+        SavesMode::Judge => 1,
+        SavesMode::Detector => 2,
+    };
+    MODE.store(v, Ordering::Relaxed);
+}
+
+pub fn mode() -> SavesMode {
+    match MODE.load(Ordering::Relaxed) {
+        0 => SavesMode::Off,
+        2 => SavesMode::Detector,
+        _ => SavesMode::Judge,
+    }
+}
 
 const SEEN_CACHE_FILENAME: &str = "ai-triage-seen.json";
 /// Cap on novel root-scan directories shipped per model build so the initial
@@ -248,11 +274,7 @@ fn shadow_root_templates(os: Os) -> &'static [&'static str] {
             "<winAppData>",
             "<winLocalAppData>",
         ],
-        Os::Linux => &[
-            "<home>/Saved Games",
-            "<xdgData>",
-            "<xdgConfig>",
-        ],
+        Os::Linux => &["<home>/Saved Games", "<xdgData>", "<xdgConfig>"],
         Os::Mac => &["<macAppSupport>"],
     }
 }
@@ -371,7 +393,7 @@ pub fn observe_detection(
     if cfg!(test) {
         return;
     }
-    if !diagnostics_enabled() || !has_shipping_session() {
+    if mode() == SavesMode::Off || !diagnostics_enabled() || !has_shipping_session() {
         return;
     }
     let model = active_model();
@@ -439,6 +461,7 @@ fn observe_detection_inner(
                 source_kind: source_to_f32(g.source),
                 num_candidates: n_cand as f32,
                 candidate_rank: idx as f32,
+                in_dangerous_zone: f32::NAN,
             };
             let hits = corr.signal_for(path).map(|o| o.hits).unwrap_or(0);
             let disk = scan_disk_features(path, hits);
@@ -484,7 +507,10 @@ fn observe_detection_inner(
 
         let mut ctx = CatalogContext::empty(os_kind);
         ctx.slug = Some(save.game_slug.clone());
-        let hits = corr.signal_for(&save.local_path).map(|o| o.hits).unwrap_or(0);
+        let hits = corr
+            .signal_for(&save.local_path)
+            .map(|o| o.hits)
+            .unwrap_or(0);
         let disk = scan_disk_features(&save.local_path, hits);
         let out = model.triage(&cp, &ctx, disk.as_ref());
         let h_act = if save.paused {
@@ -547,7 +573,7 @@ pub fn observe_folder_scan(games: &[DetectedGame], corr: &CorrelationStore) {
     if cfg!(test) || games.is_empty() {
         return;
     }
-    if !diagnostics_enabled() || !has_shipping_session() {
+    if mode() == SavesMode::Off || !diagnostics_enabled() || !has_shipping_session() {
         return;
     }
     let model = active_model();
@@ -577,6 +603,7 @@ pub fn observe_folder_scan(games: &[DetectedGame], corr: &CorrelationStore) {
                 source_kind: source_to_f32(g.source),
                 num_candidates: g.found_paths.len() as f32,
                 candidate_rank: idx as f32,
+                in_dangerous_zone: f32::NAN,
             };
             let hits = corr.signal_for(path).map(|o| o.hits).unwrap_or(0);
             let disk = scan_disk_features(path, hits);
@@ -613,20 +640,14 @@ pub fn observe_feedback(kind: &str, slug: &str, path: &Path) {
     if cfg!(test) || path.as_os_str().is_empty() {
         return;
     }
-    if !diagnostics_enabled() || !has_shipping_session() {
+    if mode() == SavesMode::Off || !diagnostics_enabled() || !has_shipping_session() {
         return;
     }
     let model = active_model();
     observe_feedback_inner(&model, host_os_kind(), kind, slug, path);
 }
 
-fn observe_feedback_inner(
-    model: &TriageModel,
-    os_kind: u8,
-    kind: &str,
-    slug: &str,
-    path: &Path,
-) {
+fn observe_feedback_inner(model: &TriageModel, os_kind: u8, kind: &str, slug: &str, path: &Path) {
     let cp = canonicalize_path(&path.to_string_lossy());
     let mut ctx = CatalogContext::empty(os_kind);
     if !slug.is_empty() {
@@ -674,9 +695,8 @@ mod tests {
         for i in 0..5 {
             fs::write(save_dir.join(format!("Save{i}.ess")), vec![0u8; 40_000]).unwrap();
         }
-        let cp_save = canonicalize_path(
-            r"C:\Users\Alice\Documents\My Games\Skyrim Special Edition\Saves",
-        );
+        let cp_save =
+            canonicalize_path(r"C:\Users\Alice\Documents\My Games\Skyrim Special Edition\Saves");
         let mut ctx = CatalogContext::empty(OS_WINDOWS);
         ctx.slug = Some("skyrim-special-edition".into());
         ctx.catalog_confidence = 1.0;
@@ -686,9 +706,8 @@ mod tests {
         assert_eq!(out_save.decision, Decision::Track);
 
         let parent_dir = tmp.path().join("Skyrim Special Edition");
-        let cp_parent = canonicalize_path(
-            r"C:\Users\Alice\Documents\My Games\Skyrim Special Edition",
-        );
+        let cp_parent =
+            canonicalize_path(r"C:\Users\Alice\Documents\My Games\Skyrim Special Edition");
         let mut ctx_p = CatalogContext::empty(OS_WINDOWS);
         ctx_p.slug = Some("skyrim-special-edition".into());
         ctx_p.catalog_confidence = 1.0;
@@ -734,7 +753,7 @@ mod tests {
             &games,
             &state,
             &corr,
-            &[root.clone()],
+            std::slice::from_ref(&root),
             Some(&cache_file),
         );
         assert!(first >= 2, "expected detect + parent root_scan rows");
@@ -745,10 +764,13 @@ mod tests {
             &games,
             &state,
             &corr,
-            &[root.clone()],
+            std::slice::from_ref(&root),
             Some(&cache_file),
         );
-        assert_eq!(second, 0, "second sweep for same build_id must emit nothing");
+        assert_eq!(
+            second, 0,
+            "second sweep for same build_id must emit nothing"
+        );
 
         // Simulating a newer model build resets dedupe automatically.
         let mut newer = model.clone();
@@ -773,7 +795,11 @@ mod tests {
 
         let root = tmp.path().join("AppData").join("Local");
         fs::create_dir_all(root.join("AMD").join("DXCache")).unwrap();
-        fs::write(root.join("AMD").join("DXCache").join("s0.dxil"), vec![0u8; 4_096]).unwrap();
+        fs::write(
+            root.join("AMD").join("DXCache").join("s0.dxil"),
+            vec![0u8; 4_096],
+        )
+        .unwrap();
         fs::create_dir_all(root.join("Saber").join("Space Marine 2")).unwrap();
         fs::write(
             root.join("Saber").join("Space Marine 2").join("save.sav"),
@@ -797,7 +823,10 @@ mod tests {
         let seen = load_seen_cache(Some(&cache_file), model.build_id);
         assert!(seen.keys.iter().any(|k| k.ends_with("/amd")));
         assert!(!seen.keys.iter().any(|k| k.ends_with("/amd/dxcache")));
-        assert!(seen.keys.iter().any(|k| k.ends_with("/saber/space marine 2")));
+        assert!(seen
+            .keys
+            .iter()
+            .any(|k| k.ends_with("/saber/space marine 2")));
     }
 
     #[test]

@@ -288,7 +288,10 @@ fn ai_shadow_respects_diagnostics_toggle_and_chunks_under_server_limit() {
     hoard_agent::ai_triage::observe_detection(Os::Linux, &games, &state, &corr);
     hoard_agent::telemetry::repointed("openttd", &bad_dir, &save_dir);
     let (posts_off, entries_off) = collect_posts(&rx, 0, Duration::from_secs(2));
-    assert!(posts_off.is_empty(), "must not ship anything when diagnostics are off");
+    assert!(
+        posts_off.is_empty(),
+        "must not ship anything when diagnostics are off"
+    );
     assert!(entries_off.is_empty());
     assert!(!seen_file.exists());
 
@@ -317,7 +320,11 @@ fn ai_shadow_respects_diagnostics_toggle_and_chunks_under_server_limit() {
         entries_on.len()
     );
     for p in &posts_on {
-        assert_eq!(p.status, 200, "POST exceeded 256 KiB limit ({} bytes)", p.body_bytes);
+        assert_eq!(
+            p.status, 200,
+            "POST exceeded 256 KiB limit ({} bytes)",
+            p.body_bytes
+        );
         assert!(p.body_bytes <= SERVER_MAX_BATCH_BYTES);
     }
 
@@ -360,7 +367,10 @@ fn ai_shadow_respects_diagnostics_toggle_and_chunks_under_server_limit() {
         assert!(fields.get("slug").is_none());
         assert!(fields.get("game").and_then(|v| v.as_str()).is_some());
         let dv = fields.get("disk_v").and_then(|v| v.as_str()).unwrap();
-        assert_eq!(dv.split(',').count(), 17);
+        assert_eq!(
+            dv.split(',').count(),
+            hoard_agent::ai_triage::features::DISK_FEATURE_COUNT
+        );
     }
 
     // Phase 3: immediate second sweep for same build_id emits nothing.
@@ -376,7 +386,10 @@ fn ai_shadow_respects_diagnostics_toggle_and_chunks_under_server_limit() {
                 == Some("ai_shadow")
         })
         .count();
-    assert_eq!(more_shadow, 0, "second sweep for same build_id must not re-send");
+    assert_eq!(
+        more_shadow, 0,
+        "second sweep for same build_id must not re-send"
+    );
 }
 
 /// Runs the real `detect_all` + `ai_triage` + `logship` stack against the host's
@@ -423,7 +436,9 @@ fn live_host_smoke() {
     let _profile = ProfileDirs;
 
     let iso_prefs_path = Prefs::default_path().expect("isolated prefs path");
-    real_prefs.save(&iso_prefs_path).expect("write isolated prefs");
+    real_prefs
+        .save(&iso_prefs_path)
+        .expect("write isolated prefs");
 
     let (base_url, rx) = spawn_stub();
     credentials::set_lent_cloud(Some(CloudLease {

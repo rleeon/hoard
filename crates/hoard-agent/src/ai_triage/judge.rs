@@ -1,0 +1,845 @@
+//! The saves model at work next to the heuristic detector, in the mode the AI
+//! channel sets.
+//!
+//! - `judge`: after each detection pass the model walks the machine on its own and
+//!   reports, through telemetry, where it and the heuristic disagree. The heuristic
+//!   still decides everything.
+//! - `detector`: the model's folders replace the heuristic's save candidates in the
+//!   report automatic mode tracks from. It may later take back only what it tracked
+//!   itself (`CliState::ai_tracked`); on anything else, a folder the user chose
+//!   included, it can only raise an alert.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+
+use crate::ai::channel::SavesMode;
+use crate::detection::{paths_overlap, Confidence, DetectedGame, DetectionReport, DetectionSource};
+use crate::state::{CliState, SaveState};
+
+use super::explore::{explore_machine, title_of, ExploreFinding, ExploreOutcome, UNNAMED};
+use super::features::canonicalize_path;
+use super::model::Decision;
+
+/// Detection runs every ten minutes and a burst of heavy processes asks for more,
+/// while save folders change slowly: a judge reuses a walk this recent.
+const JUDGE_REUSE: Duration = Duration::from_secs(15 * 60);
+/// What automatic mode tracks has to reflect the disk, so the detector's walk is
+/// only shared by passes a moment apart.
+const DETECTOR_REUSE: Duration = Duration::from_secs(2 * 60);
+/// Folders the AI may stop tracking in one pass. More than this at once says the
+/// model, not the disk, changed: none goes, and all of them become alerts.
+const MAX_UNTRACKS_PER_PASS: usize = 3;
+/// Disagreement rows per judge pass, well inside one telemetry batch.
+const MAX_JUDGE_ROWS: usize = 60;
+const JUDGE_SEEN_FILENAME: &str = "ai-judge-seen.json";
+
+struct Walk {
+    at: Instant,
+    outcome: Arc<ExploreOutcome>,
+}
+
+static LAST: Mutex<Option<Walk>> = Mutex::new(None);
+
+/// The latest walk if it is recent enough, a new one otherwise. Blocking.
+fn walk(max_age: Duration) -> Arc<ExploreOutcome> {
+    if let Ok(last) = LAST.lock() {
+        if let Some(w) = last.as_ref().filter(|w| w.at.elapsed() < max_age) {
+            return Arc::clone(&w.outcome);
+        }
+    }
+    let model = super::active_model();
+    let outcome = Arc::new(explore_machine(&model));
+    tracing::info!(
+        findings = outcome.findings.len(),
+        visited = outcome.visited,
+        roots = outcome.roots,
+        took_ms = outcome.took_ms,
+        build = model.build_id,
+        "ai explore: walked this machine"
+    );
+    if let Ok(mut last) = LAST.lock() {
+        *last = Some(Walk {
+            at: Instant::now(),
+            outcome: Arc::clone(&outcome),
+        });
+    }
+    outcome
+}
+
+fn p_of(f: &ExploreFinding) -> f32 {
+    f.p_full.unwrap_or(f.p_route)
+}
+
+/// Runs at the end of every detection pass (`library::detect_filtered`), before the
+/// ignored and excluded filters, so they apply to the model's folders as well.
+pub async fn after_detection(report: &mut DetectionReport, state: &CliState) {
+    match super::mode() {
+        SavesMode::Off => {}
+        SavesMode::Judge => {
+            if !super::diagnostics_enabled() || !super::has_shipping_session() {
+                return;
+            }
+            let games = report.games.clone();
+            let tracked: Vec<PathBuf> =
+                state.saves.values().map(|s| s.local_path.clone()).collect();
+            // Never in the way of the scan: the comparison goes out on its own.
+            tokio::task::spawn_blocking(move || judge(&games, &tracked));
+        }
+        SavesMode::Detector => match tokio::task::spawn_blocking(|| walk(DETECTOR_REUSE)).await {
+            Ok(outcome) => replace_candidates(report, &outcome),
+            Err(e) => {
+                tracing::warn!(error = %e, "ai detector: walk failed; keeping the heuristic's games")
+            }
+        },
+    }
+}
+
+// ---- judge
+
+fn judge(games: &[DetectedGame], tracked: &[PathBuf]) {
+    let outcome = walk(JUDGE_REUSE);
+    let model = super::active_model();
+    let theirs: Vec<(&str, &Path)> = games
+        .iter()
+        .filter(|g| !g.needs_folder && !matches!(g.source, DetectionSource::ManualOverride))
+        .filter_map(|g| {
+            g.found_paths
+                .first()
+                .map(|p| (g.slug.as_str(), p.as_path()))
+        })
+        .collect();
+    let ai_track: Vec<&ExploreFinding> = outcome
+        .findings
+        .iter()
+        .filter(|f| f.decision == Decision::Track)
+        .collect();
+
+    let mut agree = 0usize;
+    let mut ai_only: Vec<&ExploreFinding> = Vec::new();
+    for f in &ai_track {
+        let known = theirs.iter().any(|(_, p)| paths_overlap(p, &f.path))
+            || tracked.iter().any(|t| paths_overlap(t, &f.path));
+        if known {
+            agree += 1;
+        } else {
+            ai_only.push(f);
+        }
+    }
+    let hoardd_only: Vec<(&str, &Path)> = theirs
+        .iter()
+        .filter(|(_, p)| !outcome.findings.iter().any(|f| paths_overlap(&f.path, p)))
+        .copied()
+        .collect();
+
+    let cache_path = crate::config::CliConfig::cache_dir()
+        .ok()
+        .map(|d| d.join(JUDGE_SEEN_FILENAME));
+    let mut seen = super::load_seen_cache(cache_path.as_deref(), model.build_id);
+    let summary_key = format!("summary|{agree}|{}|{}", ai_only.len(), hoardd_only.len());
+    let mut dirty = false;
+    if seen.keys.insert(summary_key) {
+        dirty = true;
+        tracing::info!(
+            target: hoard_core::wire::TELEMETRY_TARGET,
+            verdict = "ai_judge",
+            kind = "summary",
+            build = model.build_id,
+            agree,
+            ai_only = ai_only.len(),
+            hoardd_only = hoardd_only.len(),
+            took_ms = outcome.took_ms,
+            visited = outcome.visited,
+            "ai judge pass"
+        );
+    }
+    let mut rows = 0usize;
+    for f in ai_only {
+        if rows >= MAX_JUDGE_ROWS {
+            break;
+        }
+        if seen
+            .keys
+            .insert(format!("ai|{}|{}", f.slug, f.canonical_path))
+        {
+            dirty = true;
+            rows += 1;
+            tracing::info!(
+                target: hoard_core::wire::TELEMETRY_TARGET,
+                verdict = "ai_judge",
+                kind = "ai_only",
+                game = %f.slug,
+                canon = %f.canonical_path,
+                p = (p_of(f) * 1000.0).round() as i32,
+                exact = f.is_catalog_exact,
+                from_catalog = f.from_catalog,
+                depth = f.depth,
+                files = f.files,
+                bytes = f.total_bytes,
+                peek = f.peek_tag.as_deref().unwrap_or(""),
+                "ai judge disagreement"
+            );
+        }
+    }
+    for (slug, path) in hoardd_only {
+        if rows >= MAX_JUDGE_ROWS {
+            break;
+        }
+        let canon = canonicalize_path(&path.to_string_lossy()).canonical_str;
+        if seen.keys.insert(format!("hoardd|{slug}|{canon}")) {
+            dirty = true;
+            rows += 1;
+            tracing::info!(
+                target: hoard_core::wire::TELEMETRY_TARGET,
+                verdict = "ai_judge",
+                kind = "hoardd_only",
+                game = slug,
+                canon = %canon,
+                "ai judge disagreement"
+            );
+        }
+    }
+    if dirty {
+        super::save_seen_cache(cache_path.as_deref(), &seen);
+    }
+}
+
+// ---- detector
+
+/// What the heuristic found that stays the heuristic's in detector mode: what the
+/// user pinned, games with no save folder yet, and the emulator and phone saves
+/// the model does not cover.
+fn stays_with_heuristic(g: &DetectedGame) -> bool {
+    matches!(g.source, DetectionSource::ManualOverride)
+        || g.needs_folder
+        || g.slug.starts_with("emu-")
+        || g.slug.starts_with("android-")
+}
+
+/// Marks a game the detector put in the report, so automatic mode knows to mark the
+/// folder as the AI's once it tracks it.
+pub const AI_REASON_PREFIX: &str = "ai:";
+
+pub fn is_ai_detection(g: &DetectedGame) -> bool {
+    g.path_reasons
+        .first()
+        .is_some_and(|r| r.starts_with(AI_REASON_PREFIX))
+}
+
+fn title_from_folder(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let generic = ["save", "saves", "savegames", "savegame", "saved", "content"];
+    if generic.contains(&name.to_lowercase().as_str()) {
+        if let Some(parent) = path.parent().and_then(|p| p.file_name()) {
+            return parent.to_string_lossy().to_string();
+        }
+    }
+    name
+}
+
+fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
+    let old = std::mem::take(&mut report.games);
+    let mut games: Vec<DetectedGame> = Vec::new();
+    let mut facts: HashMap<String, DetectedGame> = HashMap::new();
+    for g in old {
+        if stays_with_heuristic(&g) {
+            games.push(g);
+        } else {
+            facts.insert(g.slug.clone(), g);
+        }
+    }
+
+    // One game per slug, its folders best first: two folders of one game are slots,
+    // not two games.
+    let mut by_slug: Vec<(String, Vec<&ExploreFinding>)> = Vec::new();
+    for f in outcome
+        .findings
+        .iter()
+        .filter(|f| matches!(f.decision, Decision::Track | Decision::Review))
+    {
+        if games
+            .iter()
+            .any(|g| g.found_paths.iter().any(|p| paths_overlap(p, &f.path)))
+        {
+            continue;
+        }
+        // The catalogue's slugs are slugs already; a folder's name becomes one here.
+        // A folder nothing names goes by the name the heuristic gave it, or it is left
+        // out: a game called `4553` in the list helps nobody.
+        let slug = if f.from_catalog {
+            f.slug.clone()
+        } else if f.slug == UNNAMED {
+            match facts
+                .values()
+                .find(|g| g.found_paths.iter().any(|p| paths_overlap(p, &f.path)))
+            {
+                Some(g) => g.slug.clone(),
+                None => continue,
+            }
+        } else {
+            hoard_core::ids::slugify(&f.slug)
+        };
+        match by_slug.iter_mut().find(|(s, _)| *s == slug) {
+            Some((_, list)) => list.push(f),
+            None => by_slug.push((slug, vec![f])),
+        }
+    }
+
+    for (slug, mut list) in by_slug {
+        list.sort_by(|a, b| {
+            let rank = |f: &ExploreFinding| (f.decision != Decision::Track) as u8;
+            rank(a)
+                .cmp(&rank(b))
+                .then_with(|| p_of(b).total_cmp(&p_of(a)))
+        });
+        let known = facts.get(&slug);
+        let entry = hoard_manifest::ludusavi::find_by_slug(&slug);
+        let confidence_of = |f: &ExploreFinding| {
+            if f.decision == Decision::Track {
+                Confidence::High
+            } else {
+                Confidence::Medium
+            }
+        };
+        let display_name = known
+            .map(|g| g.display_name.clone())
+            .or_else(|| entry.map(|e| e.display_name.clone()))
+            .or_else(|| title_of(list[0]))
+            .unwrap_or_else(|| title_from_folder(&list[0].path));
+        games.push(DetectedGame {
+            slug: slug.clone(),
+            display_name,
+            found_paths: list.iter().map(|f| f.path.clone()).collect(),
+            confidence: confidence_of(list[0]),
+            path_confidences: list.iter().map(|f| confidence_of(f)).collect(),
+            path_reasons: list
+                .iter()
+                .map(|f| {
+                    format!(
+                        "{AI_REASON_PREFIX} {} p={:.3}",
+                        f.decision.as_str(),
+                        p_of(f)
+                    )
+                })
+                .collect(),
+            source: known
+                .map(|g| g.source)
+                .unwrap_or(DetectionSource::FilesystemHeuristic),
+            steam_app_id: known
+                .and_then(|g| g.steam_app_id)
+                .or_else(|| entry.and_then(|e| e.steam_app_id)),
+            install_dir: known.and_then(|g| g.install_dir.clone()),
+            needs_folder: false,
+            steam_cloud: known.is_some_and(|g| g.steam_cloud),
+            catalog_exact: list
+                .iter()
+                .filter(|f| f.is_catalog_exact)
+                .map(|f| f.path.clone())
+                .collect(),
+        });
+    }
+    report.games = games;
+}
+
+// ---- taking back, and alerts
+
+/// What the model now says about a folder it walked, if it walked it.
+fn verdict_on(outcome: &ExploreOutcome, path: &Path) -> Option<(&'static str, &'static str)> {
+    outcome
+        .seen
+        .iter()
+        .find(|(p, _, _)| {
+            crate::detection::path_is_inside(p, path) && crate::detection::path_is_inside(path, p)
+        })
+        .map(|(_, d, o)| (*d, *o))
+}
+
+fn is_manual(state: &CliState, save: &SaveState) -> bool {
+    let pinned = state.manual_paths.get(&save.game_slug).is_some_and(|p| {
+        crate::detection::path_is_inside(p, &save.local_path)
+            && crate::detection::path_is_inside(&save.local_path, p)
+    });
+    pinned || hoard_core::kernel::slots::slot_of(&save.label).is_some_and(|n| n > 1)
+}
+
+/// A folder the model rejects outright, read where it walked it. A folder it now
+/// walks through as a container is not rejected: that is the model preferring a
+/// subfolder, and the subfolder comes up as a finding of its own.
+fn rejected_by_model(outcome: &ExploreOutcome, path: &Path) -> bool {
+    matches!(verdict_on(outcome, path), Some(("REJECT", "rejected")))
+}
+
+/// Stops tracking one of the AI's own folders: the local row goes, the server's
+/// copies stay, the folder is declined so neither detector brings it back, and the
+/// mark goes with it. Recorded as the AI's doing, never as the user's: the user's
+/// untracks are the signal the model is trained on.
+pub fn take_back(save_id: &str, path: &Path) -> anyhow::Result<bool> {
+    let (mut state, state_path) = CliState::load_default()?;
+    let Some(save) = state.saves.get(save_id) else {
+        return Ok(false);
+    };
+    if !state.is_ai_tracked(&save.local_path) {
+        return Ok(false);
+    }
+    let slug = save.game_slug.clone();
+    state.saves.remove(save_id);
+    state.decline_auto_track(path.to_path_buf());
+    state.keep_ai_tracked(path);
+    state.save(&state_path)?;
+    tracing::info!(
+        target: hoard_core::wire::TELEMETRY_TARGET,
+        verdict = "ai_untracked",
+        game = %slug,
+        canon = %canonicalize_path(&path.to_string_lossy()).canonical_str,
+        build = super::active_build_id(),
+        "ai detector took back a folder it had tracked"
+    );
+    Ok(true)
+}
+
+/// AI-tracked saves the model now rejects, ready to stop tracking: never one whose
+/// disk is gone (an unplugged drive is not a wrong folder), and none at all when
+/// there are more than a handful at once. Only in detector mode.
+pub fn untrack_candidates(state: &CliState) -> Vec<(String, PathBuf)> {
+    if super::mode() != SavesMode::Detector || state.ai_tracked.is_empty() {
+        return Vec::new();
+    }
+    let outcome = walk(DETECTOR_REUSE);
+    let out: Vec<(String, PathBuf)> = state
+        .saves
+        .iter()
+        .filter(|(_, s)| state.is_ai_tracked(&s.local_path))
+        .filter(|(_, s)| s.local_path.is_dir() && !crate::roots::volume_offline(&s.local_path))
+        .filter(|(_, s)| rejected_by_model(&outcome, &s.local_path))
+        .map(|(id, s)| (id.clone(), s.local_path.clone()))
+        .collect();
+    if out.len() > MAX_UNTRACKS_PER_PASS {
+        tracing::warn!(
+            count = out.len(),
+            "ai detector: too many folders to take back at once; none taken, all left as alerts"
+        );
+        return Vec::new();
+    }
+    out
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiAlert {
+    pub save_id: String,
+    pub game_slug: String,
+    pub path: PathBuf,
+    /// `manual_folder_rejected`: a folder the user chose, which the model reads as no
+    /// save. `untrack_held`: one of the AI's own, kept because too many came at once.
+    pub kind: &'static str,
+    /// A folder the model would track for the same game instead, when it has one.
+    pub suggested_path: Option<PathBuf>,
+}
+
+/// The alerts for the alert mark in the app, from the latest walk. Never computed
+/// in `off` or `judge` mode: there the model decides nothing a user should act on.
+pub fn alerts(state: &CliState) -> Vec<AiAlert> {
+    if super::mode() != SavesMode::Detector {
+        return Vec::new();
+    }
+    let outcome = walk(JUDGE_REUSE);
+    let held: HashSet<PathBuf> = {
+        let ai_rejected: Vec<&SaveState> = state
+            .saves
+            .values()
+            .filter(|s| state.is_ai_tracked(&s.local_path) && s.local_path.is_dir())
+            .filter(|s| rejected_by_model(&outcome, &s.local_path))
+            .collect();
+        if ai_rejected.len() > MAX_UNTRACKS_PER_PASS {
+            ai_rejected.iter().map(|s| s.local_path.clone()).collect()
+        } else {
+            HashSet::new()
+        }
+    };
+    let mut out = Vec::new();
+    for (id, s) in &state.saves {
+        if state.is_ai_alert_dismissed(&s.local_path) || !s.local_path.is_dir() {
+            continue;
+        }
+        let kind = if held.contains(&s.local_path) {
+            "untrack_held"
+        } else if !state.is_ai_tracked(&s.local_path)
+            && is_manual(state, s)
+            && rejected_by_model(&outcome, &s.local_path)
+        {
+            "manual_folder_rejected"
+        } else {
+            continue;
+        };
+        let suggested_path = outcome
+            .findings
+            .iter()
+            .filter(|f| f.decision == Decision::Track && f.slug == s.game_slug)
+            .find(|f| !paths_overlap(&f.path, &s.local_path))
+            .map(|f| f.path.clone());
+        out.push(AiAlert {
+            save_id: id.clone(),
+            game_slug: s.game_slug.clone(),
+            path: s.local_path.clone(),
+            kind,
+            suggested_path,
+        });
+    }
+    out
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AiView {
+    pub alerts: Vec<AiAlert>,
+    /// Tracked folders the AI may still take back: where the app offers "Keep".
+    pub ai_tracked: Vec<PathBuf>,
+}
+
+/// The alerts and the AI's own folders, from this machine's state as it is on disk.
+pub fn view_now() -> anyhow::Result<AiView> {
+    let (state, _) = CliState::load_default()?;
+    let ai_tracked = state
+        .saves
+        .values()
+        .filter(|s| state.is_ai_tracked(&s.local_path))
+        .map(|s| s.local_path.clone())
+        .collect();
+    Ok(AiView {
+        alerts: alerts(&state),
+        ai_tracked,
+    })
+}
+
+/// "Keep": the folder stops being the AI's, so nothing it decides later can take it
+/// back, and its alert goes.
+pub fn keep(path: &Path) -> anyhow::Result<()> {
+    let (mut state, state_path) = CliState::load_default()?;
+    state.keep_ai_tracked(path);
+    state.dismiss_ai_alert(path.to_path_buf());
+    state.save(&state_path)?;
+    tracing::info!(
+        target: hoard_core::wire::TELEMETRY_TARGET,
+        verdict = "ai_kept",
+        canon = %canonicalize_path(&path.to_string_lossy()).canonical_str,
+        build = super::active_build_id(),
+        "user kept a folder the ai tracked"
+    );
+    Ok(())
+}
+
+pub fn dismiss_alert(path: &Path) -> anyhow::Result<()> {
+    let (mut state, state_path) = CliState::load_default()?;
+    state.dismiss_ai_alert(path.to_path_buf());
+    state.save(&state_path)?;
+    tracing::info!(
+        target: hoard_core::wire::TELEMETRY_TARGET,
+        verdict = "ai_alert_dismissed",
+        canon = %canonicalize_path(&path.to_string_lossy()).canonical_str,
+        build = super::active_build_id(),
+        "user dismissed an ai alert"
+    );
+    Ok(())
+}
+
+/// Seeds the walk cache, for tests that need a fixed outcome.
+#[cfg(test)]
+pub(crate) fn set_walk_for_test(outcome: ExploreOutcome) {
+    if let Ok(mut last) = LAST.lock() {
+        *last = Some(Walk {
+            at: Instant::now(),
+            outcome: Arc::new(outcome),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::detection::DetectionStats;
+
+    fn finding(path: &Path, slug: &str, decision: Decision, p: f32) -> ExploreFinding {
+        ExploreFinding {
+            path: path.to_path_buf(),
+            virtual_path: path.to_string_lossy().into_owned(),
+            canonical_path: path.to_string_lossy().into_owned(),
+            slug: slug.to_string(),
+            from_catalog: true,
+            is_catalog_exact: false,
+            dangerous_zone: false,
+            leaf_is_save_named: false,
+            depth: 2,
+            decision,
+            p_route: p,
+            p_full: Some(p),
+            hard_guard: None,
+            peek_tag: None,
+            peek_names: Vec::new(),
+            discard_reason: None,
+            files: 3,
+            subdirs: 0,
+            total_bytes: 1024,
+        }
+    }
+
+    fn game(slug: &str, path: &str, source: DetectionSource) -> DetectedGame {
+        DetectedGame {
+            slug: slug.to_string(),
+            display_name: slug.to_string(),
+            found_paths: vec![PathBuf::from(path)],
+            confidence: Confidence::High,
+            path_confidences: vec![Confidence::High],
+            path_reasons: vec!["heuristic".to_string()],
+            source,
+            steam_app_id: Some(42),
+            install_dir: None,
+            needs_folder: false,
+            steam_cloud: false,
+            catalog_exact: Vec::new(),
+        }
+    }
+
+    fn report(games: Vec<DetectedGame>) -> DetectionReport {
+        DetectionReport {
+            games,
+            catalog_size: 0,
+            steam_apps_found: 0,
+            scanned_at_ms: 0,
+            stats: DetectionStats::default(),
+            mirror_warnings: Vec::new(),
+            link_warnings: Vec::new(),
+            folder_warnings: Vec::new(),
+            learn_warnings: Vec::new(),
+        }
+    }
+
+    fn outcome(
+        findings: Vec<ExploreFinding>,
+        seen: Vec<(PathBuf, &'static str, &'static str)>,
+    ) -> ExploreOutcome {
+        ExploreOutcome {
+            findings,
+            seen,
+            took_ms: 0,
+            visited: 0,
+            roots: 0,
+        }
+    }
+
+    #[test]
+    fn the_detector_replaces_the_heuristics_folders_but_not_what_the_user_pinned() {
+        let mut r = report(vec![
+            game("pinned", "/saves/pinned", DetectionSource::ManualOverride),
+            game(
+                "guessed",
+                "/saves/guessed-wrong",
+                DetectionSource::FilesystemHeuristic,
+            ),
+            game(
+                "emu-dolphin-gc",
+                "/emu/gc",
+                DetectionSource::FilesystemHeuristic,
+            ),
+        ]);
+        let o = outcome(
+            vec![
+                finding(
+                    Path::new("/saves/guessed/Saves"),
+                    "guessed",
+                    Decision::Track,
+                    0.97,
+                ),
+                finding(
+                    Path::new("/saves/guessed/Backup"),
+                    "guessed",
+                    Decision::Review,
+                    0.6,
+                ),
+                finding(
+                    Path::new("/saves/pinned/sub"),
+                    "pinned",
+                    Decision::Track,
+                    0.9,
+                ),
+            ],
+            Vec::new(),
+        );
+        replace_candidates(&mut r, &o);
+        let slugs: Vec<&str> = r.games.iter().map(|g| g.slug.as_str()).collect();
+        assert_eq!(slugs, ["pinned", "emu-dolphin-gc", "guessed"]);
+        let pinned = &r.games[0];
+        assert_eq!(
+            pinned.found_paths,
+            [PathBuf::from("/saves/pinned")],
+            "a pin is never replaced"
+        );
+        let ai = &r.games[2];
+        assert!(is_ai_detection(ai));
+        assert_eq!(
+            ai.found_paths[0],
+            PathBuf::from("/saves/guessed/Saves"),
+            "track before review"
+        );
+        assert_eq!(ai.confidence, Confidence::High);
+        assert_eq!(ai.path_confidences[1], Confidence::Medium);
+        assert_eq!(
+            ai.steam_app_id,
+            Some(42),
+            "the heuristic's facts about the game stay"
+        );
+        assert!(!is_ai_detection(pinned));
+    }
+
+    /// One test, since the mode is process-wide.
+    #[test]
+    fn the_ai_takes_back_only_its_own_folders_and_never_many_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mine = tmp.path().join("mine");
+        let users = tmp.path().join("users");
+        let old = tmp.path().join("old-1-3-1");
+        for d in [&mine, &users, &old] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        let save = |slug: &str, path: &Path| SaveState {
+            local_path: path.to_path_buf(),
+            game_slug: slug.to_string(),
+            label: "default".to_string(),
+            last_backup_at: None,
+            last_version_num: None,
+            paused: false,
+            preset: None,
+            allow_device_local: None,
+            backup_on_close: None,
+            set_hash: None,
+            processes: vec![],
+            shared_processes: false,
+        };
+        let mut state = CliState::default();
+        state.saves.insert("s-mine".into(), save("mine", &mine));
+        state.saves.insert("s-users".into(), save("users", &users));
+        state.saves.insert("s-old".into(), save("old", &old));
+        state.manual_paths.insert("users".into(), users.clone());
+        state.mark_ai_tracked(mine.clone());
+        let better = tmp.path().join("users-real");
+        set_walk_for_test(outcome(
+            vec![finding(&better, "users", Decision::Track, 0.95)],
+            vec![
+                (mine.clone(), "REJECT", "rejected"),
+                (users.clone(), "REJECT", "rejected"),
+                (old.clone(), "REJECT", "rejected"),
+            ],
+        ));
+
+        let _switches = crate::ai::channel::switches_lock();
+        let before = crate::ai_triage::mode();
+        crate::ai_triage::set_mode(SavesMode::Judge);
+        assert!(
+            untrack_candidates(&state).is_empty(),
+            "a judge takes nothing back"
+        );
+        assert!(alerts(&state).is_empty(), "a judge raises no alerts");
+
+        crate::ai_triage::set_mode(SavesMode::Detector);
+        let back = untrack_candidates(&state);
+        assert_eq!(
+            back,
+            [("s-mine".to_string(), mine.clone())],
+            "the 1.3.1 folder and the user's stay"
+        );
+        let a = alerts(&state);
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].kind, "manual_folder_rejected");
+        assert_eq!(a[0].path, users);
+        assert_eq!(a[0].suggested_path.as_deref(), Some(better.as_path()));
+
+        state.dismiss_ai_alert(users.clone());
+        assert!(alerts(&state).is_empty(), "a dismissed alert stays hidden");
+
+        state.keep_ai_tracked(&mine);
+        assert!(
+            untrack_candidates(&state).is_empty(),
+            "a kept folder is the user's"
+        );
+
+        // Over the cap nothing goes, and every one of them is an alert instead.
+        let mut seen = Vec::new();
+        for i in 0..=MAX_UNTRACKS_PER_PASS {
+            let d = tmp.path().join(format!("ai-{i}"));
+            std::fs::create_dir_all(&d).unwrap();
+            state
+                .saves
+                .insert(format!("s-ai-{i}"), save(&format!("ai{i}"), &d));
+            state.mark_ai_tracked(d.clone());
+            seen.push((d, "REJECT", "rejected"));
+        }
+        set_walk_for_test(outcome(Vec::new(), seen));
+        assert!(untrack_candidates(&state).is_empty());
+        let held = alerts(&state);
+        assert_eq!(held.len(), MAX_UNTRACKS_PER_PASS + 1);
+        assert!(held.iter().all(|a| a.kind == "untrack_held"));
+
+        // A folder the model now walks through as a container is not rejected.
+        set_walk_for_test(outcome(
+            Vec::new(),
+            vec![(tmp.path().join("ai-0"), "REJECT", "descend")],
+        ));
+        assert!(untrack_candidates(&state).is_empty());
+
+        crate::ai_triage::set_mode(before);
+    }
+
+    #[test]
+    fn a_disk_with_another_system_on_it_is_told_apart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let linux = tmp.path().join("z");
+        for d in ["home", "etc", "usr"] {
+            std::fs::create_dir_all(linux.join(d)).unwrap();
+        }
+        let windows = tmp.path().join("d");
+        std::fs::create_dir_all(windows.join("Windows/System32")).unwrap();
+        std::fs::create_dir_all(windows.join("Users")).unwrap();
+        let games = tmp.path().join("g");
+        std::fs::create_dir_all(games.join("Games")).unwrap();
+        use super::super::explore::looks_like_other_system;
+        use super::super::features::{OS_LINUX, OS_WINDOWS};
+        assert!(looks_like_other_system(&linux, OS_WINDOWS));
+        assert!(looks_like_other_system(&windows, OS_LINUX));
+        assert!(!looks_like_other_system(&games, OS_WINDOWS));
+        // On Windows `/` is the system drive, with a Windows on it.
+        #[cfg(not(windows))]
+        assert!(
+            !looks_like_other_system(Path::new("/"), OS_LINUX),
+            "this system's own root"
+        );
+    }
+
+    /// Read-only: walks this machine's real folders and prints what the model would
+    /// track. `cargo test -p hoard-agent --lib -- --ignored walk_this_machine --nocapture`
+    #[test]
+    #[ignore = "walks this machine's real folders"]
+    fn walk_this_machine() {
+        let os_kind = super::super::features::host_os_kind();
+        for d in crate::roots::internal_drive_roots(crate::manifest::Os::current()) {
+            let other = super::super::explore::looks_like_other_system(&d, os_kind);
+            eprintln!("drive {} other_system={other}", d.display());
+        }
+        let o = walk(Duration::ZERO);
+        eprintln!(
+            "roots {} visited {} took {} ms",
+            o.roots, o.visited, o.took_ms
+        );
+        for f in &o.findings {
+            eprintln!(
+                "{:6} {:.3} {:28} {}",
+                f.decision.as_str(),
+                p_of(f),
+                f.slug,
+                f.path.display()
+            );
+        }
+    }
+}

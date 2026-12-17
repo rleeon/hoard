@@ -2076,6 +2076,7 @@ where
     } else {
         crate::detection::detect_all(os, &state, progress).await?
     };
+    crate::ai_triage::judge::after_detection(&mut report, &state).await;
     // Ignored slugs go *after* the sweep, so the walker still uses their install
     // dirs when cross-referencing other games on the same volume.
     report.games.retain(|g| !state.is_ignored(&g.slug));
@@ -2290,8 +2291,9 @@ pub struct AutoTrackRun {
     pub tracked: usize,
     /// Folders for the engine to probe.
     pub probe: Vec<PathBuf>,
-    /// Duplicate rows the listing's self-heal dropped from `state.json`: the
-    /// engine has to hear about those too.
+    /// Rows dropped from `state.json` during the pass, the listing's self-heal
+    /// duplicates and the folders the AI took back: the engine has to hear about
+    /// those too.
     pub pruned: Vec<String>,
 }
 
@@ -2355,6 +2357,12 @@ pub async fn run_auto_track(
 ) -> Result<AutoTrackRun> {
     let (tracked, pruned) = list_tracked(client).await?;
     let (state, _) = CliState::load_default()?;
+    let ai_found: HashSet<PathBuf> = games
+        .iter()
+        .flat_map(|g| g.found_paths.iter().zip(&g.path_reasons))
+        .filter(|(_, r)| r.starts_with(crate::ai_triage::judge::AI_REASON_PREFIX))
+        .map(|(p, _)| p.clone())
+        .collect();
     let mut plan = plan_auto_track(games, tracked, &state);
     // A second folder of a save is detected like any other folder with saves in
     // it, and it is already spoken for.
@@ -2389,10 +2397,14 @@ pub async fn run_auto_track(
         pruned,
     };
     let mut done = 0;
+    let mut by_ai: Vec<PathBuf> = Vec::new();
 
     for (orphan, path) in plan.adopt {
         phase(done, total);
         done += 1;
+        if ai_found.contains(&path) {
+            by_ai.push(path.clone());
+        }
         let args = AdoptArgs {
             save_id: orphan.save_id.clone(),
             game_slug: orphan.game_slug.clone(),
@@ -2433,14 +2445,53 @@ pub async fn run_auto_track(
             // anything else tracked.
             shared_processes: false,
         };
+        let ai = ai_found
+            .contains(&game.found_paths[0])
+            .then(|| game.found_paths[0].clone());
         match add_to_tracking_detected(client, args).await {
-            Ok(_) => run.tracked += 1,
+            Ok(_) => {
+                run.tracked += 1;
+                by_ai.extend(ai);
+            }
             Err(e) => {
                 tracing::warn!(slug = %game.slug, error = %e, "automatic scan: couldn't track game")
             }
         }
     }
+    ai_after_auto_track(by_ai, &mut run).await;
     Ok(run)
+}
+
+/// The AI's half of an automatic pass: marks what it just tracked as its own, and
+/// takes back those of its own folders it no longer reads as saves.
+async fn ai_after_auto_track(by_ai: Vec<PathBuf>, run: &mut AutoTrackRun) {
+    if !by_ai.is_empty() {
+        let marked = CliState::load_default().and_then(|(mut state, path)| {
+            for p in by_ai {
+                state.mark_ai_tracked(p);
+            }
+            state.save(&path)
+        });
+        if let Err(e) = marked {
+            tracing::warn!(error = %e, "ai detector: couldn't mark the folders it tracked");
+        }
+    }
+    let taken = tokio::task::spawn_blocking(|| {
+        let (state, _) = CliState::load_default()?;
+        let mut taken = Vec::new();
+        for (id, path) in crate::ai_triage::judge::untrack_candidates(&state) {
+            if crate::ai_triage::judge::take_back(&id, &path)? {
+                taken.push(id);
+            }
+        }
+        anyhow::Ok(taken)
+    })
+    .await;
+    match taken {
+        Ok(Ok(ids)) => run.pruned.extend(ids),
+        Ok(Err(e)) => tracing::warn!(error = %e, "ai detector: couldn't take back a folder"),
+        Err(e) => tracing::warn!(error = %e, "ai detector: take-back task failed"),
+    }
 }
 
 /// "Add from folder": the games inside ONE folder the user chose. It backs the

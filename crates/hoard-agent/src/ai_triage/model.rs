@@ -6,10 +6,12 @@
 use std::mem::size_of;
 
 use super::features::{
-    ends_with_backup_suffix, extract_hashed_text_features, extract_route_tabular_features,
-    is_cache_or_neg_dir, is_dangerous_root_canon, is_emulator_root_canon, is_nongame_app_dir,
-    is_wrapper_root_canon, CanonicalPath, CatalogContext, DiskFeatures, DISK_FEATURE_COUNT,
-    FEATURE_SCHEMA_VERSION, FULL_FEATURE_COUNT, ROUTE_FEATURE_COUNT,
+    effective_dangerous_zone, ends_with_backup_suffix, extract_hashed_text_features,
+    extract_route_tabular_features, is_cache_or_neg_dir, is_dangerous_root_canon,
+    is_emulator_root_canon, is_engine_editor_dir, is_engine_userdata_root, is_nongame_app_dir,
+    is_os_internal_dir, is_wrapper_root_canon, segment_is_save_named, CanonicalPath,
+    CatalogContext, DiskFeatures, DISK_FEATURE_COUNT, FEATURE_SCHEMA_VERSION, FULL_FEATURE_COUNT,
+    ROOT_GAMEDIR, ROOT_STEAMCLOUD, ROUTE_FEATURE_COUNT,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,16 +31,35 @@ impl Decision {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExplorerAction {
+    Track,
+    Descend,
+    Review,
+    Reject,
+}
+
+impl ExplorerAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ExplorerAction::Track => "TRACK",
+            ExplorerAction::Descend => "DESCEND",
+            ExplorerAction::Review => "REVIEW",
+            ExplorerAction::Reject => "REJECT",
+        }
+    }
+}
+
 /// 12-byte cache-friendly flat decision tree node.
 #[derive(Debug, Clone, Copy)]
 #[repr(C)]
 pub struct FlatNode {
-    pub feature: u8,     // 255 = leaf
-    pub flags: u8,       // bit 0 = default_left (NaN direction)
-    pub left: u16,       // relative index within tree
-    pub right: u16,      // relative index within tree
+    pub feature: u8, // 255 = leaf
+    pub flags: u8,   // bit 0 = default_left (NaN direction)
+    pub left: u16,   // relative index within tree
+    pub right: u16,  // relative index within tree
     pub _pad: u16,
-    pub value: f32,      // threshold or leaf value
+    pub value: f32, // threshold or leaf value
 }
 
 #[derive(Debug, Clone)]
@@ -97,16 +118,22 @@ pub struct TriageModel {
     pub full_platt_b: f32,
     pub full_tau_reject: f32,
     pub full_tau_track: f32,
+    pub descend_platt_a: f32,
+    pub descend_platt_b: f32,
+    pub descend_tau: f32,
     pub route_ensemble: FlatEnsemble,
     pub full_ensemble: FlatEnsemble,
+    pub descend_ensemble: FlatEnsemble,
 }
 
 #[derive(Debug, Clone)]
 pub struct TriageOutput {
     pub decision: Decision,
+    pub explorer_action: ExplorerAction,
     pub p_text: f32,
     pub p_route: f32,
     pub p_full: Option<f32>,
+    pub p_descend: Option<f32>,
     pub used_hard_guard: Option<&'static str>,
     pub canonical_path: String,
     pub notes: Vec<String>,
@@ -188,13 +215,15 @@ fn read_ensemble(
 
 impl TriageModel {
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
-        if bytes.len() < 80 || &bytes[0..4] != b"HTRG" {
+        if bytes.len() < 100 || &bytes[0..4] != b"HTRG" {
             return Err("invalid hoard_triage.bin magic header".into());
         }
         let mut off = 4usize;
         let format_version = read_u32(bytes, &mut off)?;
-        if format_version != 1 {
-            return Err(format!("unsupported container format_version {format_version}"));
+        if format_version != 2 {
+            return Err(format!(
+                "unsupported container format_version {format_version} (expected 2)"
+            ));
         }
         let schema_version = read_u32(bytes, &mut off)?;
         if schema_version != FEATURE_SCHEMA_VERSION {
@@ -211,6 +240,12 @@ impl TriageModel {
             ));
         }
         let num_buckets = read_u32(bytes, &mut off)? as usize;
+        if num_buckets != super::features::NUM_HASH_BUCKETS {
+            return Err(format!(
+                "hash bucket mismatch: model has {num_buckets}, binary expects {}",
+                super::features::NUM_HASH_BUCKETS
+            ));
+        }
         let text_scale = read_f32(bytes, &mut off)?;
         let text_bias = read_f32(bytes, &mut off)?;
         let route_platt_a = read_f32(bytes, &mut off)?;
@@ -221,10 +256,15 @@ impl TriageModel {
         let full_platt_b = read_f32(bytes, &mut off)?;
         let full_tau_reject = read_f32(bytes, &mut off)?;
         let full_tau_track = read_f32(bytes, &mut off)?;
+        let descend_platt_a = read_f32(bytes, &mut off)?;
+        let descend_platt_b = read_f32(bytes, &mut off)?;
+        let descend_tau = read_f32(bytes, &mut off)?;
         let route_num_trees = read_u32(bytes, &mut off)? as usize;
         let route_num_nodes = read_u32(bytes, &mut off)? as usize;
         let full_num_trees = read_u32(bytes, &mut off)? as usize;
         let full_num_nodes = read_u32(bytes, &mut off)? as usize;
+        let descend_num_trees = read_u32(bytes, &mut off)? as usize;
+        let descend_num_nodes = read_u32(bytes, &mut off)? as usize;
 
         if off + num_buckets > bytes.len() {
             return Err("unexpected EOF reading text weights".into());
@@ -237,11 +277,14 @@ impl TriageModel {
 
         let route_ensemble = read_ensemble(bytes, &mut off, route_num_trees, route_num_nodes)?;
         let full_ensemble = read_ensemble(bytes, &mut off, full_num_trees, full_num_nodes)?;
+        let descend_ensemble =
+            read_ensemble(bytes, &mut off, descend_num_trees, descend_num_nodes)?;
 
         // Validate every tree node feature index and child offset so a corrupt/tampered model can never panic.
         for (ens, max_f) in [
             (&route_ensemble, ROUTE_FEATURE_COUNT),
             (&full_ensemble, FULL_FEATURE_COUNT),
+            (&descend_ensemble, FULL_FEATURE_COUNT),
         ] {
             for (ti, &base_u32) in ens.tree_offsets.iter().enumerate() {
                 let base = base_u32 as usize;
@@ -280,8 +323,12 @@ impl TriageModel {
             full_platt_b,
             full_tau_reject,
             full_tau_track,
+            descend_platt_a,
+            descend_platt_b,
+            descend_tau,
             route_ensemble,
             full_ensemble,
+            descend_ensemble,
         })
     }
 
@@ -290,6 +337,7 @@ impl TriageModel {
             + self.text_weights.len()
             + self.route_ensemble.memory_bytes()
             + self.full_ensemble.memory_bytes()
+            + self.descend_ensemble.memory_bytes()
     }
 
     pub fn predict_text(&self, cp: &CanonicalPath) -> f32 {
@@ -309,7 +357,7 @@ impl TriageModel {
         cp: &CanonicalPath,
         ctx: &CatalogContext,
         disk_values: Option<&[f32; DISK_FEATURE_COUNT]>,
-    ) -> (f32, f32, Option<f32>) {
+    ) -> (f32, f32, Option<f32>, Option<f32>) {
         let p_text = self.predict_text(cp);
         let route_feats_with_cat = extract_route_tabular_features(cp, p_text, ctx);
         let mut route_feats_pure = route_feats_with_cat;
@@ -317,20 +365,89 @@ impl TriageModel {
             *f = f32::NAN;
         }
         let raw_r = self.route_ensemble.predict_raw(&route_feats_pure);
-        let p_route = sigmoid_f64(self.route_platt_a as f64 * raw_r + self.route_platt_b as f64) as f32;
+        let p_route =
+            sigmoid_f64(self.route_platt_a as f64 * raw_r + self.route_platt_b as f64) as f32;
 
-        let p_full = disk_values.map(|dv| {
-            let mut full_feats = [0.0f32; FULL_FEATURE_COUNT];
-            full_feats[0] = p_route;
-            full_feats[1..ROUTE_FEATURE_COUNT].copy_from_slice(&route_feats_with_cat[1..ROUTE_FEATURE_COUNT]);
-            full_feats[ROUTE_FEATURE_COUNT..FULL_FEATURE_COUNT].copy_from_slice(dv);
-            let raw_f = self.full_ensemble.predict_raw(&full_feats);
-            sigmoid_f64(self.full_platt_a as f64 * raw_f + self.full_platt_b as f64) as f32
-        });
-        (p_text, p_route, p_full)
+        let (p_full, p_descend) = match disk_values {
+            Some(dv) => {
+                let mut full_feats = [0.0f32; FULL_FEATURE_COUNT];
+                full_feats[0] = p_route;
+                full_feats[1..ROUTE_FEATURE_COUNT]
+                    .copy_from_slice(&route_feats_with_cat[1..ROUTE_FEATURE_COUNT]);
+                full_feats[ROUTE_FEATURE_COUNT..FULL_FEATURE_COUNT].copy_from_slice(dv);
+                let raw_f = self.full_ensemble.predict_raw(&full_feats);
+                let pf =
+                    sigmoid_f64(self.full_platt_a as f64 * raw_f + self.full_platt_b as f64) as f32;
+                let raw_d = self.descend_ensemble.predict_raw(&full_feats);
+                let pd =
+                    sigmoid_f64(self.descend_platt_a as f64 * raw_d + self.descend_platt_b as f64)
+                        as f32;
+                (Some(pf), Some(pd))
+            }
+            None => (None, None),
+        };
+        (p_text, p_route, p_full, p_descend)
     }
 
-    /// Full triage decision with hard safety guards on top of the calibrated 3-way conformal bands.
+    fn resolve_explorer_action(
+        &self,
+        cp: &CanonicalPath,
+        decision: Decision,
+        guard: Option<&'static str>,
+        p_descend: Option<f32>,
+        disk: Option<&DiskFeatures>,
+    ) -> ExplorerAction {
+        if decision == Decision::Track {
+            return ExplorerAction::Track;
+        }
+        let has_subdirs = disk.is_none_or(|d| d.subdirs > 0);
+        if !has_subdirs {
+            return if decision == Decision::Reject {
+                ExplorerAction::Reject
+            } else {
+                ExplorerAction::Review
+            };
+        }
+        if matches!(
+            guard,
+            Some(
+                "dangerous_sync_root"
+                    | "engine_editor_data"
+                    | "nongame_app_dir"
+                    | "cache_or_crash_dir"
+                    | "foreign_content_dir"
+                    | "screenshots_only"
+                    | "backup_mirror_with_sibling"
+                    | "install_or_prefix_folder"
+            )
+        ) {
+            return ExplorerAction::Reject;
+        }
+        if matches!(
+            guard,
+            Some(
+                "has_more_specific_save_subdir"
+                    | "container_dir_without_own_files"
+                    | "wrapper_container_root"
+                    | "emulator_container_root"
+                    | "unreal_saved_without_savegames"
+            )
+        ) || disk.is_some_and(|d| d.values[16] > 0.5)
+        {
+            return ExplorerAction::Descend;
+        }
+        if !is_nongame_app_dir(cp) && p_descend.is_some_and(|pd| pd >= self.descend_tau) {
+            return ExplorerAction::Descend;
+        }
+        if decision == Decision::Reject {
+            ExplorerAction::Reject
+        } else {
+            ExplorerAction::Review
+        }
+    }
+
+    /// Full triage decision with hard safety guards, dangerous-zone caution bar,
+    /// calibrated 3-way conformal bands, and learned explorer `DESCEND` action.
     pub fn triage(
         &self,
         cp: &CanonicalPath,
@@ -338,81 +455,97 @@ impl TriageModel {
         disk: Option<&DiskFeatures>,
     ) -> TriageOutput {
         let disk_vals = disk.map(|d| &d.values);
-        let (p_text, p_route, p_full) = self.evaluate_raw_vectors(cp, ctx, disk_vals);
+        let (p_text, p_route, p_full, p_descend) = self.evaluate_raw_vectors(cp, ctx, disk_vals);
 
         let mut notes = Vec::new();
         if let Some(d) = disk {
             notes.extend(d.summary_tags.iter().cloned());
         }
 
-        // Hard safety guards (never overridden by probabilities or catalog_exact)
-        if is_dangerous_root_canon(cp) {
-            return TriageOutput {
-                decision: Decision::Reject,
-                p_text,
-                p_route,
-                p_full,
-                used_hard_guard: Some("dangerous_sync_root"),
-                canonical_path: cp.canonical_str.clone(),
-                notes,
+        let finish =
+            |decision: Decision, guard: Option<&'static str>, notes: Vec<String>| -> TriageOutput {
+                let explorer_action =
+                    self.resolve_explorer_action(cp, decision, guard, p_descend, disk);
+                TriageOutput {
+                    decision,
+                    explorer_action,
+                    p_text,
+                    p_route,
+                    p_full,
+                    p_descend,
+                    used_hard_guard: guard,
+                    canonical_path: cp.canonical_str.clone(),
+                    notes,
+                }
             };
+
+        // Hard safety guards (never overridden by probabilities or catalog_exact)
+        if is_engine_userdata_root(cp) {
+            return finish(Decision::Reject, Some("wrapper_container_root"), notes);
+        }
+        if is_engine_editor_dir(cp) {
+            return finish(Decision::Reject, Some("engine_editor_data"), notes);
+        }
+        if is_dangerous_root_canon(cp) {
+            return finish(Decision::Reject, Some("dangerous_sync_root"), notes);
         }
         if is_wrapper_root_canon(cp) {
-            return TriageOutput {
-                decision: Decision::Reject,
-                p_text,
-                p_route,
-                p_full,
-                used_hard_guard: Some("wrapper_container_root"),
-                canonical_path: cp.canonical_str.clone(),
-                notes,
-            };
+            return finish(Decision::Reject, Some("wrapper_container_root"), notes);
         }
-        if is_emulator_root_canon(cp) {
-            return TriageOutput {
-                decision: Decision::Reject,
-                p_text,
-                p_route,
-                p_full,
-                used_hard_guard: Some("emulator_container_root"),
-                canonical_path: cp.canonical_str.clone(),
-                notes,
-            };
+        if is_emulator_root_canon(cp)
+            || cp
+                .segments
+                .ends_with(&["mlc01".into(), "usr".into(), "save".into()])
+        {
+            return finish(Decision::Reject, Some("emulator_container_root"), notes);
+        }
+        // OS-specific internal trees (Windows Microsoft\Windows/Vault, macOS com.apple.*/Library
+        // internals, Linux native XDG desktop plumbing).
+        if is_os_internal_dir(cp, ctx.os_kind) && ctx.is_catalog_exact != 1.0 {
+            return finish(Decision::Reject, Some("os_internal_dir"), notes);
         }
         if is_nongame_app_dir(cp) && ctx.is_catalog_exact != 1.0 {
-            return TriageOutput {
-                decision: Decision::Reject,
-                p_text,
-                p_route,
-                p_full,
-                used_hard_guard: Some("nongame_app_dir"),
-                canonical_path: cp.canonical_str.clone(),
-                notes,
-            };
+            return finish(Decision::Reject, Some("nongame_app_dir"), notes);
+        }
+        // Steam client internal non-game appids under userdata/<uid>/: 7 (client config), 760 (screenshots), 241100 (controller).
+        if cp.root_kind == ROOT_STEAMCLOUD
+            && ctx.is_catalog_exact != 1.0
+            && cp
+                .segments
+                .get(1)
+                .is_some_and(|id| matches!(id.as_str(), "7" | "760" | "241100"))
+        {
+            return finish(Decision::Reject, Some("steam_internal_appid"), notes);
+        }
+        // macOS `.app` application bundles inside game installs are binary payloads, never save dirs.
+        if cp
+            .segments
+            .windows(2)
+            .any(|w| w[0].ends_with(".app") && w[1] == "contents")
+            || (cp.root_kind == ROOT_GAMEDIR
+                && cp.segments.last().is_some_and(|s| s.ends_with(".app")))
+        {
+            return finish(Decision::Reject, Some("install_or_prefix_folder"), notes);
         }
         if let Some(raw_leaf) = cp.raw_segments.last() {
             let leaf_low = raw_leaf.to_lowercase();
             // SaveCache / ShaderCache / DX12Cache are always regenerable caches.
-            if is_cache_or_neg_dir(&leaf_low) && (leaf_low.contains("cache") || leaf_low.contains("crash")) {
-                return TriageOutput {
-                    decision: Decision::Reject,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("cache_or_crash_dir"),
-                    canonical_path: cp.canonical_str.clone(),
-                    notes,
-                };
+            if is_cache_or_neg_dir(&leaf_low)
+                && (leaf_low.contains("cache") || leaf_low.contains("crash"))
+            {
+                return finish(Decision::Reject, Some("cache_or_crash_dir"), notes);
             }
             // Dedicated foreign content dirs (Mods, Workshop, Replays, Videos, Minimap,
             // resource/shader packs, browser storage) are not saves unless catalog_exact.
-            let parent_is_minecraft = cp.segments.len() >= 2
-                && cp.segments[cp.segments.len() - 2] == ".minecraft";
+            let parent_is_minecraft =
+                cp.segments.len() >= 2 && cp.segments[cp.segments.len() - 2] == ".minecraft";
             if ctx.is_catalog_exact != 1.0
                 && (matches!(
                     leaf_low.as_str(),
                     "mods"
                         | "mod"
+                        | "modsstorage"
+                        | "modstorage"
                         | "workshop"
                         | "replays"
                         | "recordings"
@@ -430,81 +563,40 @@ impl TriageModel {
                         | "indexeddb"
                         | "loot_prelude"
                         | "metadb"
-                ) || (parent_is_minecraft && matches!(leaf_low.as_str(), "stats" | "versions" | "assets")))
+                        | "d3d12"
+                        | "d3d11"
+                        | "vulkan"
+                        | ".sentry-native"
+                        | ".gitignore"
+                ) || (parent_is_minecraft
+                    && matches!(leaf_low.as_str(), "stats" | "versions" | "assets")))
             {
-                return TriageOutput {
-                    decision: Decision::Reject,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("foreign_content_dir"),
-                    canonical_path: cp.canonical_str.clone(),
-                    notes,
-                };
+                return finish(Decision::Reject, Some("foreign_content_dir"), notes);
             }
             // Backup mirror sitting next to a non-backup sibling (e.g. SaveGamesBackup beside SaveGames).
-            if ends_with_backup_suffix(raw_leaf)
-                && disk.is_some_and(|d| d.values[14] > 0.5)
-            {
-                return TriageOutput {
-                    decision: Decision::Reject,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("backup_mirror_with_sibling"),
-                    canonical_path: cp.canonical_str.clone(),
-                    notes,
-                };
+            if ends_with_backup_suffix(raw_leaf) && disk.is_some_and(|d| d.values[14] > 0.5) {
+                return finish(Decision::Reject, Some("backup_mirror_with_sibling"), notes);
             }
         }
         if let Some(d) = disk {
             if d.values[11] > 0.5 {
-                // disk_has_payload_or_install
-                return TriageOutput {
-                    decision: Decision::Reject,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("install_or_prefix_folder"),
-                    canonical_path: cp.canonical_str.clone(),
-                    notes,
-                };
+                return finish(Decision::Reject, Some("install_or_prefix_folder"), notes);
             }
             if d.values[13] > 0.5 {
-                // disk_unreal_saved_no_savegames
-                return TriageOutput {
-                    decision: Decision::Reject,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("unreal_saved_without_savegames"),
-                    canonical_path: cp.canonical_str.clone(),
+                return finish(
+                    Decision::Reject,
+                    Some("unreal_saved_without_savegames"),
                     notes,
-                };
+                );
             }
             if d.values[10] > 0.5 {
-                // disk_images_only (screenshots never auto-track)
-                return TriageOutput {
-                    decision: Decision::Reject,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("screenshots_only"),
-                    canonical_path: cp.canonical_str.clone(),
-                    notes,
-                };
+                return finish(Decision::Reject, Some("screenshots_only"), notes);
             }
             if d.values[1] > 0.5 {
-                // Empty folder: never auto-track yet, keep in Review (wait for first save)
-                return TriageOutput {
-                    decision: Decision::Review,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("empty_folder_wait"),
-                    canonical_path: cp.canonical_str.clone(),
-                    notes,
-                };
+                if ctx.is_catalog_exact == 1.0 || (d.leaf_is_save_named && p_route >= 0.85) {
+                    return finish(Decision::Review, Some("empty_folder_wait"), notes);
+                }
+                return finish(Decision::Reject, Some("empty_non_save_dir"), notes);
             }
         }
 
@@ -521,53 +613,51 @@ impl TriageModel {
             Decision::Review
         };
 
-        // Anti-parent guards: hold parent containers in REVIEW instead of auto-tracking them.
-        //   1. `disk_has_save_subdir`: container directly holds a populated save subfolder.
-        //   2. `zero_top_files_parent`: directory has no files of its own (only subfolders),
-        //      is not save-named (`Saves`, `SaveGames`, `remote`), and is not `catalog_exact`,
-        //      which matches multi-game studio roots (Saber, Activision, Paradox, FromSoftware,
-        //      Larian) and install wrappers.
-        if decision == Decision::Track && ctx.is_catalog_exact != 1.0 {
-            if disk.is_some_and(|d| d.values[16] > 0.5) {
-                return TriageOutput {
-                    decision: Decision::Review,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("has_more_specific_save_subdir"),
-                    canonical_path: cp.canonical_str.clone(),
-                    notes,
-                };
-            }
-            if disk.is_some_and(|d| d.top_files == 0 && d.subdirs >= 1 && !d.leaf_is_save_named) {
-                return TriageOutput {
-                    decision: Decision::Review,
-                    p_text,
-                    p_route,
-                    p_full,
-                    used_hard_guard: Some("container_dir_without_own_files"),
-                    canonical_path: cp.canonical_str.clone(),
-                    notes,
-                };
+        // Anti-parent guards: hold parent containers in REVIEW (explorer action -> DESCEND).
+        // Even if a catalog lists a broad parent (`Paradox Interactive/Stellaris`), never TRACK
+        // the parent when a populated dedicated save child (`save games/`, `Saves/`) exists on disk.
+        if decision == Decision::Track && disk.is_some_and(|d| d.values[16] > 0.5) {
+            return finish(
+                Decision::Review,
+                Some("has_more_specific_save_subdir"),
+                notes,
+            );
+        }
+        if decision == Decision::Track
+            && ctx.is_catalog_exact != 1.0
+            && disk.is_some_and(|d| d.top_files == 0 && d.subdirs >= 1 && !d.leaf_is_save_named)
+        {
+            return finish(
+                Decision::Review,
+                Some("container_dir_without_own_files"),
+                notes,
+            );
+        }
+
+        // Dangerous-territory caution bar: inside install roots or top-level Documents,
+        // tend to REVIEW unless evidence passes a stricter bar (still allows TRACK).
+        let mut guard_out = None;
+        let in_danger = effective_dangerous_zone(cp, ctx.in_dangerous_zone) > 0.5;
+        if decision == Decision::Track && in_danger && ctx.is_catalog_exact != 1.0 {
+            let danger_bar = (tau_trk + 0.035).clamp(0.955, 0.975);
+            // A high score alone is not enough in an install tree: Doki Doki Literature Club's
+            // `game/characters` scored 0.982. A save-named folder on the path, or a peek that
+            // read a save format, is what separates saves from the game's own data there.
+            let save_evidence = cp.segments.iter().any(|s| segment_is_save_named(s))
+                || disk.is_some_and(|d| d.leaf_is_save_named || d.values[18] > 0.5);
+            if prob < danger_bar || !save_evidence {
+                decision = Decision::Review;
+                guard_out = Some("dangerous_zone_tends_review");
             }
         }
 
         // Never silently reject a catalog-exact non-empty folder unless a hard structural guard
         // fired above (protects real exceptions like Space Marine 2 `Main\config\*.cfg`).
-        let mut guard_out = None;
         if decision == Decision::Reject && ctx.is_catalog_exact == 1.0 {
             decision = Decision::Review;
             guard_out = Some("catalog_exact_no_silent_reject");
         }
 
-        TriageOutput {
-            decision,
-            p_text,
-            p_route,
-            p_full,
-            used_hard_guard: guard_out,
-            canonical_path: cp.canonical_str.clone(),
-            notes,
-        }
+        finish(decision, guard_out, notes)
     }
 }

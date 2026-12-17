@@ -189,6 +189,18 @@ pub struct CliState {
     /// and each pass brought them back under fresh save ids.
     #[serde(default)]
     pub auto_declined: Vec<PathBuf>,
+    /// Folders automatic mode tracked because the AI detector chose them, and the
+    /// only ones the AI may stop tracking. Everything else (tracked by hand, by the
+    /// heuristic, adopted from the server, or by any version before 1.4.0) carries
+    /// no mark and stays put. "Keep" takes a folder off this list. Per context,
+    /// like `saves`: in another account the same folder can be a row someone added
+    /// by hand.
+    #[serde(default)]
+    pub ai_tracked: Vec<PathBuf>,
+    /// Folders whose AI alert the user answered with "it is fine like this": the
+    /// alert does not come back for them.
+    #[serde(default)]
+    pub ai_alerts_dismissed: Vec<PathBuf>,
     /// Slugs [`cleanse`] flagged on load: well formed but degenerate (plumbing
     /// tokens, or the system account name). Not persisted (`skip`): it is
     /// recomputed on every load from what is on disk, so the state file's shape
@@ -225,6 +237,8 @@ struct DevicePrefs {
     /// Per device for the same reason: the folder is this machine's.
     #[serde(default)]
     auto_declined: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ai_alerts_dismissed: Vec<PathBuf>,
 }
 
 /// On-disk shape of `contexts/<id>.json`: the per-context `saves` map (save_id
@@ -233,6 +247,8 @@ struct DevicePrefs {
 struct ContextSaves {
     #[serde(default)]
     saves: HashMap<String, SaveState>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ai_tracked: Vec<PathBuf>,
 }
 
 /// Read + deserialize a JSON state file, self-healing a corrupt one instead of
@@ -432,6 +448,11 @@ fn cleanse(state: &mut CliState) {
     state.quarantined_save_ids = bad_ids;
 }
 
+/// The same folder, case-blind on Windows like the rest of the path checks.
+fn same_folder(a: &Path, b: &Path) -> bool {
+    crate::detection::path_is_inside(a, b) && crate::detection::path_is_inside(b, a)
+}
+
 impl CliState {
     /// Global `device.json` path: machine-level prefs shared across contexts.
     pub fn device_path() -> Result<PathBuf> {
@@ -452,6 +473,7 @@ impl CliState {
             excluded_paths: self.excluded_paths.clone(),
             playtime_excluded: self.playtime_excluded.clone(),
             auto_declined: self.auto_declined.clone(),
+            ai_alerts_dismissed: self.ai_alerts_dismissed.clone(),
         }
     }
 
@@ -472,6 +494,8 @@ impl CliState {
             playtime_excluded: prefs.playtime_excluded,
             excluded_paths: prefs.excluded_paths,
             auto_declined: prefs.auto_declined,
+            ai_tracked: ctx.ai_tracked,
+            ai_alerts_dismissed: prefs.ai_alerts_dismissed,
             quarantined_slugs: HashSet::new(),
             quarantined_save_ids: HashSet::new(),
         };
@@ -524,6 +548,7 @@ impl CliState {
             context_path,
             &ContextSaves {
                 saves: self.saves.clone(),
+                ai_tracked: self.ai_tracked.clone(),
             },
         )?;
         Ok(())
@@ -640,6 +665,35 @@ impl CliState {
     pub fn forget_auto_declined(&mut self, path: &Path) {
         self.auto_declined
             .retain(|p| !crate::detection::paths_overlap(path, p));
+    }
+
+    pub fn mark_ai_tracked(&mut self, path: PathBuf) {
+        if !self.is_ai_tracked(&path) {
+            self.ai_tracked.push(path);
+        }
+    }
+
+    /// Exact folder only, unlike the declined list: the mark is a permission to
+    /// untrack, and a folder next to an AI one is not covered by it.
+    pub fn is_ai_tracked(&self, path: &Path) -> bool {
+        self.ai_tracked.iter().any(|p| same_folder(p, path))
+    }
+
+    /// "Keep": the folder becomes the user's, and the AI never takes it back.
+    pub fn keep_ai_tracked(&mut self, path: &Path) {
+        self.ai_tracked.retain(|p| !same_folder(p, path));
+    }
+
+    pub fn dismiss_ai_alert(&mut self, path: PathBuf) {
+        if !self.is_ai_alert_dismissed(&path) {
+            self.ai_alerts_dismissed.push(path);
+        }
+    }
+
+    pub fn is_ai_alert_dismissed(&self, path: &Path) -> bool {
+        self.ai_alerts_dismissed
+            .iter()
+            .any(|p| same_folder(p, path))
     }
 
     /// Drop the blacklist entry for `slug` so the next detection pass
