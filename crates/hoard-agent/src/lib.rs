@@ -8,6 +8,7 @@
 //! land here in later phases. Today the surface is intentionally small.
 
 pub mod agent;
+pub mod ai;
 pub mod ai_triage;
 pub mod api;
 pub mod atomic_write;

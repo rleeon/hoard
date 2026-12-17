@@ -41,6 +41,7 @@
 //! The session (resolution, refresher and lending the token) lives in
 //! `hoard_agent::session`, one shared implementation for every client.
 
+pub mod ai;
 pub mod autostart;
 pub mod client;
 pub mod codec;
@@ -210,6 +211,10 @@ pub async fn run(options: Options) -> Result<Outcome> {
                 detect::catalog_keeper(detect.clone())
             })
         }));
+        tasks.push(tokio::spawn(supervisor::supervise(
+            "hoardd ai channel",
+            ai::keeper,
+        )));
     } else {
         engine.disable("the daemon was started with --no-engine");
     }

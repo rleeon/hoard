@@ -490,6 +490,39 @@ impl Daemon {
                     Err(err) => internal(err.into()),
                 }
             }
+            Request::AiStatus => json_payload(&hoard_agent::ai::channel::status(), |status| {
+                Payload::AiStatus { status }
+            }),
+            // Blocking: it may walk this machine's save roots.
+            Request::AiAlerts => {
+                match tokio::task::spawn_blocking(hoard_agent::ai_triage::judge::view_now).await {
+                    Ok(Ok(view)) => json_payload(&view, |view| Payload::AiAlerts { view }),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::AiKeep { path } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::ai_triage::judge::keep(path.as_ref())
+                })
+                .await
+                {
+                    Ok(Ok(())) => Reply::Ok(Payload::Ack),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::AiDismissAlert { path } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::ai_triage::judge::dismiss_alert(path.as_ref())
+                })
+                .await
+                {
+                    Ok(Ok(())) => Reply::Ok(Payload::Ack),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
             Request::CatalogStatus => {
                 match tokio::task::spawn_blocking(crate::detect::catalog_info).await {
                     Ok(info) => Reply::Ok(Payload::Catalog(info)),

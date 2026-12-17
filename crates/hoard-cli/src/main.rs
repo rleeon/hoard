@@ -119,6 +119,12 @@ enum Commands {
         #[command(subcommand)]
         command: Option<commands::notifications::NotificationsCommand>,
     },
+    /// The on-device AI: which models run here, and the folders the saves model
+    /// flags or tracked itself
+    Ai {
+        #[command(subcommand)]
+        command: Option<commands::ai::AiCommand>,
+    },
     /// See and change settings: the config file and the app's Settings switches
     Config {
         #[command(subcommand)]
@@ -480,6 +486,7 @@ async fn dispatch(cli: Cli, path: &str) -> Result<()> {
         Commands::Devices => commands::devices::run().await,
         Commands::Doctor => commands::doctor::run().await,
         Commands::Notifications { command } => commands::notifications::run(command).await,
+        Commands::Ai { command } => commands::ai::run(command).await,
         Commands::Config { action } => commands::config::run(action).await,
         Commands::Login {
             token,

@@ -506,6 +506,22 @@ pub enum Request {
         switch: NotificationSwitch,
         enabled: bool,
     },
+    /// The on-device models and the switches the AI channel set. Answers
+    /// [`Payload::AiStatus`].
+    AiStatus,
+    /// Tracked folders the saves model reads as no save, for the alert mark, and
+    /// the folders the AI tracked itself, the ones a "Keep" applies to. Answers
+    /// [`Payload::AiAlerts`].
+    AiAlerts,
+    /// "Keep": a folder the AI tracked becomes the user's, so the AI can never take
+    /// it back, and its alert goes.
+    AiKeep {
+        path: String,
+    },
+    /// Hide the alert on one folder for good, leaving it tracked as it was.
+    AiDismissAlert {
+        path: String,
+    },
     /// While this connection lives and `active` holds, notices come here instead
     /// of going to the OS. For a screen the OS cannot reach: gamescope shows no
     /// desktop notifications, so in Game Mode the Decky plugin is the only way
@@ -650,6 +666,14 @@ pub enum Payload {
     /// The saves a [`Request::BackupAll`] asked the engine for.
     BackupAll {
         saves: Vec<BackupAllTarget>,
+    },
+    /// `hoard_agent::ai::channel::ChannelStatus`, as JSON.
+    AiStatus {
+        status: serde_json::Value,
+    },
+    /// `hoard_agent::ai_triage::judge::AiView`, as JSON.
+    AiAlerts {
+        view: serde_json::Value,
     },
 }
 

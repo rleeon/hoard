@@ -390,35 +390,20 @@ async fn automatic_pass(detect: &Detect, engine: &Engine) {
     tracing::info!(tracked = run.tracked, "automatic scan: done");
 }
 
-/// Refreshes the catalogue and triage model once a day. Each check is a
-/// metadata read; downloads only happen when the cached copy is a day old.
+/// Refreshes the catalogue once a day. Each check is a metadata read; downloads
+/// only happen when the cached copy is a day old. The models have their own clock,
+/// the AI channel's (`crate::ai`).
 pub async fn catalog_keeper(detect: Arc<Detect>) -> Finished {
     tokio::time::sleep(CATALOG_WARMUP).await;
     loop {
-        if !detect.standing_aside() {
-            if hoard_agent::catalog::is_stale() {
-                tracing::info!("Ludusavi catalog stale; running background refresh");
-                match detect.refresh_catalog().await {
-                    Ok(info) => tracing::info!(games = info.games, "auto-refresh complete"),
-                    Err(e) => tracing::warn!(
-                        error = %format!("{e:#}"),
-                        "auto-refresh failed; keeping the catalogue in use"
-                    ),
-                }
-            }
-            if hoard_agent::ai_triage::is_stale() {
-                match hoard_agent::ai_triage::refresh().await {
-                    Ok(Some(update)) => tracing::info!(
-                        tag = %update.tag,
-                        build_id = update.build_id,
-                        "ai triage model refreshed"
-                    ),
-                    Ok(None) => {}
-                    Err(e) => tracing::warn!(
-                        error = %format!("{e:#}"),
-                        "ai triage model refresh failed; keeping active model"
-                    ),
-                }
+        if !detect.standing_aside() && hoard_agent::catalog::is_stale() {
+            tracing::info!("Ludusavi catalog stale; running background refresh");
+            match detect.refresh_catalog().await {
+                Ok(info) => tracing::info!(games = info.games, "auto-refresh complete"),
+                Err(e) => tracing::warn!(
+                    error = %format!("{e:#}"),
+                    "auto-refresh failed; keeping the catalogue in use"
+                ),
             }
         }
         tokio::time::sleep(CATALOG_RECHECK).await;
