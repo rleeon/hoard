@@ -968,6 +968,32 @@ pub async fn pump(
 /// cursor and the anti-reupload signature. Without this, every daemon restart would
 /// re-upload identical snapshots and re-download to diff them.
 fn persist(event: &AgentEvent) {
+    if !matches!(
+        event,
+        AgentEvent::BackupSuccess { .. }
+            | AgentEvent::SaveAutoRestored { .. }
+            | AgentEvent::SaveSynced { .. }
+    ) {
+        return;
+    }
+    let (mut state, path) = match CliState::load_default() {
+        Ok(v) => v,
+        Err(err) => {
+            tracing::warn!(error = %err, "hoardd: couldn't load state.json to persist an event");
+            return;
+        }
+    };
+    if !apply_to_state(&mut state, event, OffsetDateTime::now_utc()) {
+        return;
+    }
+    if let Err(err) = state.save(&path) {
+        tracing::warn!(error = %err, "hoardd: couldn't write state.json");
+    }
+}
+
+/// What [`persist`] writes for `event`, on a state already loaded. `false` when it
+/// changes nothing.
+fn apply_to_state(state: &mut CliState, event: &AgentEvent, now: OffsetDateTime) -> bool {
     let (save_id, version, set_hash) = match event {
         AgentEvent::BackupSuccess {
             save_id,
@@ -976,30 +1002,24 @@ fn persist(event: &AgentEvent) {
             ..
         } => (save_id, Some(*version_num), set_hash.clone()),
         // After a restore the slot is synced to that version: remembering it is what
-        // makes the version gate survive a restart.
+        // makes the version gate survive a restart, and its signature what keeps the
+        // restored folder from going back up as a new version.
         AgentEvent::SaveAutoRestored {
             save_id,
             version_num,
+            set_hash,
             ..
-        } => (save_id, Some(*version_num), None),
+        } => (save_id, Some(*version_num), set_hash.clone()),
         AgentEvent::SaveSynced {
             save_id,
             version_num,
             ..
         } => (save_id, Some(*version_num), None),
-        _ => return,
-    };
-
-    let (mut state, path) = match CliState::load_default() {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::warn!(error = %err, "hoardd: couldn't load state.json to persist an event");
-            return;
-        }
+        _ => return false,
     };
     let Some(entry) = state.saves.get_mut(save_id) else {
         // Un save de la nube respaldado antes de adoptarlo no tiene fila local.
-        return;
+        return false;
     };
     if let Some(v) = version {
         // A sync with nothing written only ever catches up: an upload may already
@@ -1007,7 +1027,7 @@ fn persist(event: &AgentEvent) {
         if matches!(event, AgentEvent::SaveSynced { .. })
             && entry.last_version_num.is_some_and(|cur| cur >= v)
         {
-            return;
+            return false;
         }
         entry.last_version_num = Some(v);
     }
@@ -1015,11 +1035,9 @@ fn persist(event: &AgentEvent) {
         entry.set_hash = Some(hash);
     }
     if matches!(event, AgentEvent::BackupSuccess { .. }) {
-        entry.last_backup_at = Some(OffsetDateTime::now_utc());
+        entry.last_backup_at = Some(now);
     }
-    if let Err(err) = state.save(&path) {
-        tracing::warn!(error = %err, "hoardd: couldn't write state.json");
-    }
+    true
 }
 
 /// Re-hydrates the watched save set from `state.json` and hands the engine the
@@ -1077,6 +1095,64 @@ pub async fn reload(engine: &Engine) -> anyhow::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tracked(set_hash: &str, version: i64) -> CliState {
+        let mut state = CliState::default();
+        state.saves.insert(
+            "s1".into(),
+            hoard_agent::state::SaveState {
+                local_path: "/saves/factorio".into(),
+                game_slug: "factorio".into(),
+                label: "default".into(),
+                last_backup_at: None,
+                last_version_num: Some(version),
+                paused: false,
+                preset: None,
+                set_hash: Some(set_hash.into()),
+                processes: Vec::new(),
+                shared_processes: false,
+                allow_device_local: None,
+                backup_on_close: None,
+            },
+        );
+        state
+    }
+
+    fn restored(set_hash: Option<&str>) -> AgentEvent {
+        AgentEvent::SaveAutoRestored {
+            save_id: "s1".into(),
+            game_slug: "factorio".into(),
+            version_num: 5870,
+            files_extracted: 114,
+            bytes_extracted: 1 << 30,
+            set_hash: set_hash.map(str::to_string),
+        }
+    }
+
+    /// The restored folder's signature replaces the last upload's, so a restart finds
+    /// nothing new to send: the laptop that uploaded Factorio v5870 back as v5871.
+    #[test]
+    fn a_restore_leaves_its_signature_in_the_state() {
+        let mut state = tracked("cheap-of-v5866:content-of-v5866", 5866);
+        assert!(apply_to_state(
+            &mut state,
+            &restored(Some("cheap-now:content-of-v5870")),
+            OffsetDateTime::UNIX_EPOCH,
+        ));
+        let row = &state.saves["s1"];
+        assert_eq!(row.last_version_num, Some(5870));
+        assert_eq!(row.set_hash.as_deref(), Some("cheap-now:content-of-v5870"));
+        assert_eq!(row.last_backup_at, None, "a restore is not a backup");
+
+        // A restore that left the folder diverged has no signature to give: the
+        // local changes still have to go up.
+        let mut state = tracked("cheap-of-v5866:content-of-v5866", 5866);
+        apply_to_state(&mut state, &restored(None), OffsetDateTime::UNIX_EPOCH);
+        assert_eq!(
+            state.saves["s1"].set_hash.as_deref(),
+            Some("cheap-of-v5866:content-of-v5866")
+        );
+    }
 
     /// An engine down with a reason and no `Running`, which is how a `note_error`
     /// leaves it. Enough for the two policies below, which only look at the state.

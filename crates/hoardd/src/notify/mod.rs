@@ -969,6 +969,7 @@ mod tests {
             version_num: 7,
             files_extracted: 3,
             bytes_extracted: 4096,
+            set_hash: None,
         }
     }
 

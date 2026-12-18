@@ -224,6 +224,13 @@ pub enum AgentEvent {
         version_num: i64,
         files_extracted: u64,
         bytes_extracted: u64,
+        /// The folder's signature after the restore, when it ended up equal to the
+        /// version: `state.json` keeps it as it keeps an upload's. Without it a
+        /// restart compared the restored folder with the last upload's signature,
+        /// found it changed and uploaded it back, a new version with the same files
+        /// (Factorio v5871 on 17-12-2026, four minutes after restoring v5870).
+        #[serde(default)]
+        set_hash: Option<String>,
     },
     /// Auto-restore was attempted but failed (network error, sha mismatch,
     /// permission denied writing to the local path). Surfaced separately

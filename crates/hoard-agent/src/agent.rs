@@ -3370,6 +3370,7 @@ fn spawn_auto_restore(
                             version_num: outcome.version_num,
                             files_extracted: touched,
                             bytes_extracted: outcome.bytes_extracted,
+                            set_hash: post_restore_set_hash.clone(),
                         })
                         .await;
                     if outcome.conflicts_backed_up > 0 {
@@ -5161,6 +5162,9 @@ async fn run_backup_with_retry(
                                         version_num: outcome.version_num,
                                         files_extracted: touched,
                                         bytes_extracted: outcome.bytes_extracted,
+                                        set_hash: (!outcome.local_diverged)
+                                            .then(|| outcome.disk_set_hash.clone())
+                                            .flatten(),
                                     })
                                     .await;
                                 if outcome.conflicts_backed_up > 0 {
