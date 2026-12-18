@@ -114,7 +114,7 @@ zstd = "0.13"
 zthaw-preflate = "0.7.6"
 # Bit-exact JPEG transcoding (`lepton-jpeg` blob encoding). Pinned to 0.5.8
 # because 0.5.9 bumps MSRV past our Linux toolchain.
-lepton_jpeg = "=0.5.8"
+lepton_jpeg = "=0.5.9"
 
 # Time
 time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing", "macros"] }
