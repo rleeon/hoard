@@ -166,6 +166,73 @@ pub fn steam_cloud_slugs<S: AsRef<str>>(slugs: &[S]) -> Vec<String> {
         .collect()
 }
 
+/// What Steam leaves at the root of every folder its Auto-Cloud syncs.
+const STEAM_AUTOCLOUD_MARK: &str = "steam_autocloud.vdf";
+
+/// Which other cloud keeps this game's saves, for its page: the catalogue's word
+/// and, stronger, the tracked folders where Steam left its mark.
+pub fn game_cloud(slug: &str) -> hoard_core::ipc::GameCloud {
+    let folders: Vec<PathBuf> = crate::state::CliState::load_default()
+        .map(|(state, _)| {
+            state
+                .saves
+                .values()
+                .filter(|s| s.game_slug == slug)
+                .map(|s| s.local_path.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    hoard_core::ipc::GameCloud {
+        steam: steam_cloud(slug),
+        steam_seen: steam_autocloud_folders(&folders)
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+    }
+}
+
+/// The folders among `folders` that Steam Cloud syncs on this machine. The mark
+/// sits at the root Steam syncs, which is the tracked folder itself on 5 of the
+/// 38 a Windows machine tracked (17-12-2026), but can be one level above it
+/// (`Saved` over `SaveGames`) or below it (a game folder over its `saves`).
+///
+/// The folder above does not count when it is one every game shares: Steam marks
+/// `Saved Games` itself for a game that syncs all of it (seen on a Linux laptop,
+/// 17-12-2026), and that mark says nothing about the other games in there.
+pub fn steam_autocloud_folders(folders: &[PathBuf]) -> Vec<PathBuf> {
+    const SHARED: [&str; 10] = [
+        "saved games",
+        "documents",
+        "my games",
+        "appdata",
+        "local",
+        "locallow",
+        "roaming",
+        "share",
+        ".config",
+        "application support",
+    ];
+    let marked = |dir: &std::path::Path| dir.join(STEAM_AUTOCLOUD_MARK).is_file();
+    let own_parent = |dir: &std::path::Path| {
+        dir.file_name()
+            .is_some_and(|n| !SHARED.contains(&n.to_string_lossy().to_lowercase().as_str()))
+    };
+    folders
+        .iter()
+        .filter(|folder| {
+            marked(folder)
+                || folder.parent().is_some_and(|p| own_parent(p) && marked(p))
+                || std::fs::read_dir(folder).is_ok_and(|entries| {
+                    entries
+                        .flatten()
+                        .take(64)
+                        .any(|e| e.file_type().is_ok_and(|t| t.is_dir()) && marked(&e.path()))
+                })
+        })
+        .cloned()
+        .collect()
+}
+
 /// The Library's Steam Cloud filter, asked for in Hoard-help: people want to see
 /// which games have no copy anywhere but this machine.
 ///
@@ -247,7 +314,35 @@ pub fn facts(slug: &str) -> hoard_core::ipc::GameFacts {
 
 #[cfg(test)]
 mod tests {
-    use super::SteamCloudFilter;
+    use super::{steam_autocloud_folders, SteamCloudFilter, STEAM_AUTOCLOUD_MARK};
+
+    /// Steam marks the root it syncs: the folder itself, the one above it or one
+    /// below it count; a sibling's mark does not.
+    #[test]
+    fn steam_cloud_is_seen_by_its_mark_near_the_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let mk = |rel: &str, mark: bool| {
+            let dir = root.path().join(rel);
+            std::fs::create_dir_all(&dir).unwrap();
+            if mark {
+                std::fs::write(dir.join(STEAM_AUTOCLOUD_MARK), "").unwrap();
+            }
+            dir
+        };
+        let itself = mk("Astro/Saved/SaveGames", true);
+        let under = mk("Saved/SaveGames", false);
+        mk("Saved", true);
+        let over = mk("Planet/x", false);
+        mk("Planet/x/saves", true);
+        let plain = mk("Other/saves", false);
+        mk("Other/sibling", true);
+        // Steam marks a shared root for one game; the others in it are not synced.
+        mk("Saved Games", true);
+        let shared = mk("Saved Games/Another Game", false);
+        let seen =
+            steam_autocloud_folders(&[itself.clone(), under.clone(), over.clone(), plain, shared]);
+        assert_eq!(seen, vec![itself, under, over]);
+    }
 
     #[test]
     fn the_steam_cloud_filter_hides_or_keeps_only_those_games() {

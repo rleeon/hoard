@@ -66,6 +66,14 @@ pub enum GameCommand {
         /// Game slugs to ask about instead of the Library's
         slugs: Vec<String>,
     },
+    /// Which other cloud keeps one game's saves: whether the catalog says
+    /// Steam Cloud syncs it, and the tracked folders where Steam left its
+    /// `steam_autocloud.vdf` (it syncs them on this machine). What the game's
+    /// page shows under "Game's cloud". Reads only.
+    Cloud {
+        /// Game slug
+        slug: String,
+    },
     /// The game catalog in use: how many games it knows and when it was last
     /// updated. The sync service refreshes it once a day on its own.
     Catalog {
@@ -82,6 +90,7 @@ pub async fn run(cmd: GameCommand) -> Result<()> {
         GameCommand::Diagnose { slug } => diagnose(slug).await,
         GameCommand::Played { exclude, include } => played(exclude, include).await,
         GameCommand::SteamCloud { slugs } => steam_cloud(slugs).await,
+        GameCommand::Cloud { slug } => game_cloud(slug).await,
         GameCommand::Catalog { refresh } => catalog_status(refresh).await,
     }
 }
@@ -425,6 +434,40 @@ pub async fn steam_cloud_games(slugs: Vec<String>) -> Result<BTreeSet<String>> {
     }
     let found = tokio::task::spawn_blocking(move || catalog::steam_cloud_slugs(&slugs)).await?;
     Ok(found.into_iter().collect())
+}
+
+async fn game_cloud(slug: String) -> Result<()> {
+    let mut cloud = None;
+    if let Some(mut client) = link::detecting("game-cloud").await {
+        let request = Request::GameCloud { slug: slug.clone() };
+        match link::ask_within(&mut client, request, STEAM_CLOUD_LIMIT).await {
+            Ok(Payload::GameCloud(found)) => cloud = Some(found),
+            Ok(other) => tracing::warn!(?other, "unexpected answer about the game's cloud"),
+            Err(e) => tracing::info!(
+                error = %format!("{e:#}"),
+                "the service can't say which cloud keeps this game; looking here"
+            ),
+        }
+    }
+    let cloud = match cloud {
+        Some(cloud) => cloud,
+        None => {
+            session::set_context_offline();
+            tokio::task::spawn_blocking(move || catalog::game_cloud(&slug)).await?
+        }
+    };
+    output::emit(&cloud, |cloud| {
+        if !cloud.steam && cloud.steam_seen.is_empty() {
+            println!("No other cloud keeps this game's saves, as far as Hoard can tell");
+            return;
+        }
+        if cloud.steam {
+            println!("The catalog says Steam Cloud syncs it");
+        }
+        for folder in &cloud.steam_seen {
+            println!("Steam Cloud syncs {folder}");
+        }
+    })
 }
 
 // ---- catalog

@@ -404,6 +404,7 @@ const JSON_COMMANDS: &[&str] = &[
     "games diagnose",
     "games played",
     "games steam-cloud",
+    "games cloud",
     "games catalog",
     "cloud max-save-size",
 ];
@@ -980,6 +981,7 @@ mod tests {
             vec!["sync", "backup", "--all"],
             vec!["games", "played"],
             vec!["games", "steam-cloud", "factorio"],
+            vec!["games", "cloud", "factorio"],
             vec!["saves", "--steam-cloud", "hide"],
             vec!["cloud", "max-save-size"],
         ];

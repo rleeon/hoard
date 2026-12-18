@@ -485,6 +485,11 @@ pub enum Request {
     SteamCloudGames {
         slugs: Vec<String>,
     },
+    /// Which other cloud keeps this game's saves, for its page. Answers
+    /// [`Payload::GameCloud`].
+    GameCloud {
+        slug: String,
+    },
     /// The "Played, no backup" list. Answers [`Payload::PlaytimeGames`].
     /// Knowing what is installed sweeps the disks, network shares included, so
     /// the service works it out and no window waits on it.
@@ -653,6 +658,7 @@ pub enum Payload {
     SteamCloudGames {
         slugs: Vec<String>,
     },
+    GameCloud(GameCloud),
     /// `Vec<hoard_agent::library::PlaytimeGameInfo>`, as JSON.
     PlaytimeGames {
         games: serde_json::Value,
@@ -727,6 +733,20 @@ pub struct GameFacts {
     /// writes those and not the game. Empty from a service that predates it.
     #[serde(default)]
     pub install_saves: Vec<String>,
+}
+
+/// Another cloud that keeps one game's saves (see [`Request::GameCloud`]). It
+/// only informs: nothing that tracks, backs up or restores reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameCloud {
+    /// The catalogue says Steam Cloud syncs the game. It can be wrong for one
+    /// game: Steam Cloud switched off for it, or an entry out of date.
+    #[serde(default)]
+    pub steam: bool,
+    /// The game's tracked folders where Steam left `steam_autocloud.vdf`: Steam
+    /// Cloud syncs them on this machine, whatever the catalogue says.
+    #[serde(default)]
+    pub steam_seen: Vec<String>,
 }
 
 /// The catalogue in use.

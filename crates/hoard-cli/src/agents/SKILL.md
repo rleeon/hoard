@@ -70,7 +70,9 @@ the catalog says Steam Cloud syncs it too. `--steam-cloud hide` on either
 leaves those out (`only` keeps just them), and `hoard games steam-cloud --json`
 answers for the whole Library. It is the catalog's word, not Steam's: Steam
 Cloud can be off for one game, so never tell the user a game is covered because
-of it.
+of it. `hoard games cloud <slug> --json` adds Steam's own word for one game:
+`steam_seen` lists its tracked folders where Steam left `steam_autocloud.vdf`,
+which it syncs on this machine.
 
 When a game the user expects is missing from the scan, or found in the wrong
 place, run `hoard games diagnose <slug> --json`. It replays detection for that
@@ -161,7 +163,7 @@ cost: a save bigger than the new cap goes up without its oldest files.
 
 Reading is free: `saves`, `save show`, `snapshots list`, `status`,
 `sync status`, `devices`, `scan`, `scan --folder`, `games diagnose`,
-`games played`, `games steam-cloud` and `games catalog` without flags, and
+`games played`, `games steam-cloud`, `games cloud` and `games catalog` without flags, and
 `cloud max-save-size`
 without a value. Prefer reading and proposing over acting.
 

@@ -482,6 +482,15 @@ impl Daemon {
                     Err(err) => internal(err.into()),
                 }
             }
+            // Blocking: it reads the state file and looks into each folder.
+            Request::GameCloud { slug } => {
+                match tokio::task::spawn_blocking(move || hoard_agent::catalog::game_cloud(&slug))
+                    .await
+                {
+                    Ok(cloud) => Reply::Ok(Payload::GameCloud(cloud)),
+                    Err(err) => internal(err.into()),
+                }
+            }
             // Blocking for seconds on a NAS: it sweeps the disks for Steam libraries.
             Request::PlaytimeGames => {
                 match tokio::task::spawn_blocking(hoard_agent::library::playtime_games).await {
