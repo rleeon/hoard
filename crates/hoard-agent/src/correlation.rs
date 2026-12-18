@@ -760,6 +760,52 @@ pub struct WriteObservation {
     phantom_strikes: u32,
 }
 
+/// What a writer is assumed to have been doing when it was seen: busy. The store
+/// keeps no load figures, and an observation is only made while the process writes a
+/// save. With them at zero the model reads an idle process, and turns down real
+/// games that way (`DDLC.sh` at 0.019, 0.989 busy).
+const SEEN_WRITING_CPU: f32 = 25.0;
+const SEEN_WRITING_MEM: u64 = 512 << 20;
+
+/// The process model turns a stored writer down. Not when its name is in the folder
+/// it wrote: a game's own executable beside its own saves is the one case the model
+/// gets wrong on names and paths alone (`REPO.exe` run from a downloads folder reads
+/// 0.043, next to `semiwork/REPO/saves`).
+fn disowned(name: &str, exe: &Path, dir: &Path) -> bool {
+    use crate::ai::process::{decide, LiveProcess, Verdict};
+    let verdict = decide(&LiveProcess {
+        name,
+        exe,
+        parent_name: None,
+        cpu_pct: SEEN_WRITING_CPU,
+        mem_bytes: SEEN_WRITING_MEM,
+        age_after_boot_secs: None,
+    })
+    .map(|d| d.verdict);
+    verdict == Some(Verdict::NonGame) && !named_in(name, dir)
+}
+
+/// A word of the executable's name (three letters or more, not a number) among the
+/// last folders of `dir`.
+fn named_in(name: &str, dir: &Path) -> bool {
+    let words = |s: &str| -> Vec<String> {
+        s.split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.chars().count() >= 3 && !w.chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let stem = Path::new(name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mine = words(&stem);
+    dir.components()
+        .rev()
+        .take(5)
+        .flat_map(|c| words(&c.as_os_str().to_string_lossy()))
+        .any(|w| mine.contains(&w))
+}
+
 /// The persisted correlations, keyed by the folder observed.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CorrelationStore {
@@ -801,15 +847,26 @@ impl CorrelationStore {
         store
     }
 
-    /// Drops observations that no longer pass `is_game_like`'s CURRENT rules, or
-    /// that have no exe on disk. It cleans a store poisoned by earlier versions
-    /// with looser filters: background utilities (`ctfmon`, `RTSS`, `taskhostw`,
-    /// `RadeonSoftware`) and kernel threads with no exe (`System`) that slipped
-    /// through as "game" and fired "it started". Self-healing: as soon as a real
-    /// session rewrites the folder, the right correlation is learned again.
+    /// Drops observations that no longer pass `is_game_like`'s CURRENT rules, that
+    /// have no exe on disk, or whose process the process model now turns down. It
+    /// cleans a store poisoned by earlier versions with looser filters: background
+    /// utilities (`ctfmon`, `RTSS`, `taskhostw`, `RadeonSoftware`) and kernel
+    /// threads with no exe (`System`) that slipped through as "game" and fired "it
+    /// started", and, before the model, whatever the lists let by (a laptop kept an
+    /// AI coding tool as the writer of its Factorio saves, 561 hits, and 22 builds of
+    /// another as writers of temp folders). Self-healing: as soon as a real session
+    /// rewrites the folder, the right correlation is learned again.
     fn prune_invalid(&mut self) {
-        self.observations
-            .retain(|_, o| o.exe.is_some() && is_game_like(&o.process_name, o.exe.as_deref()));
+        let before = self.observations.len();
+        self.observations.retain(|dir, o| {
+            o.exe.as_deref().is_some_and(|exe| {
+                is_game_like(&o.process_name, Some(exe)) && !disowned(&o.process_name, exe, dir)
+            })
+        });
+        let dropped = before - self.observations.len();
+        if dropped > 0 {
+            tracing::info!(dropped, "correlation: dropped writers that are not games");
+        }
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -1692,17 +1749,52 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("hoard-corr-{}.json", now_ms()));
         let mut store = CorrelationStore::default();
         store.record(
-            Path::new("/a/b/Saves"),
+            Path::new("/games/Hades/Saves"),
             &[GameProcess {
-                name: "g.exe".into(),
-                exe: Some(PathBuf::from("/a/b/g.exe")),
+                name: "Hades.exe".into(),
+                exe: Some(PathBuf::from("/games/Hades/x64/Hades.exe")),
             }],
         );
         store.save(&tmp).unwrap();
         let loaded = CorrelationStore::load(&tmp);
         assert_eq!(loaded.len(), 1);
-        assert!(loaded.signal_for(Path::new("/a/b/Saves")).is_some());
+        assert!(loaded.signal_for(Path::new("/games/Hades/Saves")).is_some());
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    /// The laptop's own store from 17-12-2026: the coding tools go, the games stay,
+    /// and so does a game the model misreads but whose folder carries its name.
+    #[test]
+    fn the_process_model_prunes_writers_that_are_not_games() {
+        let json = r#"{"observations":{
+            "/home/u/.wine64/drive_c/users/u/AppData/Roaming/Factorio/saves":{"dir":"/home/u/.wine64/drive_c/users/u/AppData/Roaming/Factorio/saves","process_name":"agy","exe":"/home/u/.local/bin/agy","observed_at_ms":1,"hits":561},
+            "/tmp/.tmpVQTRDh":{"dir":"/tmp/.tmpVQTRDh","process_name":"flyctl","exe":"/home/u/.fly/bin/flyctl","observed_at_ms":1,"hits":1},
+            "/home/u/pfx/Saved Games/CD Projekt Red/Cyberpunk 2077":{"dir":"/home/u/pfx/Saved Games/CD Projekt Red/Cyberpunk 2077","process_name":"gamescope-wl","exe":"/home/u/gamescope/build/src/gamescope","observed_at_ms":1,"hits":2},
+            "/home/u/.wine64/drive_c/Games/Factorio":{"dir":"/home/u/.wine64/drive_c/Games/Factorio","process_name":"factorio.exe","exe":"/home/u/.wine64/drive_c/Games/Factorio/bin/x64/factorio.exe","observed_at_ms":1,"hits":23938},
+            "/home/u/pfx/AppData/LocalLow/semiwork/REPO/saves":{"dir":"/home/u/pfx/AppData/LocalLow/semiwork/REPO/saves","process_name":"REPO.exe","exe":"/home/u/Downloads/repo/REPO/REPO.exe","observed_at_ms":1,"hits":1}
+        }}"#;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("correlation.json");
+        std::fs::write(&path, json).unwrap();
+        let store = CorrelationStore::load(&path);
+        let mut kept: Vec<&str> = store.iter().map(|(_, o)| o.process_name.as_str()).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, vec!["REPO.exe", "factorio.exe"]);
+    }
+
+    #[test]
+    fn a_name_counts_only_as_a_word_of_the_folder() {
+        assert!(named_in(
+            "REPO.exe",
+            Path::new("/pfx/LocalLow/semiwork/REPO/saves")
+        ));
+        assert!(!named_in(
+            "agy",
+            Path::new("/AppData/Roaming/Factorio/saves")
+        ));
+        // A version number is no name.
+        assert!(!named_in("2.1.332", Path::new("/tmp/2.1.332")));
+        assert!(!named_in("ab.exe", Path::new("/games/ab/saves")));
     }
 
     #[test]
