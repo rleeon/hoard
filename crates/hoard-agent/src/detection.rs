@@ -1285,9 +1285,6 @@ where
         );
     }
 
-    // Read-only AI triage shadow pass; exits immediately when diagnostics are off.
-    crate::ai_triage::observe_detection(os, &games, state, &corr_store);
-
     stats.duration_ms = wall.elapsed().as_millis() as u64;
     tracing::info!(
         detected = games.len(),

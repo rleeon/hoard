@@ -2635,7 +2635,6 @@ pub fn scan_folder(root: &Path) -> Result<Vec<DetectedGame>> {
             catalog_exact: Vec::new(),
         })
         .collect();
-    crate::ai_triage::observe_folder_scan(&games, &store);
     Ok(games)
 }
 

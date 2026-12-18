@@ -1249,12 +1249,28 @@ pub(crate) fn looks_like_other_system(drive: &Path, os_kind: u8) -> bool {
 /// What one walk over this machine found.
 pub struct ExploreOutcome {
     pub(crate) findings: Vec<ExploreFinding>,
-    /// Every folder the walk looked at: the model's decision on it and what the walk
-    /// did with it (`listed`, `discarded`, `descend`, `rejected`).
-    pub(crate) seen: Vec<(PathBuf, &'static str, &'static str)>,
+    /// Every folder the walk looked at. Whatever reports what the model thinks of a
+    /// folder reads it from here, so no report can contradict what the detector
+    /// acts on.
+    pub(crate) seen: Vec<SeenFolder>,
     pub took_ms: u64,
     pub visited: usize,
     pub roots: usize,
+}
+
+/// The model's word on one folder of a walk, after the catalogue, the peek and the
+/// guards had their say.
+#[derive(Debug, Clone)]
+pub(crate) struct SeenFolder {
+    /// With links resolved. A Linux Steam library is reached as `~/.steam/steam`
+    /// and as `~/.steam/debian-installation`, and a tracked folder and the walk can
+    /// each come in through a different one.
+    pub(crate) real: PathBuf,
+    pub(crate) decision: &'static str,
+    /// What the walk did with it: `listed`, `discarded`, `descend` or `rejected`.
+    pub(crate) outcome: &'static str,
+    pub(crate) p: f32,
+    pub(crate) guard: Option<&'static str>,
 }
 
 /// Walks this machine's save roots with `model`. Blocking: tens of milliseconds on
@@ -1288,7 +1304,13 @@ pub(crate) fn explore_machine(model: &TriageModel) -> ExploreOutcome {
         .take()
         .unwrap_or_default()
         .into_iter()
-        .map(|row| (PathBuf::from(row.virtual_path), row.decision, row.outcome))
+        .map(|row| SeenFolder {
+            real: row.path.canonicalize().unwrap_or(row.path),
+            decision: row.decision,
+            outcome: row.outcome,
+            p: row.p_full.unwrap_or(row.p_route),
+            guard: row.hard_guard,
+        })
         .collect();
     ExploreOutcome {
         seen,
@@ -2358,6 +2380,7 @@ impl<'a> Explorer<'a> {
             };
             if let Some(log) = self.visited_log.as_mut() {
                 log.push(VisitedRowJson {
+                    path: path.clone(),
                     virtual_path: vpath.clone(),
                     canonical_path: cp.canonical_str.clone(),
                     depth,
@@ -2649,6 +2672,10 @@ fn prune_redundant_reviews(findings: &mut Vec<ExploreFinding>) -> usize {
 
 #[derive(Debug, Serialize)]
 struct VisitedRowJson {
+    /// The folder on this disk; `virtual_path` is how the model reads it (inside a
+    /// Wine prefix, the Windows path the game sees).
+    #[serde(skip)]
+    path: PathBuf,
     virtual_path: String,
     canonical_path: String,
     depth: usize,

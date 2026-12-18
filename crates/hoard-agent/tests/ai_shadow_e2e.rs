@@ -1,5 +1,6 @@
-//! End-to-end tests for the shadow-mode AI triage observer through `logship`
-//! against a local Cloud-like HTTP server that enforces the 256 KiB body cap.
+//! End-to-end tests for the saves model's telemetry through `logship`, against a
+//! local Cloud-like HTTP server that enforces the 256 KiB body cap: the user's
+//! corrections (`ai_shadow`) and the judge's report on a walk (`ai_judge`).
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -8,12 +9,10 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
 use hoard_agent::config::CliConfig;
-use hoard_agent::correlation::CorrelationStore;
 use hoard_agent::credentials::{self, CloudLease};
-use hoard_agent::detection::{Confidence, DetectedGame, DetectionSource};
 use hoard_agent::manifest::Os;
 use hoard_agent::prefs::Prefs;
-use hoard_agent::state::{CliState, SaveState};
+use hoard_agent::state::CliState;
 use hoard_core::wire::{LogBatch, LogEntry, TELEMETRY_TARGET};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -233,59 +232,8 @@ fn ai_shadow_respects_diagnostics_toggle_and_chunks_under_server_limit() {
     }
     let bad_dir = xdg_data.join("openttd").join("save_bak");
     std::fs::create_dir_all(&bad_dir).unwrap();
-    for i in 0..115 {
-        let d = data.join(format!("studio_{i:03}")).join("Saves");
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("data.bin"), vec![0u8; 2048]).unwrap();
-    }
-    for i in 0..115 {
-        let d = config.join(format!("cfg_{i:03}")).join("Saves");
-        std::fs::create_dir_all(&d).unwrap();
-        std::fs::write(d.join("data.bin"), vec![0u8; 2048]).unwrap();
-    }
 
-    let games = vec![DetectedGame {
-        slug: "openttd".into(),
-        display_name: "OpenTTD".into(),
-        found_paths: vec![save_dir.clone()],
-        confidence: Confidence::High,
-        path_confidences: vec![Confidence::High],
-        path_reasons: vec!["exact".into()],
-        source: DetectionSource::FilesystemHeuristic,
-        steam_app_id: None,
-        install_dir: None,
-        needs_folder: false,
-        steam_cloud: false,
-        catalog_exact: vec![save_dir.clone()],
-    }];
-    let mut saves = HashMap::new();
-    saves.insert(
-        "s1".to_string(),
-        SaveState {
-            local_path: save_dir.clone(),
-            game_slug: "openttd".into(),
-            label: "default".into(),
-            last_backup_at: None,
-            last_version_num: Some(3),
-            paused: false,
-            preset: None,
-            set_hash: None,
-            processes: Vec::new(),
-            shared_processes: false,
-            allow_device_local: None,
-            backup_on_close: None,
-        },
-    );
-    let state = CliState {
-        saves,
-        ..Default::default()
-    };
-    let corr = CorrelationStore::default();
-
-    let seen_file = CliConfig::cache_dir().unwrap().join("ai-triage-seen.json");
-
-    // Phase 1: diagnostics OFF -> zero network shipping and zero seen-cache write.
-    hoard_agent::ai_triage::observe_detection(Os::Linux, &games, &state, &corr);
+    // Phase 1: diagnostics OFF -> zero network shipping.
     hoard_agent::telemetry::repointed("openttd", &bad_dir, &save_dir);
     let (posts_off, entries_off) = collect_posts(&rx, 0, Duration::from_secs(2));
     assert!(
@@ -293,21 +241,18 @@ fn ai_shadow_respects_diagnostics_toggle_and_chunks_under_server_limit() {
         "must not ship anything when diagnostics are off"
     );
     assert!(entries_off.is_empty());
-    assert!(!seen_file.exists());
 
-    // Phase 2: turn diagnostics ON -> ships detect + tracked + root_scan + 380 feedback rows,
-    // forcing `logship` to split into multiple <= 180 KiB POSTs on every OS.
+    // Phase 2: turn diagnostics ON -> 602 correction rows, forcing `logship` to split
+    // into multiple <= 180 KiB POSTs on every OS.
     prefs.anonymous_telemetry = true;
     prefs.save(&prefs_path).unwrap();
 
-    hoard_agent::ai_triage::observe_detection(Os::Linux, &games, &state, &corr);
     hoard_agent::telemetry::repointed("openttd", &bad_dir, &save_dir);
-    for i in 0..380 {
+    for i in 0..600 {
         hoard_agent::ai_triage::observe_feedback("fb_burst", &format!("game-{i}"), &save_dir);
     }
 
-    let min_expected = if cfg!(target_os = "linux") { 630 } else { 384 };
-    let (posts_on, entries_on) = collect_posts(&rx, min_expected, Duration::from_secs(25));
+    let (posts_on, entries_on) = collect_posts(&rx, 602, Duration::from_secs(25));
     assert!(
         posts_on.len() >= 2,
         "expected burst to split across multiple POSTs, got {}",
@@ -353,14 +298,9 @@ fn ai_shadow_respects_diagnostics_toggle_and_chunks_under_server_limit() {
             .count()
     };
 
-    assert_eq!(count_kind("detect"), 1);
-    assert_eq!(count_kind("tracked"), 1);
     assert_eq!(count_kind("fb_repointed_from"), 1);
     assert_eq!(count_kind("fb_repointed_to"), 1);
-    assert_eq!(count_kind("fb_burst"), 380);
-    if cfg!(target_os = "linux") {
-        assert_eq!(count_kind("root_scan"), 250);
-    }
+    assert_eq!(count_kind("fb_burst"), 600);
 
     for row in &shadow_rows {
         let fields = row.fields.as_ref().unwrap();
@@ -371,28 +311,16 @@ fn ai_shadow_respects_diagnostics_toggle_and_chunks_under_server_limit() {
             dv.split(',').count(),
             hoard_agent::ai_triage::features::DISK_FEATURE_COUNT
         );
+        // No walk ran in this process, so a correction carries no verdict: the model
+        // never reads a folder a second time outside the walk.
+        assert_eq!(
+            fields.get("ai_dec").and_then(|v| v.as_str()),
+            Some("unseen")
+        );
     }
-
-    // Phase 3: immediate second sweep for same build_id emits nothing.
-    hoard_agent::ai_triage::observe_detection(Os::Linux, &games, &state, &corr);
-    let (_, entries_second) = collect_posts(&rx, 0, Duration::from_secs(6));
-    let more_shadow = entries_second
-        .iter()
-        .filter(|e| {
-            e.fields
-                .as_ref()
-                .and_then(|f| f.get("verdict"))
-                .and_then(|v| v.as_str())
-                == Some("ai_shadow")
-        })
-        .count();
-    assert_eq!(
-        more_shadow, 0,
-        "second sweep for same build_id must not re-send"
-    );
 }
 
-/// Runs the real `detect_all` + `ai_triage` + `logship` stack against the host's
+/// Runs the real `detect_all` + judge + `logship` stack against the host's
 /// real filesystem and prefs (Windows, Linux, or macOS), shipping to a local
 /// Cloud-compatible stub enforcing the 256 KiB cap and `CLOUD_MIN_RANK` filter.
 /// Isolates all writes under a temporary `HOARD_PROFILE` cleaned up on drop.
@@ -451,14 +379,22 @@ fn live_host_smoke() {
         .try_init();
 
     let os = Os::current();
-    let t0 = Instant::now();
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let report = rt
-        .block_on(hoard_agent::detection::detect_all(os, &state, |_, _| {}))
-        .expect("detect_all");
-    let elapsed_ms = t0.elapsed().as_millis();
+    // The judge reports on its own task: wait for it, then for `logship`.
+    let pass = |state: &CliState| {
+        let t0 = Instant::now();
+        let mut report = rt
+            .block_on(hoard_agent::detection::detect_all(os, state, |_, _| {}))
+            .expect("detect_all");
+        rt.block_on(hoard_agent::ai_triage::judge::after_detection(
+            &mut report,
+            state,
+        ));
+        (report, t0.elapsed().as_millis())
+    };
+    let (report, elapsed_ms) = pass(&state);
 
-    let (posts, entries) = collect_posts(&rx, 1, Duration::from_secs(12));
+    let (posts, entries) = collect_posts(&rx, 1, Duration::from_secs(30));
     let (more_posts, more_entries) = collect_posts(&rx, 0, Duration::from_secs(3));
     let mut all_posts = posts;
     all_posts.extend(more_posts);
@@ -466,11 +402,7 @@ fn live_host_smoke() {
     all_entries.extend(more_entries);
 
     let mut by_kind: HashMap<String, usize> = HashMap::new();
-    let mut root_by_dec: HashMap<String, usize> = HashMap::new();
-    let mut detect_lines = Vec::new();
-    let mut tracked_lines = Vec::new();
-    let mut root_tracks = Vec::new();
-    let mut root_samples = Vec::new();
+    let mut lines = Vec::new();
     let mut pii_leaks = 0usize;
     let mut steamid_leaks = 0usize;
     let mut server_rejected = 0usize;
@@ -480,7 +412,7 @@ fn live_host_smoke() {
             server_rejected += 1;
         }
         let Some(f) = &e.fields else { continue };
-        if f.get("verdict").and_then(|v| v.as_str()) != Some("ai_shadow") {
+        if f.get("verdict").and_then(|v| v.as_str()) != Some("ai_judge") {
             continue;
         }
         let kind = f.get("kind").and_then(|v| v.as_str()).unwrap_or("?");
@@ -488,10 +420,7 @@ fn live_host_smoke() {
         let game = f.get("game").and_then(|v| v.as_str()).unwrap_or("");
         let canon = f.get("canon").and_then(|v| v.as_str()).unwrap_or("");
         let ai_dec = f.get("ai_dec").and_then(|v| v.as_str()).unwrap_or("");
-        let h_act = f.get("h_act").and_then(|v| v.as_str()).unwrap_or("");
-        let h_conf = f.get("h_conf").and_then(|v| v.as_str()).unwrap_or("");
-        let p_full = f.get("p_full").and_then(|v| v.as_i64()).unwrap_or(-1);
-        let p_route = f.get("p_route").and_then(|v| v.as_i64()).unwrap_or(-1);
+        let p = f.get("p").and_then(|v| v.as_i64()).unwrap_or(-1);
         let guard = f.get("guard").and_then(|v| v.as_str()).unwrap_or("");
 
         if !user_name.is_empty() && canon.to_lowercase().contains(&user_name) {
@@ -500,27 +429,13 @@ fn live_host_smoke() {
         if contains_steamid64(canon) {
             steamid_leaks += 1;
         }
-        let line = format!(
-            "  [{kind:9}] {game:38} | h={h_act:9}/{h_conf:6} ai={ai_dec:6} pf={p_full:4} pr={p_route:4} g={guard:28} | {canon}"
-        );
-        match kind {
-            "detect" => detect_lines.push(line),
-            "tracked" => tracked_lines.push(line),
-            "root_scan" => {
-                *root_by_dec.entry(ai_dec.to_string()).or_default() += 1;
-                if ai_dec == "track" {
-                    root_tracks.push(line.clone());
-                }
-                if root_samples.len() < 15 {
-                    root_samples.push(line);
-                }
-            }
-            _ => {}
-        }
+        lines.push(format!(
+            "  [{kind:11}] {game:38} | ai={ai_dec:7} p={p:4} g={guard:28} | {canon}"
+        ));
     }
 
     eprintln!(
-        "\n=== LIVE HOST SMOKE ({os:?}) ===\ndetect_all: {} games ({} tracked in context) in {} ms",
+        "\n=== LIVE HOST SMOKE ({os:?}) ===\ndetect_all + judge: {} games ({} tracked in context) in {} ms",
         report.games.len(),
         state.saves.len(),
         elapsed_ms
@@ -531,54 +446,34 @@ fn live_host_smoke() {
         all_posts.iter().map(|p| p.body_bytes).collect::<Vec<_>>(),
         all_posts.iter().map(|p| p.status).collect::<Vec<_>>()
     );
-    eprintln!("ai_shadow counts by kind: {:?}", by_kind);
-    eprintln!("root_scan decisions: {:?}", root_by_dec);
+    eprintln!("ai_judge counts by kind: {by_kind:?}");
     eprintln!(
         "server_rejected_below_rank={server_rejected}, username_leaks={pii_leaks}, steamid_leaks={steamid_leaks}"
     );
-    eprintln!("\n-- detect rows ({}):", detect_lines.len());
-    for l in &detect_lines {
-        eprintln!("{l}");
-    }
-    eprintln!("\n-- tracked rows ({}):", tracked_lines.len());
-    for l in &tracked_lines {
-        eprintln!("{l}");
-    }
-    eprintln!("\n-- root_scan TRACK rows ({}):", root_tracks.len());
-    for l in &root_tracks {
-        eprintln!("{l}");
-    }
-    eprintln!("\n-- root_scan sample (first 15):");
-    for l in &root_samples {
+    for l in &lines {
         eprintln!("{l}");
     }
 
-    // Verify immediate second pass sends 0 more ai_shadow rows.
-    let t1 = Instant::now();
-    let _ = rt
-        .block_on(hoard_agent::detection::detect_all(os, &state, |_, _| {}))
-        .expect("second detect_all");
-    let (_, second_entries) = collect_posts(&rx, 0, Duration::from_secs(3));
-    let second_shadow = second_entries
+    // A second pass on the same build and the same disk says nothing new.
+    let _ = pass(&state);
+    let (_, second_entries) = collect_posts(&rx, 0, Duration::from_secs(5));
+    let second_rows = second_entries
         .iter()
         .filter(|e| {
             e.fields
                 .as_ref()
                 .and_then(|f| f.get("verdict"))
                 .and_then(|v| v.as_str())
-                == Some("ai_shadow")
+                == Some("ai_judge")
         })
         .count();
-    eprintln!(
-        "\n-- second detect_all took {} ms, extra ai_shadow rows={second_shadow}",
-        t1.elapsed().as_millis()
-    );
+    eprintln!("\n-- second pass, extra ai_judge rows={second_rows}");
 
     assert!(!all_posts.is_empty());
     assert!(all_posts.iter().all(|p| p.status == 200));
     assert_eq!(server_rejected, 0);
     assert_eq!(pii_leaks, 0);
     assert_eq!(steamid_leaks, 0);
-    assert_eq!(second_shadow, 0);
-    assert!(by_kind.get("detect").copied().unwrap_or(0) > 0);
+    assert_eq!(second_rows, 0);
+    assert!(by_kind.get("summary").copied().unwrap_or(0) > 0);
 }
