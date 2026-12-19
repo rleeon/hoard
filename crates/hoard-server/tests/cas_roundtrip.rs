@@ -14,7 +14,7 @@ use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::Json;
 use hoard_core::ids::Sha256 as Sha256Hex;
-use hoard_core::wire::{CasCommit, CasFile, CasInit};
+use hoard_core::wire::{CasCommit, CasCompleteBlob, CasFile, CasInit};
 use hoard_server::auth::AuthUser;
 use hoard_server::routes::cas;
 use hoard_server::routes::health::ServerState;
@@ -34,6 +34,10 @@ struct Harness {
 }
 
 async fn harness() -> Harness {
+    harness_with_part_mb(None).await
+}
+
+async fn harness_with_part_mb(part_mb: Option<u64>) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let data_dir = dir.path().to_path_buf();
     let db_path = data_dir.join("hoard.db");
@@ -47,6 +51,9 @@ async fn harness() -> Harness {
     // Windows APIs and SQLite's URL parser, so normalising here keeps one
     // fixture correct on every platform.
     let toml_path = |p: &std::path::Path| p.display().to_string().replace('\\', "/");
+    let part_line = part_mb
+        .map(|mb| format!("upload_part_size_mb = {mb}\n"))
+        .unwrap_or_default();
     std::fs::write(
         &cfg_path,
         format!(
@@ -60,7 +67,7 @@ public_url = "http://localhost:12421"
 data_dir = "{data}"
 max_snapshot_size_mb = 64
 upload_timeout_secs = 600
-
+{part_line}
 [database]
 url = "sqlite://{db}"
 max_connections = 1
@@ -1707,4 +1714,340 @@ async fn a_counter_that_runs_out_never_takes_a_used_object() {
     assert_eq!(refcount(&h, &shared).await, Some(1), "the other save's");
     assert!(blob_on_disk(&h, &shared).exists());
     assert!(download_of(&h, OTHER_SAVE, 1).await.is_ok());
+}
+
+fn pseudo_random(len: usize, mut seed: u64) -> Vec<u8> {
+    let mut out = vec![0u8; len];
+    for b in &mut out {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        *b = (seed >> 33) as u8;
+    }
+    out
+}
+
+/// Blobs larger than `storage.upload_part_size_mb` can be uploaded in parts
+/// (raw or zstd), survive idempotent retries of both a part and `complete`, and
+/// land identically to single-PUT blobs.
+#[tokio::test]
+async fn part_uploads_raw_and_zstd_roundtrip() {
+    let h = harness_with_part_mb(Some(1)).await;
+    let raw_bytes = pseudo_random(2 * 1024 * 1024 + 321_000, 7);
+    let comp_bytes = b"hoard save payload repeated for compression\n".repeat(40_000);
+    let m = manifest(&[("raw.bin", &raw_bytes), ("comp.txt", &comp_bytes)]);
+
+    let init = cas::init(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path(SAVE.to_string()),
+        Json(CasInit {
+            base_version: None,
+            files: m.clone(),
+            bases: Vec::new(),
+        }),
+    )
+    .await
+    .expect("init")
+    .0;
+    assert_eq!(init.max_upload_part_bytes, Some(1024 * 1024));
+
+    // Upload the raw blob in 3 parts of at most 1 MiB, retrying part 1.
+    let raw_sha = sha_of(&raw_bytes);
+    let raw_parts: Vec<&[u8]> = raw_bytes.chunks(1024 * 1024).collect();
+    assert_eq!(raw_parts.len(), 3);
+    for (i, chunk) in raw_parts.iter().enumerate() {
+        let code = cas::upload_blob_part(
+            State(h.state.clone()),
+            Extension(h.user.clone()),
+            Path((init.upload_id.clone(), raw_sha.clone(), i as u32)),
+            Body::from(chunk.to_vec()),
+        )
+        .await
+        .expect("upload raw part");
+        assert_eq!(code, StatusCode::NO_CONTENT);
+    }
+    // Retry part 1 idempotently.
+    let code = cas::upload_blob_part(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), raw_sha.clone(), 1)),
+        Body::from(raw_parts[1].to_vec()),
+    )
+    .await
+    .expect("retry raw part");
+    assert_eq!(code, StatusCode::NO_CONTENT);
+
+    let complete_req = CasCompleteBlob {
+        parts: raw_parts.len() as u32,
+        encoding: None,
+        base: None,
+    };
+    let code = cas::complete_blob_parts(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), raw_sha.clone())),
+        Json(complete_req.clone()),
+    )
+    .await
+    .expect("complete raw");
+    assert_eq!(code, StatusCode::NO_CONTENT);
+
+    // Repeating complete after the parts directory is gone stays 204.
+    let code = cas::complete_blob_parts(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), raw_sha.clone())),
+        Json(complete_req),
+    )
+    .await
+    .expect("idempotent complete");
+    assert_eq!(code, StatusCode::NO_CONTENT);
+
+    // Upload the compressible blob as a multi-part zstd stream.
+    let comp_sha = sha_of(&comp_bytes);
+    let zstd_body = zstd::bulk::compress(&comp_bytes, 3).unwrap();
+    let split = (zstd_body.len() / 2).max(1);
+    let zstd_parts = [&zstd_body[..split], &zstd_body[split..]];
+    for (i, chunk) in zstd_parts.iter().enumerate() {
+        let code = cas::upload_blob_part(
+            State(h.state.clone()),
+            Extension(h.user.clone()),
+            Path((init.upload_id.clone(), comp_sha.clone(), i as u32)),
+            Body::from(chunk.to_vec()),
+        )
+        .await
+        .expect("upload zstd part");
+        assert_eq!(code, StatusCode::NO_CONTENT);
+    }
+    let code = cas::complete_blob_parts(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), comp_sha.clone())),
+        Json(CasCompleteBlob {
+            parts: zstd_parts.len() as u32,
+            encoding: Some("zstd".to_string()),
+            base: None,
+        }),
+    )
+    .await
+    .expect("complete zstd");
+    assert_eq!(code, StatusCode::NO_CONTENT);
+
+    let snap = cas::commit(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path(SAVE.to_string()),
+        Json(CasCommit {
+            upload_id: init.upload_id,
+            base_version: None,
+            device_name: Some("test-box".into()),
+            notes: None,
+            files: m,
+        }),
+    )
+    .await
+    .expect("commit")
+    .1
+     .0;
+    assert_eq!(snap.version_num, 1);
+    assert_eq!(
+        std::fs::read(blob_on_disk(&h, &raw_bytes)).unwrap(),
+        raw_bytes
+    );
+    assert_eq!(
+        std::fs::read(blob_on_disk(&h, &comp_bytes)).unwrap(),
+        comp_bytes
+    );
+    assert!(download_of(&h, SAVE, 1).await.is_ok());
+}
+
+/// Oversized parts, empty parts, missing parts, corrupt assemblies, and
+/// `upload_part_size_mb = 0` disabling the advertised limit.
+#[tokio::test]
+async fn part_uploads_validation_and_disable() {
+    let disabled = harness_with_part_mb(Some(0)).await;
+    let payload = b"small payload";
+    let init = cas::init(
+        State(disabled.state.clone()),
+        Extension(disabled.user.clone()),
+        Path(SAVE.to_string()),
+        Json(CasInit {
+            base_version: None,
+            files: manifest(&[("a.bin", payload)]),
+            bases: Vec::new(),
+        }),
+    )
+    .await
+    .expect("init")
+    .0;
+    assert_eq!(init.max_upload_part_bytes, None);
+
+    let h = harness_with_part_mb(Some(1)).await;
+    let blob = pseudo_random(128 * 1024, 99);
+    let sha = sha_of(&blob);
+    let init = cas::init(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path(SAVE.to_string()),
+        Json(CasInit {
+            base_version: None,
+            files: manifest(&[("f.bin", &blob)]),
+            bases: Vec::new(),
+        }),
+    )
+    .await
+    .expect("init")
+    .0;
+
+    // Empty part rejected.
+    let (status, _) = cas::upload_blob_part(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), sha.clone(), 0)),
+        Body::empty(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Oversized part (> 1 MiB) rejected with 413.
+    let (status, _) = cas::upload_blob_part(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), sha.clone(), 0)),
+        Body::from(vec![0u8; 1024 * 1024 + 1]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // Upload part 0, skip part 1: complete rejects missing part, then succeeds
+    // once part 1 arrives.
+    let mid = blob.len() / 2;
+    cas::upload_blob_part(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), sha.clone(), 0)),
+        Body::from(blob[..mid].to_vec()),
+    )
+    .await
+    .unwrap();
+    let (status, _) = cas::complete_blob_parts(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), sha.clone())),
+        Json(CasCompleteBlob {
+            parts: 2,
+            encoding: None,
+            base: None,
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // Corrupt part 1 -> complete rejects sha mismatch.
+    let mut bad_part = blob[mid..].to_vec();
+    bad_part[0] ^= 0xff;
+    cas::upload_blob_part(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), sha.clone(), 1)),
+        Body::from(bad_part),
+    )
+    .await
+    .unwrap();
+    let (status, _) = cas::complete_blob_parts(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), sha.clone())),
+        Json(CasCompleteBlob {
+            parts: 2,
+            encoding: None,
+            base: None,
+        }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// A `zstd-patch` split into parts rebuilds against its base on `complete`.
+#[tokio::test]
+async fn part_uploads_patch_roundtrip() {
+    let h = harness_with_part_mb(Some(1)).await;
+    let base = pseudo_random(256 * 1024, 42);
+    backup(&h, &[("save.bin", &base)], None).await;
+
+    let mut next = base.clone();
+    next[10_000..10_256].fill(0xab);
+    let base_sha = sha_of(&base);
+    let next_sha = sha_of(&next);
+
+    let mut cctx = zstd::zstd_safe::CCtx::create();
+    cctx.ref_prefix(&base).unwrap();
+    let mut patch = Vec::with_capacity(zstd::zstd_safe::compress_bound(next.len()));
+    cctx.compress2(&mut patch, &next).unwrap();
+
+    let m = manifest(&[("save.bin", &next)]);
+    let init = cas::init(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path(SAVE.to_string()),
+        Json(CasInit {
+            base_version: Some(1),
+            files: m.clone(),
+            bases: vec![Sha256Hex::parse(&base_sha).unwrap()],
+        }),
+    )
+    .await
+    .expect("init v2")
+    .0;
+    assert_eq!(init.bases_ok.len(), 1);
+
+    let split = (patch.len() / 2).max(1);
+    for (i, chunk) in [&patch[..split], &patch[split..]].iter().enumerate() {
+        cas::upload_blob_part(
+            State(h.state.clone()),
+            Extension(h.user.clone()),
+            Path((init.upload_id.clone(), next_sha.clone(), i as u32)),
+            Body::from(chunk.to_vec()),
+        )
+        .await
+        .expect("upload patch part");
+    }
+
+    let code = cas::complete_blob_parts(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((init.upload_id.clone(), next_sha.clone())),
+        Json(CasCompleteBlob {
+            parts: 2,
+            encoding: Some("zstd-patch".to_string()),
+            base: Some(Sha256Hex::parse(&base_sha).unwrap()),
+        }),
+    )
+    .await
+    .expect("complete patch");
+    assert_eq!(code, StatusCode::NO_CONTENT);
+
+    let snap = cas::commit(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path(SAVE.to_string()),
+        Json(CasCommit {
+            upload_id: init.upload_id,
+            base_version: Some(1),
+            device_name: Some("test-box".into()),
+            notes: None,
+            files: m,
+        }),
+    )
+    .await
+    .expect("commit v2")
+    .1
+     .0;
+    assert_eq!(snap.version_num, 2);
+    assert_eq!(std::fs::read(blob_on_disk(&h, &next)).unwrap(), next);
 }

@@ -484,6 +484,24 @@ pub struct CasInitOut {
     /// `zstd-patch` against one of them, which the server rebuilds on arrival.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bases_ok: Vec<Sha256>,
+    /// Maximum size in bytes of a single CAS blob upload request body.
+    /// When set, clients split payloads larger than this across
+    /// `PUT /v1/cas/blobs/{upload_id}/{sha}/parts/{index}` and finish with
+    /// `POST /v1/cas/blobs/{upload_id}/{sha}/complete`. Absent when disabled
+    /// or on older servers that only accept whole-blob PUTs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_upload_part_bytes: Option<u64>,
+}
+
+/// Body of `POST /v1/cas/blobs/{upload_id}/{sha}/complete`: assemble parts
+/// staged for one blob, decode if encoded, and verify the whole-file sha256.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CasCompleteBlob {
+    pub parts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<Sha256>,
 }
 
 /// Body of `POST /v1/saves/{id}/cas/commit`. It repeats the manifest, because

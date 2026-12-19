@@ -19,11 +19,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::OffsetDateTime;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::api::{
-    ApiClient, ApiError, CasCommit, CasFile, CasInit, CloudCasFileEntry, CloudCasInit,
-    CloudCasMissingBlob, PutOutcome, RateLimitKind, Snapshot,
+    ApiClient, ApiError, CasCommit, CasCompleteBlob, CasFile, CasInit, CloudCasFileEntry,
+    CloudCasInit, CloudCasMissingBlob, PutOutcome, RateLimitKind, Snapshot,
 };
 use crate::junkdirs;
 use crate::state::{CliState, SaveState};
@@ -201,6 +201,318 @@ where
         );
         tokio::time::sleep(wait).await;
     }
+}
+
+/// Transient network/proxy retries per individual upload part (or its
+/// idempotent `complete`) before giving up on the blob.
+const MAX_PART_TRANSIENT_RETRIES: u32 = 3;
+
+fn is_transient_part_error(e: &anyhow::Error) -> bool {
+    if let Some(api) = e.chain().find_map(|c| c.downcast_ref::<ApiError>()) {
+        return match api {
+            ApiError::Server { status, .. } => matches!(*status, 502 | 503 | 504),
+            ApiError::Network(req) => {
+                req.is_timeout() || req.is_connect() || req.is_body() || req.is_request()
+            }
+            _ => false,
+        };
+    }
+    if e.chain()
+        .find_map(|c| c.downcast_ref::<reqwest::Error>())
+        .is_some_and(|req| {
+            req.is_timeout() || req.is_connect() || req.is_body() || req.is_request()
+        })
+    {
+        return true;
+    }
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>().is_some_and(|io| {
+            matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionAborted
+                    | std::io::ErrorKind::ConnectionReset
+                    | std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::UnexpectedEof
+            )
+        })
+    })
+}
+
+/// Run one upload part (or its idempotent `complete`), retrying both per-IP
+/// pacing (429) and transient network/gateway drops so a blip on part 14 of 20
+/// never throws away the parts already staged on the server.
+async fn put_part_resilient<T, F, Fut>(
+    relative_path: &str,
+    paced_wait_ms: &AtomicU64,
+    mut attempt: F,
+) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let mut paced_retries = 0u32;
+    let mut transient_retries = 0u32;
+    loop {
+        let err = match attempt().await {
+            Ok(v) => return Ok(v),
+            Err(e) => e,
+        };
+        if let Some(hint_secs) = paced_wait_hint(&err) {
+            if paced_retries >= MAX_PACED_RETRIES_PER_BLOB {
+                return Err(err.context(format!(
+                    "{relative_path}: still being rate limited after {paced_retries} retries: \
+                     the server's request limit is too tight for this save's file count"
+                )));
+            }
+            let wait = Duration::from_secs(u64::from(hint_secs))
+                .max(PACED_RETRY_FLOOR * 2u32.pow(paced_retries.min(5)))
+                .min(PACED_RETRY_CEILING);
+            let spent = paced_wait_ms.fetch_add(wait.as_millis() as u64, Ordering::Relaxed);
+            if Duration::from_millis(spent) > PACED_WAIT_BUDGET {
+                return Err(err.context(format!(
+                    "{relative_path}: gave up after {}s of rate-limit waiting",
+                    PACED_WAIT_BUDGET.as_secs()
+                )));
+            }
+            paced_retries += 1;
+            tracing::debug!(
+                file = relative_path,
+                paced_retries,
+                wait_ms = wait.as_millis() as u64,
+                hint_secs,
+                "upload part: paced by the server, retrying this part"
+            );
+            tokio::time::sleep(wait).await;
+            continue;
+        }
+        if is_transient_part_error(&err) && transient_retries < MAX_PART_TRANSIENT_RETRIES {
+            let wait = Duration::from_millis(500 * 2u64.pow(transient_retries));
+            let spent = paced_wait_ms.fetch_add(wait.as_millis() as u64, Ordering::Relaxed);
+            if Duration::from_millis(spent) > PACED_WAIT_BUDGET {
+                return Err(err);
+            }
+            transient_retries += 1;
+            tracing::debug!(
+                file = relative_path,
+                transient_retries,
+                wait_ms = wait.as_millis() as u64,
+                error = %format!("{err:#}"),
+                "upload part: transient network error, retrying this part"
+            );
+            tokio::time::sleep(wait).await;
+            continue;
+        }
+        return Err(err);
+    }
+}
+
+/// Upload an in-memory encoded payload (patch or lepton) in fixed-size parts
+/// when it exceeds the server's `max_upload_part_bytes`.
+#[allow(clippy::too_many_arguments)]
+async fn cas_upload_bytes_in_parts<F>(
+    client: &ApiClient,
+    upload_id: &str,
+    sha: &str,
+    relative_path: &str,
+    logical_bytes: u64,
+    payload: &[u8],
+    part_size: u64,
+    encoding: Option<&str>,
+    base: Option<&str>,
+    paced_wait_ms: &AtomicU64,
+    uploaded: &AtomicU64,
+    denom: u64,
+    progress: &F,
+) -> Result<()>
+where
+    F: Fn(u64, u64) + Send + Sync,
+{
+    let step = usize::try_from(part_size).unwrap_or(usize::MAX).max(1);
+    let total_len = payload.len() as u64;
+    let parts = u32::try_from(payload.len().div_ceil(step))
+        .context("encoded blob requires too many upload parts")?;
+    let base_sha = base
+        .map(hoard_core::ids::Sha256::parse)
+        .transpose()
+        .context("invalid patch base sha256")?;
+    let mut reported: u64 = 0;
+
+    for (idx, chunk) in payload.chunks(step).enumerate() {
+        let index = idx as u32;
+        put_part_resilient(relative_path, paced_wait_ms, || async {
+            client
+                .cas_upload_blob_part(
+                    upload_id,
+                    sha,
+                    index,
+                    reqwest::Body::from(chunk.to_vec()),
+                    chunk.len() as u64,
+                )
+                .await
+                .with_context(|| format!("uploading {relative_path} (part {}/{parts})", index + 1))
+        })
+        .await?;
+
+        let end = ((idx + 1) as u64 * step as u64).min(total_len);
+        let target = if index + 1 == parts {
+            logical_bytes
+        } else {
+            (u128::from(end) * u128::from(logical_bytes) / u128::from(total_len.max(1))) as u64
+        };
+        let delta = target.saturating_sub(reported);
+        reported += delta;
+        let done = uploaded.fetch_add(delta, Ordering::Relaxed) + delta;
+        progress(done, denom);
+    }
+
+    let complete = CasCompleteBlob {
+        parts,
+        encoding: encoding.map(str::to_string),
+        base: base_sha,
+    };
+    put_part_resilient(relative_path, paced_wait_ms, || async {
+        client
+            .cas_complete_blob_parts(upload_id, sha, &complete)
+            .await
+            .with_context(|| format!("completing {relative_path}"))
+    })
+    .await
+}
+
+/// Stream a file from disk in fixed-size parts so neither the client nor any
+/// proxy/WAF in front has to hold the whole blob in one request.
+///
+/// When `verify_raw_sha` is true (uncompressed original file), each part clones
+/// the running sha256 state before sending and only commits it on success, so a
+/// retried part never taints the digest and a save rotated mid-upload is still
+/// caught before `complete`.
+#[allow(clippy::too_many_arguments)]
+async fn cas_upload_file_in_parts<F>(
+    client: &ApiClient,
+    upload_id: &str,
+    sha: &str,
+    relative_path: &str,
+    path: &Path,
+    total_len: u64,
+    logical_bytes: u64,
+    part_size: u64,
+    encoding: Option<&str>,
+    verify_raw_sha: bool,
+    paced_wait_ms: &AtomicU64,
+    uploaded: &AtomicU64,
+    denom: u64,
+    progress: &F,
+) -> Result<()>
+where
+    F: Fn(u64, u64) + Send + Sync,
+{
+    let parts = u32::try_from(total_len.div_ceil(part_size))
+        .context("file requires too many upload parts")?;
+    let mut running = Sent::default();
+    let mut reported: u64 = 0;
+
+    for idx in 0..parts {
+        let offset = u64::from(idx) * part_size;
+        let part_len = part_size.min(total_len - offset);
+        let base_digest = running.digest.clone();
+
+        let part_sent = put_part_resilient(relative_path, paced_wait_ms, || {
+            let base_digest = base_digest.clone();
+            async move {
+                let mut file = tokio::fs::File::open(path)
+                    .await
+                    .with_context(|| format!("opening {}", path.display()))?;
+                if verify_raw_sha {
+                    let on_disk = file
+                        .metadata()
+                        .await
+                        .with_context(|| format!("stating {}", path.display()))?
+                        .len();
+                    if on_disk < offset + part_len {
+                        bail!(
+                            "{relative_path} changed while uploading (shrank from {total_len} to {on_disk} bytes)"
+                        );
+                    }
+                }
+                file.seek(std::io::SeekFrom::Start(offset))
+                    .await
+                    .with_context(|| format!("seeking {}", path.display()))?;
+                let limited = file.take(part_len);
+                let sent = std::sync::Arc::new(std::sync::Mutex::new(Sent {
+                    digest: base_digest,
+                    len: 0,
+                    refused: false,
+                }));
+                let tap = sent.clone();
+                let stream = tokio_util::io::ReaderStream::new(limited).inspect_ok(move |chunk| {
+                    if verify_raw_sha {
+                        if let Ok(mut s) = tap.lock() {
+                            s.digest.update(chunk);
+                            s.len += chunk.len() as u64;
+                        }
+                    }
+                });
+                client
+                    .cas_upload_blob_part(
+                        upload_id,
+                        sha,
+                        idx,
+                        reqwest::Body::wrap_stream(stream),
+                        part_len,
+                    )
+                    .await
+                    .with_context(|| {
+                        format!("uploading {relative_path} (part {}/{parts})", idx + 1)
+                    })?;
+                let out = {
+                    let s = sent
+                        .lock()
+                        .map_err(|_| anyhow!("upload hasher poisoned"))?;
+                    Sent {
+                        digest: s.digest.clone(),
+                        len: s.len,
+                        refused: s.refused,
+                    }
+                };
+                Ok(out)
+            }
+        })
+        .await?;
+
+        if verify_raw_sha {
+            running.digest = part_sent.digest;
+            running.len += part_sent.len;
+        }
+
+        let target = if idx + 1 == parts {
+            logical_bytes
+        } else {
+            (u128::from(offset + part_len) * u128::from(logical_bytes)
+                / u128::from(total_len.max(1))) as u64
+        };
+        let delta = target.saturating_sub(reported);
+        reported += delta;
+        let done = uploaded.fetch_add(delta, Ordering::Relaxed) + delta;
+        progress(done, denom);
+    }
+
+    if verify_raw_sha {
+        verify_sent(relative_path, sha, total_len, &running)?;
+    }
+
+    let complete = CasCompleteBlob {
+        parts,
+        encoding: encoding.map(str::to_string),
+        base: None,
+    };
+    put_part_resilient(relative_path, paced_wait_ms, || async {
+        client
+            .cas_complete_blob_parts(upload_id, sha, &complete)
+            .await
+            .with_context(|| format!("completing {relative_path}"))
+    })
+    .await
 }
 
 /// The source directory exists but holds no regular files to upload (only empty
@@ -1530,6 +1842,7 @@ where
         patching.store = None;
     }
 
+    let max_part_bytes = init.max_upload_part_bytes.filter(|&n| n > 0);
     let mut put_futs = Vec::with_capacity(pending.len());
     for (f, sha) in pending {
         let uploaded = &uploaded;
@@ -1552,39 +1865,81 @@ where
                     if let Some((patch, encoding)) =
                         patching.try_patch(f, &sha, base, allow_v2).await
                     {
-                        put_blob_paced(&f.relative_path, paced_wait_ms, || async {
-                            client
-                                .cas_upload_patch(upload_id, &sha, patch.clone(), base, encoding)
-                                .await
-                                .with_context(|| format!("uploading {}", f.relative_path))?;
-                            Ok(())
-                        })
-                        .await?;
+                        if let Some(part_size) =
+                            max_part_bytes.filter(|&cap| (patch.len() as u64) > cap)
+                        {
+                            cas_upload_bytes_in_parts(
+                                client,
+                                upload_id,
+                                &sha,
+                                &f.relative_path,
+                                f.size_bytes,
+                                &patch,
+                                part_size,
+                                Some(encoding),
+                                Some(base),
+                                paced_wait_ms,
+                                uploaded,
+                                denom,
+                                progress,
+                            )
+                            .await?;
+                        } else {
+                            put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                                client
+                                    .cas_upload_patch(upload_id, &sha, patch.clone(), base, encoding)
+                                    .await
+                                    .with_context(|| format!("uploading {}", f.relative_path))?;
+                                Ok(())
+                            })
+                            .await?;
+                            let done =
+                                uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
+                            progress(done, denom);
+                        }
                         patching.patched(&sha, base, f, encoding);
-                        let done =
-                            uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
-                        progress(done, denom);
                         return Ok::<_, anyhow::Error>(());
                     }
                 }
                 if try_lepton {
                     if let Some(lep) = make_lepton_for(f, &sha).await {
-                        put_blob_paced(&f.relative_path, paced_wait_ms, || async {
-                            client
-                                .cas_upload_encoded_blob(
-                                    upload_id,
-                                    &sha,
-                                    lep.clone(),
-                                    crate::delta::LEPTON_JPEG,
-                                )
-                                .await
-                                .with_context(|| format!("uploading {}", f.relative_path))?;
-                            Ok(())
-                        })
-                        .await?;
-                        let done =
-                            uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
-                        progress(done, denom);
+                        if let Some(part_size) =
+                            max_part_bytes.filter(|&cap| (lep.len() as u64) > cap)
+                        {
+                            cas_upload_bytes_in_parts(
+                                client,
+                                upload_id,
+                                &sha,
+                                &f.relative_path,
+                                f.size_bytes,
+                                &lep,
+                                part_size,
+                                Some(crate::delta::LEPTON_JPEG),
+                                None,
+                                paced_wait_ms,
+                                uploaded,
+                                denom,
+                                progress,
+                            )
+                            .await?;
+                        } else {
+                            put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                                client
+                                    .cas_upload_encoded_blob(
+                                        upload_id,
+                                        &sha,
+                                        lep.clone(),
+                                        crate::delta::LEPTON_JPEG,
+                                    )
+                                    .await
+                                    .with_context(|| format!("uploading {}", f.relative_path))?;
+                                Ok(())
+                            })
+                            .await?;
+                            let done =
+                                uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
+                            progress(done, denom);
+                        }
                         return Ok::<_, anyhow::Error>(());
                     }
                 }
@@ -1593,24 +1948,50 @@ where
                     None => Staged::Unknown,
                 };
                 if let Staged::Zstd(tmp, stored) = &staged {
-                    let put = put_blob_paced(&f.relative_path, paced_wait_ms, || async {
-                        let file = tokio::fs::File::open(tmp)
-                            .await
-                            .with_context(|| format!("opening {}", tmp.display()))?;
-                        let stream = tokio_util::io::ReaderStream::new(file);
-                        client
-                            .cas_upload_blob(
-                                upload_id,
-                                &sha,
-                                reqwest::Body::wrap_stream(stream),
-                                *stored,
-                                true,
-                            )
-                            .await
-                            .with_context(|| format!("uploading {}", f.relative_path))?;
-                        Ok(())
-                    })
-                    .await;
+                    let put = if let Some(part_size) = max_part_bytes.filter(|&cap| *stored > cap) {
+                        cas_upload_file_in_parts(
+                            client,
+                            upload_id,
+                            &sha,
+                            &f.relative_path,
+                            tmp,
+                            *stored,
+                            f.size_bytes,
+                            part_size,
+                            Some("zstd"),
+                            false,
+                            paced_wait_ms,
+                            uploaded,
+                            denom,
+                            progress,
+                        )
+                        .await
+                    } else {
+                        let res = put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                            let file = tokio::fs::File::open(tmp)
+                                .await
+                                .with_context(|| format!("opening {}", tmp.display()))?;
+                            let stream = tokio_util::io::ReaderStream::new(file);
+                            client
+                                .cas_upload_blob(
+                                    upload_id,
+                                    &sha,
+                                    reqwest::Body::wrap_stream(stream),
+                                    *stored,
+                                    true,
+                                )
+                                .await
+                                .with_context(|| format!("uploading {}", f.relative_path))?;
+                            Ok(())
+                        })
+                        .await;
+                        if res.is_ok() {
+                            let done =
+                                uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
+                            progress(done, denom);
+                        }
+                        res
+                    };
                     if let Err(e) = put {
                         let _ = tokio::fs::remove_file(tmp).await;
                         return Err(e);
@@ -1618,40 +1999,59 @@ where
                     if !patching.keep_staged(f, &sha, tmp) {
                         let _ = tokio::fs::remove_file(tmp).await;
                     }
-                    let done = uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
-                    progress(done, denom);
                     return Ok::<_, anyhow::Error>(());
                 }
-                put_blob_paced(&f.relative_path, paced_wait_ms, || async {
-                    let file = tokio::fs::File::open(&f.absolute_path)
-                        .await
-                        .with_context(|| format!("opening {}", f.absolute_path.display()))?;
-                    let (stream, sent) = hashing_stream(file);
-                    client
-                        .cas_upload_blob(
-                            upload_id,
-                            &sha,
-                            reqwest::Body::wrap_stream(stream),
-                            f.size_bytes,
-                            false,
-                        )
-                        .await
-                        .with_context(|| format!("uploading {}", f.relative_path))?;
-                    // The server rejects a blob whose content does not match its
-                    // sha, so cross-contaminated content can no longer slip
-                    // through here. It is checked anyway to give the good message
-                    // ("the game rotated the save mid-upload") rather than the
-                    // server's raw 400.
-                    {
-                        let sent = sent.lock().map_err(|_| anyhow!("upload hasher poisoned"))?;
-                        verify_sent(&f.relative_path, &sha, f.size_bytes, &sent)?;
-                    }
-                    Ok(())
-                })
-                .await?;
+                if let Some(part_size) = max_part_bytes.filter(|&cap| f.size_bytes > cap) {
+                    cas_upload_file_in_parts(
+                        client,
+                        upload_id,
+                        &sha,
+                        &f.relative_path,
+                        &f.absolute_path,
+                        f.size_bytes,
+                        f.size_bytes,
+                        part_size,
+                        None,
+                        true,
+                        paced_wait_ms,
+                        uploaded,
+                        denom,
+                        progress,
+                    )
+                    .await?;
+                } else {
+                    put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                        let file = tokio::fs::File::open(&f.absolute_path)
+                            .await
+                            .with_context(|| format!("opening {}", f.absolute_path.display()))?;
+                        let (stream, sent) = hashing_stream(file);
+                        client
+                            .cas_upload_blob(
+                                upload_id,
+                                &sha,
+                                reqwest::Body::wrap_stream(stream),
+                                f.size_bytes,
+                                false,
+                            )
+                            .await
+                            .with_context(|| format!("uploading {}", f.relative_path))?;
+                        // The server rejects a blob whose content does not match its
+                        // sha, so cross-contaminated content can no longer slip
+                        // through here. It is checked anyway to give the good message
+                        // ("the game rotated the save mid-upload") rather than the
+                        // server's raw 400.
+                        {
+                            let sent =
+                                sent.lock().map_err(|_| anyhow!("upload hasher poisoned"))?;
+                            verify_sent(&f.relative_path, &sha, f.size_bytes, &sent)?;
+                        }
+                        Ok(())
+                    })
+                    .await?;
+                    let done = uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
+                    progress(done, denom);
+                }
                 patching.keep_original(f, &sha);
-                let done = uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
-                progress(done, denom);
                 Ok::<_, anyhow::Error>(())
             }
             .boxed(),

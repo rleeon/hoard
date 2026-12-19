@@ -438,6 +438,14 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
             "/v1/cas/blobs/:upload_id/:sha256",
             axum::routing::put(cas_routes::upload_blob),
         )
+        .route(
+            "/v1/cas/blobs/:upload_id/:sha256/parts/:index",
+            axum::routing::put(cas_routes::upload_blob_part),
+        )
+        .route(
+            "/v1/cas/blobs/:upload_id/:sha256/complete",
+            axum::routing::post(cas_routes::complete_blob_parts),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(
             (cfg.storage.max_snapshot_size_mb as usize) * 1024 * 1024 + 16 * 1024 * 1024,
         ))

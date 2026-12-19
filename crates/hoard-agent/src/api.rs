@@ -1986,6 +1986,53 @@ impl ApiClient {
         Ok(())
     }
 
+    /// `PUT /v1/cas/blobs/{upload_id}/{sha}/parts/{index}`: one slice of a
+    /// large blob upload. Uses `upload_http` so slow uplinks are not cut off by
+    /// a fixed request timeout.
+    pub async fn cas_upload_blob_part(
+        &self,
+        upload_id: &str,
+        sha256: &str,
+        index: u32,
+        body: reqwest::Body,
+        content_length: u64,
+    ) -> Result<()> {
+        let resp = self
+            .upload_http
+            .put(self.url(&format!(
+                "/v1/cas/blobs/{upload_id}/{sha256}/parts/{index}"
+            )))
+            .header("authorization", self.auth_header())
+            .header(reqwest::header::CONTENT_LENGTH, content_length)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(body)
+            .send()
+            .await?;
+        Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
+        Ok(())
+    }
+
+    /// `POST /v1/cas/blobs/{upload_id}/{sha}/complete`: assemble staged parts
+    /// into the final blob on the server. Uses `upload_http` because decoding
+    /// and hashing a large blob on a slow disk can outlast `self.http`'s 60 s
+    /// ceiling.
+    pub async fn cas_complete_blob_parts(
+        &self,
+        upload_id: &str,
+        sha256: &str,
+        req: &CasCompleteBlob,
+    ) -> Result<()> {
+        let resp = self
+            .upload_http
+            .post(self.url(&format!("/v1/cas/blobs/{upload_id}/{sha256}/complete")))
+            .header("authorization", self.auth_header())
+            .json(req)
+            .send()
+            .await?;
+        Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
+        Ok(())
+    }
+
     /// `POST /v1/saves/{id}/cas/commit`: close the version.
     pub async fn cas_commit(&self, save_id: &str, commit: &CasCommit) -> Result<Snapshot> {
         let resp = self
@@ -2008,8 +2055,8 @@ impl ApiClient {
 // and friends stay the public paths they have always been.
 
 pub use hoard_core::wire::{
-    CasCommit, CasFile, CasInit, CasInitOut, CasMissing, CreateSaveRequest, Game, Health,
-    MaxVersionsBody, MaxVersionsResponse, PatchSaveRequest, Save, Snapshot, SnapshotDetail,
+    CasCommit, CasCompleteBlob, CasFile, CasInit, CasInitOut, CasMissing, CreateSaveRequest, Game,
+    Health, MaxVersionsBody, MaxVersionsResponse, PatchSaveRequest, Save, Snapshot, SnapshotDetail,
     SnapshotFile,
 };
 pub use hoard_core::wire::{LogBatch, LogEntry, LogIngestResponse, Whoami};

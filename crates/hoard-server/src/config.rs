@@ -142,6 +142,13 @@ pub struct StorageConfig {
     pub data_dir: PathBuf,
     pub max_snapshot_size_mb: u64,
     pub upload_timeout_secs: u64,
+    /// Max size in MiB of a single CAS blob upload request body. Payloads over
+    /// this travel in parts so reverse proxies and WAFs with body caps or
+    /// request buffering (like a 100 MB proxy cap or a 16 MB WAF buffer) do not
+    /// choke, and a dropped connection retries only the failed part. `0`
+    /// disables splitting. Defaults to 64 MiB.
+    #[serde(default = "default_upload_part_size_mb")]
+    pub upload_part_size_mb: u64,
     /// Where blob/chunk bytes live: local disk (`"local"`, the default and the
     /// zero-config upgrade path) or an S3-compatible bucket (`"s3"`, ADR 0020).
     /// The SQLite index, `tmp/` upload staging and the upgrade marker always
@@ -151,6 +158,18 @@ pub struct StorageConfig {
     /// S3 endpoint settings. Required when `backend = "s3"`, ignored otherwise.
     #[serde(default)]
     pub s3: Option<S3StorageConfig>,
+}
+
+fn default_upload_part_size_mb() -> u64 {
+    64
+}
+
+impl StorageConfig {
+    /// Advertised part cap in bytes, or `None` when part uploads are disabled.
+    pub fn upload_part_bytes(&self) -> Option<u64> {
+        (self.upload_part_size_mb > 0)
+            .then(|| self.upload_part_size_mb.saturating_mul(1024 * 1024))
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
