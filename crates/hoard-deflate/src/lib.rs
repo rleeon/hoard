@@ -14,9 +14,15 @@ use std::io::Write;
 use std::time::Instant;
 
 use anyhow::{bail, ensure, Context, Result};
-use preflate_rs::{preflate_whole_deflate_stream, recreate_whole_deflate_stream, PreflateConfig};
+use preflate_rs::{
+    preflate_whole_deflate_stream, recreate_whole_deflate_stream, PreflateConfig,
+};
 
+pub mod delta5;
 mod lepton;
+pub mod struct_bin;
+pub mod v3;
+pub mod v3_container;
 mod zip;
 mod zlib;
 
@@ -24,6 +30,7 @@ pub use lepton::{
     decode_jpeg as decode_lepton_jpeg, encode_jpeg as encode_lepton_jpeg, is_jpeg_head,
     ENCODING_LEPTON,
 };
+pub use v3::{ENCODING_PATCH_V3, ENCODING_V3};
 pub use zlib::Wrap;
 
 pub const ENCODING: &str = "zstd-patch-inflated";
@@ -74,7 +81,9 @@ pub fn has_embedded_streams(head: &[u8]) -> bool {
     if head.len() < 16 {
         return false;
     }
-    if head.starts_with(b"PK\x03\x04") || head.starts_with(&[0x1f, 0x8b, 0x08]) || zlib_header(head)
+    if head.starts_with(b"PK\x03\x04")
+        || head.starts_with(&[0x1f, 0x8b, 0x08])
+        || zlib_header(head)
     {
         return true;
     }
@@ -88,7 +97,10 @@ pub fn has_embedded_streams(head: &[u8]) -> bool {
     if head[1..].windows(4).any(|w| w == b"PK\x03\x04") {
         return true;
     }
-    let lim = head.len().saturating_sub(4).min(128);
+    if head[1..].windows(3).any(|w| w == [0x1f, 0x8b, 0x08]) {
+        return true;
+    }
+    let lim = head.len().saturating_sub(4);
     (0..lim).any(|i| head[i] == 0x78 && matches!(head[i + 1], 0x01 | 0x5e | 0x9c | 0xda))
 }
 
@@ -134,11 +146,7 @@ fn gzip_span(d: &[u8]) -> Option<Stream> {
     })
 }
 
-fn probe_embedded_zlib(
-    data: &[u8],
-    pos: usize,
-    max_plain: usize,
-) -> Option<(usize, usize, Vec<u8>)> {
+fn probe_embedded_zlib(data: &[u8], pos: usize, max_plain: usize) -> Option<(usize, usize, Vec<u8>)> {
     if pos + 10 >= data.len() {
         return None;
     }
@@ -150,7 +158,7 @@ fn probe_embedded_zlib(
         zlib::inflate_into(&data[pos + 2..], Wrap::Raw, max_plain, false, |p| {
             out.extend_from_slice(p);
         })?;
-    if !ended || consumed < 96 || out.len() < 512 || pos + 2 + consumed + 4 > data.len() {
+    if !ended || consumed < 24 || out.len() < 64 || pos + 2 + consumed + 4 > data.len() {
         return None;
     }
     let expected = u32::from_be_bytes([
@@ -204,29 +212,50 @@ pub fn streams_v2(d: &[u8], max_inflated: usize) -> Vec<Stream> {
     if let Some(gz) = gzip_span(d) {
         return vec![gz];
     }
+    if struct_bin::looks_text_like(d) {
+        return Vec::new();
+    }
 
     let mut embedded = Vec::new();
     let mut plain_used = 0usize;
     let mut pos = 0usize;
-    let early_lim = d.len().saturating_sub(16).min(64);
-    for p in 0..early_lim {
-        if zlib_header(&d[p..]) {
-            if let Some((s, e, plain)) = probe_embedded_zlib(d, p, max_inflated) {
-                plain_used += plain.len();
-                embedded.push(Stream {
-                    offset: p as u64,
-                    len: (e + 4 - p) as u64,
-                    wrap: Wrap::Zlib,
-                });
-                let _ = s;
-                pos = e + 4;
-                break;
+    let mut consecutive_misses = 0usize;
+    let mut z_scan_dead = false;
+    let first_z_limit = if d.len() <= (16 << 20) {
+        d.len().saturating_sub(16)
+    } else {
+        d.len().saturating_sub(16).min(4 * 1024 * 1024)
+    };
+    while pos + 16 < d.len() && plain_used < max_inflated {
+        if d[pos] == 0x1f && pos + 18 <= d.len() && d[pos + 1] == 0x8b && d[pos + 2] == 0x08 {
+            if let Some(hlen) = v3_container::parse_gzip_header_len(&d[pos..]) {
+                let body_start = pos + hlen;
+                let rem = max_inflated - plain_used;
+                if let Some((used, plain)) = zlib::inflate_raw_vec(&d[body_start..], rem) {
+                    let tr = body_start + used;
+                    if tr + 8 <= d.len() {
+                        let exp_crc = u32::from_le_bytes(d[tr..tr + 4].try_into().unwrap());
+                        let exp_isize = u32::from_le_bytes(d[tr + 4..tr + 8].try_into().unwrap());
+                        if zlib::crc32(&plain) == exp_crc && (plain.len() as u32) == exp_isize {
+                            plain_used += plain.len();
+                            embedded.push(Stream {
+                                offset: body_start as u64,
+                                len: used as u64,
+                                wrap: Wrap::Raw,
+                            });
+                            pos = tr + 8;
+                            consecutive_misses = 0;
+                            continue;
+                        }
+                    }
+                }
             }
         }
-    }
-    let mut consecutive_misses = 0usize;
-    while pos + 16 < d.len() && plain_used < max_inflated {
-        if d[pos] == 0x78 && matches!(d[pos + 1], 0x01 | 0x5e | 0x9c | 0xda) {
+        if !z_scan_dead
+            && d[pos] == 0x78
+            && matches!(d[pos + 1], 0x01 | 0x5e | 0x9c | 0xda)
+            && (!embedded.is_empty() || pos <= first_z_limit)
+        {
             let rem = max_inflated - plain_used;
             if let Some((_, e, plain)) = probe_embedded_zlib(d, pos, rem) {
                 plain_used += plain.len();
@@ -240,8 +269,8 @@ pub fn streams_v2(d: &[u8], max_inflated: usize) -> Vec<Stream> {
                 continue;
             }
             consecutive_misses += 1;
-            if (embedded.is_empty() && consecutive_misses >= 48) || consecutive_misses >= 160 {
-                break;
+            if (embedded.is_empty() && consecutive_misses >= 1024) || consecutive_misses >= 4096 {
+                z_scan_dead = true;
             }
         }
         pos += 1;
@@ -415,7 +444,7 @@ impl Default for InflateOpts {
         Self {
             max_inflated: MAX_INFLATED_V2,
             allow_slow: true,
-            preflate_chain_len: 32,
+            preflate_chain_len: 4096,
             hint_raw: None,
             hint_zlib: None,
         }
@@ -597,11 +626,7 @@ pub fn inflate_v2(d: &[u8], opts: InflateOpts) -> Result<Option<InflateV2Out>> {
         }
 
         let is_zlib = s.wrap == Wrap::Zlib;
-        let libz_dead = if is_zlib {
-            zlib_libz_dead
-        } else {
-            raw_libz_dead
-        };
+        let libz_dead = if is_zlib { zlib_libz_dead } else { raw_libz_dead };
         let last = if is_zlib {
             hint_zlib.unwrap_or((1, 8))
         } else {
@@ -1189,5 +1214,264 @@ mod tests {
         assert!(!is_jpeg_head(b"not a jpeg"));
         assert_eq!(encode_lepton_jpeg(b"not a jpeg").unwrap(), None);
         assert!(decode_lepton_jpeg(b"junk", 1024).is_err());
+    }
+
+    fn make_png(width: u32, height: u32, color_type: u8, filter: u8, extra_chunk: &[u8]) -> Vec<u8> {
+        let bpp = match color_type {
+            0 => 1usize,
+            2 => 3,
+            4 => 2,
+            6 => 4,
+            _ => unreachable!(),
+        };
+        let stride = width as usize * bpp;
+        let mut scanlines = Vec::with_capacity(height as usize * (stride + 1));
+        for y in 0..height as usize {
+            scanlines.push(filter);
+            for x in 0..stride {
+                let v = ((x * 3 + y * 5) & 0xff) as u8;
+                scanlines.push(v);
+            }
+        }
+        let idat = deflated(&scanlines, 6, 8, Wrap::Zlib);
+
+        fn push_chunk(out: &mut Vec<u8>, ctype: &[u8; 4], body: &[u8]) {
+            out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+            let start = out.len();
+            out.extend_from_slice(ctype);
+            out.extend_from_slice(body);
+            let crc = zlib::crc32(&out[start..]);
+            out.extend_from_slice(&crc.to_be_bytes());
+        }
+
+        let mut png = Vec::new();
+        png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+        let mut ihdr = [0u8; 13];
+        ihdr[0..4].copy_from_slice(&width.to_be_bytes());
+        ihdr[4..8].copy_from_slice(&height.to_be_bytes());
+        ihdr[8] = 8;
+        ihdr[9] = color_type;
+        push_chunk(&mut png, b"IHDR", &ihdr);
+        if !extra_chunk.is_empty() {
+            push_chunk(&mut png, b"faTh", extra_chunk);
+        }
+        // Split IDAT across two chunks to cover multi-IDAT reassembly.
+        let mid = idat.len() / 2;
+        push_chunk(&mut png, b"IDAT", &idat[..mid]);
+        push_chunk(&mut png, b"IDAT", &idat[mid..]);
+        push_chunk(&mut png, b"IEND", &[]);
+        png
+    }
+
+    #[test]
+    fn v3_container_round_trips_png_gzip_sync_flush_and_deep_zlib() {
+        let mut hints = v3_container::DeflateHints::default();
+        let opts = v3_container::V3ContainerOpts::default();
+
+        // 1. PNG across color types 0/2/4/6 and filters 0..=4 with ancillary chunk.
+        let extra = text(4_096, 77);
+        for &ct in &[0u8, 2, 4, 6] {
+            for filter in 0u8..=4 {
+                let png = make_png(64, 48, ct, filter, &extra);
+                hints.begin_file();
+                let c = v3_container::try_container_v3(&png, opts, &mut hints).unwrap();
+                let packed = v3::encode_v3_container(&c.data, 5).unwrap();
+                let back = v3::decode_v3_standalone(&packed, png.len()).unwrap();
+                assert_eq!(back, png, "PNG ct={ct} filter={filter}");
+            }
+        }
+
+        // 2. Embedded GZIP past a binary header.
+        let payload = text(40_000, 33);
+        let mut gz_wrap = vec![0x00u8; 64];
+        gz_wrap.extend_from_slice(&[0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0, 0xff]);
+        gz_wrap.extend_from_slice(&deflated(&payload, 6, 8, Wrap::Raw));
+        gz_wrap.extend_from_slice(&zlib::crc32(&payload).to_le_bytes());
+        gz_wrap.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        gz_wrap.extend_from_slice(b"END_GZIP");
+        hints.begin_file();
+        let c = v3_container::try_container_v3(&gz_wrap, opts, &mut hints).unwrap();
+        let packed = v3::encode_v3_container(&c.data, 5).unwrap();
+        let back = v3::decode_v3_standalone(&packed, gz_wrap.len()).unwrap();
+        assert_eq!(back, gz_wrap);
+
+        // 3. Deep embedded zlib past 200 KiB binary header.
+        let mut deep = vec![0x00u8; 200 * 1024];
+        deep[..16].copy_from_slice(b"SQLite format 3\x00");
+        deep.extend_from_slice(&deflated(&payload, 6, 8, Wrap::Zlib));
+        deep.extend_from_slice(b"TAIL");
+        let found = streams_v2(&deep, MAX_INFLATED_V2);
+        assert_eq!(found.len(), 1);
+        hints.begin_file();
+        let c = v3_container::try_container_v3(&deep, opts, &mut hints).unwrap();
+        let packed = v3::encode_v3_container(&c.data, 5).unwrap();
+        let back = v3::decode_v3_standalone(&packed, deep.len()).unwrap();
+        assert_eq!(back, deep);
+
+        // 4. Whole Z_SYNC_FLUSH stream (78 9c ... 00 00 ff ff without final block).
+        let raw_plain = text(12_000, 91);
+        // Stored non-final block followed by an empty sync-flush block (00 00 ff ff).
+        let mut sf = vec![0x78, 0x9c];
+        let mut rem = raw_plain.as_slice();
+        while !rem.is_empty() {
+            let take = rem.len().min(4096);
+            sf.push(0x00); // BFINAL=0, BTYPE=00 (stored)
+            sf.extend_from_slice(&(take as u16).to_le_bytes());
+            sf.extend_from_slice(&(!(take as u16)).to_le_bytes());
+            sf.extend_from_slice(&rem[..take]);
+            rem = &rem[take..];
+        }
+        sf.extend_from_slice(&[0x00, 0x00, 0x00, 0xff, 0xff]);
+        hints.begin_file();
+        let c = v3_container::try_container_v3(&sf, opts, &mut hints).unwrap();
+        let packed = v3::encode_v3_container(&c.data, 5).unwrap();
+        let back = v3::decode_v3_standalone(&packed, sf.len()).unwrap();
+        assert_eq!(back, sf);
+
+        // 5. Whole headerless raw deflate stream (exact EOF, 0 trailing bytes).
+        let raw_def_plain = text(16_000, 123);
+        let raw_def = deflated(&raw_def_plain, 6, 8, Wrap::Raw);
+        hints.begin_file();
+        let c = v3_container::try_container_v3(&raw_def, opts, &mut hints).unwrap();
+        let packed = v3::encode_v3_container(&c.data, 5).unwrap();
+        let back = v3::decode_v3_standalone(&packed, raw_def.len()).unwrap();
+        assert_eq!(back, raw_def);
+
+        // 6. Deep small embedded zlib past a 1 MiB binary prefix (Fallout 4 layout).
+        let mut fo4 = vec![0x00u8; 1024 * 1024];
+        fo4[..12].copy_from_slice(b"FO4_SAVEGAME");
+        let small_chunk = text(300, 55);
+        fo4.extend_from_slice(&deflated(&small_chunk, 6, 8, Wrap::Zlib));
+        fo4.extend_from_slice(b"END");
+        hints.begin_file();
+        let c = v3_container::try_container_v3(&fo4, opts, &mut hints).unwrap();
+        let packed = v3::encode_v3_container(&c.data, 5).unwrap();
+        let back = v3::decode_v3_standalone(&packed, fo4.len()).unwrap();
+        assert_eq!(back, fo4);
+    }
+
+    #[test]
+    fn struct_bin_detects_and_round_trips_all_modes() {
+        let mut data = Vec::with_capacity(64 * 1024);
+        // 32-byte records: monotonic u32, slowly varying i16, constant tags.
+        for r in 0u32..2048 {
+            data.extend_from_slice(&(1000u32.wrapping_add(r * 7)).to_le_bytes());
+            data.extend_from_slice(&(r as i16 * 3).to_le_bytes());
+            data.extend_from_slice(&[0x10, 0x20]);
+            data.extend_from_slice(&(r as u64 * 13).to_le_bytes());
+            data.extend_from_slice(&[0xaa; 16]);
+        }
+        let (params, xformed) = struct_bin::try_detect_struct_bin_guarded(&data, None).unwrap();
+        let packed = v3::encode_v3_struct_bin(&xformed, params, 5).unwrap();
+        let plain_z = zstd::bulk::compress(&data, 5).unwrap();
+        assert!(
+            packed.len() < plain_z.len(),
+            "struct-bin {} should beat plain zstd {}",
+            packed.len(),
+            plain_z.len()
+        );
+        let back = v3::decode_v3_standalone(&packed, data.len()).unwrap();
+        assert_eq!(back, data);
+
+        // Verify every supported mode and phase round-trips.
+        for &(mode, stride, phase) in &[
+            (0, 16, 0),
+            (1, 16, 0),
+            (2, 16, 1),
+            (6, 16, 1),
+            (3, 16, 2),
+            (7, 16, 2),
+            (4, 16, 3),
+            (8, 16, 3),
+        ] {
+            let p = struct_bin::StructBinParams {
+                mode,
+                stride,
+                phase,
+            };
+            let fwd = struct_bin::apply_struct_bin(&data, p);
+            let inv = struct_bin::invert_struct_bin(&fwd, p).unwrap();
+            assert_eq!(inv, data, "mode={mode} stride={stride} phase={phase}");
+        }
+    }
+
+    #[test]
+    fn v3_patch_round_trips_container_struct_bin_and_delta5() {
+        // 1. PNG container patch (including ancillary faTh chunk diff) via ZstdPatch.
+        let extra1 = text(8_000, 101);
+        let mut extra2 = extra1.clone();
+        extra2[500..540].fill(b'Z');
+        let png1 = make_png(96, 64, 6, 4, &extra1);
+        let png2 = make_png(96, 64, 6, 4, &extra2);
+
+        let mut hints = v3_container::DeflateHints::default();
+        let opts = v3_container::V3ContainerOpts::default();
+        let c2 = v3_container::try_container_v3(&png2, opts, &mut hints).unwrap();
+        let (base_ref, base_recipe) = v3_container::build_container_base_ref(
+            &png1,
+            MAX_INFLATED_V2,
+            true,
+            c2.used_png_planar,
+        )
+        .unwrap();
+        let zp = v3::zstd_patch_make(&base_ref, &c2.data, 5).unwrap();
+        let patch_blob = v3::pack_v3_patch(
+            c2.data.len(),
+            v3::TargetTransform::V3Container,
+            &v3::BaseRecipe::Container(base_recipe),
+            v3::DeltaCodec::ZstdPatch,
+            &zp,
+        );
+        let rebuilt = v3::apply_v3_patch(&png1, &patch_blob, png2.len()).unwrap();
+        assert_eq!(rebuilt, png2);
+        assert!(patch_blob.len() * 2 < png2.len());
+
+        // 2. Delta5 WholeAdd patch on dense in-place byte tweaks (every 5th byte +1).
+        let mut x = 0x1234_5678_9abc_def0u64;
+        let base_rand: Vec<u8> = (0..65_536)
+            .map(|_| {
+                x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+                (x >> 33) as u8
+            })
+            .collect();
+        let mut target_rand = base_rand.clone();
+        for i in (0..target_rand.len()).step_by(5) {
+            target_rand[i] = target_rand[i].wrapping_add(1);
+        }
+        let wa = delta5::try_whole_add_delta(&base_rand, &target_rand, 6)
+            .unwrap()
+            .unwrap();
+        assert!(wa.len() < 1024, "WholeAdd should crush regular tweaks: {}", wa.len());
+        let p_wa = v3::pack_v3_patch(
+            target_rand.len(),
+            v3::TargetTransform::None,
+            &v3::BaseRecipe::Raw,
+            v3::DeltaCodec::Delta5,
+            &wa,
+        );
+        assert_eq!(
+            v3::apply_v3_patch(&base_rand, &p_wa, target_rand.len()).unwrap(),
+            target_rand
+        );
+
+        // 3. Delta5 anchor delta on shifted + edited buffer.
+        let mut shifted = vec![0x42u8; 320];
+        shifted.extend_from_slice(&base_rand);
+        shifted[10_000..10_050].fill(0x99);
+        let d5 = delta5::encode_anchor_delta(&base_rand, &shifted, 5).unwrap();
+        let p_d5 = v3::pack_v3_patch(
+            shifted.len(),
+            v3::TargetTransform::None,
+            &v3::BaseRecipe::Raw,
+            v3::DeltaCodec::Delta5,
+            &d5,
+        );
+        assert_eq!(
+            v3::apply_v3_patch(&base_rand, &p_d5, shifted.len()).unwrap(),
+            shifted
+        );
+
+        // 4. Cap enforcement rejects oversized target.
+        assert!(v3::apply_v3_patch(&base_rand, &p_d5, 1024).is_err());
     }
 }

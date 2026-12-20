@@ -3942,6 +3942,7 @@ dependencies = [
  "anyhow",
  "lepton_jpeg",
  "libz-sys",
+ "zstd 0.13.4",
  "zthaw-preflate",
 ]
 
