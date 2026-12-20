@@ -187,15 +187,38 @@ pub async fn run(cfg: &Config, opts: Options) -> Result<Report> {
             let user_id: uuid::Uuid = row.get("user_id");
             let sha: String = row.get("sha256");
             let size: i64 = row.get("size_bytes");
-            let key = super::r2::key_for_blob(user_id, &sha);
             let encoding: Option<String> = row.get("encoding");
             let stored: Option<i64> = row.get("stored_bytes");
+            let key = super::r2::key_for_row(user_id, &sha, None, encoding.as_deref());
             // Decompression is only needed when the sweep *finished* writing the
             // compressed version; `encoding='zstd'` with a NULL `stored_bytes` is
             // a claim in progress and the object is still raw.
             let zstd = encoding.as_deref() == Some("zstd") && stored.is_some();
+            let is_lepton = encoding.as_deref() == Some(crate::patch::LEPTON_JPEG);
+            let is_v3 = encoding.as_deref() == Some(crate::patch::V3_STANDALONE);
 
             let actual = match r2.get_reader(&key).await {
+                Ok(mut reader) if is_lepton || is_v3 => {
+                    use tokio::io::AsyncReadExt;
+                    let mut encoded = Vec::new();
+                    reader.read_to_end(&mut encoded).await?;
+                    let cap = size.max(0) as u64;
+                    let decoded = tokio::task::spawn_blocking(move || {
+                        if is_v3 {
+                            crate::patch::decode_v3_bytes(&encoded, cap)
+                        } else {
+                            crate::patch::decode_lepton_bytes(&encoded, cap)
+                        }
+                    })
+                    .await?;
+                    match decoded {
+                        Ok(raw) => Some((hex::encode(Sha256::digest(&raw)), raw.len() as u64)),
+                        Err(e) => {
+                            tracing::debug!(error = %e, key = %key, "verify-blobs: decode failed");
+                            None
+                        }
+                    }
+                }
                 Ok(reader) => Some(digest_of(reader, zstd, size.max(0) as u64).await?),
                 // Any read failure is treated as "not there": if the object
                 // cannot be downloaded, a restore will not manage either.

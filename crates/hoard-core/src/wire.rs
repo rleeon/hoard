@@ -120,8 +120,8 @@ pub struct Health {
     pub version_counts: bool,
     /// Client-side blob encodings this server accepts and stores without
     /// recompressing (`zstd`, `zstd-patch`, `zstd-patch-inflated`,
-    /// `zstd-patch-inflated-v2`, `lepton-jpeg`). Omitted when empty so legacy
-    /// golden fixtures stay identical.
+    /// `zstd-patch-inflated-v2`, `lepton-jpeg`, `hoard-v3`, `hoard-patch-v3`).
+    /// Omitted when empty so legacy golden fixtures stay identical.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blob_encodings: Vec<String>,
 }

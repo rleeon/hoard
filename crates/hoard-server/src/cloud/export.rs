@@ -312,6 +312,25 @@ async fn write_export_zip(
                     }
                     continue;
                 }
+                if blob_enc.as_deref() == Some(crate::patch::V3_STANDALONE) {
+                    let key = r2::key_for_v3(user_id, &sha);
+                    match decode_v3_blob(state, &key, &sha).await {
+                        Ok(raw) => {
+                            zip.start_file(format!("{dir}/{}", sanitize_rel(&rel)))
+                                .await?;
+                            copy_entry(std::io::Cursor::new(raw), false, Some(size), zip).await?;
+                            file_count += 1;
+                        }
+                        Err(e) => {
+                            tracing::warn!(%save_id, rel, error = %format!("{e:#}"), "export skipped v3 blob it could not decode");
+                            incidents::record(
+                                Kind::Other,
+                                "export skipped v3 blob it could not decode",
+                            );
+                        }
+                    }
+                    continue;
+                }
                 let key = r2::key_for_blob(user_id, &sha);
                 let reader = match state.r2.get_reader(&key).await {
                     Ok(r) => r,
@@ -530,7 +549,9 @@ async fn blob_encoding(state: &CloudState, user_id: Uuid, sha: &str) -> Option<S
     .flatten()?;
     match enc.as_deref() {
         Some("zstd") if stored.is_some() => Some("zstd".to_string()),
-        Some(e) if e == crate::patch::LEPTON_JPEG => Some(e.to_string()),
+        Some(e) if e == crate::patch::LEPTON_JPEG || e == crate::patch::V3_STANDALONE => {
+            Some(e.to_string())
+        }
         _ => None,
     }
 }
@@ -549,17 +570,33 @@ async fn decode_lepton_blob(state: &CloudState, key: &str, sha: &str) -> anyhow:
     Ok(raw)
 }
 
-/// A patch blob's base, whether that base is stored as zstd, the patch's
-/// encoding (`zstd-patch`, `zstd-patch-inflated`, `zstd-patch-inflated-v2`),
-/// and the base's size.
+async fn decode_v3_blob(state: &CloudState, key: &str, sha: &str) -> anyhow::Result<Vec<u8>> {
+    use sha2::{Digest, Sha256};
+    use tokio::io::AsyncReadExt;
+    let mut reader = state.r2.get_reader(key).await?;
+    let mut encoded = Vec::new();
+    reader.read_to_end(&mut encoded).await?;
+    let cap = hoard_deflate::v3::MAX_V3_DECODED as u64;
+    let raw =
+        tokio::task::spawn_blocking(move || crate::patch::decode_v3_bytes(&encoded, cap))
+            .await??;
+    let got = hex::encode(Sha256::digest(&raw));
+    anyhow::ensure!(got == sha, "decoded v3 blob hashes to {got}, not {sha}");
+    Ok(raw)
+}
+
+/// A patch blob's base, that base's effective encoding (if any), the patch's
+/// encoding (`zstd-patch`, `zstd-patch-inflated`, `zstd-patch-inflated-v2`,
+/// `hoard-patch-v3`), and the base's size.
 async fn patch_base(
     state: &CloudState,
     user_id: Uuid,
     sha: &str,
-) -> Option<(String, bool, String, i64)> {
-    sqlx::query_as::<_, (String, bool, String, i64)>(
+) -> Option<(String, Option<String>, String, i64)> {
+    let row = sqlx::query_as::<_, (String, Option<String>, Option<i64>, String, i64)>(
         "SELECT encode(p.base_sha256, 'hex'),
-                coalesce(b.encoding = 'zstd' AND b.stored_bytes IS NOT NULL, false),
+                b.encoding,
+                b.stored_bytes,
                 p.encoding,
                 b.size_bytes
            FROM cloud_blobs p
@@ -571,7 +608,15 @@ async fn patch_base(
     .fetch_optional(&state.pool)
     .await
     .ok()
-    .flatten()
+    .flatten()?;
+    let base_enc = match row.1.as_deref() {
+        Some("zstd") if row.2.is_some() => Some("zstd".to_string()),
+        Some(e) if e == crate::patch::LEPTON_JPEG || e == crate::patch::V3_STANDALONE => {
+            Some(e.to_string())
+        }
+        _ => None,
+    };
+    Some((row.0, base_enc, row.3, row.4))
 }
 
 /// A patch rebuilt into a temp file and checked against its sha. The work runs
@@ -581,7 +626,7 @@ async fn rebuild_patch(
     state: &CloudState,
     user_id: Uuid,
     sha: &str,
-    base: &(String, bool, String, i64),
+    base: &(String, Option<String>, String, i64),
 ) -> anyhow::Result<(tempfile::TempDir, std::path::PathBuf)> {
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncReadExt;
@@ -591,11 +636,13 @@ async fn rebuild_patch(
         dir.path().join("patch"),
         dir.path().join("out"),
     );
+    let base_is_zstd = base.1.as_deref() == Some("zstd");
+    let base_key = r2::key_for_row(user_id, &base.0, None, base.1.as_deref());
     fetch_to(
         state,
-        &r2::key_for_blob(user_id, &base.0),
-        base.1,
-        Some(base.3),
+        &base_key,
+        base_is_zstd,
+        base_is_zstd.then_some(base.3),
         &base_path,
     )
     .await?;
@@ -620,7 +667,12 @@ async fn rebuild_patch(
         .arg(&patch_path)
         .arg(&out)
         .arg(size.max(0).to_string());
-    if base.2 == crate::patch::INFLATED_V2 {
+    if base.2 == crate::patch::V3_PATCH {
+        cmd.arg("--v3");
+        if let Some(benc) = base.1.as_deref().filter(|e| *e != "zstd") {
+            cmd.arg("--base-encoding").arg(benc);
+        }
+    } else if base.2 == crate::patch::INFLATED_V2 {
         cmd.arg("--inflated-v2");
     } else if base.2 == crate::patch::INFLATED {
         cmd.arg("--inflated");

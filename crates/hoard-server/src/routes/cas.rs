@@ -595,6 +595,7 @@ pub async fn upload_blob(
         .map(str::to_ascii_lowercase);
     let body_is_zstd = encoding.as_deref() == Some("zstd");
     let body_is_lepton = encoding.as_deref() == Some(crate::patch::LEPTON_JPEG);
+    let body_is_v3 = encoding.as_deref() == Some(crate::patch::V3_STANDALONE);
     let user_id = user.user_id.to_string();
     if let Some(enc) = encoding.as_deref().filter(|e| crate::patch::is_patch(e)) {
         return upload_patch(&state, &user_id, &upload_id, &sha, &headers, enc, body).await;
@@ -645,13 +646,13 @@ pub async fn upload_blob(
     };
     let mut hasher = Sha256::new();
     let mut size: i64 = 0;
-    if body_is_lepton {
+    if body_is_lepton || body_is_v3 {
         let mut encoded = Vec::new();
         while let Some(chunk) = stream.next().await {
             let chunk = match chunk {
                 Ok(c) => c,
                 Err(e) => {
-                    warn!(error = %e, "cas lepton stream error");
+                    warn!(error = %e, "cas encoded blob stream error");
                     let _ = tokio::fs::remove_file(&part).await;
                     return Err(err(StatusCode::BAD_REQUEST, "stream error"));
                 }
@@ -664,16 +665,25 @@ pub async fn upload_blob(
             encoded.extend_from_slice(&chunk);
         }
         let cap = max_per_blob.max(0) as u64;
-        let decoded =
-            tokio::task::spawn_blocking(move || crate::patch::decode_lepton_bytes(&encoded, cap))
-                .await;
+        let decoded = tokio::task::spawn_blocking(move || {
+            if body_is_v3 {
+                crate::patch::decode_v3_bytes(&encoded, cap)
+            } else {
+                crate::patch::decode_lepton_bytes(&encoded, cap)
+            }
+        })
+        .await;
         let raw = match decoded {
             Ok(Ok(r)) => r,
             _ => {
                 let _ = tokio::fs::remove_file(&part).await;
                 return Err(err(
                     StatusCode::BAD_REQUEST,
-                    "the lepton-jpeg body could not be decoded",
+                    if body_is_v3 {
+                        "the hoard-v3 body could not be decoded"
+                    } else {
+                        "the lepton-jpeg body could not be decoded"
+                    },
                 ));
             }
         };
@@ -898,11 +908,12 @@ async fn apply_staged_patch(
 ) -> Result<StatusCode, ApiError> {
     let inflated = crate::patch::is_inflated_patch(encoding);
     let inflated_v2 = encoding == crate::patch::INFLATED_V2;
+    let is_v3 = encoding == crate::patch::V3_PATCH;
     let max_per_blob = state.config.storage.max_snapshot_size_mb * 1024 * 1024;
 
-    // An inflated patch's frame holds the inflated form, not the file: its cap
-    // is checked while it rebuilds. A plain one names the file's size up front.
-    let size = if inflated {
+    // An inflated or v3 patch's frame holds the transformed form, not the file:
+    // its cap is checked while it rebuilds. A plain one names the file's size up front.
+    let size = if inflated || is_v3 {
         Some(max_per_blob)
     } else {
         let mut head = [0u8; 32];
@@ -936,7 +947,9 @@ async fn apply_staged_patch(
         part.to_path_buf(),
     );
     let rebuilt = tokio::task::spawn_blocking(move || {
-        if inflated_v2 {
+        if is_v3 {
+            crate::patch::apply_v3_files(&bp, &pp, &op, size, None, false)
+        } else if inflated_v2 {
             crate::patch::apply_inflated_v2_files(&bp, &pp, &op, size)
         } else if inflated {
             crate::patch::apply_inflated_files(&bp, &pp, &op, size)
@@ -1282,7 +1295,8 @@ pub async fn complete_blob_parts(
     let mut size: u64 = 0;
 
     match encoding.as_deref() {
-        Some(enc) if enc == crate::patch::LEPTON_JPEG => {
+        Some(enc) if enc == crate::patch::LEPTON_JPEG || enc == crate::patch::V3_STANDALONE => {
+            let is_v3 = enc == crate::patch::V3_STANDALONE;
             let mut encoded = Vec::with_capacity(encoded_total as usize);
             for p in &part_paths {
                 let bytes = match tokio::fs::read(p).await {
@@ -1295,7 +1309,11 @@ pub async fn complete_blob_parts(
                 encoded.extend_from_slice(&bytes);
             }
             let decoded = tokio::task::spawn_blocking(move || {
-                crate::patch::decode_lepton_bytes(&encoded, max_per_blob)
+                if is_v3 {
+                    crate::patch::decode_v3_bytes(&encoded, max_per_blob)
+                } else {
+                    crate::patch::decode_lepton_bytes(&encoded, max_per_blob)
+                }
             })
             .await;
             let raw = match decoded {
@@ -1305,7 +1323,11 @@ pub async fn complete_blob_parts(
                     let _ = tokio::fs::remove_dir_all(&pdir).await;
                     return Err(err(
                         StatusCode::BAD_REQUEST,
-                        "the lepton-jpeg body could not be decoded",
+                        if is_v3 {
+                            "the hoard-v3 body could not be decoded"
+                        } else {
+                            "the lepton-jpeg body could not be decoded"
+                        },
                     ));
                 }
             };

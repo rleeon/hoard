@@ -94,6 +94,12 @@ enum Cmd {
         /// A `zstd-patch-inflated-v2` blob.
         #[arg(long)]
         inflated_v2: bool,
+        /// A `hoard-patch-v3` blob.
+        #[arg(long)]
+        v3: bool,
+        /// Encoding of the base file when stored encoded (`hoard-v3` or `lepton-jpeg`).
+        #[arg(long)]
+        base_encoding: Option<String>,
     },
 
     /// Email the download link of finished exports whose mail never went out.
@@ -128,8 +134,20 @@ async fn main() -> Result<()> {
         size,
         inflated,
         inflated_v2,
+        v3,
+        base_encoding,
     }) = &args.cmd
     {
+        if *v3 {
+            return hoard_server::patch::apply_v3_files(
+                base,
+                patch,
+                out,
+                *size,
+                base_encoding.as_deref(),
+                true,
+            );
+        }
         if *inflated_v2 {
             return hoard_server::patch::apply_inflated_v2_files(base, patch, out, *size);
         }

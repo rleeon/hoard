@@ -1335,6 +1335,7 @@ async fn commit_with_raw(
     use axum::response::IntoResponse;
     let body = hoard_server::cloud::routes::saves::CasCommitIn {
         lepton: Vec::new(),
+        v3: Vec::new(),
         zstd: Vec::new(),
         raw: raw.iter().map(|s| sha(*s)).collect(),
         patches: Vec::new(),
@@ -1476,6 +1477,7 @@ async fn commit_patch_as(
     use axum::response::IntoResponse;
     let body = hoard_server::cloud::routes::saves::CasCommitIn {
         lepton: Vec::new(),
+        v3: Vec::new(),
         zstd: Vec::new(),
         raw: Vec::new(),
         patches: vec![hoard_server::cloud::routes::saves::PatchIn {
@@ -1816,6 +1818,7 @@ async fn init(
     use axum::response::IntoResponse;
     let body = hoard_server::cloud::routes::saves::CasInit {
         lepton_shas: Vec::new(),
+        v3_shas: Vec::new(),
         save_id: save_id.to_string(),
         game_slug: "game-c".into(),
         label: Some("default".into()),
@@ -2742,6 +2745,7 @@ async fn concurrent_commits_cannot_overshoot_the_quota() {
     ] {
         let body = CasInit {
             lepton_shas: Vec::new(),
+        v3_shas: Vec::new(),
             save_id: Uuid::new_v4().to_string(),
             game_slug: slug.into(),
             label: Some("default".into()),

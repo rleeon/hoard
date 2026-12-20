@@ -144,11 +144,12 @@ pub async fn download(
     let Some((encoding, stored_bytes, size_bytes)) = row else {
         return Err(StatusCode::NOT_FOUND);
     };
-    // Clients that support patches or lepton fetch them directly from R2.
-    if encoding
-        .as_deref()
-        .is_some_and(|e| crate::patch::is_patch(e) || e == crate::patch::LEPTON_JPEG)
-    {
+    // Clients that support patches, lepton, or v3 fetch them directly from R2.
+    if encoding.as_deref().is_some_and(|e| {
+        crate::patch::is_patch(e)
+            || e == crate::patch::LEPTON_JPEG
+            || e == crate::patch::V3_STANDALONE
+    }) {
         return Err(StatusCode::CONFLICT);
     }
     let decode = encoding.as_deref() == Some("zstd") && stored_bytes.is_some();

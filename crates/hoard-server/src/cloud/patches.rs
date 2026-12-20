@@ -5,20 +5,28 @@
 //! from garbage collection. Depth is one: a base is always stored whole
 //! (`base_sha256 IS NULL`), never a patch itself.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
 use crate::cloud::state::CloudState;
 
-pub use crate::patch::{ENCODING, INFLATED, INFLATED_V2, LEPTON_JPEG};
+pub use crate::patch::{ENCODING, INFLATED, INFLATED_V2, LEPTON_JPEG, V3_PATCH, V3_STANDALONE};
 
 const DEFAULT_MIN_APP_VERSION: &str = "1.3.0";
 
 /// Header clients send to advertise which blob encodings they can decode.
 pub const CODECS_HEADER: &str = "x-hoard-codecs";
 
-pub const KNOWN_CODECS: &[&str] = &["zstd", ENCODING, INFLATED, INFLATED_V2, LEPTON_JPEG];
+pub const KNOWN_CODECS: &[&str] = &[
+    "zstd",
+    ENCODING,
+    INFLATED,
+    INFLATED_V2,
+    LEPTON_JPEG,
+    V3_STANDALONE,
+    V3_PATCH,
+];
 
 pub fn enabled(state: &CloudState) -> bool {
     state.config.cloud.as_ref().is_some_and(|c| c.blob_patch)
@@ -117,36 +125,53 @@ pub async fn account_ok(state: &CloudState, user: Uuid) -> Result<bool, sqlx::Er
 }
 
 /// The shas in `wanted` this account can patch against: stored whole and
-/// alive (referenced, or kept for a patch that needs it). With `lock`, the
-/// rows stay locked for the caller's transaction, which keeps the GC off them.
+/// alive (referenced, or kept for a patch that needs it), mapped to their
+/// stored encoding. When `allow_encoded_bases` is false, `lepton-jpeg` and
+/// `hoard-v3` bases are excluded so non-v3 patches only target plain/zstd bases.
+/// With `lock`, the rows stay locked for the caller's transaction.
 pub async fn valid_bases(
     conn: &mut sqlx::PgConnection,
     user: Uuid,
     wanted: &[String],
     lock: bool,
-) -> Result<HashSet<String>, sqlx::Error> {
+    allow_encoded_bases: bool,
+) -> Result<HashMap<String, Option<String>>, sqlx::Error> {
     if wanted.is_empty() {
-        return Ok(HashSet::new());
+        return Ok(HashMap::new());
     }
+    let filter_encoded = if allow_encoded_bases {
+        ""
+    } else {
+        "AND b.encoding IS DISTINCT FROM $3 AND b.encoding IS DISTINCT FROM $4"
+    };
     let sql = format!(
-        "SELECT encode(b.sha256, 'hex') FROM cloud_blobs b
+        "SELECT encode(b.sha256, 'hex'), b.encoding FROM cloud_blobs b
           WHERE b.user_id = $1
             AND b.sha256 = ANY(ARRAY(SELECT decode(u, 'hex') FROM unnest($2::text[]) AS u))
             AND b.base_sha256 IS NULL
             AND b.encoding IS DISTINCT FROM 'missing'
-            AND b.encoding IS DISTINCT FROM $3
+            {filter_encoded}
             AND (b.refcount > 0 OR EXISTS (
                   SELECT 1 FROM cloud_blobs p
                    WHERE p.user_id = b.user_id AND p.base_sha256 = b.sha256))
           ORDER BY b.sha256 {}",
         if lock { "FOR UPDATE" } else { "" }
     );
-    let rows: Vec<String> = sqlx::query_scalar(&sql)
-        .bind(user)
-        .bind(wanted)
-        .bind(LEPTON_JPEG)
-        .fetch_all(&mut *conn)
-        .await?;
+    let rows: Vec<(String, Option<String>)> = if allow_encoded_bases {
+        sqlx::query_as(&sql)
+            .bind(user)
+            .bind(wanted)
+            .fetch_all(&mut *conn)
+            .await?
+    } else {
+        sqlx::query_as(&sql)
+            .bind(user)
+            .bind(wanted)
+            .bind(LEPTON_JPEG)
+            .bind(V3_STANDALONE)
+            .fetch_all(&mut *conn)
+            .await?
+    };
     Ok(rows.into_iter().collect())
 }
 
@@ -220,7 +245,45 @@ mod tests {
 
     #[test]
     fn parse_codecs_list_ignores_unknown_names() {
-        let got = parse_codecs_list("zstd, zstd-patch-inflated-v2, bogus, lepton-jpeg, zstd");
-        assert_eq!(got, vec!["zstd", INFLATED_V2, LEPTON_JPEG]);
+        let got = parse_codecs_list(
+            "zstd, zstd-patch-inflated-v2, bogus, lepton-jpeg, hoard-v3, hoard-patch-v3, zstd",
+        );
+        assert_eq!(
+            got,
+            vec!["zstd", INFLATED_V2, LEPTON_JPEG, V3_STANDALONE, V3_PATCH]
+        );
+    }
+
+    #[test]
+    fn v3_codecs_require_all_devices_to_advertise_v3() {
+        let v3_dev = (
+            Some("1.4.0".to_string()),
+            Some(
+                KNOWN_CODECS
+                    .iter()
+                    .map(|s| (*s).to_string())
+                    .collect::<Vec<_>>(),
+            ),
+        );
+        let v2_dev = (
+            Some("1.3.9".to_string()),
+            Some(vec![
+                "zstd".to_string(),
+                ENCODING.to_string(),
+                INFLATED.to_string(),
+                INFLATED_V2.to_string(),
+                LEPTON_JPEG.to_string(),
+            ]),
+        );
+
+        let both_v3 = intersect_device_codecs(&[v3_dev.clone(), v3_dev.clone()], "1.3.0");
+        assert!(both_v3.contains(V3_STANDALONE));
+        assert!(both_v3.contains(V3_PATCH));
+
+        let mixed = intersect_device_codecs(&[v3_dev, v2_dev], "1.3.0");
+        assert!(mixed.contains(INFLATED_V2));
+        assert!(mixed.contains(LEPTON_JPEG));
+        assert!(!mixed.contains(V3_STANDALONE));
+        assert!(!mixed.contains(V3_PATCH));
     }
 }

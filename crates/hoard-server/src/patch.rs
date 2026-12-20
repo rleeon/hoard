@@ -13,13 +13,19 @@ pub const ENCODING: &str = "zstd-patch";
 pub const INFLATED: &str = hoard_deflate::ENCODING;
 pub const INFLATED_V2: &str = hoard_deflate::ENCODING_V2;
 pub const LEPTON_JPEG: &str = hoard_deflate::ENCODING_LEPTON;
+pub const V3_STANDALONE: &str = hoard_deflate::ENCODING_V3;
+pub const V3_PATCH: &str = hoard_deflate::ENCODING_PATCH_V3;
 
 pub fn is_patch(encoding: &str) -> bool {
-    matches!(encoding, ENCODING | INFLATED | INFLATED_V2)
+    matches!(encoding, ENCODING | INFLATED | INFLATED_V2 | V3_PATCH)
 }
 
 pub fn is_inflated_patch(encoding: &str) -> bool {
     matches!(encoding, INFLATED | INFLATED_V2)
+}
+
+pub fn is_v3_patch(encoding: &str) -> bool {
+    encoding == V3_PATCH
 }
 
 /// Rebuild `out` (`size` raw bytes) from `base` and `patch`, all on disk. The
@@ -162,6 +168,50 @@ fn apply_inflated_files_capped(
 pub fn decode_lepton_bytes(encoded: &[u8], size_cap: u64) -> anyhow::Result<Vec<u8>> {
     let cap = usize::try_from(size_cap).unwrap_or(usize::MAX);
     hoard_deflate::decode_lepton_jpeg(encoded, cap)
+}
+
+/// Restore the original bytes from a `hoard-v3` standalone blob (used only by
+/// GDPR export, verify-blobs, and self-hosted uploads).
+pub fn decode_v3_bytes(encoded: &[u8], size_cap: u64) -> anyhow::Result<Vec<u8>> {
+    let cap = usize::try_from(size_cap).unwrap_or(usize::MAX);
+    hoard_deflate::v3::decode_v3_standalone(encoded, cap)
+}
+
+/// Rebuild `out` from `base` and a `hoard-patch-v3` blob, capped at `size_cap`
+/// bytes (and checking exact length when `exact_size` is true). `base_encoding`
+/// names `lepton-jpeg` or `hoard-v3` if `base` on disk is still encoded rather
+/// than raw.
+pub fn apply_v3_files(
+    base: &Path,
+    patch: &Path,
+    out: &Path,
+    size_cap: u64,
+    base_encoding: Option<&str>,
+    exact_size: bool,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let base_bytes = std::fs::read(base).context("reading the base")?;
+    let base_raw = match base_encoding {
+        Some(e) if e == V3_STANDALONE => {
+            decode_v3_bytes(&base_bytes, hoard_deflate::v3::MAX_V3_DECODED as u64)?
+        }
+        Some(e) if e == LEPTON_JPEG => {
+            decode_lepton_bytes(&base_bytes, hoard_deflate::v3::MAX_V3_DECODED as u64)?
+        }
+        _ => base_bytes,
+    };
+    let patch_bytes = std::fs::read(patch).context("reading the patch")?;
+    let cap = usize::try_from(size_cap).unwrap_or(usize::MAX);
+    let rebuilt = hoard_deflate::v3::apply_v3_patch(&base_raw, &patch_bytes, cap)?;
+    if exact_size {
+        anyhow::ensure!(
+            rebuilt.len() as u64 == size_cap,
+            "v3 patch rebuilt {} bytes, expected {size_cap}",
+            rebuilt.len()
+        );
+    }
+    std::fs::write(out, &rebuilt).context("writing the rebuilt blob")?;
+    Ok(())
 }
 
 /// Temp files removed however the rebuild ends.
