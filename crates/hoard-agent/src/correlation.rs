@@ -817,6 +817,20 @@ pub struct CorrelationStore {
     /// its folder the saves it keeps inside it are never found.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     launched: HashMap<PathBuf, u64>,
+    /// The process model the writers were last asked about (see [`model_key`]).
+    #[serde(skip)]
+    reviewed_with: Option<(u32, bool)>,
+    /// Writers dropped since the store was last handed back for writing.
+    #[serde(skip)]
+    pruned_unsaved: bool,
+}
+
+/// Which process model answers now: its build, and whether it is on.
+fn model_key() -> (u32, bool) {
+    (
+        crate::ai::process::active_build_id(),
+        crate::ai::process::is_enabled(),
+    )
 }
 
 /// Plenty for every game a person runs; the oldest goes first, and running it
@@ -856,7 +870,8 @@ impl CorrelationStore {
     /// AI coding tool as the writer of its Factorio saves, 561 hits, and 22 builds of
     /// another as writers of temp folders). Self-healing: as soon as a real session
     /// rewrites the folder, the right correlation is learned again.
-    fn prune_invalid(&mut self) {
+    fn prune_invalid(&mut self) -> usize {
+        self.reviewed_with = Some(model_key());
         let before = self.observations.len();
         self.observations.retain(|dir, o| {
             o.exe.as_deref().is_some_and(|exe| {
@@ -866,7 +881,23 @@ impl CorrelationStore {
         let dropped = before - self.observations.len();
         if dropped > 0 {
             tracing::info!(dropped, "correlation: dropped writers that are not games");
+            self.pruned_unsaved = true;
         }
+        dropped
+    }
+
+    /// Asks again about every writer when the process model is not the one asked
+    /// last: one the update channel installed, or the model switched on. The store
+    /// only holds what detection learned on its own; the processes a person picked
+    /// live in the save's row and never pass through here. `true` when writers went
+    /// that are still on disk, the load's own pruning included, so the caller writes
+    /// the store back: pruned only in memory, the file kept them and every load
+    /// dropped them again.
+    pub fn review_if_new_model(&mut self) -> bool {
+        if self.reviewed_with != Some(model_key()) {
+            self.prune_invalid();
+        }
+        std::mem::take(&mut self.pruned_unsaved)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -1766,6 +1797,8 @@ mod tests {
     /// and so does a game the model misreads but whose folder carries its name.
     #[test]
     fn the_process_model_prunes_writers_that_are_not_games() {
+        let _switches = crate::ai::channel::switches_lock();
+        crate::ai::process::set_enabled(true);
         let json = r#"{"observations":{
             "/home/u/.wine64/drive_c/users/u/AppData/Roaming/Factorio/saves":{"dir":"/home/u/.wine64/drive_c/users/u/AppData/Roaming/Factorio/saves","process_name":"agy","exe":"/home/u/.local/bin/agy","observed_at_ms":1,"hits":561},
             "/tmp/.tmpVQTRDh":{"dir":"/tmp/.tmpVQTRDh","process_name":"flyctl","exe":"/home/u/.fly/bin/flyctl","observed_at_ms":1,"hits":1},
@@ -1780,6 +1813,55 @@ mod tests {
         let mut kept: Vec<&str> = store.iter().map(|(_, o)| o.process_name.as_str()).collect();
         kept.sort_unstable();
         assert_eq!(kept, vec!["REPO.exe", "factorio.exe"]);
+    }
+
+    /// Loaded with the model off, the coding tool stays; the model coming on asks
+    /// again and it goes, without waiting for the next load. Asked once per model.
+    #[test]
+    fn a_new_model_asks_again_about_the_writers() {
+        let _switches = crate::ai::channel::switches_lock();
+        let json = r#"{"observations":{
+            "/home/u/.wine64/drive_c/users/u/AppData/Roaming/Factorio/saves":{"dir":"/home/u/.wine64/drive_c/users/u/AppData/Roaming/Factorio/saves","process_name":"agy","exe":"/home/u/.local/bin/agy","observed_at_ms":1,"hits":561},
+            "/home/u/.wine64/drive_c/Games/Factorio":{"dir":"/home/u/.wine64/drive_c/Games/Factorio","process_name":"factorio.exe","exe":"/home/u/.wine64/drive_c/Games/Factorio/bin/x64/factorio.exe","observed_at_ms":1,"hits":23938}
+        }}"#;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("correlation.json");
+        std::fs::write(&path, json).unwrap();
+
+        crate::ai::process::set_enabled(false);
+        let mut store = CorrelationStore::load(&path);
+        assert_eq!(
+            store.len(),
+            2,
+            "with the model off the lists decide, as in 1.3"
+        );
+        assert!(!store.review_if_new_model(), "same model, nothing to ask");
+
+        crate::ai::process::set_enabled(true);
+        assert!(store.review_if_new_model());
+        let kept: Vec<&str> = store.iter().map(|(_, o)| o.process_name.as_str()).collect();
+        assert_eq!(kept, vec!["factorio.exe"]);
+        assert!(!store.review_if_new_model(), "asked already");
+    }
+
+    /// What the load drops reaches the disk at the next review, once.
+    #[test]
+    fn writers_dropped_on_load_are_handed_back_for_writing() {
+        let _switches = crate::ai::channel::switches_lock();
+        crate::ai::process::set_enabled(true);
+        let json = r#"{"observations":{
+            "/tmp/.tmpVQTRDh":{"dir":"/tmp/.tmpVQTRDh","process_name":"flyctl","exe":"/home/u/.fly/bin/flyctl","observed_at_ms":1,"hits":1}
+        }}"#;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("correlation.json");
+        std::fs::write(&path, json).unwrap();
+        let mut store = CorrelationStore::load(&path);
+        assert_eq!(store.len(), 0);
+        assert!(
+            store.review_if_new_model(),
+            "dropped on load, not on disk yet"
+        );
+        assert!(!store.review_if_new_model());
     }
 
     #[test]

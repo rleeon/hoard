@@ -2750,6 +2750,15 @@ async fn run_agent(
                 // Refresh the Steam index when its TTL expired (cheap in the steady
                 // state) before the poll attributes hours by folder.
                 steam_index.refresh_if_stale();
+                // A model the update channel just installed asks again about the
+                // writers the last one let in, now rather than at the next start.
+                if corr_store.review_if_new_model() {
+                    if let Some(p) = &corr_path {
+                        if let Err(e) = corr_store.save(p) {
+                            tracing::debug!(error = %e, "agent: failed to persist correlation store");
+                        }
+                    }
+                }
                 let any_running = process_poll(
                     &mut sys, &mut slots, &events_tx, &config,
                     &mut playtime, playtime_path.as_deref(), &mut reported_heavy,
