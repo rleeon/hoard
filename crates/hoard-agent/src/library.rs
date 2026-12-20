@@ -1209,7 +1209,27 @@ pub async fn add_to_tracking(client: &ApiClient, mut args: AddGameArgs) -> Resul
     let path = PathBuf::from(&args.local_path);
     let outcome = add_to_tracking_detected(client, args).await?;
     note_hand_picked(&slug, &path);
+    let handed = CliState::load_default().and_then(|(mut state, state_path)| {
+        if hand_over_to_user(&mut state, &path) {
+            state.save(&state_path)?;
+        }
+        Ok(())
+    });
+    if let Err(e) = handed {
+        tracing::warn!(error = %e, "couldn't record that the user chose an ai folder");
+    }
     Ok(outcome)
+}
+
+/// The user tracked `path` themselves: if the AI had tracked it before, it stops
+/// being the AI's, and nothing the model decides later takes it back. `true` when
+/// there was a mark to drop.
+fn hand_over_to_user(state: &mut CliState, path: &Path) -> bool {
+    if !state.is_ai_tracked(path) {
+        return false;
+    }
+    state.keep_ai_tracked(path);
+    true
 }
 
 /// The catalogue's slug for a game named in somebody's own words, so that two
@@ -5025,6 +5045,24 @@ mod auto_declined_tests {
             allow_device_local: None,
             backup_on_close: None,
         }
+    }
+
+    /// A folder the AI tracked and the user then tracked themselves (after the AI
+    /// took it back, or on top of it) is the user's: the model may still warn about
+    /// it, never untrack it.
+    #[test]
+    fn a_folder_the_user_tracks_stops_being_the_ais() {
+        let mut state = CliState::default();
+        let ai = PathBuf::from("/saves/Factorio");
+        state.mark_ai_tracked(ai.clone());
+        assert!(!hand_over_to_user(&mut state, Path::new("/saves/Other")));
+        assert!(state.is_ai_tracked(&ai));
+        assert!(hand_over_to_user(&mut state, &ai));
+        assert!(!state.is_ai_tracked(&ai));
+        assert!(
+            !hand_over_to_user(&mut state, &ai),
+            "nothing left to hand over"
+        );
     }
 
     #[test]
