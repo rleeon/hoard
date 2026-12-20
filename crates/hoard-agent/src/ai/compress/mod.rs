@@ -27,10 +27,28 @@ pub const SCHEMA_VERSION: u32 = features::COMPRESS_SCHEMA_VERSION;
 
 const MEMORY_FILENAME: &str = "compress_memory.json";
 
-/// High-RAM PCs allow up to 384 MiB inflated working forms; constrained
-/// handhelds and low-RAM systems cap at 64 MiB.
+/// Dynamic memory tiers for inflated working forms and zstd window size.
+/// Evaluated from live available memory so compression stays fast and bounded
+/// even on busy PCs, laptops, and handhelds.
 const CONSTRAINED_RAM_FLOOR_BYTES: u64 = 6 * 1024 * 1024 * 1024;
-const CONSTRAINED_INFLATED_CAP: usize = 64 << 20;
+const HIGH_RAM_TOTAL_FLOOR_BYTES: u64 = 12 * 1024 * 1024 * 1024;
+const LOW_AVAIL_FLOOR_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+const HIGH_AVAIL_FLOOR_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+const LOW_TIER_INFLATED_CAP: usize = 32 << 20;
+const MEDIUM_TIER_INFLATED_CAP: usize = 64 << 20;
+const HIGH_TIER_INFLATED_CAP: usize = 256 << 20;
+
+const LOW_TIER_WINDOW_LOG: u32 = 25;
+const MEDIUM_TIER_WINDOW_LOG: u32 = 26;
+const HIGH_TIER_WINDOW_LOG: u32 = 27;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryBudget {
+    pub max_inflated: usize,
+    pub max_window_log: u32,
+    pub allow_sync_flush: bool,
+}
 
 static COMPRESS_ENABLED: AtomicBool = AtomicBool::new(true);
 static GAME_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -52,7 +70,8 @@ pub fn set_enabled(enabled: bool) {
 }
 
 pub fn is_enabled() -> bool {
-    if std::env::var("HOARD_AI_COMPRESS").is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("false"))
+    if std::env::var("HOARD_AI_COMPRESS")
+        .is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("false"))
     {
         return false;
     }
@@ -94,21 +113,83 @@ pub fn is_constrained_device() -> bool {
     })
 }
 
-/// Maximum inflated working size for `HDF2` on this machine.
-pub fn max_inflated_bytes() -> usize {
-    if is_constrained_device() {
-        CONSTRAINED_INFLATED_CAP
+pub(crate) fn budget_for_memory(
+    total_bytes: u64,
+    available_bytes: u64,
+    handheld: bool,
+) -> MemoryBudget {
+    let avail = if available_bytes > 0 {
+        available_bytes
     } else {
-        hoard_deflate::MAX_INFLATED_V2
+        total_bytes / 2
+    };
+    if handheld
+        || (total_bytes > 0 && total_bytes < CONSTRAINED_RAM_FLOOR_BYTES)
+        || (avail > 0 && avail < LOW_AVAIL_FLOOR_BYTES)
+    {
+        MemoryBudget {
+            max_inflated: LOW_TIER_INFLATED_CAP,
+            max_window_log: LOW_TIER_WINDOW_LOG,
+            allow_sync_flush: false,
+        }
+    } else if (total_bytes > 0 && total_bytes < HIGH_RAM_TOTAL_FLOOR_BYTES)
+        || (avail > 0 && avail < HIGH_AVAIL_FLOOR_BYTES)
+    {
+        MemoryBudget {
+            max_inflated: MEDIUM_TIER_INFLATED_CAP,
+            max_window_log: MEDIUM_TIER_WINDOW_LOG,
+            allow_sync_flush: false,
+        }
+    } else {
+        MemoryBudget {
+            max_inflated: HIGH_TIER_INFLATED_CAP,
+            max_window_log: HIGH_TIER_WINDOW_LOG,
+            allow_sync_flush: true,
+        }
     }
 }
 
+/// Live RAM budget for the current upload: adapts both inflated container cap
+/// and zstd `WindowLog` to available system memory.
+pub fn memory_budget() -> MemoryBudget {
+    if let Ok(tier) = std::env::var("HOARD_AI_RAM_TIER") {
+        match tier.to_ascii_lowercase().as_str() {
+            "low" => {
+                return MemoryBudget {
+                    max_inflated: LOW_TIER_INFLATED_CAP,
+                    max_window_log: LOW_TIER_WINDOW_LOG,
+                    allow_sync_flush: false,
+                };
+            }
+            "medium" => {
+                return MemoryBudget {
+                    max_inflated: MEDIUM_TIER_INFLATED_CAP,
+                    max_window_log: MEDIUM_TIER_WINDOW_LOG,
+                    allow_sync_flush: false,
+                };
+            }
+            "high" => {
+                return MemoryBudget {
+                    max_inflated: HIGH_TIER_INFLATED_CAP,
+                    max_window_log: HIGH_TIER_WINDOW_LOG,
+                    allow_sync_flush: true,
+                };
+            }
+            _ => {}
+        }
+    }
+    let mut sys = sysinfo::System::new();
+    sys.refresh_memory();
+    budget_for_memory(sys.total_memory(), sys.available_memory(), is_constrained_device())
+}
+
+/// Maximum inflated working size for `HDF2` and `hoard-v3` right now.
+pub fn max_inflated_bytes() -> usize {
+    memory_budget().max_inflated
+}
+
 fn memory_path() -> Option<PathBuf> {
-    Some(
-        crate::config::CliConfig::cache_dir()
-            .ok()?
-            .join(MEMORY_FILENAME),
-    )
+    Some(crate::config::CliConfig::cache_dir().ok()?.join(MEMORY_FILENAME))
 }
 
 fn with_memory<R>(f: impl FnOnce(&mut CompressionMemory) -> R) -> Option<R> {
@@ -153,8 +234,144 @@ fn file_ext(rel: &str) -> &str {
         .unwrap_or("")
 }
 
+/// Fast multi-offset sanity probe (4 x 4 KiB at 0%, 33%, 66%, 90%) that
+/// catches false-RAW predictions when a file has a binary or random header
+/// followed by a compressible body.
+pub(crate) fn sanity_probe_compressible_bytes(data: &[u8]) -> bool {
+    if data.len() < 256 {
+        return false;
+    }
+    if data.starts_with(&[0x28, 0xb5, 0x2f, 0xfd])
+        || data.starts_with(&[0xff, 0xd8, 0xff])
+        || data.starts_with(b"OggS")
+        || (data.len() >= 12 && &data[4..8] == b"ftyp")
+    {
+        return false;
+    }
+    let sample: Vec<u8> = if data.len() <= 16 * 1024 {
+        data.to_vec()
+    } else {
+        let mut buf = Vec::with_capacity(16 * 1024);
+        let n = data.len();
+        let offs = [0usize, n / 3, (n * 2) / 3, n.saturating_sub(4096)];
+        for off in offs {
+            let end = (off + 4096).min(n);
+            buf.extend_from_slice(&data[off..end]);
+        }
+        buf
+    };
+    zstd::bulk::compress(&sample, 1)
+        .map(|z| z.len().saturating_mul(100) < sample.len().saturating_mul(96))
+        .unwrap_or(false)
+}
+
+/// Fast full-file zstd L1 + LDM check for large unknown-binary files that
+/// looked incompressible on local 4 KiB windows (catches concatenated frame or
+/// thumbnail caches with long-distance duplicates and compressible pockets).
+fn ldm_l1_rescue_file(path: &Path, size_bytes: u64) -> bool {
+    if !(128 * 1024..=(64 << 20)).contains(&size_bytes) {
+        return false;
+    }
+    let Ok(data) = std::fs::read(path) else {
+        return false;
+    };
+    if data.starts_with(&[0x28, 0xb5, 0x2f, 0xfd])
+        || data.starts_with(&[0xff, 0xd8, 0xff])
+        || data.starts_with(b"OggS")
+        || (data.len() >= 12 && &data[4..8] == b"ftyp")
+    {
+        return false;
+    }
+    hoard_deflate::v3::zstd_compress_with_ldm(&data, 1, true)
+        .map(|z| z.len().saturating_mul(100) < data.len().saturating_mul(94))
+        .unwrap_or(false)
+}
+
+fn sanity_probe_compressible_file(path: &Path, size_bytes: u64) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    if size_bytes < 256 {
+        return false;
+    }
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    if size_bytes <= 16 * 1024 {
+        let mut buf = Vec::with_capacity(size_bytes as usize);
+        if f.read_to_end(&mut buf).is_err() {
+            return false;
+        }
+        return sanity_probe_compressible_bytes(&buf);
+    }
+    let mut head = [0u8; 4096];
+    let Ok(n0) = f.read(&mut head) else {
+        return false;
+    };
+    let h = &head[..n0];
+    if h.starts_with(&[0x28, 0xb5, 0x2f, 0xfd])
+        || h.starts_with(&[0xff, 0xd8, 0xff])
+        || h.starts_with(b"OggS")
+        || (h.len() >= 12 && &h[4..8] == b"ftyp")
+    {
+        return false;
+    }
+    let mut sample = Vec::with_capacity(16 * 1024);
+    sample.extend_from_slice(h);
+    let offs = [
+        size_bytes / 3,
+        (size_bytes * 2) / 3,
+        size_bytes.saturating_sub(4096),
+    ];
+    let mut chunk = [0u8; 4096];
+    for off in offs {
+        if f.seek(SeekFrom::Start(off)).is_ok() {
+            if let Ok(n) = f.read(&mut chunk) {
+                sample.extend_from_slice(&chunk[..n]);
+            }
+        }
+    }
+    zstd::bulk::compress(&sample, 1)
+        .map(|z| z.len().saturating_mul(100) < sample.len().saturating_mul(96))
+        .unwrap_or(false)
+}
+
+/// Adaptive zstd level for whole-file compression: fast L3 in LIVE mode,
+/// L5-L7 in BG mode depending on file size and model action.
+pub(crate) fn whole_file_zstd_level(action: CompressAction, raw_len: u64, live: bool) -> i32 {
+    if live {
+        return 3;
+    }
+    match action {
+        CompressAction::HighRatio => {
+            if raw_len <= (8 << 20) {
+                7
+            } else {
+                6
+            }
+        }
+        _ => {
+            if raw_len <= (2 << 20) {
+                6
+            } else {
+                5
+            }
+        }
+    }
+}
+
+/// Size-aware cutoff for keeping a zstd-compressed blob over raw:
+/// >= 2 MiB: >= 2% and >= 64 KiB; 4 KiB..2 MiB: >= 5%; 256 B..4 KiB: >= 8% and >= 16 B.
+pub(crate) fn zstd_worth_keeping(stored: u64, raw: u64) -> bool {
+    if raw >= (2 << 20) {
+        stored.saturating_mul(100) <= raw.saturating_mul(98) && raw.saturating_sub(stored) >= 65_536
+    } else if raw >= 4096 {
+        stored.saturating_add(stored / 20) < raw
+    } else {
+        stored + 16 < raw && stored.saturating_mul(100) <= raw.saturating_mul(92)
+    }
+}
+
 /// Decides how to compress one whole file when it is not being uploaded as a
-/// patch. Runs synchronously (reads at most 3 x 4 KiB) so callers should run
+/// patch. Runs synchronously (reads at most 4 x 4 KiB) so callers should run
 /// it on the low-priority worker thread.
 pub(crate) fn decide_whole_file(
     save_id: &str,
@@ -189,6 +406,23 @@ pub(crate) fn decide_whole_file(
         )
     }) {
         if let Some(mut act) = hit.action {
+            // Catch compressible small files (256 B..16 KiB) that bypassed memory,
+            // and large unknown-binary blobs (>= 1 MiB) with long-distance repeats.
+            if act == CompressAction::Raw
+                && size_bytes >= 256
+                && size_bytes < features::SMALL_FILE_FLOOR
+                && sanity_probe_compressible_file(path, size_bytes)
+            {
+                act = CompressAction::ZstdFast;
+            } else if act == CompressAction::Raw
+                && !live
+                && !constrained
+                && magic_tag == features::MAGIC_UNKNOWN
+                && size_bytes >= (1 << 20)
+                && ldm_l1_rescue_file(path, size_bytes)
+            {
+                act = CompressAction::ZstdFast;
+            }
             if live && act == CompressAction::HighRatio {
                 act = CompressAction::ZstdFast;
             }
@@ -231,6 +465,20 @@ pub(crate) fn decide_whole_file(
     })
     .unwrap_or((cold, None, None));
 
+    // Verify cold Raw predictions with a fast multi-offset probe so files with
+    // random headers and compressible bodies are not skipped, plus a fast L1
+    // LDM screen for larger unknown binaries with long-distance repeats.
+    if action == CompressAction::Raw && size_bytes >= 256 {
+        if sanity_probe_compressible_file(path, size_bytes)
+            || (!live
+                && !constrained
+                && probe.mem_magic_tag == features::MAGIC_UNKNOWN
+                && ldm_l1_rescue_file(path, size_bytes))
+        {
+            action = CompressAction::ZstdFast;
+        }
+    }
+
     if live && action == CompressAction::HighRatio {
         action = CompressAction::ZstdFast;
     }
@@ -242,12 +490,7 @@ pub(crate) fn decide_whole_file(
     }
 }
 
-pub(crate) fn should_refresh_keyframe(
-    save_id: &str,
-    rel: &str,
-    path: &Path,
-    size_bytes: u64,
-) -> bool {
+pub(crate) fn should_refresh_keyframe(save_id: &str, rel: &str, path: &Path, size_bytes: u64) -> bool {
     let ext = file_ext(rel);
     let Ok((magic_tag, ent_bucket, _)) = read_head_sig(path) else {
         return false;
@@ -275,22 +518,56 @@ pub(crate) fn should_keep_base(save_id: &str, rel: &str, path: &Path, size_bytes
         .unwrap_or(true)
 }
 
-/// A remembered `(level, window)` for a deflate stream, when the memory has one.
-pub type DeflateHint = Option<(u8, u8)>;
+pub(crate) fn struct_bin_hint(
+    save_id: &str,
+    rel: &str,
+    head: &[u8],
+    size_bytes: u64,
+) -> (u8, u32, u8, Option<hoard_deflate::struct_bin::StructBinParams>, bool) {
+    let ext = file_ext(rel);
+    let mk = features::detect_magic_kind(head);
+    let magic_tag = features::memory_magic_tag(head, mk);
+    let ent_bucket = features::entropy_bucket(head);
+    let head4 = if head.len() >= 4 {
+        u32::from_le_bytes([head[0], head[1], head[2], head[3]])
+    } else {
+        0
+    };
+    let (params, cooldown) = with_memory(|mem| {
+        mem.struct_bin_lookup(save_id, ext, magic_tag, head4, ent_bucket, size_bytes)
+    })
+    .unwrap_or((None, false));
+    (magic_tag, head4, ent_bucket, params, cooldown)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_struct_bin_outcome(
+    save_id: &str,
+    rel: &str,
+    magic_tag: u8,
+    head4: u32,
+    ent_bucket: u8,
+    size_bytes: u64,
+    won: Option<hoard_deflate::struct_bin::StructBinParams>,
+) {
+    let ext = file_ext(rel);
+    let _ = with_memory(|mem| {
+        mem.record_struct_bin(save_id, ext, magic_tag, head4, ent_bucket, size_bytes, won)
+    });
+}
 
 pub(crate) fn deflate_hints(
     save_id: &str,
     rel: &str,
     path: &Path,
     size_bytes: u64,
-) -> (u8, u8, DeflateHint, DeflateHint) {
+) -> (u8, u8, Option<(u8, u8)>, Option<(u8, u8)>) {
     let ext = file_ext(rel);
     let Ok((magic_tag, ent_bucket, _)) = read_head_sig(path) else {
         return (features::MAGIC_UNKNOWN, 1, None, None);
     };
-    let (hr, hz) =
-        with_memory(|mem| mem.hints_for(save_id, ext, magic_tag, ent_bucket, size_bytes))
-            .unwrap_or((None, None));
+    let (hr, hz) = with_memory(|mem| mem.hints_for(save_id, ext, magic_tag, ent_bucket, size_bytes))
+        .unwrap_or((None, None));
     (magic_tag, ent_bucket, hr, hz)
 }
 
@@ -310,7 +587,15 @@ pub(crate) fn record_outcome(
     let ext = file_ext(rel);
     let _ = with_memory(|mem| {
         mem.record_outcome(
-            save_id, ext, magic_tag, ent_bucket, size_bytes, attempted, succeeded, ratio, hint_raw,
+            save_id,
+            ext,
+            magic_tag,
+            ent_bucket,
+            size_bytes,
+            attempted,
+            succeeded,
+            ratio,
+            hint_raw,
             hint_zlib,
         )
     });
@@ -318,8 +603,8 @@ pub(crate) fn record_outcome(
 
 #[cfg(test)]
 mod tests {
-    use self::features::{memory_magic_tag, probe_bytes, MAGIC_UNKNOWN, MAGIC_ZIP};
     use super::*;
+    use self::features::{memory_magic_tag, probe_bytes, MAGIC_UNKNOWN, MAGIC_ZIP};
 
     #[test]
     fn embedded_model_loads_and_scores_cleanly() {
@@ -362,12 +647,8 @@ mod tests {
     #[test]
     fn adaptive_patch_bar_and_keyframe_refresh_work() {
         // Requires >= 20% saving and >= 4 KiB absolute reduction below 50 MiB.
-        assert!(!CompressionMemory::patch_worthwhile(
-            85_000, 100_000, 500_000
-        ));
-        assert!(CompressionMemory::patch_worthwhile(
-            75_000, 100_000, 500_000
-        ));
+        assert!(!CompressionMemory::patch_worthwhile(85_000, 100_000, 500_000));
+        assert!(CompressionMemory::patch_worthwhile(75_000, 100_000, 500_000));
         assert!(!CompressionMemory::patch_worthwhile(14_000, 16_000, 20_000));
         // >= 50 MiB allows up to 85% of plain size.
         assert!(CompressionMemory::patch_worthwhile(
@@ -394,6 +675,38 @@ mod tests {
         assert!(mem.should_refresh_keyframe("s1", "fos", MAGIC_UNKNOWN, 1, 10_000_000));
         mem.note_keyframe_refreshed("s1", "fos", MAGIC_UNKNOWN, 1, 10_000_000);
         assert!(!mem.should_refresh_keyframe("s1", "fos", MAGIC_UNKNOWN, 1, 10_000_000));
+    }
+
+    #[test]
+    fn memory_budget_scales_with_live_ram() {
+        let gib = 1024u64 * 1024 * 1024;
+        // High-RAM desktop with plenty free keeps the full 192 MiB / wlog 26 tier.
+        let hi = budget_for_memory(32 * gib, 16 * gib, false);
+        assert_eq!(hi.max_inflated, HIGH_TIER_INFLATED_CAP);
+        assert_eq!(hi.max_window_log, HIGH_TIER_WINDOW_LOG);
+        assert!(hi.allow_sync_flush);
+
+        // Busy 16 GiB desktop with only 3 GiB available drops to medium tier.
+        let mid_busy = budget_for_memory(16 * gib, 3 * gib, false);
+        assert_eq!(mid_busy.max_inflated, MEDIUM_TIER_INFLATED_CAP);
+        assert_eq!(mid_busy.max_window_log, MEDIUM_TIER_WINDOW_LOG);
+        assert!(!mid_busy.allow_sync_flush);
+
+        // 8 GiB laptop with 5 GiB free stays in medium tier.
+        let mid_8g = budget_for_memory(8 * gib, 5 * gib, false);
+        assert_eq!(mid_8g.max_inflated, MEDIUM_TIER_INFLATED_CAP);
+        assert_eq!(mid_8g.max_window_log, MEDIUM_TIER_WINDOW_LOG);
+
+        // Low available RAM (< 2 GiB) or handheld drops to low tier without sync-flush.
+        let low_avail = budget_for_memory(16 * gib, gib, false);
+        assert_eq!(low_avail.max_inflated, LOW_TIER_INFLATED_CAP);
+        assert_eq!(low_avail.max_window_log, LOW_TIER_WINDOW_LOG);
+        assert!(!low_avail.allow_sync_flush);
+
+        let deck = budget_for_memory(16 * gib, 12 * gib, true);
+        assert_eq!(deck.max_inflated, LOW_TIER_INFLATED_CAP);
+        assert_eq!(deck.max_window_log, LOW_TIER_WINDOW_LOG);
+        assert!(!deck.allow_sync_flush);
     }
 
     #[tokio::test]

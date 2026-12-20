@@ -45,6 +45,12 @@ pub struct CompressionRecipe {
     pub patch_runs: u32,
     #[serde(default)]
     pub zstd_runs: u32,
+    #[serde(default)]
+    pub struct_bin_params: Option<(u8, u8, u8)>,
+    #[serde(default)]
+    pub struct_bin_misses: u8,
+    #[serde(default)]
+    pub struct_bin_cooldown: u8,
     pub updated_at_secs: u64,
 }
 
@@ -68,6 +74,9 @@ impl Default for CompressionRecipe {
             runs: 0,
             patch_runs: 0,
             zstd_runs: 0,
+            struct_bin_params: None,
+            struct_bin_misses: 0,
+            struct_bin_cooldown: 0,
             updated_at_secs: 0,
         }
     }
@@ -217,7 +226,9 @@ impl CompressionMemory {
         if can_delta
             && !matches!(
                 rec.assigned_action,
-                CompressAction::DeltaRaw | CompressAction::UnwrapPreflate | CompressAction::FastCdc
+                CompressAction::DeltaRaw
+                    | CompressAction::UnwrapPreflate
+                    | CompressAction::FastCdc
             )
             && rec.patch_cooldown == 0
             && rec.inflate_cooldown == 0
@@ -298,7 +309,7 @@ impl CompressionMemory {
         cold_action: CompressAction,
         has_similar_base: bool,
         is_constrained_device: bool,
-    ) -> (CompressAction, super::DeflateHint, super::DeflateHint) {
+    ) -> (CompressAction, Option<(u8, u8)>, Option<(u8, u8)>) {
         let key = Self::make_key(save_id, ext, magic_tag, ent_bucket, size_bytes);
         let Some(rec) = self.recipes.get_mut(&key) else {
             return (cold_action, None, None);
@@ -405,6 +416,84 @@ impl CompressionMemory {
         }
     }
 
+    pub fn make_struct_key(
+        save_id: &str,
+        ext: &str,
+        magic_tag: u8,
+        head4: u32,
+        ent_bucket: u8,
+        size_bytes: u64,
+    ) -> String {
+        let e = ext.trim_start_matches('.').to_ascii_lowercase();
+        let sc = size_class(size_bytes);
+        if e.is_empty() && magic_tag == super::features::MAGIC_UNKNOWN {
+            format!("{save_id}|_|h{head4:08x}|e{ent_bucket}|s{sc}")
+        } else {
+            let e_str = if e.is_empty() { "_" } else { e.as_str() };
+            format!("{save_id}|{e_str}|m{magic_tag}|e{ent_bucket}|s{sc}")
+        }
+    }
+
+    /// Returns `(cached_params, in_cooldown)` for guarded `StructBin` detection,
+    /// ticking down cooldown when active.
+    pub fn struct_bin_lookup(
+        &mut self,
+        save_id: &str,
+        ext: &str,
+        magic_tag: u8,
+        head4: u32,
+        ent_bucket: u8,
+        size_bytes: u64,
+    ) -> (Option<hoard_deflate::struct_bin::StructBinParams>, bool) {
+        let key = Self::make_struct_key(save_id, ext, magic_tag, head4, ent_bucket, size_bytes);
+        let Some(rec) = self.recipes.get_mut(&key) else {
+            return (None, false);
+        };
+        if rec.struct_bin_cooldown > 0 {
+            rec.struct_bin_cooldown -= 1;
+            self.dirty = true;
+            return (None, true);
+        }
+        let params = rec
+            .struct_bin_params
+            .map(|(mode, stride, phase)| hoard_deflate::struct_bin::StructBinParams {
+                mode,
+                stride,
+                phase,
+            });
+        (params, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_struct_bin(
+        &mut self,
+        save_id: &str,
+        ext: &str,
+        magic_tag: u8,
+        head4: u32,
+        ent_bucket: u8,
+        size_bytes: u64,
+        won: Option<hoard_deflate::struct_bin::StructBinParams>,
+    ) {
+        let key = Self::make_struct_key(save_id, ext, magic_tag, head4, ent_bucket, size_bytes);
+        let rec = self.recipes.entry(key).or_default();
+        rec.updated_at_secs = now_secs();
+        self.dirty = true;
+        if let Some(p) = won {
+            rec.struct_bin_params = Some((p.mode, p.stride, p.phase));
+            rec.struct_bin_misses = 0;
+            rec.struct_bin_cooldown = 0;
+        } else {
+            rec.struct_bin_misses = rec.struct_bin_misses.saturating_add(1);
+            if rec.struct_bin_misses >= 2 {
+                rec.struct_bin_params = None;
+                rec.struct_bin_cooldown = COOLDOWN_UPLOADS as u8;
+                rec.struct_bin_misses = 0;
+            }
+        }
+        self.evict_if_needed();
+    }
+
     pub fn hints_for(
         &self,
         save_id: &str,
@@ -412,7 +501,7 @@ impl CompressionMemory {
         magic_tag: u8,
         ent_bucket: u8,
         size_bytes: u64,
-    ) -> (super::DeflateHint, super::DeflateHint) {
+    ) -> (Option<(u8, u8)>, Option<(u8, u8)>) {
         let key = Self::make_key(save_id, ext, magic_tag, ent_bucket, size_bytes);
         self.recipes
             .get(&key)

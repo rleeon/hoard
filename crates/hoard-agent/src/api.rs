@@ -1471,6 +1471,7 @@ impl ApiClient {
         raw: &[String],
         patches: &[(String, String, &str)],
         lepton: &[String],
+        v3: &[String],
     ) -> Result<CloudUploadCommitOut> {
         let patches: Vec<serde_json::Value> = patches
             .iter()
@@ -1481,6 +1482,9 @@ impl ApiClient {
         let mut payload = serde_json::json!({ "zstd": zstd, "raw": raw, "patches": patches });
         if !lepton.is_empty() {
             payload["lepton"] = serde_json::json!(lepton);
+        }
+        if !v3.is_empty() {
+            payload["v3"] = serde_json::json!(v3);
         }
         let resp = self
             .http
@@ -2249,7 +2253,7 @@ pub struct SaveVersionCap {
 /// Blob encodings this build can decode on restore. Advertised on `/v1/me`,
 /// `/v1/presence/heartbeat`, and `GET /manifest?encodings=...`.
 pub const CLIENT_CODECS: &str =
-    "zstd,zstd-patch,zstd-patch-inflated,zstd-patch-inflated-v2,lepton-jpeg";
+    "zstd,zstd-patch,zstd-patch-inflated,zstd-patch-inflated-v2,lepton-jpeg,hoard-v3,hoard-patch-v3";
 
 /// Body for `POST /v1/cloud/cas/init`. The client declares the whole-file
 /// manifest; the server replies with the subset of blobs it doesn't have.
@@ -2271,6 +2275,9 @@ pub struct CloudCasInit {
     /// JPEG files this upload can transcode bit-exactly via `lepton-jpeg`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub lepton_shas: Vec<String>,
+    /// Files this upload can store standalone via `hoard-v3`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub v3_shas: Vec<String>,
     /// This client sends a link's signed headers and reads a 412 as already
     /// stored (see [`PutOutcome`]), so the server may give it conditional
     /// links, which nobody can use to overwrite a blob once it is committed.
@@ -2298,6 +2305,10 @@ pub struct CloudCasMissingBlob {
     /// device on the account supports it.
     #[serde(default)]
     pub lepton_upload: Option<PresignedUrl>,
+    /// Where a qualifying blob may go as `hoard-v3` when every active device
+    /// on the account supports it.
+    #[serde(default)]
+    pub v3_upload: Option<PresignedUrl>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2307,6 +2318,8 @@ pub struct CloudPatchUpload {
     pub inflated_upload: PresignedUrl,
     #[serde(default)]
     pub inflated_v2_upload: Option<PresignedUrl>,
+    #[serde(default)]
+    pub v3_upload: Option<PresignedUrl>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
