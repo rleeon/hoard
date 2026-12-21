@@ -268,7 +268,7 @@ fn place_durably(moves: &[(PathBuf, PathBuf)]) -> Result<()> {
 /// A flush the filesystem does not implement is not a failed write: some FUSE
 /// and SMB mounts answer EINVAL or ENOTSUP, and refusing every upload there
 /// would be worse than the risk it guards against. EIO and the rest still fail.
-fn flushed(r: std::io::Result<()>) -> std::io::Result<()> {
+pub(crate) fn flushed(r: std::io::Result<()>) -> std::io::Result<()> {
     match r {
         Err(e)
             if matches!(

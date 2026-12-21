@@ -611,7 +611,7 @@ pub async fn purge_expired(state: &CloudState) -> Result<(usize, usize), sqlx::E
         .fetch_all(&state.pool)
         .await?;
         for (key,) in keys {
-            if let Err(e) = state.r2.delete_object(&key).await {
+            if let Err(e) = state.storage.delete_object(&key).await {
                 tracing::warn!(error = %e, r2_key = %key, "archive purge: legacy R2 delete failed");
                 incidents::record(Kind::Delete, "archive purge: legacy R2 delete failed");
             }
@@ -683,11 +683,11 @@ pub async fn purge_due_blobs(
 
         let outcomes: Vec<((Uuid, String), bool)> =
             futures::stream::iter(batch.into_iter().map(|(user_id, sha, base, encoding)| {
-                let r2 = state.r2.clone();
+                let storage = state.storage.clone();
                 async move {
                     let key =
                         super::r2::key_for_row(user_id, &sha, base.as_deref(), encoding.as_deref());
-                    let ok = match r2.delete_object(&key).await {
+                    let ok = match storage.delete_object(&key).await {
                         Ok(()) => true,
                         Err(e) => {
                             tracing::warn!(error = %e, r2_key = %key, "blob GC: R2 delete failed, retrying tomorrow");

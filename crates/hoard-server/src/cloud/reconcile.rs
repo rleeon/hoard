@@ -166,7 +166,7 @@ pub async fn reconcile(
 ) -> anyhow::Result<Findings> {
     let owners = match only {
         Some(u) => u.to_vec(),
-        None => state.r2.blob_owners().await?,
+        None => state.storage.blob_owners().await?,
     };
     let mut f = Findings::default();
     for (i, user) in owners.iter().enumerate() {
@@ -195,7 +195,7 @@ async fn account(
     // mid-listing and read as missing when it isn't.
     let live = rows_of(&state.pool, user, true).await?;
 
-    let listed = state.r2.objects_with_age(user).await?;
+    let listed = state.storage.objects_with_age(user).await?;
 
     // Every row, any refcount, read *after* the listing: a row at 0 still owns
     // its object until the GC takes both, and an upload that committed during
@@ -293,10 +293,10 @@ async fn account(
             .cloned()
             .collect();
         let results: Vec<(i64, bool)> = futures::stream::iter(doomed.into_iter().map(|(p, size)| {
-            let r2 = state.r2.clone();
+            let storage = state.storage.clone();
             async move {
                 let key = p.key(user);
-                match r2.delete_object(&key).await {
+                match storage.delete_object(&key).await {
                     Ok(()) => (size, true),
                     Err(e) => {
                         tracing::warn!(error = %e, r2_key = %key, "reconcile: R2 delete failed");
@@ -332,10 +332,10 @@ async fn account(
             .cloned()
             .collect();
         let results: Vec<(i64, bool)> = futures::stream::iter(doomed.into_iter().map(|(sha, size)| {
-            let r2 = state.r2.clone();
+            let storage = state.storage.clone();
             async move {
                 let key = crate::cloud::r2::key_for_blob(user, &sha);
-                match r2.delete_object(&key).await {
+                match storage.delete_object(&key).await {
                     Ok(()) => (size, true),
                     Err(e) => {
                         tracing::warn!(error = %e, r2_key = %key, "reconcile: R2 delete failed");

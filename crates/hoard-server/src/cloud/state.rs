@@ -1,6 +1,6 @@
 //! Shared Axum state for cloud mode.
 
-use crate::cloud::{auth::JwksCache, r2::R2Store};
+use crate::cloud::{auth::JwksCache, r2::R2Store, storage::Storage};
 use crate::config::Config;
 use crate::routes::events::EventBus;
 use sqlx::PgPool;
@@ -11,7 +11,7 @@ pub struct CloudState {
     pub pool: PgPool,
     pub config: Config,
     pub jwks: Arc<JwksCache>,
-    pub r2: Arc<R2Store>,
+    pub storage: Arc<Storage>,
     pub start_time: Instant,
     pub events: Arc<EventBus>,
 }
@@ -28,7 +28,7 @@ impl CloudState {
             pool,
             config,
             jwks: JwksCache::offline(String::new()),
-            r2,
+            storage: Arc::new(Storage::r2_only(r2)),
             start_time: Instant::now(),
             events: Arc::default(),
         }

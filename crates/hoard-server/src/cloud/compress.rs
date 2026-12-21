@@ -279,7 +279,7 @@ async fn compress_one(
     // back, and leaving the row eligible is what once melted the drain loop
     // into a HEAD-per-retry hot loop. Loud on purpose: every referencing
     // version is unrestorable and someone should look at why.
-    let Some(head) = state.r2.head(key).await? else {
+    let Some(head) = state.storage.head(key).await? else {
         sqlx::query(
             "UPDATE cloud_blobs SET encoding = 'missing'
               WHERE user_id = $1 AND sha256 = decode($2, 'hex')
@@ -303,7 +303,7 @@ async fn compress_one(
     // (never re-compress blind, which would double-compress) and finalize.
     if head != raw_size {
         if decompressed_sha_matches(state, key, sha).await? {
-            let _ = state.r2.delete_object(&tmp_key).await;
+            let _ = state.storage.delete_object(&tmp_key).await;
             return finalize(state, user_id, sha, key, &tmp_key, head, raw_size).await;
         }
         // Final object doesn't verify. The tmp (kept until after a good
@@ -312,25 +312,25 @@ async fn compress_one(
             decompressed_sha_matches(state, &tmp_key, sha).await?,
             "final and tmp both fail verification for {key} — leaving untouched for inspection"
         );
-        let reader = state.r2.get_reader(&tmp_key).await?;
-        let stored = state.r2.put_from_reader(key, reader).await?;
+        let reader = state.storage.get_reader(&tmp_key).await?;
+        let stored = state.storage.put_from_reader(key, reader).await?;
         anyhow::ensure!(
             decompressed_sha_matches(state, key, sha).await?,
             "re-copied object failed verification for {key}"
         );
-        let _ = state.r2.delete_object(&tmp_key).await;
+        let _ = state.storage.delete_object(&tmp_key).await;
         return finalize(state, user_id, sha, key, &tmp_key, stored, raw_size).await;
     }
 
     // Phase 2: compress into the sibling tmp object. The raw object is not
     // touched yet.
-    let reader = state.r2.get_reader(key).await?;
+    let reader = state.storage.get_reader(key).await?;
     let encoder = ZstdEncoder::with_quality_and_params(
         reader,
         Level::Precise(cfg.level),
         &[async_compression::zstd::CParameter::window_log(WINDOW_LOG)],
     );
-    let stored = state.r2.put_from_reader(&tmp_key, encoder).await?;
+    let stored = state.storage.put_from_reader(&tmp_key, encoder).await?;
 
     // Not worth it? Plenty of game saves are already-compressed formats and
     // zstd only adds frame overhead. Keep the raw object, drop the tmp and
@@ -338,7 +338,7 @@ async fn compress_one(
     // state the sweep never re-picks and every reader treats as raw (the
     // proxy and manifest only special-case 'zstd').
     if stored as f64 >= raw_size as f64 * 0.98 {
-        let _ = state.r2.delete_object(&tmp_key).await;
+        let _ = state.storage.delete_object(&tmp_key).await;
         sqlx::query(
             "UPDATE cloud_blobs SET encoding = 'raw'
               WHERE user_id = $1 AND sha256 = decode($2, 'hex')
@@ -362,7 +362,7 @@ async fn compress_one(
     // also proves the raw source itself was intact (the hash chain starts
     // at the client's original bytes).
     if !decompressed_sha_matches(state, &tmp_key, sha).await? {
-        let _ = state.r2.delete_object(&tmp_key).await;
+        let _ = state.storage.delete_object(&tmp_key).await;
         // Un-claim so the manifest goes back to the direct presigned path;
         // the raw object is untouched. Ending up here repeatedly points at
         // a corrupt source object. Loud on purpose.
@@ -379,8 +379,8 @@ async fn compress_one(
 
     // Phase 4: overwrite the real key with the verified bytes and verify
     // the final object too before dropping the tmp.
-    let reader = state.r2.get_reader(&tmp_key).await?;
-    let final_size = state.r2.put_from_reader(key, reader).await?;
+    let reader = state.storage.get_reader(&tmp_key).await?;
+    let final_size = state.storage.put_from_reader(key, reader).await?;
     anyhow::ensure!(
         final_size == stored,
         "final copy size mismatch for {key}: {final_size} != {stored}"
@@ -389,7 +389,7 @@ async fn compress_one(
         decompressed_sha_matches(state, key, sha).await?,
         "final object failed verification for {key} — tmp retained for recovery"
     );
-    let _ = state.r2.delete_object(&tmp_key).await;
+    let _ = state.storage.delete_object(&tmp_key).await;
 
     finalize(state, user_id, sha, key, &tmp_key, stored, raw_size).await
 }
@@ -417,8 +417,8 @@ async fn finalize(
     .await?;
     if finalized.rows_affected() == 0 {
         tracing::warn!(%user_id, sha, "blob row vanished during compress — deleting orphan objects");
-        let _ = state.r2.delete_object(tmp_key).await;
-        state.r2.delete_object(key).await?;
+        let _ = state.storage.delete_object(tmp_key).await;
+        state.storage.delete_object(key).await?;
         return Ok(());
     }
     tracing::info!(
@@ -441,7 +441,7 @@ async fn decompressed_sha_matches(
     key: &str,
     want_hex: &str,
 ) -> anyhow::Result<bool> {
-    let reader = state.r2.get_reader(key).await?;
+    let reader = state.storage.get_reader(key).await?;
     let mut dec = ZstdDecoder::new(reader);
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 256 * 1024];

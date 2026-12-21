@@ -1434,7 +1434,7 @@ pub async fn get_export_status(
     let download_url = if status == "done" {
         match (r2_key.filter(|k| !k.is_empty()), expires_at) {
             (Some(key), Some(exp)) if exp > OffsetDateTime::now_utc() => state
-                .r2
+                .storage
                 .presign_get(&key, Some(std::time::Duration::from_secs(3600)))
                 .await
                 .ok()

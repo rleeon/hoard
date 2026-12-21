@@ -161,6 +161,13 @@ pub fn classify(method: &Method, route: &str) -> Kind {
     {
         return Kind::Upload;
     }
+    if route.starts_with("/v1/cloud/obj/") {
+        return if *method == Method::PUT {
+            Kind::Upload
+        } else {
+            Kind::Download
+        };
+    }
     if route == "/v1/cloud/sync"
         || route.starts_with("/v1/cloud/blob/")
         || route.ends_with("/download")
@@ -259,6 +266,8 @@ mod tests {
             ),
             (Method::GET, "/v1/cloud/sync", Download),
             (Method::GET, "/v1/cloud/blob/:token", Download),
+            (Method::GET, "/v1/cloud/obj/:token", Download),
+            (Method::PUT, "/v1/cloud/obj/:token", Upload),
             (
                 Method::GET,
                 "/v1/cloud/saves/:save_id/versions/:version/download",

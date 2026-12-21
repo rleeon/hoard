@@ -596,6 +596,11 @@ pub struct CloudConfig {
     pub jwks_refresh_secs: u64,
     #[serde(default)]
     pub r2: R2Config,
+    /// New blobs go to a mounted folder instead of R2, and reads fall back to
+    /// R2 for what isn't in it yet (`cloud::storage`). Off while `root` is
+    /// empty. Fields from `HOARD__CLOUD__BLOB_DIR__*`.
+    #[serde(default)]
+    pub blob_dir: BlobDirConfig,
     /// Polar (Merchant of Record) billing configuration. Webhooks upsert
     /// into the `subscriptions` table keyed on the provider's subscription
     /// id. Fields usually come from `HOARD__CLOUD__POLAR__*`.
@@ -852,6 +857,21 @@ pub fn default_upgrade_url() -> String {
 }
 fn default_storage_downgrade_grace_days() -> u64 {
     30
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct BlobDirConfig {
+    /// The folder as this process sees it (`/box` in the container).
+    #[serde(default)]
+    pub root: String,
+    /// Base of the links clients get, like `https://box.hoard.services`. A
+    /// hostname of its own, outside Cloudflare's proxy: see `cloud::blob_dir`.
+    #[serde(default)]
+    pub public_url: String,
+    /// HMAC key for those links. Empty = derived from the R2 secret, as the
+    /// blob proxy's is.
+    #[serde(default)]
+    pub signing_key: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]

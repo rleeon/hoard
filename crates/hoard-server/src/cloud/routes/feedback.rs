@@ -234,12 +234,12 @@ pub async fn upload(
     let stream = body.into_data_stream().map_err(std::io::Error::other);
     let reader = StreamReader::new(stream).take(size as u64 + 1);
     let written = state
-        .r2
+        .storage
         .put_from_reader(&key, reader)
         .await
         .map_err(CloudError::Internal)?;
     if written != size {
-        let _ = state.r2.delete_object(&key).await;
+        let _ = state.storage.delete_object(&key).await;
         return Err(CloudError::BadRequest(format!(
             "expected {size} bytes, got {written}"
         )));
@@ -313,7 +313,7 @@ pub async fn admin_file(
     .await?
     .ok_or(CloudError::NotFound("no such file"))?;
     let link = state
-        .r2
+        .storage
         .presign_get(&key, Some(Duration::from_secs(600)))
         .await
         .map_err(CloudError::Internal)?;

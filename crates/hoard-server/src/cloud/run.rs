@@ -6,15 +6,15 @@ use crate::cloud::{
     auth::{require_active_account, require_cloud_auth, JwksCache},
     auth_mirror, bandwidth, catalog_gc, compress, db, device_prune, discord, dormant, export,
     feedback, incidents, integrity, maintenance, memwatch, notify, polar, pollguard,
-    product_events, r2, reconcile,
+    product_events, reconcile,
     routes::{
-        admin as admin_routes, blob_proxy, checkout, device as device_routes,
-        entitlements as ent_routes, events as event_routes, feedback as feedback_routes,
-        logs as log_routes, me, notifications as notification_routes, playtime as playtime_routes,
-        saves, sync as sync_routes,
+        admin as admin_routes, blob_dir as blob_dir_routes, blob_proxy, checkout,
+        device as device_routes, entitlements as ent_routes, events as event_routes,
+        feedback as feedback_routes, logs as log_routes, me, notifications as notification_routes,
+        playtime as playtime_routes, saves, sync as sync_routes,
     },
     state::CloudState,
-    sync_log_rollup,
+    storage, sync_log_rollup,
 };
 use crate::config::Config;
 use anyhow::Result;
@@ -72,15 +72,15 @@ pub async fn run(cfg: Config) -> Result<()> {
     jwks.clone()
         .spawn_refresh(Duration::from_secs(cloud_cfg.jwks_refresh_secs));
 
-    // 3. R2 client.
-    let r2_store = Arc::new(r2::R2Store::from_config(&cloud_cfg.r2).await?);
+    // 3. Blob storage: R2, and the Storage Box folder when one is configured.
+    let storage = Arc::new(storage::Storage::from_config(cloud_cfg).await?);
 
     // 4. Wire shared state.
     let state = CloudState {
         pool: pool.clone(),
         config: cfg.clone(),
         jwks,
-        r2: r2_store,
+        storage,
         start_time: Instant::now(),
         events: Arc::default(),
     };
@@ -384,7 +384,24 @@ pub async fn run(cfg: Config) -> Result<()> {
         );
         app = app.layer(rl);
     }
-    let app = app.layer(cors);
+
+    // The Storage Box's side of the blob links, merged after the limiter so it
+    // never sees them: one sync PUTs a blob per changed file, hundreds from one
+    // address in a few seconds, which R2 took without blinking. Every link was
+    // minted behind the limiter and the bandwidth window already, and its token
+    // is the credential. Nor the 32 MB body cap, which the merge also skips:
+    // a blob can be gigabytes, and it streams to disk without being held.
+    let mut objects = Router::new()
+        .route(
+            "/v1/cloud/obj/:token",
+            get(blob_dir_routes::get).put(blob_dir_routes::put),
+        )
+        .with_state(state.clone())
+        .layer(middleware::from_fn(incidents::track));
+    if in_maintenance {
+        objects = objects.layer(middleware::from_fn(maintenance::guard));
+    }
+    let app = app.merge(objects).layer(cors);
 
     let addr: SocketAddr = format!("{}:{}", cfg.server.host, cfg.server.port).parse()?;
     info!(%addr, "cloud mode listening");
@@ -426,6 +443,26 @@ pub async fn run(cfg: Config) -> Result<()> {
 /// none of them.
 fn spawn_background_tasks(state: &CloudState) {
     let pool = &state.pool;
+
+    // Half-written blobs in the Storage Box's `.tmp`, left by PUTs that died
+    // midway. Nothing else ever looks in there.
+    if state.storage.dir().is_some() {
+        let state = state.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(6 * 3600));
+            loop {
+                tick.tick().await;
+                let Some(dir) = state.storage.dir() else {
+                    return;
+                };
+                match dir.sweep_tmp().await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(files = n, "blob dir: swept stale uploads"),
+                    Err(e) => tracing::warn!(error = %e, "blob dir: tmp sweep failed"),
+                }
+            }
+        });
+    }
 
     // Bandwidth bucket cleanup. 10-minute cadence is far below the
     //     1-hour cutoff, so a missed tick after a deploy can't let the

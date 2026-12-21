@@ -256,7 +256,7 @@ async fn sweep_account(
         swept.manifest_rows = manifest_rows as u64;
     }
 
-    let listed = match state.r2.objects_with_age(user_id).await {
+    let listed = match state.storage.objects_with_age(user_id).await {
         Ok(m) => m,
         Err(e) => {
             tracing::warn!(error = %e, %user_id, "abandoned uploads: bucket listing failed");
@@ -304,7 +304,7 @@ async fn sweep_account(
     orphans.sort_unstable();
 
     for (key, size) in orphans.iter().take(MAX_ORPHAN_DELETES_PER_ACCOUNT) {
-        match state.r2.delete_object(key).await {
+        match state.storage.delete_object(key).await {
             Ok(()) => {
                 swept.orphan_blobs += 1;
                 swept.orphan_bytes += *size;

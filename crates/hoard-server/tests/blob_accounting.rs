@@ -151,7 +151,7 @@ async fn bucket_state(pool: PgPool) -> Option<CloudState> {
 
 async fn put_blob(state: &CloudState, user: Uuid, seed: u16, size: usize) {
     state
-        .r2
+        .storage
         .put_object(&r2::key_for_blob(user, &sha(seed)), vec![7u8; size])
         .await
         .expect("put object");
@@ -167,7 +167,7 @@ async fn put_patch(
     inflated: bool,
 ) {
     state
-        .r2
+        .storage
         .put_object(
             &r2::key_for_patch(user, &sha(seed), &sha(base), inflated),
             vec![9u8; size],
@@ -184,7 +184,7 @@ async fn patch_in_bucket(
     inflated: bool,
 ) -> bool {
     state
-        .r2
+        .storage
         .head(&r2::key_for_patch(user, &sha(seed), &sha(base), inflated))
         .await
         .expect("head")
@@ -193,7 +193,7 @@ async fn patch_in_bucket(
 
 async fn in_bucket(state: &CloudState, user: Uuid, seed: u16) -> bool {
     state
-        .r2
+        .storage
         .head(&r2::key_for_blob(user, &sha(seed)))
         .await
         .expect("head")
@@ -1144,7 +1144,7 @@ async fn a_blob_collected_under_a_commit_is_not_referenced() {
     let pending = tokio::spawn(async move { commit(&s1, user, &a1, 1).await });
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     state
-        .r2
+        .storage
         .delete_object(&r2::key_for_blob(user, &sha(1)))
         .await
         .unwrap();
@@ -1895,7 +1895,7 @@ async fn a_conditional_link_writes_once() {
     let user = Uuid::new_v4();
     let key = r2::key_for_blob(user, &sha(1));
     let link = state
-        .r2
+        .storage
         .presign_put(&key, None, true)
         .await
         .expect("presign");
@@ -1907,24 +1907,27 @@ async fn a_conditional_link_writes_once() {
     // Refused outright: MinIO answers 400, S3 403.
     let without = put(&link.url, &[], b"one".to_vec()).await;
     assert!((400..500).contains(&without), "{without}");
-    assert_eq!(state.r2.head(&key).await.expect("head"), None);
+    assert_eq!(state.storage.head(&key).await.expect("head"), None);
     assert_eq!(put(&link.url, &if_none_match(), b"one".to_vec()).await, 200);
     assert_eq!(
         put(&link.url, &if_none_match(), vec![0u8; 5_000]).await,
         412
     );
-    assert_eq!(state.r2.head(&key).await.expect("head"), Some(3));
+    assert_eq!(state.storage.head(&key).await.expect("head"), Some(3));
 
     let open_key = r2::key_for_blob(user, &sha(2));
     let open = state
-        .r2
+        .storage
         .presign_put(&open_key, None, false)
         .await
         .expect("presign");
     assert!(open.headers.is_empty());
     assert_eq!(put(&open.url, &[], b"one".to_vec()).await, 200);
     assert_eq!(put(&open.url, &[], vec![0u8; 5_000]).await, 200);
-    assert_eq!(state.r2.head(&open_key).await.expect("head"), Some(5_000));
+    assert_eq!(
+        state.storage.head(&open_key).await.expect("head"),
+        Some(5_000)
+    );
 }
 
 /// What the client counts on when a file changes under it: a PUT whose body
@@ -1937,7 +1940,7 @@ async fn a_put_cut_short_stores_nothing() {
     };
     let key = r2::key_for_blob(Uuid::new_v4(), &sha(1));
     let link = state
-        .r2
+        .storage
         .presign_put(&key, None, true)
         .await
         .expect("presign");
@@ -1953,7 +1956,7 @@ async fn a_put_cut_short_stores_nothing() {
         .send()
         .await;
     assert!(sent.is_err(), "{sent:?}");
-    assert_eq!(state.r2.head(&key).await.expect("head"), None);
+    assert_eq!(state.storage.head(&key).await.expect("head"), None);
 }
 
 /// One byte committed and five thousand put there an hour later is charged
@@ -2835,7 +2838,7 @@ async fn concurrent_commits_cannot_overshoot_the_quota() {
     }
 
     let _ = state
-        .r2
+        .storage
         .delete_object(&r2::key_for_blob(user, &sha(accepted[0])))
         .await;
     cleanup(&pool, &[user]).await;

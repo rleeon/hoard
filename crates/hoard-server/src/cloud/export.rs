@@ -194,7 +194,10 @@ async fn stream_export_zip(
         let written = write_export_zip(state, user_id, &mut out).await;
         seal(out, written).await
     };
-    joined(tokio::join!(build, state.r2.put_from_reader(key, body)))
+    joined(tokio::join!(
+        build,
+        state.storage.put_from_reader(key, body)
+    ))
 }
 
 /// Close the archive once its entries are `written`: whole when they all went
@@ -332,7 +335,7 @@ async fn write_export_zip(
                     continue;
                 }
                 let key = r2::key_for_blob(user_id, &sha);
-                let reader = match state.r2.get_reader(&key).await {
+                let reader = match state.storage.get_reader(&key).await {
                     Ok(r) => r,
                     Err(e) => {
                         tracing::warn!(%save_id, rel, error = %e, "export skipped missing blob");
@@ -349,7 +352,7 @@ async fn write_export_zip(
         } else if !legacy_key.is_empty() {
             // These ship as-is, still zstd: the name says `.tar.zst` and the
             // client unpacks them. Nothing to decode on the way out.
-            match state.r2.get_reader(&legacy_key).await {
+            match state.storage.get_reader(&legacy_key).await {
                 Ok(reader) => {
                     let name = format!("{dir}_v{version_num}.tar.zst");
                     zip.start_file(name).await?;
@@ -376,7 +379,7 @@ async fn notify_by_email(
     let Some(cfg) = state.config.cloud.as_ref().map(|c| &c.email) else {
         return Ok(());
     };
-    send_ready_email(&state.pool, &state.r2, cfg, user_id, key, expires).await?;
+    send_ready_email(&state.pool, &state.storage, cfg, user_id, key, expires).await?;
     Ok(())
 }
 
@@ -384,7 +387,7 @@ async fn notify_by_email(
 /// `Ok(false)` when there is nobody to send it to or email is off.
 async fn send_ready_email(
     pool: &sqlx::PgPool,
-    r2: &r2::R2Store,
+    storage: &super::storage::Storage,
     cfg: &crate::config::EmailConfig,
     user_id: Uuid,
     key: &str,
@@ -417,7 +420,7 @@ async fn send_ready_email(
     // hand out six days of a link that dies sooner.
     let left = (expires - OffsetDateTime::now_utc()).whole_seconds().max(0) as u64;
     let ttl = LINK_TTL.min(Duration::from_secs(left));
-    let link = r2.presign_get(key, Some(ttl)).await?;
+    let link = storage.presign_get(key, Some(ttl)).await?;
     email::send_export_ready(cfg, &to, offers, &link.url, expires).await
 }
 
@@ -454,7 +457,7 @@ pub async fn resend_ready_emails(
         anyhow::bail!("resend-export-emails: email is not configured, nothing would be sent");
     }
     let pool = super::db::connect(&cfg.database.url, cfg.database.max_connections).await?;
-    let r2 = r2::R2Store::from_config(&cloud.r2).await?;
+    let storage = super::storage::Storage::from_config(cloud).await?;
 
     let jobs: Vec<(Uuid, Uuid, String, OffsetDateTime)> = sqlx::query_as(
         "SELECT id, user_id, r2_key, expires_at FROM export_jobs
@@ -473,7 +476,7 @@ pub async fn resend_ready_emails(
         let outcome = if dry_run {
             "would send".to_string()
         } else {
-            match send_ready_email(&pool, &r2, &cloud.email, user_id, &key, expires).await {
+            match send_ready_email(&pool, &storage, &cloud.email, user_id, &key, expires).await {
                 Ok(true) => "sent".to_string(),
                 Ok(false) => "skipped: no address".to_string(),
                 Err(e) => format!("failed: {e:#}"),
@@ -517,7 +520,7 @@ async fn expire_due(state: &CloudState) -> Result<(), sqlx::Error> {
     .await?;
     for (id, r2_key) in rows {
         if let Some(key) = r2_key.filter(|k| !k.is_empty()) {
-            if let Err(e) = state.r2.delete_object(&key).await {
+            if let Err(e) = state.storage.delete_object(&key).await {
                 tracing::warn!(%id, error = %e, "export expiry: R2 delete failed");
                 incidents::record(Kind::Delete, "export expiry: R2 delete failed");
             }
@@ -559,7 +562,7 @@ async fn blob_encoding(state: &CloudState, user_id: Uuid, sha: &str) -> Option<S
 async fn decode_lepton_blob(state: &CloudState, key: &str, sha: &str) -> anyhow::Result<Vec<u8>> {
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncReadExt;
-    let mut reader = state.r2.get_reader(key).await?;
+    let mut reader = state.storage.get_reader(key).await?;
     let mut encoded = Vec::new();
     reader.read_to_end(&mut encoded).await?;
     let raw =
@@ -573,7 +576,7 @@ async fn decode_lepton_blob(state: &CloudState, key: &str, sha: &str) -> anyhow:
 async fn decode_v3_blob(state: &CloudState, key: &str, sha: &str) -> anyhow::Result<Vec<u8>> {
     use sha2::{Digest, Sha256};
     use tokio::io::AsyncReadExt;
-    let mut reader = state.r2.get_reader(key).await?;
+    let mut reader = state.storage.get_reader(key).await?;
     let mut encoded = Vec::new();
     reader.read_to_end(&mut encoded).await?;
     let cap = hoard_deflate::v3::MAX_V3_DECODED as u64;
@@ -704,7 +707,7 @@ async fn fetch_to(
     limit: Option<i64>,
     dest: &std::path::Path,
 ) -> anyhow::Result<()> {
-    let reader = state.r2.get_reader(key).await?;
+    let reader = state.storage.get_reader(key).await?;
     let mut src = capped(decoded(reader, zstd), limit);
     let mut file = tokio::fs::File::create(dest).await?;
     let n = tokio::io::copy(&mut src, &mut file).await?;

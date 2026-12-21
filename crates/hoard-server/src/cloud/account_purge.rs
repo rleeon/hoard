@@ -83,7 +83,7 @@ pub(crate) async fn purge_account(state: &CloudState, user_id: Uuid) -> Result<(
     let mut keys = r2_keys_for(&state.pool, user_id).await?;
     // Plus what no row names (an upload that never committed, a patch that
     // lost a race): it is still this account's data.
-    match state.r2.all_blob_keys(user_id).await {
+    match state.storage.all_blob_keys(user_id).await {
         Ok(listed) => keys.extend(listed),
         Err(e) => {
             tracing::warn!(error = %e, user_id = %user_id, "account purge: bucket listing failed");
@@ -92,7 +92,7 @@ pub(crate) async fn purge_account(state: &CloudState, user_id: Uuid) -> Result<(
     keys.sort_unstable();
     keys.dedup();
     for key in keys {
-        if let Err(e) = state.r2.delete_object(&key).await {
+        if let Err(e) = state.storage.delete_object(&key).await {
             tracing::warn!(error = %e, r2_key = %key, user_id = %user_id, "account purge: R2 delete failed");
             incidents::record(Kind::Delete, "account purge: R2 delete failed");
         }

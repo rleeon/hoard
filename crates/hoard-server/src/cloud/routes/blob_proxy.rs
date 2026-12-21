@@ -158,7 +158,7 @@ pub async fn download(
 
     let r2_key = crate::cloud::r2::key_for_blob(user_id, &sha256);
 
-    let reader = state.r2.get_reader(&r2_key).await.map_err(|e| {
+    let reader = state.storage.get_reader(&r2_key).await.map_err(|e| {
         tracing::warn!(error = %e, r2_key, "blob proxy: R2 get failed");
         StatusCode::BAD_GATEWAY
     })?;

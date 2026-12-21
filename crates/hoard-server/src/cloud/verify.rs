@@ -163,7 +163,7 @@ pub async fn run(cfg: &Config, opts: Options) -> Result<Report> {
     let pool = super::db::connect(&cfg.database.url, cfg.database.max_connections)
         .await
         .context("verify-blobs: connecting to Postgres")?;
-    let r2 = super::r2::R2Store::from_config(&cloud_cfg.r2)
+    let r2 = super::storage::Storage::from_config(cloud_cfg)
         .await
         .context("verify-blobs: building the R2 client")?;
 

@@ -863,7 +863,10 @@ async fn mint_missing(
     conditional: bool,
 ) -> anyhow::Result<CasMissingBlob> {
     let r2_key = r2::key_for_blob(user_id, &sha256);
-    let upload = state.r2.presign_put(&r2_key, None, conditional).await?;
+    let upload = state
+        .storage
+        .presign_put(&r2_key, None, conditional)
+        .await?;
     Ok(CasMissingBlob {
         sha256,
         size_bytes,
@@ -962,7 +965,7 @@ async fn offer_variants(
                 continue;
             }
             let upload = state
-                .r2
+                .storage
                 .presign_put(
                     &r2::key_for_patch_tag(user_id, sha, base, r2::VariantTag::ZstdPatch),
                     None,
@@ -971,7 +974,7 @@ async fn offer_variants(
                 .await
                 .map_err(CloudError::Internal)?;
             let inflated_upload = state
-                .r2
+                .storage
                 .presign_put(
                     &r2::key_for_patch_tag(user_id, sha, base, r2::VariantTag::InflatedV1),
                     None,
@@ -982,7 +985,7 @@ async fn offer_variants(
             let inflated_v2_upload = if allow_v2 && !base_is_encoded {
                 Some(
                     state
-                        .r2
+                        .storage
                         .presign_put(
                             &r2::key_for_patch_tag(user_id, sha, base, r2::VariantTag::InflatedV2),
                             None,
@@ -997,7 +1000,7 @@ async fn offer_variants(
             let v3_upload = if allow_v3_patch {
                 Some(
                     state
-                        .r2
+                        .storage
                         .presign_put(
                             &r2::key_for_patch_tag(user_id, sha, base, r2::VariantTag::V3Patch),
                             None,
@@ -1028,7 +1031,7 @@ async fn offer_variants(
                 continue;
             }
             let url = state
-                .r2
+                .storage
                 .presign_put(&r2::key_for_lepton(user_id, sha), None, conditional)
                 .await
                 .map_err(CloudError::Internal)?;
@@ -1042,7 +1045,7 @@ async fn offer_variants(
                 continue;
             }
             let url = state
-                .r2
+                .storage
                 .presign_put(&r2::key_for_v3(user_id, sha), None, conditional)
                 .await
                 .map_err(CloudError::Internal)?;
@@ -1234,9 +1237,9 @@ async fn reused_blobs_gone(
     }
     let asked: Vec<(String, Option<i64>)> =
         futures::stream::iter(ask.into_iter().map(|(sha, key)| {
-            let r2 = state.r2.clone();
+            let storage = state.storage.clone();
             async move {
-                let size = r2.head(&key).await?;
+                let size = storage.head(&key).await?;
                 Ok::<_, anyhow::Error>((sha, size))
             }
         }))
@@ -1503,7 +1506,7 @@ pub async fn cas_commit(
         .count();
     let mut landed = if fresh > HEAD_NEW_BLOBS_UP_TO {
         state
-            .r2
+            .storage
             .blob_sizes(user.user_id)
             .await
             .map_err(CloudError::Internal)?
@@ -1521,7 +1524,7 @@ pub async fn cas_commit(
         .filter(|sha| !existing.contains(*sha) && !landed.contains_key(*sha))
         .cloned()
     {
-        let r2 = state.r2.clone();
+        let storage = state.storage.clone();
         let key = match patch_of.get(&sha) {
             Some((base, enc)) => r2::key_for_row(user.user_id, &sha, Some(base), Some(enc)),
             None if lepton_shas.contains(&sha) => r2::key_for_lepton(user.user_id, &sha),
@@ -1529,7 +1532,7 @@ pub async fn cas_commit(
             None => r2::key_for_blob(user.user_id, &sha),
         };
         probes.push(async move {
-            let size = r2.head(&key).await?;
+            let size = storage.head(&key).await?;
             Ok::<_, anyhow::Error>((sha, size))
         });
     }
@@ -1573,7 +1576,7 @@ pub async fn cas_commit(
             // valid orphan zstd object.
             let key = r2::key_for_blob(user.user_id, sha);
             let reader = state
-                .r2
+                .storage
                 .get_reader(&key)
                 .await
                 .map_err(CloudError::Internal)?;
@@ -2167,7 +2170,7 @@ pub async fn version_manifest(
         let is_v3 = v3_blobs.contains(sha);
         let presigned = if let Some(key) = patch_key.get(sha.as_str()) {
             state
-                .r2
+                .storage
                 .presign_get(key, None)
                 .await
                 .map_err(CloudError::Internal)?
@@ -2175,7 +2178,7 @@ pub async fn version_manifest(
             encoding_for.insert(sha.clone(), crate::patch::LEPTON_JPEG.to_string());
             let key = r2::key_for_lepton(user.user_id, sha);
             state
-                .r2
+                .storage
                 .presign_get(&key, None)
                 .await
                 .map_err(CloudError::Internal)?
@@ -2183,7 +2186,7 @@ pub async fn version_manifest(
             encoding_for.insert(sha.clone(), crate::patch::V3_STANDALONE.to_string());
             let key = r2::key_for_v3(user.user_id, sha);
             state
-                .r2
+                .storage
                 .presign_get(&key, None)
                 .await
                 .map_err(CloudError::Internal)?
@@ -2201,7 +2204,7 @@ pub async fn version_manifest(
             }
             let key = r2::key_for_blob(user.user_id, sha);
             state
-                .r2
+                .storage
                 .presign_get(&key, None)
                 .await
                 .map_err(CloudError::Internal)?
@@ -2251,7 +2254,7 @@ pub async fn version_manifest(
     for (sha, base, base_enc, encoding) in &patched {
         let base_key = r2::key_for_row(user.user_id, base, None, base_enc.as_deref());
         let url = state
-            .r2
+            .storage
             .presign_get(&base_key, None)
             .await
             .map_err(CloudError::Internal)?;
@@ -2363,7 +2366,7 @@ pub async fn download(
     }
 
     let presigned = state
-        .r2
+        .storage
         .presign_get(&r2_key, None)
         .await
         .map_err(CloudError::Internal)?;
@@ -2717,7 +2720,7 @@ async fn delete_version_now(
     tx.commit().await?;
 
     if !content_addressed && !r2_key.is_empty() {
-        if let Err(e) = state.r2.delete_object(&r2_key).await {
+        if let Err(e) = state.storage.delete_object(&r2_key).await {
             tracing::warn!(error = %e, r2_key = %r2_key, "cloud delete version: R2 object delete failed");
         }
     }
@@ -2798,7 +2801,7 @@ async fn delete_save_now(
     let _ = crate::cloud::notices::clear_scope(&state.pool, &save_id).await;
 
     for (key,) in &keys {
-        if let Err(e) = state.r2.delete_object(key).await {
+        if let Err(e) = state.storage.delete_object(key).await {
             tracing::warn!(error = %e, r2_key = %key, "cloud delete: R2 object delete failed");
         }
     }
@@ -3240,7 +3243,7 @@ async fn collect_abandoned_blobs(
     let mut gone = 0usize;
     for sha in &drop {
         let key = r2::key_for_blob(user_id, sha);
-        match state.r2.delete_object(&key).await {
+        match state.storage.delete_object(&key).await {
             Ok(()) => gone += 1,
             Err(e) => {
                 tracing::warn!(error = %e, r2_key = %key, "cas_init: abandoned blob delete failed")
@@ -3277,7 +3280,7 @@ async fn clear_unowned_blobs(state: &CloudState, user_id: Uuid, shas: &[String])
     };
     for sha in shas.iter().filter(|s| !owned.contains(*s)) {
         let key = r2::key_for_blob(user_id, sha);
-        if let Err(e) = state.r2.delete_object(&key).await {
+        if let Err(e) = state.storage.delete_object(&key).await {
             tracing::warn!(error = %e, r2_key = %key, "cas_init: clearing an old attempt's blob failed");
         }
     }
@@ -3418,7 +3421,7 @@ async fn discard_refused_blobs(
     };
     let mut cleanup = Vec::with_capacity(shas.len());
     for sha in shas.into_iter().filter(|s| !kept.contains(s)) {
-        let r2 = state.r2.clone();
+        let storage = state.storage.clone();
         let key = match patch_of.get(&sha) {
             Some((base, enc)) => r2::key_for_row(user_id, &sha, Some(base), Some(enc)),
             None if lepton_shas.contains(&sha) => r2::key_for_lepton(user_id, &sha),
@@ -3426,7 +3429,7 @@ async fn discard_refused_blobs(
             None => r2::key_for_blob(user_id, &sha),
         };
         cleanup.push(async move {
-            if let Err(e) = r2.delete_object(&key).await {
+            if let Err(e) = storage.delete_object(&key).await {
                 tracing::warn!(error = %e, sha = %sha, "cas_commit: orphan blob cleanup after quota reject failed");
             }
         });
