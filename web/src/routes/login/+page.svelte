@@ -1,5 +1,6 @@
 <script lang="ts">
   import { rememberNoOffers } from '$lib/offers';
+  import { rememberDesktopHandoff } from '$lib/desktopHandoff';
   import { _ } from 'svelte-i18n';
   import { onDestroy } from 'svelte';
   import { browser } from '$app/environment';
@@ -116,7 +117,14 @@
     if ($session && !desktop) goto(postLogin);
   });
 
+  // Written on a click and never on load: a link can open this page with any
+  // port and nonce it likes, and only the user's click says the handoff is theirs.
+  function markDesktopHandoff() {
+    if (desktop) rememberDesktopHandoff(csrfState, port);
+  }
+
   function continueAsCurrent() {
+    markDesktopHandoff();
     goto(postLogin);
   }
 
@@ -137,6 +145,7 @@
   function requireAcceptance(): boolean {
     if (accepted) {
       rememberNoOffers(noOffers);
+      markDesktopHandoff();
       return true;
     }
     error = $_('login.terms_required');
@@ -221,6 +230,7 @@
     }
     error = null;
     busy = true;
+    markDesktopHandoff();
     try {
       await auth.signInWithEmail(email, redirectTo, captchaToken || undefined);
       startCooldown();
