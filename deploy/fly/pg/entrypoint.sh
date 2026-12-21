@@ -53,8 +53,21 @@ if [[ ${HOARD__DATABASE__URL:-} == *"$SOCKET_DIR"* ]] && ! $have_volume && [[ -z
     exit 1
 fi
 
+# Backups go to a bucket, or to a folder: on Hetzner the Storage Box, mounted
+# into the container (PGBACKREST_REPO1_TYPE=posix, PGBACKREST_REPO1_PATH). A
+# folder needs its marker file, written once by hand: a mount that failed
+# leaves an empty directory in its place, and backups would quietly fill the
+# server's own disk.
 backups_on=false
-[[ -n ${PGBACKREST_REPO1_S3_BUCKET:-} ]] && backups_on=true
+if [[ ${PGBACKREST_REPO1_TYPE:-s3} == posix ]]; then
+    if [[ -e ${PGBACKREST_REPO1_PATH:-/nonexistent}/.hoard-pgbackrest ]]; then
+        backups_on=true
+    else
+        log "backups off: ${PGBACKREST_REPO1_PATH:-PGBACKREST_REPO1_PATH} has no .hoard-pgbackrest marker (is the Storage Box mounted?)"
+    fi
+elif [[ -n ${PGBACKREST_REPO1_S3_BUCKET:-} ]]; then
+    backups_on=true
+fi
 
 PG_PID=
 start_postgres() {

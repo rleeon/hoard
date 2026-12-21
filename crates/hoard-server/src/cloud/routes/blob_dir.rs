@@ -38,8 +38,10 @@ pub async fn get(
     }
     // Not copied across yet. Streamed from R2 through here rather than sent
     // there by a redirect, which would skip the client's relay for networks
-    // that cannot reach R2.
-    let r2 = state.storage.r2();
+    // that cannot reach R2. Without R2 the folder was the only place to look.
+    let Some(r2) = state.storage.r2() else {
+        return Err(StatusCode::NOT_FOUND);
+    };
     let len = match r2.head(&g.key).await {
         Ok(Some(len)) => len,
         Ok(None) => return Err(StatusCode::NOT_FOUND),

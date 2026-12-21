@@ -61,17 +61,19 @@ async fn decode_slot() -> Option<tokio::sync::SemaphorePermit<'static>> {
     }
 }
 
-/// Signing key: derived from the R2 secret with a domain separator, so the
-/// deployment needs no extra config and a leaked token can't be replayed
-/// against anything else.
+/// Signing key: derived from [`CloudConfig::link_secret`] with a domain
+/// separator, so the deployment needs no extra config and a leaked token can't
+/// be replayed against anything else. Startup refuses an empty secret.
+///
+/// [`CloudConfig::link_secret`]: crate::config::CloudConfig::link_secret
 fn signing_key(state: &CloudState) -> Vec<u8> {
-    let r2_secret = state
+    let secret = state
         .config
         .cloud
         .as_ref()
-        .map(|c| c.r2.secret_access_key.as_str())
+        .map(|c| c.link_secret())
         .unwrap_or("");
-    format!("hoard-blob-proxy:{r2_secret}").into_bytes()
+    format!("hoard-blob-proxy:{secret}").into_bytes()
 }
 
 /// Mint a token for one (user, blob) pair expiring at unix time `exp`.

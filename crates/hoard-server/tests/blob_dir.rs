@@ -264,6 +264,7 @@ async fn a_blob_still_on_r2_streams_through_the_link() {
     let storage = &rig.state.storage;
     storage
         .r2()
+        .expect("rig with R2")
         .put_object(&key, b"from before the move".to_vec())
         .await
         .expect("seed R2");
@@ -294,6 +295,100 @@ async fn a_blob_still_on_r2_streams_through_the_link() {
 
     // Deleting takes it out of both.
     storage.delete_object(&key).await.unwrap();
-    assert_eq!(storage.r2().head(&key).await.unwrap(), None);
+    assert_eq!(storage.r2().unwrap().head(&key).await.unwrap(), None);
     assert_eq!(storage.head(&key).await.unwrap(), None);
+}
+
+/// The config with R2 left out, as prod runs once the copy across is done.
+fn config_without_r2(blob_root: &std::path::Path, signing_key: &str) -> tempfile::TempDir {
+    let example = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../deploy/config.cloud.toml.example"
+    );
+    let base = std::fs::read_to_string(example).expect("read the cloud config example");
+    let dir = tempfile::tempdir().unwrap();
+    let body = base.replace(
+        r#"supabase_jwks_url = """#,
+        r#"supabase_jwks_url = "http://127.0.0.1:9/jwks""#,
+    ) + &format!(
+        "\n[cloud.blob_dir]\nroot = \"{}\"\npublic_url = \"https://box.test\"\nsigning_key = \"{signing_key}\"\n",
+        blob_root.display()
+    );
+    std::fs::write(dir.path().join("config.toml"), body).unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn without_r2_the_folder_is_the_whole_store() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join(blob_dir::MARKER), b"").unwrap();
+    let cfg_dir = config_without_r2(root.path(), "signing-secret");
+    let config = hoard_server::config::Config::load(&cfg_dir.path().join("config.toml"))
+        .expect("a config with a folder and no R2 loads");
+    let cloud = config.cloud.as_ref().unwrap();
+    assert!(!cloud.has_r2());
+    assert_eq!(cloud.link_secret(), "signing-secret");
+
+    let storage = Storage::from_config(cloud)
+        .await
+        .expect("storage without R2");
+    assert!(storage.r2().is_none());
+    assert!(storage.dir().is_some());
+
+    let key = blob_key();
+    storage
+        .put_object(&key, b"only here".to_vec())
+        .await
+        .unwrap();
+    assert_eq!(storage.head(&key).await.unwrap(), Some(9));
+    assert_eq!(storage.get_object(&key).await.unwrap(), b"only here");
+
+    // A miss is a miss, not an error from a bucket that isn't there.
+    let missing = blob_key();
+    assert_eq!(storage.head(&missing).await.unwrap(), None);
+    assert!(storage.get_object(&missing).await.is_err());
+    storage.delete_object(&missing).await.unwrap();
+
+    // The sweeps' listings come from the folder alone.
+    let user: Uuid = key.split('/').nth(1).unwrap().parse().unwrap();
+    assert_eq!(storage.blob_owners().await.unwrap(), vec![user]);
+    assert_eq!(storage.objects_with_age(user).await.unwrap().blobs.len(), 1);
+    assert_eq!(
+        storage.all_blob_keys(user).await.unwrap(),
+        vec![key.clone()]
+    );
+    assert_eq!(storage.blob_sizes(user).await.unwrap().len(), 1);
+
+    // And a link to something the folder doesn't have answers 404, not 502.
+    let mut rig = rig(false).await;
+    rig.state.storage = Arc::new(storage);
+    let app = Router::new()
+        .route("/v1/cloud/obj/:token", get(routes::get).put(routes::put))
+        .with_state(rig.state.clone());
+    let link = rig.state.storage.presign_get(&missing, None).await.unwrap();
+    let resp = app.clone().oneshot(get_req(&link)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    let link = rig.state.storage.presign_get(&key, None).await.unwrap();
+    let resp = app.oneshot(get_req(&link)).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(body_of(resp).await, b"only here");
+}
+
+#[tokio::test]
+async fn without_r2_a_broken_folder_or_no_key_stops_the_start() {
+    // No marker: the mount is missing. With R2 that is a logged error; with
+    // nothing behind it the server must not come up.
+    let root = tempfile::tempdir().unwrap();
+    let cfg_dir = config_without_r2(root.path(), "signing-secret");
+    let config = hoard_server::config::Config::load(&cfg_dir.path().join("config.toml")).unwrap();
+    assert!(Storage::from_config(config.cloud.as_ref().unwrap())
+        .await
+        .is_err());
+
+    // No R2 and no key of its own: every link would be forgeable.
+    std::fs::write(root.path().join(blob_dir::MARKER), b"").unwrap();
+    let cfg_dir = config_without_r2(root.path(), "");
+    let err = hoard_server::config::Config::load(&cfg_dir.path().join("config.toml"))
+        .expect_err("an empty link secret is refused");
+    assert!(format!("{err:#}").contains("signing_key"), "{err:#}");
 }

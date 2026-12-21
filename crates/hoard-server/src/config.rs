@@ -874,6 +874,25 @@ pub struct BlobDirConfig {
     pub signing_key: String,
 }
 
+impl CloudConfig {
+    /// R2 is on when it has somewhere to point. The shipped TOML names a
+    /// bucket, so the endpoint, which only the environment sets, decides.
+    pub fn has_r2(&self) -> bool {
+        !self.r2.endpoint.is_empty() && !self.r2.bucket.is_empty()
+    }
+
+    /// The secret the blob proxy's links are signed from. The R2 secret while
+    /// there is one, so links already handed out keep verifying; the blob
+    /// folder's key once R2 is gone.
+    pub fn link_secret(&self) -> &str {
+        if self.r2.secret_access_key.is_empty() {
+            &self.blob_dir.signing_key
+        } else {
+            &self.r2.secret_access_key
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
 pub struct R2Config {
     #[serde(default)]
@@ -1147,8 +1166,16 @@ impl Config {
                             "cloud.supabase_jwks_url is required when database.backend = \"postgres\""
                         );
                     }
-                    if cloud.r2.bucket.is_empty() || cloud.r2.endpoint.is_empty() {
-                        anyhow::bail!("cloud.r2.bucket and cloud.r2.endpoint are required");
+                    if !cloud.has_r2() && cloud.blob_dir.root.is_empty() {
+                        anyhow::bail!(
+                            "blobs need a home: cloud.r2 (bucket and endpoint) or cloud.blob_dir.root"
+                        );
+                    }
+                    // Empty, every download link would be forgeable.
+                    if cloud.link_secret().is_empty() {
+                        anyhow::bail!(
+                            "cloud.r2.secret_access_key or cloud.blob_dir.signing_key is required: download links are signed with it"
+                        );
                     }
                 }
             }
