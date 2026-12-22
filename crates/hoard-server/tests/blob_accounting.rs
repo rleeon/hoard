@@ -2843,3 +2843,86 @@ async fn concurrent_commits_cannot_overshoot_the_quota() {
         .await;
     cleanup(&pool, &[user]).await;
 }
+
+async fn mark_version(
+    state: &CloudState,
+    user: Uuid,
+    save_id: &str,
+    v: i64,
+    marks: hoard_core::wire::VersionMarks,
+) -> u16 {
+    use axum::response::IntoResponse;
+    match hoard_server::cloud::routes::saves::mark_version(
+        axum::extract::State(state.clone()),
+        axum::Extension(ctx(user)),
+        axum::extract::Path((save_id.to_string(), v)),
+        axum::Json(marks),
+    )
+    .await
+    {
+        Ok(code) => code.as_u16(),
+        Err(e) => e.into_response().status().as_u16(),
+    }
+}
+
+/// The user's marks through the real route: a secured version outlives the cap,
+/// one only kept at the top does not, the places never repeat, and nobody
+/// touches somebody else's version.
+#[tokio::test]
+async fn a_secured_version_outlives_the_cap() {
+    use hoard_core::wire::VersionMarks;
+    let Some(pool) = pool().await else { return };
+    let state = capping_state(pool.clone()).await;
+    let user = new_user(&pool).await;
+    let stranger = new_user(&pool).await;
+    let id = Uuid::new_v4().to_string();
+    cas_init(&state, user, new_app(cas_init_body(&id, "game-a", 0, &[1]))).await;
+    sqlx::query("DELETE FROM save_versions WHERE save_id = $1")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    versions(&pool, user, &id, 1..=14).await;
+
+    let secure = VersionMarks {
+        is_pinned: Some(true),
+        name: Some("First day".into()),
+        ..Default::default()
+    };
+    let place = |n| VersionMarks {
+        pin_order: Some(n),
+        ..Default::default()
+    };
+    assert_eq!(
+        mark_version(&state, stranger, &id, 1, secure.clone()).await,
+        403
+    );
+    assert_eq!(mark_version(&state, user, &id, 99, place(1)).await, 404);
+    assert_eq!(mark_version(&state, user, &id, 1, secure).await, 204);
+    assert_eq!(mark_version(&state, user, &id, 2, place(1)).await, 204);
+    assert_eq!(
+        mark_version(&state, user, &id, 14, place(i64::MAX)).await,
+        204
+    );
+    assert_eq!(mark_version(&state, user, &id, 13, place(1)).await, 204);
+
+    let top: Vec<(i64, i32)> = sqlx::query_as(
+        "SELECT version_num, pin_order FROM save_versions
+          WHERE save_id = $1 AND pin_order IS NOT NULL ORDER BY pin_order",
+    )
+    .bind(&id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(top, [(13, 1), (2, 2), (14, 3)]);
+
+    prune_save(&state, user, &id).await;
+    let live = live_versions(&pool, &id).await;
+    assert!(live.contains(&1), "secured: {live:?}");
+    assert!(!live.contains(&2), "only at the top: {live:?}");
+
+    // By hand it still goes.
+    assert_eq!(delete_version(&state, user, &id, 1).await, 204);
+    assert!(audit(&pool, &[user]).await.is_clean());
+    cleanup(&pool, &[user, stranger]).await;
+}

@@ -399,7 +399,9 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
         )
         .route(
             "/v1/saves/:save_id/snapshots/:version",
-            get(snap_routes::detail).delete(snap_routes::soft_delete),
+            get(snap_routes::detail)
+                .patch(snap_routes::mark)
+                .delete(snap_routes::soft_delete),
         )
         .route(
             "/v1/saves/:save_id/snapshots/:version/download",

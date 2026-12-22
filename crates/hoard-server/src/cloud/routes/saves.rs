@@ -16,6 +16,7 @@ use axum::{
     Extension,
 };
 use futures::{StreamExt, TryStreamExt};
+use hoard_core::wire::{clean_version_name, reorder_top, VersionMarks};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -2418,6 +2419,10 @@ pub struct VersionEntry {
     pub file_count: i64,
     pub total_size_bytes: i64,
     pub is_pinned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin_order: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The machine this version came from. `None` on everything uploaded before it
     /// was stored, and by older clients: the history stays quiet rather than
     /// inventarse un equipo.
@@ -2522,11 +2527,14 @@ pub async fn list_versions(
         Option<time::OffsetDateTime>,
         Option<sqlx::types::JsonValue>,
         bool,
+        Option<i32>,
+        Option<String>,
     );
     let rows: Vec<Row> = sqlx::query_as(
         r#"
         SELECT version_num, size_bytes, parent_version, file_count, is_pinned, device_name, created_at, deleted_at, insight,
-               COALESCE(notes, '') IN ('manual', 'pre-restore')
+               COALESCE(notes, '') IN ('manual', 'pre-restore'),
+               pin_order, name
           FROM save_versions
          WHERE save_id = $1
            AND sha256 <> ''
@@ -2553,6 +2561,8 @@ pub async fn list_versions(
                 deleted,
                 insight,
                 deliberate,
+                pin_order,
+                name,
             )| {
                 VersionEntry {
                     id: version_num.to_string(),
@@ -2562,6 +2572,8 @@ pub async fn list_versions(
                     file_count,
                     total_size_bytes: size,
                     is_pinned,
+                    pin_order,
+                    name,
                     device_name,
                     created_at: created,
                     deleted_at: deleted,
@@ -2599,6 +2611,74 @@ pub async fn list_versions(
     }
 
     Ok(Json(out))
+}
+
+/// `PATCH /v1/cloud/saves/:save_id/versions/:version`: secure a version against
+/// every automatic cleanup, give it a place at the top of the history, name it.
+pub async fn mark_version(
+    State(state): State<CloudState>,
+    Extension(user): Extension<CloudUser>,
+    Path((save_id, version)): Path<(String, i64)>,
+    Json(marks): Json<VersionMarks>,
+) -> Result<axum::http::StatusCode, CloudError> {
+    let mut tx = state.pool.begin().await?;
+    // The save row is the lock, as in `delete_version`: two devices moving
+    // versions at once would each write an order the other never saw.
+    let owner: Option<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM saves WHERE id = $1 FOR UPDATE")
+            .bind(&save_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(owner) = owner else {
+        return Err(CloudError::NotFound("save not found"));
+    };
+    if owner != user.user_id {
+        return Err(CloudError::Forbidden("save belongs to a different user"));
+    }
+
+    let found = sqlx::query(
+        "UPDATE save_versions
+            SET is_pinned = COALESCE($3, is_pinned),
+                name = CASE WHEN $4 THEN $5 ELSE name END
+          WHERE save_id = $1 AND version_num = $2
+            AND sha256 <> '' AND deleted_at IS NULL",
+    )
+    .bind(&save_id)
+    .bind(version)
+    .bind(marks.is_pinned)
+    .bind(marks.name.is_some())
+    .bind(marks.name.as_deref().and_then(clean_version_name))
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if found == 0 {
+        return Err(CloudError::NotFound("version not found"));
+    }
+
+    if let Some(place) = marks.pin_order {
+        let top: Vec<i64> = sqlx::query_scalar(
+            "SELECT version_num FROM save_versions
+              WHERE save_id = $1 AND pin_order IS NOT NULL
+                AND sha256 <> '' AND deleted_at IS NULL
+              ORDER BY pin_order, version_num DESC",
+        )
+        .bind(&save_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let order = reorder_top(&top, version, place);
+        sqlx::query(
+            "UPDATE save_versions v
+                SET pin_order = array_position($2::bigint[], v.version_num::bigint)
+              WHERE v.save_id = $1
+                AND (v.pin_order IS NOT NULL OR v.version_num = ANY($2::bigint[]))",
+        )
+        .bind(&save_id)
+        .bind(&order)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 /// How long a blob released by a delete keeps its object before the GC takes

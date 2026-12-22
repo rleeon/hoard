@@ -214,7 +214,7 @@ pub async fn run(cfg: Config) -> Result<()> {
         )
         .route(
             "/v1/cloud/saves/:save_id/versions/:version",
-            axum::routing::delete(saves::delete_version),
+            axum::routing::delete(saves::delete_version).patch(saves::mark_version),
         )
         .route(
             "/v1/cloud/saves/:save_id/versions/:version/commit",
@@ -662,6 +662,7 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         blob_encodings: crate::cloud::patches::advertised_encodings(&state),
         save_version_cap: true,
         version_counts: true,
+        version_marks: true,
         log_min_level: "warn",
     })
 }
@@ -698,4 +699,6 @@ struct HealthBody {
     /// `/v1/cloud/version-counts` is here; without it the Panel asks
     /// `list_versions` once per save.
     version_counts: bool,
+    /// Versions can be secured, kept at the top and named (`saves::mark_version`).
+    version_marks: bool,
 }

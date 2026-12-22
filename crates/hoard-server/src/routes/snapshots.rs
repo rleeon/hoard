@@ -6,7 +6,9 @@ use axum::{
 };
 use futures::StreamExt;
 use hoard_core::ids::Sha256 as Sha256Hex;
-use hoard_core::wire::{Snapshot, SnapshotDetail, SnapshotFile};
+use hoard_core::wire::{
+    clean_version_name, reorder_top, Snapshot, SnapshotDetail, SnapshotFile, VersionMarks,
+};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -989,6 +991,8 @@ pub async fn create(
             total_size_bytes: total_size,
             file_count,
             is_pinned: false,
+            pin_order: None,
+            name: None,
             keeper: false,
             deleted_at: None,
             created_at: time::OffsetDateTime::now_utc(),
@@ -1022,12 +1026,12 @@ pub async fn list(
     // can be selected without regenerating the offline sqlx cache.
     let sql = if q.include_deleted {
         "SELECT id, version_num, parent_version, device_name, notes, total_size_bytes,
-                file_count, is_pinned, deleted_at, created_at, insight
+                file_count, is_pinned, pin_order, name, deleted_at, created_at, insight
          FROM snapshots WHERE save_id=?
          ORDER BY version_num DESC LIMIT ? OFFSET ?"
     } else {
         "SELECT id, version_num, parent_version, device_name, notes, total_size_bytes,
-                file_count, is_pinned, deleted_at, created_at, insight
+                file_count, is_pinned, pin_order, name, deleted_at, created_at, insight
          FROM snapshots WHERE save_id=? AND deleted_at IS NULL
          ORDER BY version_num DESC LIMIT ? OFFSET ?"
     };
@@ -1049,6 +1053,8 @@ pub async fn list(
             total_size_bytes: r.get("total_size_bytes"),
             file_count: r.get("file_count"),
             is_pinned: r.get::<i64, _>("is_pinned") != 0,
+            pin_order: r.get("pin_order"),
+            name: r.get("name"),
             keeper: false,
             deleted_at: r
                 .get::<Option<String>, _>("deleted_at")
@@ -1101,7 +1107,7 @@ pub async fn detail(
 
     let snap = sqlx::query(
         "SELECT id, version_num, parent_version, device_name, notes, total_size_bytes,
-                file_count, is_pinned, deleted_at, created_at, insight
+                file_count, is_pinned, pin_order, name, deleted_at, created_at, insight
          FROM snapshots WHERE save_id=? AND version_num=?",
     )
     .bind(&save_id)
@@ -1150,6 +1156,8 @@ pub async fn detail(
             total_size_bytes: snap.get("total_size_bytes"),
             file_count: snap.get("file_count"),
             is_pinned: snap.get::<i64, _>("is_pinned") != 0,
+            pin_order: snap.get("pin_order"),
+            name: snap.get("name"),
             keeper: false,
             deleted_at: snap
                 .get::<Option<String>, _>("deleted_at")
@@ -1487,6 +1495,77 @@ pub async fn download(
     );
 
     Ok((StatusCode::OK, headers, body).into_response())
+}
+
+// ---- PATCH /v1/saves/:save_id/snapshots/:version
+
+/// Secure a version against every automatic cleanup, give it a place at the top
+/// of the history, name it. Same contract as the cloud's `mark_version`.
+pub async fn mark(
+    State(state): State<Arc<ServerState>>,
+    Extension(user): Extension<AuthUser>,
+    Path((save_id, version)): Path<(String, i64)>,
+    Json(marks): Json<VersionMarks>,
+) -> Result<StatusCode, (StatusCode, Json<serde_json::Value>)> {
+    let user_id = user.user_id.to_string();
+    if ownership_check(&state.pool, &save_id, &user_id)
+        .await
+        .map_err(|e| internal_logged("ownership lookup", e))?
+        .is_none()
+    {
+        return Err(err(StatusCode::NOT_FOUND, "save not found"));
+    }
+    let failed = |e| internal_logged("writing to the database", e);
+
+    let mut tx = state.pool.begin().await.map_err(failed)?;
+    // A write first: SQLite takes its one writer lock here, so the order read
+    // below can't be somebody else's half-made one.
+    let found = sqlx::query(
+        "UPDATE snapshots
+            SET is_pinned = COALESCE(?3, is_pinned),
+                name = CASE WHEN ?4 THEN ?5 ELSE name END
+          WHERE save_id = ?1 AND version_num = ?2 AND deleted_at IS NULL",
+    )
+    .bind(&save_id)
+    .bind(version)
+    .bind(marks.is_pinned)
+    .bind(marks.name.is_some())
+    .bind(marks.name.as_deref().and_then(clean_version_name))
+    .execute(&mut *tx)
+    .await
+    .map_err(failed)?
+    .rows_affected();
+    if found == 0 {
+        return Err(err(StatusCode::NOT_FOUND, "snapshot not found"));
+    }
+
+    if let Some(place) = marks.pin_order {
+        let top: Vec<i64> = sqlx::query_scalar(
+            "SELECT version_num FROM snapshots
+              WHERE save_id = ? AND pin_order IS NOT NULL AND deleted_at IS NULL
+              ORDER BY pin_order, version_num DESC",
+        )
+        .bind(&save_id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(failed)?;
+        sqlx::query("UPDATE snapshots SET pin_order = NULL WHERE save_id = ?")
+            .bind(&save_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(failed)?;
+        for (i, v) in reorder_top(&top, version, place).into_iter().enumerate() {
+            sqlx::query("UPDATE snapshots SET pin_order = ? WHERE save_id = ? AND version_num = ?")
+                .bind(i as i64 + 1)
+                .bind(&save_id)
+                .bind(v)
+                .execute(&mut *tx)
+                .await
+                .map_err(failed)?;
+        }
+    }
+    tx.commit().await.map_err(failed)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---- DELETE /v1/saves/:save_id/snapshots/:version (soft delete)

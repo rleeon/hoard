@@ -2051,3 +2051,94 @@ async fn part_uploads_patch_roundtrip() {
     assert_eq!(snap.version_num, 2);
     assert_eq!(std::fs::read(blob_on_disk(&h, &next)).unwrap(), next);
 }
+
+async fn mark(h: &Harness, version: i64, marks: hoard_core::wire::VersionMarks) -> StatusCode {
+    match hoard_server::routes::snapshots::mark(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        Path((SAVE.to_string(), version)),
+        Json(marks),
+    )
+    .await
+    {
+        Ok(code) => code,
+        Err((code, _)) => code,
+    }
+}
+
+/// `(version, secured, place at the top, name)`, live ones only.
+async fn marks_of(h: &Harness) -> Vec<(i64, bool, Option<i64>, Option<String>)> {
+    sqlx::query_as(
+        "SELECT version_num, is_pinned <> 0, pin_order, name FROM snapshots
+          WHERE save_id = ? AND deleted_at IS NULL ORDER BY version_num",
+    )
+    .bind(SAVE)
+    .fetch_all(&h.state.pool)
+    .await
+    .unwrap()
+}
+
+/// Securing, keeping at the top and naming are three separate things: each one
+/// leaves the other two alone, and only the first one stops a cleanup.
+#[tokio::test]
+async fn a_secured_version_outlives_the_cap_and_a_top_one_does_not() {
+    use hoard_core::wire::VersionMarks;
+    let h = harness().await;
+    for n in 1..=4u8 {
+        backup(&h, &[("save.dat", &[n; 100])], Some(i64::from(n) - 1)).await;
+    }
+
+    let secure = VersionMarks {
+        is_pinned: Some(true),
+        name: Some(" First day ".into()),
+        ..Default::default()
+    };
+    assert_eq!(mark(&h, 1, secure).await, StatusCode::NO_CONTENT);
+    let place = |n| VersionMarks {
+        pin_order: Some(n),
+        ..Default::default()
+    };
+    assert_eq!(mark(&h, 2, place(1)).await, StatusCode::NO_CONTENT);
+    assert_eq!(mark(&h, 4, place(1)).await, StatusCode::NO_CONTENT);
+    assert_eq!(
+        marks_of(&h).await,
+        [
+            (1, true, None, Some("First day".into())),
+            (2, false, Some(2), None),
+            (3, false, None, None),
+            (4, false, Some(1), None),
+        ]
+    );
+    assert_eq!(mark(&h, 9, place(1)).await, StatusCode::NOT_FOUND);
+
+    // The next upload runs the cap.
+    sqlx::query("UPDATE users SET max_versions = 1 WHERE id = ?")
+        .bind(USER)
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    backup(&h, &[("save.dat", &[5; 100])], Some(4)).await;
+    let mut live = marks_of(&h).await;
+    for _ in 0..50 {
+        if live.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        live = marks_of(&h).await;
+    }
+    assert_eq!(
+        live,
+        [
+            (1, true, None, Some("First day".into())),
+            (5, false, None, None),
+        ]
+    );
+
+    let undo = VersionMarks {
+        is_pinned: Some(false),
+        name: Some("  ".into()),
+        ..Default::default()
+    };
+    assert_eq!(mark(&h, 1, undo).await, StatusCode::NO_CONTENT);
+    assert_eq!(marks_of(&h).await[0], (1, false, None, None));
+}
