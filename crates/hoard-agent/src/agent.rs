@@ -396,6 +396,10 @@ enum AgentCommand {
     SetGlobalSync(bool),
     /// The global "back up when the game closes" setting moved.
     SetBackupOnClose(bool),
+    /// Settings' wait before a backup moved. See [`AgentConfig::debounce_secs`].
+    SetBackupWait(u64),
+    /// Days to keep conflict backups moved. See [`AgentConfig::conflict_retention_days`].
+    SetConflictRetention(u32),
     /// "Everything by hand" went on or off. See [`AgentConfig::manual_only`].
     SetManualOnly(bool),
     /// Overwrite the client's cached per-save cap after the user changed it.
@@ -631,6 +635,18 @@ impl AgentHandle {
     pub async fn set_backup_on_close(&self, enabled: bool) -> Result<()> {
         self.tx
             .send(AgentCommand::SetBackupOnClose(enabled))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_backup_wait(&self, secs: u64) -> Result<()> {
+        self.tx.send(AgentCommand::SetBackupWait(secs)).await?;
+        Ok(())
+    }
+
+    pub async fn set_conflict_retention(&self, days: u32) -> Result<()> {
+        self.tx
+            .send(AgentCommand::SetConflictRetention(days))
             .await?;
         Ok(())
     }
@@ -2275,6 +2291,14 @@ async fn run_agent(
                             &mut slots, &api, &events_tx, &cmd_tx, &config, &done_tx,
                             &cloud_heads,
                         );
+                    }
+                    Some(AgentCommand::SetBackupWait(secs)) => {
+                        config.debounce_secs = secs;
+                        tracing::info!(secs, "agent: wait before a backup updated");
+                    }
+                    Some(AgentCommand::SetConflictRetention(days)) => {
+                        config.conflict_retention_days = days;
+                        tracing::info!(days, "agent: conflict retention updated");
                     }
                     Some(AgentCommand::SetBackupOnClose(enabled)) => {
                         config.backup_on_close = enabled;

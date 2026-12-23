@@ -73,6 +73,11 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                     "saving"
                 }
             );
+            println!("backup.wait = \"{}s\"", prefs.backup_wait());
+            println!(
+                "conflicts.retention_days = {}",
+                prefs.conflict_retention_days
+            );
             println!(
                 "detection.scan_interval = \"{}\"",
                 fmt_interval(prefs.automatic_scan_interval_secs)
@@ -84,6 +89,12 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
         }
         ConfigCommand::Set { key, value } if key == "backup.when" => {
             set_backup_when(&value).await?;
+        }
+        ConfigCommand::Set { key, value } if key == "backup.wait" => {
+            set_backup_wait(&value).await?;
+        }
+        ConfigCommand::Set { key, value } if key == "conflicts.retention_days" => {
+            set_conflict_retention(&value).await?;
         }
         ConfigCommand::Set { key, value } if key == "sync.mode" => {
             set_sync_mode(&value).await?;
@@ -110,7 +121,7 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                 }
                 other => bail!(
                     "unknown key: {other} (supported: server.url, sync.mode, detection.auto, \
-                     backup.when, detection.scan_interval, detection.backup_interval)"
+                     backup.when, backup.wait, conflicts.retention_days, detection.scan_interval, detection.backup_interval)"
                 ),
             }
             cfg.save(&path)?;
@@ -212,6 +223,37 @@ async fn set_backup_when(value: &str) -> Result<()> {
     let applied = crate::commands::link::notify_backup_on_close(enabled).await;
     let said = if enabled { "closes" } else { "saves" };
     println!("saves back up when the game {said} ({applied})");
+    Ok(())
+}
+
+async fn set_backup_wait(value: &str) -> Result<()> {
+    let Some(secs) = parse_interval(value) else {
+        bail!("`{value}` isn't a duration; write it as `5s` or a number of seconds (3 to 15)");
+    };
+    let (mut prefs, path) = Prefs::load_for_cli_edit()?;
+    prefs.set_backup_wait(secs)?;
+    prefs.save(&path)?;
+    let applied = if let Some(mut c) = crate::commands::link::attached("config").await {
+        match c.request(Request::SetBackupWait { secs }).await {
+            Ok(_) => "applied now",
+            Err(_) => "takes effect on next start",
+        }
+    } else {
+        "takes effect on next start"
+    };
+    println!("wait before backup: {secs}s ({applied})");
+    Ok(())
+}
+
+async fn set_conflict_retention(value: &str) -> Result<()> {
+    let days: u32 = value
+        .trim()
+        .parse()
+        .map_err(|_| anyhow::anyhow!("`{value}` isn't a number of days (1 to 365)"))?;
+    let (mut prefs, path) = Prefs::load_for_cli_edit()?;
+    prefs.set_conflict_retention_days(days)?;
+    prefs.save(&path)?;
+    println!("conflict retention: {days} days");
     Ok(())
 }
 

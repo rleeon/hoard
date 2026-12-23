@@ -1302,6 +1302,89 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Compact account summary for either Hoard One (`/v1/me`) or a self-hosted
+    /// server (`/v1/auth/whoami`).
+    pub async fn account_summary(&self) -> Result<AccountSummary> {
+        if self.is_cloud().await {
+            #[derive(Deserialize)]
+            struct MeSummary {
+                #[serde(default)]
+                email: String,
+                #[serde(default)]
+                display_name: Option<String>,
+                #[serde(default)]
+                plan: String,
+                #[serde(default)]
+                storage_used_bytes: i64,
+                #[serde(default)]
+                storage_limit_bytes: i64,
+                #[serde(default = "default_ok_status")]
+                storage_status: String,
+                #[serde(default)]
+                devices_used: i32,
+                #[serde(default)]
+                devices_limit: i32,
+                #[serde(default)]
+                saves_used: i32,
+                #[serde(default)]
+                saves_limit: i32,
+                #[serde(default)]
+                max_versions: Option<i64>,
+                #[serde(default)]
+                max_manual_versions: Option<i64>,
+            }
+            fn default_ok_status() -> String {
+                "ok".to_string()
+            }
+            let resp = self.http_get("/v1/me").await?;
+            let me: MeSummary = resp.json().await?;
+            return Ok(AccountSummary {
+                is_cloud: true,
+                server_url: self.base_url.clone(),
+                user_label: me
+                    .display_name
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(me.email),
+                plan: if me.plan.is_empty() {
+                    None
+                } else {
+                    Some(me.plan)
+                },
+                storage_used_bytes: me.storage_used_bytes,
+                storage_limit_bytes: me.storage_limit_bytes,
+                storage_status: me.storage_status,
+                devices_used: Some(me.devices_used),
+                devices_limit: Some(me.devices_limit),
+                saves_used: Some(me.saves_used),
+                saves_limit: Some(me.saves_limit),
+                max_versions: me.max_versions,
+                max_manual_versions: me.max_manual_versions,
+            });
+        }
+        let who = self.whoami().await?;
+        let storage_status =
+            if who.storage_quota_bytes > 0 && who.storage_used_bytes >= who.storage_quota_bytes {
+                "full".to_string()
+            } else {
+                "ok".to_string()
+            };
+        Ok(AccountSummary {
+            is_cloud: false,
+            server_url: self.base_url.clone(),
+            user_label: who.username.into_inner(),
+            plan: None,
+            storage_used_bytes: who.storage_used_bytes,
+            storage_limit_bytes: who.storage_quota_bytes,
+            storage_status,
+            devices_used: None,
+            devices_limit: None,
+            saves_used: None,
+            saves_limit: None,
+            max_versions: who.max_versions,
+            max_manual_versions: who.max_manual_versions,
+        })
+    }
+
     /// Current "max versions per save" cap for the logged-in user. `None` =
     /// unlimited. Self-hosted reads it off `whoami`; cloud reads it off
     /// `/v1/me` (other fields ignored).
@@ -2232,6 +2315,30 @@ pub struct CloudCasFileEntry {
     /// FS didn't report one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modified_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountSummary {
+    pub is_cloud: bool,
+    pub server_url: String,
+    pub user_label: String,
+    #[serde(default)]
+    pub plan: Option<String>,
+    pub storage_used_bytes: i64,
+    pub storage_limit_bytes: i64,
+    pub storage_status: String,
+    #[serde(default)]
+    pub devices_used: Option<i32>,
+    #[serde(default)]
+    pub devices_limit: Option<i32>,
+    #[serde(default)]
+    pub saves_used: Option<i32>,
+    #[serde(default)]
+    pub saves_limit: Option<i32>,
+    #[serde(default)]
+    pub max_versions: Option<i64>,
+    #[serde(default)]
+    pub max_manual_versions: Option<i64>,
 }
 
 /// The cap on automatic versions a save starts with on Hoard One. Past it the

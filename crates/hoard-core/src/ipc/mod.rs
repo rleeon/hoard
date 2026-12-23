@@ -304,6 +304,10 @@ pub enum Request {
     SetBackupOnClose {
         enabled: bool,
     },
+    /// The wait before a backup starts after writes settle (`Prefs::backup_wait`).
+    SetBackupWait {
+        secs: u64,
+    },
     /// "Everything by hand" went on or off. An older daemon answers
     /// [`IpcError::Unsupported`], and the client must not take the mode as
     /// applied: that daemon doesn't know the setting in the prefs file either,
@@ -511,6 +515,111 @@ pub enum Request {
         switch: NotificationSwitch,
         enabled: bool,
     },
+    /// The sync preferences persisted in `prefs.json`. Answers [`Payload::SyncPrefs`].
+    GetSyncPrefs,
+    /// Change one persisted sync preference through the service (the single
+    /// writer for headless clients like Decky and Flatpak), update the live
+    /// engine and return the resulting [`Payload::SyncPrefs`].
+    SetSyncPref {
+        change: SyncPrefChange,
+    },
+    /// Every save this account tracks (local and cloud-only), plus offline
+    /// `doctor` findings. Answers [`Payload::Library`].
+    ListLibrary,
+    /// Pause or resume watching one save on this machine.
+    SetSavePaused {
+        save_id: String,
+        paused: bool,
+    },
+    /// Override when one save backs up: `Some(true)` on game close,
+    /// `Some(false)` on save, `None` to follow the global setting.
+    SetSaveBackupOnClose {
+        save_id: String,
+        #[serde(default)]
+        on_close: Option<bool>,
+    },
+    /// Point a tracked save at a different local folder (for example, the
+    /// folder `doctor` suggested).
+    SetSaveLocalPath {
+        save_id: String,
+        path: String,
+    },
+    /// Stop tracking a save on this machine, leaving cloud copies untouched.
+    UntrackSave {
+        save_id: String,
+    },
+    /// List stored versions of one save. Answers [`Payload::Snapshots`].
+    ListSnapshots {
+        save_id: String,
+        #[serde(default)]
+        include_deleted: bool,
+    },
+    /// Restore a version (`None` for the newest) into the save's local folder
+    /// inside the service, holding the watcher and taking a safety copy first.
+    RestoreVersion {
+        save_id: String,
+        #[serde(default)]
+        version_num: Option<i64>,
+        #[serde(default = "default_true")]
+        backup_first: bool,
+    },
+    /// Return the last cached detection report without re-scanning the disk.
+    CachedDetection,
+    /// Start tracking a detected game folder through the service and attach it
+    /// to the live watcher.
+    TrackDetected {
+        game_slug: String,
+        local_path: String,
+        #[serde(default)]
+        display_name: Option<String>,
+        #[serde(default)]
+        steam_app_id: Option<i64>,
+        #[serde(default)]
+        slot: Option<u32>,
+    },
+    /// Link a cloud-only save row to a local folder on this machine.
+    AdoptSave {
+        save_id: String,
+        game_slug: String,
+        label: String,
+        local_path: String,
+    },
+    /// List ignored game slugs (with display names). Answers [`Payload::Ignored`].
+    ListIgnored,
+    /// Ignore (`true`, also untracking locally) or reactivate (`false`) a game slug.
+    SetIgnored {
+        slug: String,
+        ignored: bool,
+    },
+    /// Quota, plan and user summary for the signed-in account. Answers [`Payload::Account`].
+    AccountSummary,
+    /// Start Hoard One device-code pairing without a browser on this machine.
+    DeviceLoginStart,
+    /// Poll a pairing started by [`Request::DeviceLoginStart`]; on approval the
+    /// service stores the session and restarts its engine directly.
+    DeviceLoginPoll {
+        device_code: String,
+    },
+    /// List linked devices and what they are currently playing. Answers [`Payload::Devices`].
+    ListDevices,
+    /// Disk usage of local conflict backups. Answers [`Payload::Space`].
+    LocalSpace,
+    /// Delete local conflict backups for one save or for all saves (`None`).
+    ClearConflicts {
+        #[serde(default)]
+        save_id: Option<String>,
+    },
+    /// Global version caps (`auto_max` and `manual_max`). Answers [`Payload::VersionCaps`].
+    GetVersionCaps,
+    /// Set or dry-run a global version cap.
+    SetMaxVersions {
+        #[serde(default)]
+        max_versions: Option<i64>,
+        #[serde(default)]
+        manual: bool,
+        #[serde(default)]
+        dry_run: bool,
+    },
     /// The on-device models and the switches the AI channel set. Answers
     /// [`Payload::AiStatus`].
     AiStatus,
@@ -669,6 +778,75 @@ pub enum Payload {
     /// Where the switches stand (answer to [`Request::NotificationSwitches`] and
     /// to [`Request::SetNotificationSwitch`]).
     NotificationSwitches(NotificationSwitches),
+    /// The persisted sync preferences (answer to [`Request::GetSyncPrefs`] and
+    /// [`Request::SetSyncPref`]).
+    SyncPrefs(SyncPrefs),
+    /// Tracked and cloud-only saves plus offline findings (`Request::ListLibrary`).
+    Library {
+        saves: serde_json::Value,
+        findings: serde_json::Value,
+        server_ok: bool,
+    },
+    /// Versions of one save (`Request::ListSnapshots`).
+    Snapshots {
+        snapshots: serde_json::Value,
+    },
+    /// Result of [`Request::RestoreVersion`].
+    Restored {
+        version_num: i64,
+        files_extracted: usize,
+        bytes_extracted: u64,
+        #[serde(default)]
+        safety_version: Option<i64>,
+    },
+    /// Result of [`Request::TrackDetected`] or [`Request::AdoptSave`].
+    Tracked {
+        save: serde_json::Value,
+    },
+    /// Ignored games (`Request::ListIgnored`).
+    Ignored {
+        games: Vec<IgnoredEntry>,
+    },
+    /// Account quota and status (`Request::AccountSummary`).
+    Account {
+        summary: serde_json::Value,
+    },
+    /// Pairing code and URL (`Request::DeviceLoginStart`).
+    DeviceLoginStart {
+        device_code: String,
+        user_code: String,
+        verification_uri: String,
+        #[serde(default)]
+        verification_uri_complete: Option<String>,
+        interval_secs: u64,
+        expires_in_secs: u64,
+    },
+    /// Outcome of [`Request::DeviceLoginPoll`]: `"pending"`, `"approved"`,
+    /// `"denied"` or `"expired"`.
+    DeviceLoginPoll {
+        status: String,
+    },
+    /// Linked devices with live presence (`Request::ListDevices`).
+    Devices {
+        devices: serde_json::Value,
+    },
+    /// Local conflict disk usage (`Request::LocalSpace`).
+    Space {
+        report: serde_json::Value,
+    },
+    /// Bytes freed by [`Request::ClearConflicts`].
+    ConflictsCleared {
+        freed_bytes: u64,
+    },
+    /// Global version caps (`Request::GetVersionCaps`).
+    VersionCaps {
+        auto_max: Option<i64>,
+        manual_max: Option<i64>,
+    },
+    /// Versions a lower cap would prune (`Request::SetMaxVersions` with `dry_run: true`).
+    VersionCapPreview {
+        would_delete: i64,
+    },
     /// The saves a [`Request::BackupAll`] asked the engine for.
     BackupAll {
         saves: Vec<BackupAllTarget>,
@@ -691,6 +869,38 @@ pub struct BackupAllTarget {
     pub display_name: String,
     #[serde(default)]
     pub error: Option<String>,
+}
+
+/// Sync preferences owned on disk by the service and read by thin clients.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncPrefs {
+    /// `"manual"`, `"backup_only"` or `"full_sync"`.
+    pub mode: String,
+    pub automatic_mode: bool,
+    pub backup_on_close: bool,
+    pub backup_wait_secs: u64,
+    pub conflict_retention_days: u32,
+}
+
+/// One change to the persisted sync preferences ([`Request::SetSyncPref`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "field", rename_all = "snake_case")]
+pub enum SyncPrefChange {
+    Mode { mode: String },
+    AutomaticMode { enabled: bool },
+    BackupOnClose { enabled: bool },
+    BackupWait { secs: u64 },
+    ConflictRetention { days: u32 },
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IgnoredEntry {
+    pub slug: String,
+    pub display_name: String,
 }
 
 /// What a detection pass reports while it runs (see [`ServerFrame::Scan`]).
@@ -1720,5 +1930,111 @@ mod tests {
         assert!(matches!(back, IpcError::CloudSessionExpired { .. }));
         // It reaches the user readable (toast, stdout), not as `{:?}`.
         assert!(back.to_string().contains("revoked"));
+    }
+
+    #[test]
+    fn decky_v2_requests_round_trip_and_degrade_on_older_daemons() {
+        let cases = [
+            Request::GetSyncPrefs,
+            Request::SetSyncPref {
+                change: SyncPrefChange::Mode {
+                    mode: "full_sync".into(),
+                },
+            },
+            Request::SetSyncPref {
+                change: SyncPrefChange::BackupWait { secs: 10 },
+            },
+            Request::SetSyncPref {
+                change: SyncPrefChange::ConflictRetention { days: 7 },
+            },
+            Request::SetBackupWait { secs: 10 },
+            Request::ListLibrary,
+            Request::SetSavePaused {
+                save_id: "s1".into(),
+                paused: true,
+            },
+            Request::SetSaveBackupOnClose {
+                save_id: "s1".into(),
+                on_close: Some(true),
+            },
+            Request::SetSaveLocalPath {
+                save_id: "s1".into(),
+                path: "/saves/game".into(),
+            },
+            Request::UntrackSave {
+                save_id: "s1".into(),
+            },
+            Request::ListSnapshots {
+                save_id: "s1".into(),
+                include_deleted: false,
+            },
+            Request::RestoreVersion {
+                save_id: "s1".into(),
+                version_num: Some(4),
+                backup_first: true,
+            },
+            Request::CachedDetection,
+            Request::TrackDetected {
+                game_slug: "celeste".into(),
+                local_path: "/saves/celeste".into(),
+                display_name: Some("Celeste".into()),
+                steam_app_id: Some(504230),
+                slot: None,
+            },
+            Request::AdoptSave {
+                save_id: "s2".into(),
+                game_slug: "celeste".into(),
+                label: "main".into(),
+                local_path: "/saves/celeste".into(),
+            },
+            Request::ListIgnored,
+            Request::SetIgnored {
+                slug: "celeste".into(),
+                ignored: true,
+            },
+            Request::AccountSummary,
+            Request::DeviceLoginStart,
+            Request::DeviceLoginPoll {
+                device_code: "dc1".into(),
+            },
+            Request::ListDevices,
+            Request::LocalSpace,
+            Request::ClearConflicts {
+                save_id: Some("s1".into()),
+            },
+            Request::GetVersionCaps,
+            Request::SetMaxVersions {
+                max_versions: Some(20),
+                manual: false,
+                dry_run: true,
+            },
+        ];
+
+        #[derive(Deserialize)]
+        #[serde(tag = "op", rename_all = "snake_case")]
+        enum OlderDaemon {
+            #[allow(dead_code)]
+            Ping,
+            #[serde(other)]
+            Unknown,
+        }
+
+        for req in cases {
+            let json = serde_json::to_value(&req).unwrap();
+            let old: OlderDaemon = serde_json::from_value(json.clone()).unwrap();
+            assert!(matches!(old, OlderDaemon::Unknown), "{json}");
+            let _: Request = serde_json::from_value(json).unwrap();
+        }
+
+        let restore: Request =
+            serde_json::from_str(r#"{"op":"restore_version","save_id":"s1"}"#).unwrap();
+        assert!(matches!(
+            restore,
+            Request::RestoreVersion {
+                version_num: None,
+                backup_first: true,
+                ..
+            }
+        ));
     }
 }

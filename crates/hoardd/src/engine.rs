@@ -803,6 +803,7 @@ fn engine_config() -> AgentConfig {
         });
     let headless = path.map(|p| !p.exists()).unwrap_or(false);
     AgentConfig {
+        debounce_secs: prefs.backup_wait(),
         auto_restore: prefs.auto_restore || headless,
         global_sync: prefs.global_sync || headless,
         backup_on_close: prefs.backup_on_close,
@@ -1090,6 +1091,31 @@ pub async fn reload(engine: &Engine) -> anyhow::Result<usize> {
         "hoardd: watch list reloaded"
     );
     Ok(watched)
+}
+
+/// Apply one save's live watch change (`set_paused`, `set_backup_on_close`,
+/// `set_local_path`). Unlike `reload`, this updates an already-watched slot in
+/// place when its folder or policy changed.
+pub async fn apply_reseat(engine: &Engine, reseat: library::LiveReseat) -> anyhow::Result<()> {
+    let Some(handle) = engine.handle() else {
+        return Ok(());
+    };
+    match reseat {
+        library::LiveReseat::Noop => {}
+        library::LiveReseat::Detach(id) => {
+            handle.remove_save(id).await?;
+        }
+        library::LiveReseat::Attach(watched) => {
+            handle.add_save(*watched).await?;
+        }
+        library::LiveReseat::Reseat(id, watched) => {
+            handle.remove_save(id).await?;
+            handle.add_save(*watched).await?;
+        }
+    }
+    let count = slot_status(engine).await.len();
+    engine.set_watched(count);
+    Ok(())
 }
 
 #[cfg(test)]

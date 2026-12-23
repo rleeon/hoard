@@ -311,3 +311,169 @@ async fn status_answers_on_an_empty_journal() {
         Payload::Pong { .. }
     ));
 }
+
+struct EnvGuard {
+    saved: Vec<(&'static str, Option<String>)>,
+}
+
+impl EnvGuard {
+    fn set(vars: &[(&'static str, &str)]) -> Self {
+        let mut saved = Vec::with_capacity(vars.len());
+        for (k, v) in vars {
+            saved.push((*k, std::env::var(k).ok()));
+            std::env::set_var(k, v);
+        }
+        Self { saved }
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (k, prev) in self.saved.drain(..) {
+            match prev {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+    }
+}
+
+/// Offline IPC operations added for Decky and thin clients: persisted sync
+/// preferences, ignored slugs, local conflict space, and clear `EngineDown`
+/// errors when no engine is running. Isolated inside a temp XDG directory so
+/// the developer's own Hoard state is untouched.
+#[tokio::test]
+async fn thin_client_ipc_ops_work_over_the_socket() {
+    let env_dir = tempfile::tempdir().unwrap();
+    let data = env_dir.path().join("data");
+    let config = env_dir.path().join("config");
+    let cache = env_dir.path().join("cache");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::create_dir_all(&cache).unwrap();
+    let _guard = EnvGuard::set(&[
+        ("XDG_DATA_HOME", data.to_str().unwrap()),
+        ("XDG_CONFIG_HOME", config.to_str().unwrap()),
+        ("XDG_CACHE_HOME", cache.to_str().unwrap()),
+    ]);
+
+    let fx = Fixture::start();
+    let mut client = fx.client().await;
+
+    // Sync prefs persist across calls and validate ranges.
+    let initial = client.request(Request::GetSyncPrefs).await.unwrap();
+    assert!(matches!(initial, Payload::SyncPrefs(_)));
+    let updated = client
+        .request(Request::SetSyncPref {
+            change: hoard_core::ipc::SyncPrefChange::Mode {
+                mode: "manual".into(),
+            },
+        })
+        .await
+        .unwrap();
+    assert!(matches!(updated, Payload::SyncPrefs(ref p) if p.mode == "manual"));
+
+    let updated = client
+        .request(Request::SetSyncPref {
+            change: hoard_core::ipc::SyncPrefChange::BackupWait { secs: 10 },
+        })
+        .await
+        .unwrap();
+    assert!(matches!(updated, Payload::SyncPrefs(ref p) if p.backup_wait_secs == 10));
+
+    let updated = client
+        .request(Request::SetSyncPref {
+            change: hoard_core::ipc::SyncPrefChange::ConflictRetention { days: 7 },
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        updated,
+        Payload::SyncPrefs(ref p) if p.conflict_retention_days == 7
+    ));
+
+    // Ignored list round trip.
+    assert!(matches!(
+        client
+            .request(Request::SetIgnored {
+                slug: "celeste".into(),
+                ignored: true
+            })
+            .await
+            .unwrap(),
+        Payload::Ack
+    ));
+    let ignored = client.request(Request::ListIgnored).await.unwrap();
+    assert!(matches!(
+        ignored,
+        Payload::Ignored { ref games } if games.len() == 1 && games[0].slug == "celeste"
+    ));
+    assert!(matches!(
+        client
+            .request(Request::SetIgnored {
+                slug: "celeste".into(),
+                ignored: false
+            })
+            .await
+            .unwrap(),
+        Payload::Ack
+    ));
+    let ignored = client.request(Request::ListIgnored).await.unwrap();
+    assert!(matches!(ignored, Payload::Ignored { ref games } if games.is_empty()));
+
+    // Local space & clearing conflict backups.
+    let conflict_file = data
+        .join("hoard")
+        .join("conflicts")
+        .join("save-abc")
+        .join("2026-12-23T00-00-00Z");
+    std::fs::create_dir_all(&conflict_file).unwrap();
+    std::fs::write(conflict_file.join("slot.sav"), vec![42u8; 64]).unwrap();
+
+    let space = client.request(Request::LocalSpace).await.unwrap();
+    assert!(matches!(
+        space,
+        Payload::Space { ref report } if report["conflicts_bytes"] == 64
+    ));
+    let cleared = client
+        .request(Request::ClearConflicts {
+            save_id: Some("save-abc".into()),
+        })
+        .await
+        .unwrap();
+    assert!(matches!(
+        cleared,
+        Payload::ConflictsCleared { freed_bytes: 64 }
+    ));
+
+    // Library falls back locally when no engine is running; cloud-only ops
+    // report EngineDown cleanly.
+    let lib = client.request(Request::ListLibrary).await.unwrap();
+    assert!(matches!(
+        lib,
+        Payload::Library {
+            server_ok: false,
+            ..
+        }
+    ));
+    let cached = client.request(Request::CachedDetection).await.unwrap();
+    assert!(matches!(cached, Payload::Detection { .. }));
+
+    for op in [
+        Request::AccountSummary,
+        Request::ListDevices,
+        Request::GetVersionCaps,
+        Request::ListSnapshots {
+            save_id: "s1".into(),
+            include_deleted: false,
+        },
+        Request::RestoreVersion {
+            save_id: "s1".into(),
+            version_num: None,
+            backup_first: true,
+        },
+    ] {
+        let err = client.request(op).await.expect_err("needs engine");
+        assert!(err.to_string().contains("no engine"), "{err}");
+    }
+}

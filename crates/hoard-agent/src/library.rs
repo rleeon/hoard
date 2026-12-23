@@ -2921,6 +2921,62 @@ pub async fn reconcile_with_server(client: &ApiClient) -> Result<Reconciliation>
     Ok(out)
 }
 
+/// Local-only view of tracked saves from `state.json`, used when the server
+/// cannot be reached so thin clients still show what this machine watches.
+pub fn local_tracked_saves() -> Result<Vec<TrackedSave>> {
+    let (cli_state, _) = CliState::load_default()?;
+    let mut out = Vec::with_capacity(cli_state.saves.len());
+    for (save_id, st) in &cli_state.saves {
+        out.push(TrackedSave {
+            save_id: save_id.clone(),
+            game_slug: st.game_slug.clone(),
+            label: st.label.clone(),
+            name: slots::name_of(&st.label).map(str::to_string),
+            slot: slots::slot_of(&st.label),
+            local_path: st.local_path.to_string_lossy().into_owned(),
+            cloud_version_num: st.last_version_num,
+            local_version_num: st.last_version_num,
+            last_backup_at: st.last_backup_at.and_then(|t| {
+                t.format(&time::format_description::well_known::Rfc3339)
+                    .ok()
+            }),
+            paused: st.paused,
+            total_size_bytes: 0,
+            orphan: false,
+            local_size_bytes: None,
+            preset: st.preset.clone(),
+            allow_device_local: st.allow_device_local,
+            backup_on_close: st.backup_on_close,
+        });
+    }
+    fill_local_sizes(&mut out);
+    out.sort_by(|a, b| {
+        a.game_slug
+            .cmp(&b.game_slug)
+            .then_with(|| a.label.cmp(&b.label))
+    });
+    Ok(out)
+}
+
+/// Human-readable title for a slug: the catalogue's name when known, else the
+/// slug turned into words.
+pub fn display_name_for_slug(slug: &str) -> String {
+    if let Some(game) = crate::catalog::game(slug) {
+        return game.display_name;
+    }
+    slug.split('-')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Lists the saves Hoard tracks for the signed-in user. The server decides
 /// `latest_version_num`; the local path comes from `CliState`. It also returns the
 /// "losing" `save_id`s that were pruned (duplicates or poisoned ones) so the
