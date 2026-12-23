@@ -12,6 +12,7 @@
 pub mod admin;
 pub mod auth;
 pub mod cas;
+pub mod device_saves;
 pub mod devices;
 pub mod events;
 pub mod games;

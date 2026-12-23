@@ -5,13 +5,15 @@
 //! know, namely which ones exist, which is on right now and what it is playing, and
 //! that going away is noticed without anybody having to turn anything off.
 
-use axum::extract::{Extension, Path, State};
+use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Json;
-use hoard_core::wire::{Heartbeat, PlayingBeat};
+use hoard_core::wire::{
+    Heartbeat, PlayingBeat, SavePlace, SavePlaceOut, SavePlacesIn, SavePlacesQuery,
+};
 use hoard_server::auth::AuthUser;
 use hoard_server::routes::health::ServerState;
-use hoard_server::routes::{auth as auth_routes, devices};
+use hoard_server::routes::{auth as auth_routes, device_saves, devices};
 use sqlx::SqlitePool;
 use std::sync::Arc;
 use std::time::Instant;
@@ -399,4 +401,189 @@ fn a_declared_rejection_reports_the_size_not_bytes_received() {
     let (_, streamed) = hoard_server::routes::snapshots::snapshot_too_large(1024, 1030);
     assert_eq!(streamed.0["received_bytes"], 1030i64);
     assert!(streamed.0.get("actual_bytes").is_none());
+}
+
+// ---- where each machine keeps a save
+
+async fn add_save(h: &Harness, id: &str, slug: &str, versions: i64) {
+    sqlx::query("INSERT OR IGNORE INTO games (slug, display_name) VALUES (?1, ?1)")
+        .bind(slug)
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO saves (id, user_id, game_slug, label) VALUES (?,?,?,'main')")
+        .bind(id)
+        .bind(USER)
+        .bind(slug)
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    for v in 1..=versions {
+        sqlx::query("INSERT INTO snapshots (id, save_id, version_num) VALUES (?,?,?)")
+            .bind(format!("{id}-{v}"))
+            .bind(id)
+            .bind(v)
+            .execute(&h.state.pool)
+            .await
+            .unwrap();
+    }
+}
+
+fn place(id: &str, slug: &str, path: &str, version: i64) -> SavePlace {
+    SavePlace {
+        save_id: id.into(),
+        game_slug: slug.into(),
+        label: "main".into(),
+        path: path.into(),
+        version_num: Some(version),
+    }
+}
+
+async fn report(h: &Harness, headers: &HeaderMap, body: SavePlacesIn) {
+    let code = device_saves::report(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        headers.clone(),
+        Json(body),
+    )
+    .await
+    .expect("report");
+    assert_eq!(code, StatusCode::NO_CONTENT);
+}
+
+async fn others(h: &Harness, headers: &HeaderMap, id: &str, slug: &str) -> Vec<SavePlaceOut> {
+    device_saves::others(
+        State(h.state.clone()),
+        Extension(h.user.clone()),
+        headers.clone(),
+        Query(SavePlacesQuery {
+            save_id: id.into(),
+            game_slug: slug.into(),
+            label: "main".into(),
+        }),
+    )
+    .await
+    .expect("others")
+    .0
+    .places
+}
+
+/// A machine sees where the others keep a save and never itself; one that knows
+/// the save by an id of its own is matched by game and label, both to report and
+/// to ask.
+#[tokio::test]
+async fn a_machine_sees_where_the_others_keep_a_save() {
+    let h = harness().await;
+    add_save(&h, "s1", "factorio", 3).await;
+    let pc = machine("fp-pc", "sobremesa", "windows");
+    let deck = machine("fp-deck", "steam-deck", "linux");
+    let full = |saves| SavePlacesIn {
+        saves,
+        reset: true,
+        ..Default::default()
+    };
+
+    report(
+        &h,
+        &pc,
+        full(vec![place("s1", "factorio", "~\\Factorio", 3)]),
+    )
+    .await;
+    report(
+        &h,
+        &deck,
+        full(vec![
+            place("id-of-its-own", "factorio", "~/.factorio/saves", 2),
+            place("never-uploaded", "celeste", "~/celeste", 1),
+            place("s1", "factorio", "", 9),
+        ]),
+    )
+    .await;
+
+    let from_pc = others(&h, &pc, "s1", "factorio").await;
+    assert_eq!(from_pc.len(), 1);
+    assert_eq!(from_pc[0].device_name, "steam-deck");
+    assert_eq!(from_pc[0].path, "~/.factorio/saves");
+    assert_eq!(from_pc[0].version_num, Some(2));
+    assert!(from_pc[0].version_at.is_some());
+
+    let from_deck = others(&h, &deck, "id-of-its-own", "factorio").await;
+    assert_eq!(from_deck.len(), 1);
+    assert_eq!(from_deck[0].device_name, "sobremesa");
+    assert!(others(&h, &deck, "x", "celeste").await.is_empty());
+}
+
+/// Changes travel on their own, and forgetting the machine or the save leaves
+/// nothing behind.
+#[tokio::test]
+async fn reported_folders_change_and_go_away() {
+    let h = harness().await;
+    add_save(&h, "s1", "factorio", 2).await;
+    add_save(&h, "s2", "celeste", 1).await;
+    let pc = machine("fp-pc", "sobremesa", "windows");
+    let deck = machine("fp-deck", "steam-deck", "linux");
+    report(
+        &h,
+        &deck,
+        SavePlacesIn {
+            saves: vec![
+                place("s1", "factorio", "~/a", 1),
+                place("s2", "celeste", "~/b", 1),
+            ],
+            ..Default::default()
+        },
+    )
+    .await;
+
+    report(
+        &h,
+        &deck,
+        SavePlacesIn {
+            saves: vec![place("s1", "factorio", "/mnt/sd/a", 2)],
+            gone: vec!["s2".into()],
+            ..Default::default()
+        },
+    )
+    .await;
+    let kept = others(&h, &pc, "s1", "factorio").await;
+    assert_eq!(kept[0].path, "/mnt/sd/a");
+    assert_eq!(kept[0].version_num, Some(2));
+    assert!(others(&h, &pc, "s2", "celeste").await.is_empty());
+
+    // A version that was cleaned up leaves the folder, without a date.
+    sqlx::query("DELETE FROM snapshots WHERE save_id = 's1' AND version_num = 2")
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(others(&h, &pc, "s1", "factorio").await[0].version_at, None);
+
+    report(
+        &h,
+        &deck,
+        SavePlacesIn {
+            reset: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(others(&h, &pc, "s1", "factorio").await.is_empty());
+
+    report(
+        &h,
+        &deck,
+        SavePlacesIn {
+            saves: vec![place("s1", "factorio", "~/a", 1)],
+            ..Default::default()
+        },
+    )
+    .await;
+    sqlx::query("DELETE FROM devices WHERE fingerprint = 'fp-deck'")
+        .execute(&h.state.pool)
+        .await
+        .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM device_saves")
+        .fetch_one(&h.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

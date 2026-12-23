@@ -9,7 +9,7 @@ use crate::cloud::{
     product_events, reconcile,
     routes::{
         admin as admin_routes, blob_dir as blob_dir_routes, blob_proxy, checkout,
-        device as device_routes, entitlements as ent_routes, events as event_routes,
+        device as device_routes, device_saves, entitlements as ent_routes, events as event_routes,
         feedback as feedback_routes, logs as log_routes, me, notifications as notification_routes,
         playtime as playtime_routes, saves, sync as sync_routes,
     },
@@ -160,6 +160,12 @@ pub async fn run(cfg: Config) -> Result<()> {
             post(me::heartbeat).route_layer(guarded("heartbeat")),
         )
         .route("/v1/devices/:id", axum::routing::delete(me::delete_device))
+        .route(
+            "/v1/device-saves",
+            get(device_saves::others)
+                .put(device_saves::report)
+                .route_layer(guarded("device-saves")),
+        )
         // Operator broadcasts for the bell panel. List is read-only; the
         // dismiss endpoint records a per-user, cross-device dismissal (see
         // cloud/routes/notifications.rs).
@@ -663,6 +669,7 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         save_version_cap: true,
         version_counts: true,
         version_marks: true,
+        save_places: true,
         log_min_level: "warn",
     })
 }
@@ -701,4 +708,6 @@ struct HealthBody {
     version_counts: bool,
     /// Versions can be secured, kept at the top and named (`saves::mark_version`).
     version_marks: bool,
+    /// Machines report where they keep each save (`routes::device_saves`).
+    save_places: bool,
 }

@@ -3,6 +3,7 @@ pub mod blob_dir;
 pub mod blob_proxy;
 pub mod checkout;
 pub mod device;
+pub mod device_saves;
 pub mod entitlements;
 pub mod events;
 pub mod feedback;
