@@ -169,7 +169,7 @@ fn is_generic_name_key(k: &str) -> bool {
         )
 }
 
-fn normalize_catalog_template(raw: &str) -> Option<(String, bool)> {
+pub(crate) fn normalize_catalog_template(raw: &str) -> Option<(String, bool)> {
     let mut s = raw.replace('\\', "/");
     while s.ends_with('/') {
         s.pop();

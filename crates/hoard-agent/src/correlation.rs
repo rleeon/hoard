@@ -510,81 +510,29 @@ pub fn is_game_like_live(
     watch::held(pid.as_u32(), proc.start_time(), now)
 }
 
-/// Which of the live game processes wrote a tracked save's folder, when one can be
-/// named: the one whose executable shares a word with the game, else the only game
-/// running. Two games up and neither named like it: nobody, rather than whichever
-/// burned more CPU that second. A save may go on with no process; a wrong one would
-/// count its hours and hold its restores.
+/// Which of the live game processes wrote `dir`, when one can be named. The models
+/// answer, not the process list: [`crate::ai::process`] already said each of these is
+/// a game, and [`crate::ai::writer`] says which one that folder belongs to. Being the
+/// only game open proves nothing, and with two that fit it is nobody: a save may go on
+/// with no process, a wrong one would count its hours and hold its restores.
 ///
+/// `save_name` is the game the folder is tracked as, empty when it isn't tracked.
 /// With the process model off it changes nothing, as in 1.3.
-pub fn writer_for(games: Vec<GameProcess>, slug: &str, display_name: &str) -> Vec<GameProcess> {
-    if !crate::ai::process::is_enabled() || games.len() <= 1 {
+pub fn writer_for(games: Vec<GameProcess>, dir: &Path, save_name: &str) -> Vec<GameProcess> {
+    use crate::ai::writer::{judge, Fit};
+    if !crate::ai::process::is_enabled() {
         return games;
     }
-    let words = game_words(slug, display_name);
-    let squashed: String = slug.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    let named: Vec<GameProcess> = games
-        .into_iter()
-        .filter(|g| {
-            let path = g
-                .exe
-                .as_deref()
-                .map(|e| e.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            let haystack = format!("{path} {}", g.name.to_lowercase());
-            let squashed_hay: String = haystack
-                .chars()
-                .filter(|c| c.is_ascii_alphanumeric())
-                .collect();
-            (squashed.len() >= 4 && squashed_hay.contains(&squashed))
-                || haystack
-                    .split(|c: char| !c.is_alphanumeric())
-                    .any(|w| words.iter().any(|g| g == w))
-        })
-        .collect();
-    if named.len() == 1 {
-        named
-    } else {
-        Vec::new()
+    let mut fits = games.into_iter().filter(|g| {
+        g.exe
+            .as_deref()
+            .and_then(|exe| judge(exe, dir, save_name))
+            .is_some_and(|v| v.fit == Fit::Fits)
+    });
+    match (fits.next(), fits.next()) {
+        (Some(only), None) => vec![only],
+        _ => Vec::new(),
     }
-}
-
-/// The words a game's name is made of, short and generic ones out: `edition` or
-/// `the` would name every process.
-fn game_words(slug: &str, display_name: &str) -> Vec<String> {
-    const GENERIC: &[&str] = &[
-        "the",
-        "and",
-        "game",
-        "games",
-        "edition",
-        "definitive",
-        "remastered",
-        "remake",
-        "deluxe",
-        "complete",
-        "collection",
-        "goty",
-        "enhanced",
-        "launcher",
-        "online",
-        "steam",
-        "steamapps",
-        "common",
-        "program",
-        "files",
-        "windows",
-    ];
-    let mut out: Vec<String> = Vec::new();
-    for w in format!("{slug} {display_name}")
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric())
-    {
-        if w.chars().count() >= 4 && !GENERIC.contains(&w) && !out.iter().any(|o| o == w) {
-            out.push(w.to_string());
-        }
-    }
-    out
 }
 
 /// [`is_game_like`] without the system-path half: nothing in the process name or
@@ -820,6 +768,9 @@ pub struct CorrelationStore {
     /// The process model the writers were last asked about (see [`model_key`]).
     #[serde(skip)]
     reviewed_with: Option<(u32, bool)>,
+    /// The same, for [`CorrelationStore::review_writers`].
+    #[serde(skip)]
+    writers_reviewed_with: Option<(u32, bool)>,
     /// Writers dropped since the store was last handed back for writing.
     #[serde(skip)]
     pruned_unsaved: bool,
@@ -898,6 +849,41 @@ impl CorrelationStore {
             self.prune_invalid();
         }
         std::mem::take(&mut self.pruned_unsaved)
+    }
+
+    /// Asks whether each stored program is the one that writes its folder, and drops the
+    /// ones that clearly aren't: what a Windows had learned by 23-12-2026 held Rust as
+    /// the writer of Fallout 4 and Factorio as that of three other games. Doubt keeps
+    /// what is there. `save_name` names the game a folder is tracked as.
+    ///
+    /// Waits for the catalogue: without it, a game that saves under a codename reads
+    /// as a stranger to its own folder. `true` when something went.
+    pub fn review_writers(&mut self, save_name: impl Fn(&Path) -> Option<String>) -> bool {
+        use crate::ai::writer::{judge, Fit};
+        if self.writers_reviewed_with == Some(model_key()) || !hoard_manifest::ludusavi::is_loaded()
+        {
+            return false;
+        }
+        self.writers_reviewed_with = Some(model_key());
+        let before = self.observations.len();
+        self.observations.retain(|dir, o| {
+            let name = save_name(dir).unwrap_or_default();
+            let foreign = o
+                .exe
+                .as_deref()
+                .and_then(|exe| judge(exe, dir, &name))
+                .is_some_and(|v| v.fit == Fit::Foreign);
+            if foreign {
+                tracing::info!(
+                    process = %o.process_name,
+                    dir = %dir.display(),
+                    hits = o.hits,
+                    "correlation: dropped a writer that belongs to another game"
+                );
+            }
+            !foreign
+        });
+        self.observations.len() < before
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -1320,54 +1306,84 @@ mod tests {
     }
 
     #[test]
-    fn a_save_write_goes_to_the_game_named_like_it_or_to_nobody() {
+    fn a_save_write_goes_to_the_program_that_fits_the_folder_or_to_nobody() {
         let _switches = crate::ai::channel::switches_lock();
         crate::ai::process::set_enabled(true);
-        let p = |name: &str, exe: &str| GameProcess {
-            name: name.into(),
+        let p = |exe: &str| GameProcess {
+            name: exe.rsplit('\\').next().unwrap().into(),
             exe: Some(PathBuf::from(exe)),
         };
-        let factorio = p("factorio.exe", r"C:\Games\Factorio\bin\x64\factorio.exe");
-        let vctip = p(
-            "vctip.exe",
-            r"C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.50.35717\bin\Hostx64\x64\vctip.exe",
-        );
-        let elden = p("eldenring.exe", r"C:\Games\ELDEN RING\Game\eldenring.exe");
-        let terraform = p(
-            "PlanBTerraform.exe",
-            r"D:\SteamLibrary\steamapps\common\Plan B Terraform\PlanBTerraform.exe",
-        );
+        let factorio = p(r"C:\Games\Factorio\bin\x64\factorio.exe");
+        let rust = p(r"C:\Program Files (x86)\Steam\steamapps\common\Rust\RustClient.exe");
+        let elden = p(r"C:\Games\ELDEN RING\Game\eldenring.exe");
+        let saves = Path::new(r"C:\Users\u\AppData\Roaming\Factorio\saves");
+        let fallout = Path::new(r"C:\Users\u\Documents\My Games\Fallout4\Saves");
 
-        // Named like the game: it, whatever burned more CPU that second.
+        // The one that fits, whatever burned more CPU that second.
         assert_eq!(
-            writer_for(
-                vec![vctip.clone(), factorio.clone()],
-                "factorio",
-                "Factorio"
-            ),
+            writer_for(vec![elden.clone(), factorio.clone()], saves, "Factorio"),
             vec![factorio.clone()]
         );
         assert_eq!(
-            writer_for(
-                vec![elden.clone(), terraform.clone()],
-                "plan-b-terraform",
-                "Plan B Terraform"
-            ),
-            vec![terraform]
+            writer_for(vec![factorio.clone()], saves, ""),
+            vec![factorio.clone()]
         );
-        // Two up and neither named like it: nobody.
-        assert!(writer_for(vec![vctip.clone(), elden.clone()], "factorio", "Factorio").is_empty());
-        // The only one up: that one, for the store's streak to confirm or not.
+        // The only game open is still nobody when the folder isn't its own.
+        assert!(writer_for(vec![rust.clone()], fallout, "Fallout 4").is_empty());
+        assert!(writer_for(vec![rust.clone()], fallout, "").is_empty());
+        assert!(writer_for(vec![rust.clone(), elden.clone()], saves, "Factorio").is_empty());
+        // A folder under a codename, tracked by the game's name.
+        let trek = p(r"C:\Games\Trek to Yomi\TrekToYomi.exe");
+        let ronin = Path::new(r"C:\Users\u\AppData\Local\Ronin\Saved\SaveGames");
         assert_eq!(
-            writer_for(vec![elden.clone()], "factorio", "Factorio"),
-            vec![elden.clone()]
+            writer_for(vec![trek.clone()], ronin, "Trek to Yomi"),
+            vec![trek]
         );
 
         // With the model off nothing changes.
         crate::ai::process::set_enabled(false);
-        let both = vec![vctip, elden];
-        assert_eq!(writer_for(both.clone(), "factorio", "Factorio"), both);
+        let both = vec![rust, elden];
+        assert_eq!(writer_for(both.clone(), saves, "Factorio"), both);
         crate::ai::process::set_enabled(true);
+    }
+
+    #[test]
+    fn the_review_drops_the_writers_of_other_games_once() {
+        let _switches = crate::ai::channel::switches_lock();
+        crate::ai::process::set_enabled(true);
+        hoard_manifest::ludusavi::catalog();
+        let mut store = CorrelationStore::default();
+        let learn = |store: &mut CorrelationStore, exe: &str, dir: &str| {
+            let name = exe.rsplit('\\').next().unwrap().to_string();
+            store.record(
+                Path::new(dir),
+                &[GameProcess {
+                    name,
+                    exe: Some(PathBuf::from(exe)),
+                }],
+            );
+        };
+        let factorio = r"C:\Games\Factorio\bin\x64\factorio.exe";
+        let fallout = r"C:\Users\u\Documents\My Games\Fallout4\Saves";
+        let ronin = r"C:\Users\u\AppData\Local\Ronin\Saved\SaveGames";
+        learn(&mut store, r"C:\Games\Rust\RustClient.exe", fallout);
+        learn(
+            &mut store,
+            factorio,
+            r"C:\Users\u\Documents\My Games\Offworld\Saves",
+        );
+        learn(
+            &mut store,
+            factorio,
+            r"C:\Users\u\AppData\Roaming\Factorio\saves",
+        );
+        learn(&mut store, r"C:\Games\Trek to Yomi\TrekToYomi.exe", ronin);
+
+        assert!(store.review_writers(|_| None));
+        assert_eq!(store.len(), 2);
+        assert!(store.signal_for(Path::new(fallout)).is_none());
+        assert!(store.signal_for(Path::new(ronin)).is_some());
+        assert!(!store.review_writers(|_| None), "asked once per model");
     }
 
     #[test]

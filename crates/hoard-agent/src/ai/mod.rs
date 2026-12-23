@@ -7,3 +7,4 @@
 pub mod channel;
 pub mod compress;
 pub mod process;
+pub mod writer;

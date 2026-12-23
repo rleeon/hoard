@@ -2715,19 +2715,12 @@ async fn run_agent(
                             proc_refresh_kind(),
                         );
                         let games = crate::correlation::sample_game_processes(&sys);
-                        let games = match slots.get(&save_id) {
-                            Some(s) => crate::correlation::writer_for(
-                                games,
-                                &s.save.game_slug,
-                                &s.save.display_name,
-                            ),
-                            None => games,
-                        };
+                        let (dir, name) = slots
+                            .get(&save_id)
+                            .map(|s| (s.save.local_path.clone(), s.save.display_name.clone()))
+                            .unwrap_or_else(|| (path.clone(), String::new()));
+                        let games = crate::correlation::writer_for(games, &dir, &name);
                         if !games.is_empty() {
-                            let dir = slots
-                                .get(&save_id)
-                                .map(|s| s.save.local_path.clone())
-                                .unwrap_or_else(|| path.clone());
                             corr_store.record(&dir, &games);
                             if let Some(p) = &corr_path {
                                 if let Err(e) = corr_store.save(p) {
@@ -2776,7 +2769,13 @@ async fn run_agent(
                 steam_index.refresh_if_stale();
                 // A model the update channel just installed asks again about the
                 // writers the last one let in, now rather than at the next start.
-                if corr_store.review_if_new_model() {
+                let tracked_as = |dir: &Path| {
+                    slots
+                        .values()
+                        .find(|s| s.save.local_path == dir)
+                        .map(|s| s.save.display_name.clone())
+                };
+                if corr_store.review_if_new_model() | corr_store.review_writers(tracked_as) {
                     if let Some(p) = &corr_path {
                         if let Err(e) = corr_store.save(p) {
                             tracing::debug!(error = %e, "agent: failed to persist correlation store");
@@ -3619,13 +3618,22 @@ fn probe_candidates(
     if games.is_empty() {
         return;
     }
+    let mut learned = false;
     for dir in &written {
+        let games = crate::correlation::writer_for(games.clone(), dir, "");
+        if games.is_empty() {
+            continue;
+        }
+        learned = true;
         tracing::info!(
             dir = %dir.display(),
             process = %games[0].name,
             "agent: probe write correlated to live game; recording"
         );
         corr_store.record(dir, &games);
+    }
+    if !learned {
+        return;
     }
     if let Some(p) = corr_path {
         if let Err(e) = corr_store.save(p) {

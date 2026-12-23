@@ -140,7 +140,7 @@ pub struct TriageOutput {
 }
 
 #[inline]
-fn sigmoid_f64(x: f64) -> f64 {
+pub(crate) fn sigmoid_f64(x: f64) -> f64 {
     if x >= 0.0 {
         1.0 / (1.0 + (-x).exp())
     } else {
@@ -176,7 +176,7 @@ fn read_f32(bytes: &[u8], off: &mut usize) -> Result<f32, String> {
     Ok(v)
 }
 
-fn read_ensemble(
+pub(crate) fn read_ensemble(
     bytes: &[u8],
     off: &mut usize,
     num_trees: usize,
