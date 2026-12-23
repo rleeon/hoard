@@ -959,9 +959,9 @@ async fn offer_variants(
             let Some(base_enc) = held.get(base) else {
                 continue;
             };
-            let base_is_encoded = base_enc
-                .as_deref()
-                .is_some_and(|e| e == crate::patch::V3_STANDALONE || e == crate::patch::LEPTON_JPEG);
+            let base_is_encoded = base_enc.as_deref().is_some_and(|e| {
+                e == crate::patch::V3_STANDALONE || e == crate::patch::LEPTON_JPEG
+            });
             if base_is_encoded && !allow_v3_patch {
                 continue;
             }
@@ -2135,7 +2135,8 @@ pub async fn version_manifest(
                 .as_deref()
                 .filter(|e| *e != "zstd")
                 .is_some_and(|e| !client_codecs.contains(e))
-    }) || (!lepton_blobs.is_empty() && !client_codecs.contains(crate::patch::LEPTON_JPEG))
+    }) || (!lepton_blobs.is_empty()
+        && !client_codecs.contains(crate::patch::LEPTON_JPEG))
         || (!v3_blobs.is_empty() && !client_codecs.contains(crate::patch::V3_STANDALONE));
     if needs_upgrade {
         return Ok((
@@ -2251,7 +2252,8 @@ pub async fn version_manifest(
         tracing::warn!(error = %e, user_id = %user.user_id, "bandwidth: record failed on cas manifest");
     }
 
-    let mut base_for: BTreeMap<String, (String, r2::PresignedUrl, Option<String>)> = BTreeMap::new();
+    let mut base_for: BTreeMap<String, (String, r2::PresignedUrl, Option<String>)> =
+        BTreeMap::new();
     for (sha, base, base_enc, encoding) in &patched {
         let base_key = r2::key_for_row(user.user_id, base, None, base_enc.as_deref());
         let url = state

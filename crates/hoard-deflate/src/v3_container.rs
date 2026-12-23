@@ -7,9 +7,7 @@
 //! alone (no `preflate` needed on the base during restore).
 
 use anyhow::{bail, ensure, Result};
-use preflate_rs::{
-    preflate_whole_deflate_stream, recreate_whole_deflate_stream, PreflateConfig,
-};
+use preflate_rs::{preflate_whole_deflate_stream, recreate_whole_deflate_stream, PreflateConfig};
 
 use crate::struct_bin::looks_text_like;
 use crate::{zip, zlib};
@@ -274,7 +272,11 @@ fn unwrap_deflate_exact(
                     push_lv(lv);
                 }
             }
-            let max_tries = if cached.is_some() { 2.min(n_ord) } else { n_ord };
+            let max_tries = if cached.is_some() {
+                2.min(n_ord)
+            } else {
+                n_ord
+            };
             for &lv in order.iter().take(max_tries) {
                 if !opts.allow_preflate && lv >= 7 {
                     continue;
@@ -824,8 +826,7 @@ pub fn try_container_v3(
 
     // 1. Whole PNG fast path
     if data.starts_with(PNG_SIG) {
-        if let Some((png_end, skind, pbytes, meta)) =
-            try_parse_png_v3(data, 0, budget, opts, hints)
+        if let Some((png_end, skind, pbytes, meta)) = try_parse_png_v3(data, 0, budget, opts, hints)
         {
             if skind == STREAM_PNG_PLANAR {
                 used_png_planar = true;
@@ -1010,10 +1011,7 @@ pub fn try_container_v3(
     }
 
     // 3c. Whole headerless raw RFC 1951 deflate stream (exact EOF with 0 trailing bytes).
-    if entries.is_empty()
-        && data.len() >= 128
-        && !looks_text_like(data)
-        && (data[0] & 0x06) != 0x06
+    if entries.is_empty() && data.len() >= 128 && !looks_text_like(data) && (data[0] & 0x06) != 0x06
     {
         if let Some((used, pre_plain)) = zlib::inflate_raw_vec(data, budget) {
             if used == data.len() && pre_plain.len() >= 256 {
@@ -1086,8 +1084,7 @@ pub fn try_container_v3(
                     {
                         let tr = body_start + used;
                         if tr + 8 <= data.len() {
-                            let exp_crc =
-                                u32::from_le_bytes(data[tr..tr + 4].try_into().unwrap());
+                            let exp_crc = u32::from_le_bytes(data[tr..tr + 4].try_into().unwrap());
                             let exp_isize =
                                 u32::from_le_bytes(data[tr + 4..tr + 8].try_into().unwrap());
                             if zlib::crc32(&pre_plain) == exp_crc
@@ -1563,10 +1560,16 @@ fn append_png_shells(
     idat_ranges: &[(usize, usize)],
     gaps: &mut Vec<u8>,
 ) -> Result<()> {
-    ensure!(png_start <= png_end && png_end <= data.len(), "png range out of bounds");
+    ensure!(
+        png_start <= png_end && png_end <= data.len(),
+        "png range out of bounds"
+    );
     let mut cur = png_start;
     for &(s, e) in idat_ranges {
-        ensure!(s >= cur && s <= e && e <= png_end, "png idat range out of bounds");
+        ensure!(
+            s >= cur && s <= e && e <= png_end,
+            "png idat range out of bounds"
+        );
         gaps.extend_from_slice(&data[cur..s]);
         cur = e;
     }
@@ -1803,13 +1806,8 @@ pub fn build_container_base_ref(
                     match &kind {
                         BaseStreamKind::PngFiltered { idat_ranges, .. }
                         | BaseStreamKind::PngPlanar { idat_ranges, .. } => {
-                            let _ = append_png_shells(
-                                base_raw,
-                                pos,
-                                png_end,
-                                idat_ranges,
-                                &mut gaps,
-                            );
+                            let _ =
+                                append_png_shells(base_raw, pos, png_end, idat_ranges, &mut gaps);
                         }
                         _ => {}
                     }
@@ -1840,9 +1838,7 @@ pub fn build_container_base_ref(
                                 u32::from_le_bytes(base_raw[tr..tr + 4].try_into().unwrap());
                             let exp_isize =
                                 u32::from_le_bytes(base_raw[tr + 4..tr + 8].try_into().unwrap());
-                            if zlib::crc32(&plain) == exp_crc
-                                && (plain.len() as u32) == exp_isize
-                            {
+                            if zlib::crc32(&plain) == exp_crc && (plain.len() as u32) == exp_isize {
                                 budget = budget.saturating_sub(plain.len());
                                 payload.extend_from_slice(&plain);
                                 gaps.extend_from_slice(&base_raw[last_end..body_start]);
@@ -1886,8 +1882,7 @@ pub fn build_container_base_ref(
                     z_misses = 0;
                     matched = true;
                 } else if is_vox && pos >= 24 && &base_raw[pos - 24..pos - 20] == b"TDCZ" {
-                    if let Some((used, plain)) =
-                        zlib::inflate_raw_vec(&base_raw[pos + 2..], budget)
+                    if let Some((used, plain)) = zlib::inflate_raw_vec(&base_raw[pos + 2..], budget)
                     {
                         if used >= 256 && plain.len() >= 1024 {
                             let s = pos + 2;
@@ -1926,7 +1921,12 @@ pub fn build_container_base_ref(
         return None;
     }
     let tail_len = base_raw.len().saturating_sub(last_end);
-    if payload.len().saturating_add(gaps.len()).saturating_add(tail_len) > max_inflated {
+    if payload
+        .len()
+        .saturating_add(gaps.len())
+        .saturating_add(tail_len)
+        > max_inflated
+    {
         return None;
     }
     gaps.extend_from_slice(&base_raw[last_end..]);
@@ -1979,7 +1979,10 @@ pub fn rebuild_container_base_ref(
                 aug.extend_from_slice(&[0x03, 0x00]);
                 let (used, plain) = zlib::inflate_raw_vec(&aug, budget)
                     .ok_or_else(|| anyhow::anyhow!("base sync-flush inflate failed"))?;
-                ensure!(used == aug.len(), "base sync-flush consumed length mismatch");
+                ensure!(
+                    used == aug.len(),
+                    "base sync-flush consumed length mismatch"
+                );
                 budget = budget.saturating_sub(plain.len());
                 payload.extend_from_slice(&plain);
             }
@@ -1990,13 +1993,19 @@ pub fn rebuild_container_base_ref(
                 append_png_shells(base_raw, e.gap_end, *png_end, idat_ranges, &mut gaps)?;
                 let mut idat = Vec::new();
                 for &(s, end) in idat_ranges {
-                    ensure!(s <= end && end <= base_raw.len(), "base png idat out of bounds");
+                    ensure!(
+                        s <= end && end <= base_raw.len(),
+                        "base png idat out of bounds"
+                    );
                     idat.extend_from_slice(&base_raw[s..end]);
                 }
                 ensure!(idat.len() >= 10, "base png idat too short");
                 let (used, plain) = zlib::inflate_raw_vec(&idat[2..idat.len() - 4], budget)
                     .ok_or_else(|| anyhow::anyhow!("base png idat inflate failed"))?;
-                ensure!(used == idat.len() - 6, "base png idat consumed len mismatch");
+                ensure!(
+                    used == idat.len() - 6,
+                    "base png idat consumed len mismatch"
+                );
                 budget = budget.saturating_sub(plain.len());
                 payload.extend_from_slice(&plain);
             }
@@ -2010,13 +2019,19 @@ pub fn rebuild_container_base_ref(
                 append_png_shells(base_raw, e.gap_end, *png_end, idat_ranges, &mut gaps)?;
                 let mut idat = Vec::new();
                 for &(s, end) in idat_ranges {
-                    ensure!(s <= end && end <= base_raw.len(), "base png idat out of bounds");
+                    ensure!(
+                        s <= end && end <= base_raw.len(),
+                        "base png idat out of bounds"
+                    );
                     idat.extend_from_slice(&base_raw[s..end]);
                 }
                 ensure!(idat.len() >= 10, "base png idat too short");
                 let (used, plain) = zlib::inflate_raw_vec(&idat[2..idat.len() - 4], budget)
                     .ok_or_else(|| anyhow::anyhow!("base png idat inflate failed"))?;
-                ensure!(used == idat.len() - 6, "base png idat consumed len mismatch");
+                ensure!(
+                    used == idat.len() - 6,
+                    "base png idat consumed len mismatch"
+                );
                 let (unfiltered, _) = png_unfilter(&plain, *width, *height, *bpp as usize)
                     .ok_or_else(|| anyhow::anyhow!("base png unfilter failed"))?;
                 let planar =

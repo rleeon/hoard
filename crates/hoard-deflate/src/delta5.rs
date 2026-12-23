@@ -221,13 +221,7 @@ impl DeltaStreams {
             + self.resids.len();
         let mut out = Vec::with_capacity(raw_tot / 2 + 64);
         put_uvarint(&mut out, target_len as u64);
-        let streams: [&[u8]; 5] = [
-            &self.ops,
-            &self.offs,
-            &self.lens,
-            &self.lits,
-            &self.resids,
-        ];
+        let streams: [&[u8]; 5] = [&self.ops, &self.offs, &self.lens, &self.lits, &self.resids];
         let mut flags_byte = 0u8;
         let mut entries: Vec<Vec<u8>> = Vec::with_capacity(5);
         for (i, s) in streams.iter().enumerate() {
@@ -270,8 +264,7 @@ pub fn encode_anchor_delta(base: &[u8], target: &[u8], zstd_level: i32) -> Resul
         return ds.compress(target.len(), zstd_level);
     }
 
-    let (w, mask, max_buckets, min_match): (usize, u64, usize, usize) = if base.len() <= 32 * 1024
-    {
+    let (w, mask, max_buckets, min_match): (usize, u64, usize, usize) = if base.len() <= 32 * 1024 {
         (8, 0, 1 << 16, 8)
     } else if base.len() <= 256 * 1024 {
         (8, 0x03, 1 << 17, 10)
@@ -467,7 +460,8 @@ pub fn encode_anchor_delta(base: &[u8], target: &[u8], zstd_level: i32) -> Resul
             if scan == t_limit {
                 break;
             }
-            th = th.rotate_left(1) ^ rot_tbl[target[scan] as usize] ^ BUZ[target[scan + w] as usize];
+            th =
+                th.rotate_left(1) ^ rot_tbl[target[scan] as usize] ^ BUZ[target[scan + w] as usize];
             scan += 1;
             th_pos = scan;
         }
@@ -511,11 +505,7 @@ pub fn encode_anchor_delta(base: &[u8], target: &[u8], zstd_level: i32) -> Resul
     ds.compress(target.len(), zstd_level)
 }
 
-pub fn try_whole_add_delta(
-    base: &[u8],
-    target: &[u8],
-    zstd_level: i32,
-) -> Result<Option<Vec<u8>>> {
+pub fn try_whole_add_delta(base: &[u8], target: &[u8], zstd_level: i32) -> Result<Option<Vec<u8>>> {
     if base.is_empty() || target.is_empty() || base.len().abs_diff(target.len()) > 4096 {
         return Ok(None);
     }

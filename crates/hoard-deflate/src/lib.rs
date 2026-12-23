@@ -14,9 +14,7 @@ use std::io::Write;
 use std::time::Instant;
 
 use anyhow::{bail, ensure, Context, Result};
-use preflate_rs::{
-    preflate_whole_deflate_stream, recreate_whole_deflate_stream, PreflateConfig,
-};
+use preflate_rs::{preflate_whole_deflate_stream, recreate_whole_deflate_stream, PreflateConfig};
 
 pub mod delta5;
 mod lepton;
@@ -81,9 +79,7 @@ pub fn has_embedded_streams(head: &[u8]) -> bool {
     if head.len() < 16 {
         return false;
     }
-    if head.starts_with(b"PK\x03\x04")
-        || head.starts_with(&[0x1f, 0x8b, 0x08])
-        || zlib_header(head)
+    if head.starts_with(b"PK\x03\x04") || head.starts_with(&[0x1f, 0x8b, 0x08]) || zlib_header(head)
     {
         return true;
     }
@@ -146,7 +142,11 @@ fn gzip_span(d: &[u8]) -> Option<Stream> {
     })
 }
 
-fn probe_embedded_zlib(data: &[u8], pos: usize, max_plain: usize) -> Option<(usize, usize, Vec<u8>)> {
+fn probe_embedded_zlib(
+    data: &[u8],
+    pos: usize,
+    max_plain: usize,
+) -> Option<(usize, usize, Vec<u8>)> {
     if pos + 10 >= data.len() {
         return None;
     }
@@ -626,7 +626,11 @@ pub fn inflate_v2(d: &[u8], opts: InflateOpts) -> Result<Option<InflateV2Out>> {
         }
 
         let is_zlib = s.wrap == Wrap::Zlib;
-        let libz_dead = if is_zlib { zlib_libz_dead } else { raw_libz_dead };
+        let libz_dead = if is_zlib {
+            zlib_libz_dead
+        } else {
+            raw_libz_dead
+        };
         let last = if is_zlib {
             hint_zlib.unwrap_or((1, 8))
         } else {
@@ -1216,7 +1220,13 @@ mod tests {
         assert!(decode_lepton_jpeg(b"junk", 1024).is_err());
     }
 
-    fn make_png(width: u32, height: u32, color_type: u8, filter: u8, extra_chunk: &[u8]) -> Vec<u8> {
+    fn make_png(
+        width: u32,
+        height: u32,
+        color_type: u8,
+        filter: u8,
+        extra_chunk: &[u8],
+    ) -> Vec<u8> {
         let bpp = match color_type {
             0 => 1usize,
             2 => 3,
@@ -1441,7 +1451,11 @@ mod tests {
         let wa = delta5::try_whole_add_delta(&base_rand, &target_rand, 6)
             .unwrap()
             .unwrap();
-        assert!(wa.len() < 1024, "WholeAdd should crush regular tweaks: {}", wa.len());
+        assert!(
+            wa.len() < 1024,
+            "WholeAdd should crush regular tweaks: {}",
+            wa.len()
+        );
         let p_wa = v3::pack_v3_patch(
             target_rand.len(),
             v3::TargetTransform::None,

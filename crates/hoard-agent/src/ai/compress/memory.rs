@@ -226,9 +226,7 @@ impl CompressionMemory {
         if can_delta
             && !matches!(
                 rec.assigned_action,
-                CompressAction::DeltaRaw
-                    | CompressAction::UnwrapPreflate
-                    | CompressAction::FastCdc
+                CompressAction::DeltaRaw | CompressAction::UnwrapPreflate | CompressAction::FastCdc
             )
             && rec.patch_cooldown == 0
             && rec.inflate_cooldown == 0
@@ -454,13 +452,13 @@ impl CompressionMemory {
             self.dirty = true;
             return (None, true);
         }
-        let params = rec
-            .struct_bin_params
-            .map(|(mode, stride, phase)| hoard_deflate::struct_bin::StructBinParams {
+        let params = rec.struct_bin_params.map(|(mode, stride, phase)| {
+            hoard_deflate::struct_bin::StructBinParams {
                 mode,
                 stride,
                 phase,
-            });
+            }
+        });
         (params, false)
     }
 

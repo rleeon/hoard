@@ -93,8 +93,7 @@ pub fn zstd_compress_with_ldm_window(
 
 pub fn zstd_decompress_capped(src: &[u8], cap: usize) -> Result<Vec<u8>> {
     if let Ok(Some(fcs)) = zstd::zstd_safe::get_frame_content_size(src) {
-        let fcs = usize::try_from(fcs)
-            .map_err(|_| anyhow::anyhow!("zstd frame size overflow"))?;
+        let fcs = usize::try_from(fcs).map_err(|_| anyhow::anyhow!("zstd frame size overflow"))?;
         ensure!(fcs <= cap, "zstd stream exceeds {cap}-byte cap");
         let mut dctx = zstd::zstd_safe::DCtx::create();
         dctx.set_parameter(zstd::zstd_safe::DParameter::WindowLogMax(31))
@@ -162,7 +161,10 @@ pub fn zstd_patch_apply(base: &[u8], patch: &[u8], target_len: usize) -> Result<
     dctx.ref_prefix(base).map_err(zerr)?;
     let mut out = vec![0u8; target_len];
     let n = dctx.decompress(&mut out[..], patch).map_err(zerr)?;
-    ensure!(n == target_len, "patch rebuilt {n} bytes, expected {target_len}");
+    ensure!(
+        n == target_len,
+        "patch rebuilt {n} bytes, expected {target_len}"
+    );
     Ok(out)
 }
 
@@ -190,7 +192,12 @@ pub fn encode_v3_struct_bin(
     params: StructBinParams,
     zstd_level: i32,
 ) -> Result<Vec<u8>> {
-    encode_v3_struct_bin_with_window(transformed_bytes, params, zstd_level, DEFAULT_MAX_WINDOW_LOG)
+    encode_v3_struct_bin_with_window(
+        transformed_bytes,
+        params,
+        zstd_level,
+        DEFAULT_MAX_WINDOW_LOG,
+    )
 }
 
 pub fn encode_v3_struct_bin_with_window(
@@ -214,13 +221,16 @@ pub fn encode_v3_struct_bin_with_window(
 
 /// Decodes a `hoard-v3` standalone blob back to the exact original raw bytes.
 pub fn decode_v3_standalone(blob: &[u8], max_raw_bytes: usize) -> Result<Vec<u8>> {
-    ensure!(blob.len() >= 5 && &blob[..4] == MAGIC_STANDALONE, "not a hoard-v3 blob");
+    ensure!(
+        blob.len() >= 5 && &blob[..4] == MAGIC_STANDALONE,
+        "not a hoard-v3 blob"
+    );
     let kind = blob[4];
     let cap = max_raw_bytes.min(MAX_V3_DECODED);
     match kind {
         STANDALONE_V3_CONTAINER => {
-            let container_cap = crate::max_form_len_v2(max_raw_bytes as u64)
-                .min(MAX_V3_DECODED as u64) as usize;
+            let container_cap =
+                crate::max_form_len_v2(max_raw_bytes as u64).min(MAX_V3_DECODED as u64) as usize;
             let container = zstd_decompress_capped(&blob[5..], container_cap)?;
             invert_container_v3(&container, max_raw_bytes)
         }
@@ -234,7 +244,10 @@ pub fn decode_v3_standalone(blob: &[u8], max_raw_bytes: usize) -> Result<Vec<u8>
             params.validate()?;
             let mut pos = 8usize;
             let raw_len = get_uvarint(blob, &mut pos)? as usize;
-            ensure!(raw_len <= cap, "hoard-v3 struct-bin size {raw_len} exceeds cap {cap}");
+            ensure!(
+                raw_len <= cap,
+                "hoard-v3 struct-bin size {raw_len} exceeds cap {cap}"
+            );
             let transformed = zstd_decompress_capped(&blob[pos..], raw_len)?;
             ensure!(
                 transformed.len() == raw_len,
@@ -350,7 +363,10 @@ fn apply_v3_patch_inner(
             TargetTransform::V3Container
         }
         TARGET_STRUCT_BIN => {
-            ensure!(pos + 4 <= patch_blob.len(), "truncated struct-bin target params");
+            ensure!(
+                pos + 4 <= patch_blob.len(),
+                "truncated struct-bin target params"
+            );
             let p = StructBinParams {
                 mode: patch_blob[pos + 1],
                 stride: patch_blob[pos + 2],
@@ -380,7 +396,10 @@ fn apply_v3_patch_inner(
     let base_buf: Option<Vec<u8>> = match base_tag {
         BASE_RAW => None,
         BASE_STRUCT_BIN => {
-            ensure!(pos + 3 <= patch_blob.len(), "truncated struct-bin base params");
+            ensure!(
+                pos + 3 <= patch_blob.len(),
+                "truncated struct-bin base params"
+            );
             let p = StructBinParams {
                 mode: patch_blob[pos],
                 stride: patch_blob[pos + 1],
@@ -400,8 +419,8 @@ fn apply_v3_patch_inner(
                 None
             } else {
                 let raw = base_raw.unwrap_or(&[]);
-                let ref_cap = crate::max_form_len_v2(raw.len() as u64)
-                    .min(MAX_V3_DECODED as u64) as usize;
+                let ref_cap =
+                    crate::max_form_len_v2(raw.len() as u64).min(MAX_V3_DECODED as u64) as usize;
                 Some(rebuild_container_base_ref(raw, &recipe, ref_cap)?)
             }
         }

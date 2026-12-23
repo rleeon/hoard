@@ -15,7 +15,11 @@ pub struct StructBinParams {
 
 impl StructBinParams {
     pub fn validate(self) -> Result<()> {
-        ensure!(self.stride >= 2, "invalid struct-bin stride {}", self.stride);
+        ensure!(
+            self.stride >= 2,
+            "invalid struct-bin stride {}",
+            self.stride
+        );
         ensure!(
             matches!(self.mode, 0 | 1 | 2 | 3 | 4 | 6 | 7 | 8),
             "invalid struct-bin mode {}",
@@ -294,12 +298,12 @@ pub fn try_detect_struct_bin_guarded(
             let s_end = (aligned_off + sample_len).min(data.len());
             if s_end - aligned_off >= s * 4 {
                 let s_slice = &data[aligned_off..s_end];
-                let s_raw_z =
-                    if aligned_off == base_sample_off && s_end - aligned_off == sample_len {
-                        raw_z
-                    } else {
-                        zstd::bulk::compress(s_slice, 1).ok()?.len()
-                    };
+                let s_raw_z = if aligned_off == base_sample_off && s_end - aligned_off == sample_len
+                {
+                    raw_z
+                } else {
+                    zstd::bulk::compress(s_slice, 1).ok()?.len()
+                };
                 let cand = apply_struct_bin(s_slice, hp);
                 if let Ok(cz) = zstd::bulk::compress(&cand, 1) {
                     if cz.len() * 100 < s_raw_z * 95 {

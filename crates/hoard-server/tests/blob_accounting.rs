@@ -2748,7 +2748,7 @@ async fn concurrent_commits_cannot_overshoot_the_quota() {
     ] {
         let body = CasInit {
             lepton_shas: Vec::new(),
-        v3_shas: Vec::new(),
+            v3_shas: Vec::new(),
             save_id: Uuid::new_v4().to_string(),
             game_slug: slug.into(),
             label: Some("default".into()),

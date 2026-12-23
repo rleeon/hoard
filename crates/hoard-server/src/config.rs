@@ -167,8 +167,7 @@ fn default_upload_part_size_mb() -> u64 {
 impl StorageConfig {
     /// Advertised part cap in bytes, or `None` when part uploads are disabled.
     pub fn upload_part_bytes(&self) -> Option<u64> {
-        (self.upload_part_size_mb > 0)
-            .then(|| self.upload_part_size_mb.saturating_mul(1024 * 1024))
+        (self.upload_part_size_mb > 0).then(|| self.upload_part_size_mb.saturating_mul(1024 * 1024))
     }
 }
 

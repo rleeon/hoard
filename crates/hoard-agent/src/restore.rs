@@ -1716,9 +1716,8 @@ async fn fetch_lepton(
         .as_ref()
         .ok_or_else(|| anyhow!("manifest missing download URL for {rel}"))?;
     let packed = download_capped(client, url, size as u64 + (1 << 20)).await?;
-    let out =
-        crate::ai::compress::worker::run(move || crate::delta::apply_lepton(&packed, size))
-            .await??;
+    let out = crate::ai::compress::worker::run(move || crate::delta::apply_lepton(&packed, size))
+        .await??;
     anyhow::ensure!(
         hex::encode(Sha256::digest(&out)) == file.sha256,
         "{rel}: the decoded lepton file doesn't match its sha"
@@ -1763,15 +1762,20 @@ async fn fetch_v3_standalone(
         if (crate::bases::PATCH_MIN_BYTES..=crate::bases::PATCH_MAX_BYTES).contains(&size_u64) {
             st.keep_raw(&file.sha256, &out);
             let p = dest_path.to_path_buf();
-            let sk = crate::ai::compress::worker::run(move || {
-                crate::bases::compute_cdc_sketch_file(&p)
-            })
-            .await
-            .ok()
-            .flatten();
+            let sk =
+                crate::ai::compress::worker::run(move || crate::bases::compute_cdc_sketch_file(&p))
+                    .await
+                    .ok()
+                    .flatten();
             if let Ok(mut kf) = keyframes.lock() {
                 if let Some((sketch, kind_tag)) = sk {
-                    kf.set_with_cdc(&file.relative_path, &file.sha256, sketch, size_u64, kind_tag);
+                    kf.set_with_cdc(
+                        &file.relative_path,
+                        &file.sha256,
+                        sketch,
+                        size_u64,
+                        kind_tag,
+                    );
                 } else {
                     kf.set(&file.relative_path, &file.sha256);
                 }

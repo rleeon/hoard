@@ -2086,9 +2086,7 @@ impl ApiClient {
     ) -> Result<()> {
         let resp = self
             .upload_http
-            .put(self.url(&format!(
-                "/v1/cas/blobs/{upload_id}/{sha256}/parts/{index}"
-            )))
+            .put(self.url(&format!("/v1/cas/blobs/{upload_id}/{sha256}/parts/{index}")))
             .header("authorization", self.auth_header())
             .header(reqwest::header::CONTENT_LENGTH, content_length)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")

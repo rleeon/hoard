@@ -453,7 +453,9 @@ enum BatchResult {
 }
 
 fn entry_json_bytes(entry: &LogEntry) -> usize {
-    serde_json::to_string(entry).map(|s| s.len() + 1).unwrap_or(512)
+    serde_json::to_string(entry)
+        .map(|s| s.len() + 1)
+        .unwrap_or(512)
 }
 
 /// Block up to `FLUSH_INTERVAL` for the first entry, then greedily drain up to

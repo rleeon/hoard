@@ -1895,7 +1895,13 @@ where
                         } else {
                             put_blob_paced(&f.relative_path, paced_wait_ms, || async {
                                 client
-                                    .cas_upload_patch(upload_id, &sha, patch.clone(), base, encoding)
+                                    .cas_upload_patch(
+                                        upload_id,
+                                        &sha,
+                                        patch.clone(),
+                                        base,
+                                        encoding,
+                                    )
                                     .await
                                     .with_context(|| format!("uploading {}", f.relative_path))?;
                                 Ok(())
@@ -2489,9 +2495,7 @@ where
                     {
                         let base = &to.base;
                         let url = match encoding {
-                            crate::delta::V3_PATCH => {
-                                to.v3_upload.as_ref().unwrap_or(&to.upload)
-                            }
+                            crate::delta::V3_PATCH => to.v3_upload.as_ref().unwrap_or(&to.upload),
                             crate::delta::INFLATED_V2 => to
                                 .inflated_v2_upload
                                 .as_ref()
@@ -2633,7 +2637,12 @@ where
                             Ok(PutOutcome::AlreadyStored) => Ok(PutOutcome::AlreadyStored),
                             Err(e) => {
                                 if sent.refused {
-                                    verify_sent(&f.relative_path, &blob.sha256, f.size_bytes, &sent)?;
+                                    verify_sent(
+                                        &f.relative_path,
+                                        &blob.sha256,
+                                        f.size_bytes,
+                                        &sent,
+                                    )?;
                                 }
                                 Err(e.context(format!("uploading {}", f.relative_path)))
                             }
@@ -3426,7 +3435,8 @@ async fn make_patch_for(
             let worthwhile = |patch_len: usize| -> bool {
                 if ai_on {
                     if new.len() < 64 * 1024 {
-                        patch_len + 256 < plain && patch_len.saturating_mul(100) < plain.saturating_mul(80)
+                        patch_len + 256 < plain
+                            && patch_len.saturating_mul(100) < plain.saturating_mul(80)
                     } else {
                         CompressionMemory::patch_worthwhile(
                             patch_len as u64,
@@ -3510,8 +3520,7 @@ async fn make_patch_for(
                 }
             }
 
-            let has_streams =
-                hoard_deflate::has_embedded_streams(&new[..new.len().min(4096)]);
+            let has_streams = hoard_deflate::has_embedded_streams(&new[..new.len().min(4096)]);
             if has_streams {
                 if allow_v2 {
                     let opts = hoard_deflate::InflateOpts {
@@ -3953,7 +3962,8 @@ async fn prepare_compressed(save_id: &str, dir: &Path, sha: &str, f: &UploadFile
     let res = crate::ai::compress::worker::run(move || {
         use crate::ai::compress::features::CompressAction;
 
-        let decision = crate::ai::compress::decide_whole_file(&save_id_w, &rel_w, &src_w, size_bytes);
+        let decision =
+            crate::ai::compress::decide_whole_file(&save_id_w, &rel_w, &src_w, size_bytes);
         if decision.action.zstd_level().is_none() {
             crate::ai::compress::record_outcome(
                 &save_id_w,
@@ -4061,8 +4071,8 @@ fn compress_for_upload_sync(
     if allow_ldm && size_hint >= 512 * 1024 {
         let _ = encoder.long_distance_matching(true);
         let wcap = max_window_log.clamp(10, 27);
-        let wlog = (u64::BITS - size_hint.max(1 << 10).saturating_sub(1).leading_zeros())
-            .clamp(10, wcap);
+        let wlog =
+            (u64::BITS - size_hint.max(1 << 10).saturating_sub(1).leading_zeros()).clamp(10, wcap);
         let _ = encoder.window_log(wlog);
     }
     let mut digest = Sha256::new();
@@ -5713,10 +5723,12 @@ mod compress_upload_tests {
         };
         let stage_dir = tmp.path().join("stage");
         std::fs::create_dir_all(&stage_dir).unwrap();
-        let Staged::Zstd(p1, _) = prepare_compressed("test-save", &stage_dir, &sha, &f).await else {
+        let Staged::Zstd(p1, _) = prepare_compressed("test-save", &stage_dir, &sha, &f).await
+        else {
             panic!("expected compressible file to stage as zstd");
         };
-        let Staged::Zstd(p2, _) = prepare_compressed("test-save", &stage_dir, &sha, &f).await else {
+        let Staged::Zstd(p2, _) = prepare_compressed("test-save", &stage_dir, &sha, &f).await
+        else {
             panic!("expected compressible file to stage as zstd");
         };
         assert_ne!(p1, p2, "concurrent uploads must not share one staging path");

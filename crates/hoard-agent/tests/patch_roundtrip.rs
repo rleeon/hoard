@@ -935,7 +935,10 @@ async fn v2_cloud_uses_inflated_v2_small_patches_simhash_and_lepton() {
         .await
         .unwrap();
     assert_eq!(std::fs::read(dest.join("world.sav")).unwrap(), gz2);
-    assert_eq!(std::fs::read(dest.join("uuid_renamed.slot")).unwrap(), small2);
+    assert_eq!(
+        std::fs::read(dest.join("uuid_renamed.slot")).unwrap(),
+        small2
+    );
     assert_eq!(std::fs::read(dest.join("thumb.jpg")).unwrap(), jpg);
     let q = cloud
         .lock()
