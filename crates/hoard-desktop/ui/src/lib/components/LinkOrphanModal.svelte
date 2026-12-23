@@ -29,6 +29,7 @@
 
   import Modal from "./Modal.svelte";
   import Button from "./Button.svelte";
+  import Input from "./Input.svelte";
   import {
     detectedPathsForGame,
     scanLibrary,
@@ -69,6 +70,9 @@
   let loading = $state(false);
   let scanning = $state(false);
   let search = $state("");
+  let typed = $state("");
+  // Windows' "Copy as path" puts quotes around it.
+  const typedPath = $derived(typed.trim().replace(/^"(.*)"$/, "$1"));
 
   // `null` scanned_at = no cache at all. Distinct from "scanned and found
   // nothing", which is a real answer and only earns the picker.
@@ -96,6 +100,7 @@
     } else if (!open) {
       detection = null;
       search = "";
+      typed = "";
     }
   });
 
@@ -259,6 +264,25 @@
         {/if}
         <p class="note">{$_("library.link_pick_game_hint")}</p>
       {/if}
+
+      <form
+        class="flex items-end gap-[calc(var(--u)*10)]"
+        onsubmit={(e) => {
+          e.preventDefault();
+          if (typedPath) onPick(typedPath);
+        }}
+      >
+        <div class="min-w-0 flex-1">
+          <Input
+            label={$_("history.save_folder_label")}
+            bind:value={typed}
+            placeholder={$_("manual.folder_placeholder")}
+            spellcheck="false"
+            autocomplete="off"
+          />
+        </div>
+        <Button type="submit" variant="muted" disabled={!typedPath}>{$_("console.link")}</Button>
+      </form>
     {/if}
   </div>
 
