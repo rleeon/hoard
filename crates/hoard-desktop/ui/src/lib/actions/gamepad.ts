@@ -26,8 +26,9 @@ type PadButton = "up" | "down" | "left" | "right" | "a" | "b" | "lb" | "rb";
 
 /** What is driving the app: `pad` a controller read here, `steam` a
  *  controller whose presses arrive as keys, `keys` the keyboard (a key with
- *  no controller press round it), `both` nothing pressed yet, when the hint
- *  shows the controller and the tour names the keys beside it. A key with no
+ *  no controller press round it), `both` nothing pressed yet, which is drawn
+ *  as the keyboard: whoever only moves the mouse never presses anything, and
+ *  the tour told them to skip it with a controller's button. A key with no
  *  controller seen yet is the keyboard too: it was `both` until 12-12-2026,
  *  and a keyboard-only user saw L1/R1 and A forever. Steam's own keys still
  *  read as `steam`, the controller's press coming in beside them. */
@@ -75,6 +76,13 @@ function onKey(e: KeyboardEvent): void {
   const pad = padsIn.find((p) => p.key === key && now - p.at < NEAR_MS);
   if (pad) navInput.set({ kind: "steam", family: pad.family });
   else navInput.set({ kind: "keys", family });
+}
+
+/** A click puts the controller down. Not when Steam drives: its trackpads are
+ *  the mouse, and they are the controller. */
+function onPointer(e: PointerEvent): void {
+  if (!e.isTrusted || e.pointerType !== "mouse") return;
+  if (get(navInput).kind === "pad") navInput.set({ kind: "keys", family });
 }
 
 function fire(button: PadButton): void {
@@ -208,6 +216,7 @@ function readEngine(): void {
 
 export function installGamepad(): void {
   window.addEventListener("keydown", onKey, true);
+  window.addEventListener("pointerdown", onPointer, true);
   window.addEventListener("blur", () => {
     for (const id of [...repeats.keys()]) stop(id);
     down.clear();

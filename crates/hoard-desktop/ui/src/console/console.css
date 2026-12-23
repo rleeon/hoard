@@ -189,8 +189,20 @@
 .cx .scroll {
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: var(--l3) transparent;
+}
+.cx .scroll::-webkit-scrollbar-thumb {
+  background-color: var(--l3);
+  border-width: 2px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .cx .scroll {
+    scrollbar-color: var(--l3) transparent;
+  }
+}
+/* The ring of whatever has no look of its own when chosen, in the ink the
+   others use and not in the accent. */
+.cx {
+  --nav-ring: var(--ink);
 }
 .cx .mono {
   font-family: var(--font-mono);
@@ -265,6 +277,12 @@
   filter: drop-shadow(0 0 calc(var(--u) * 1) rgb(0 0 0 / var(--legible-icon, 0.5)))
     drop-shadow(0 0 calc(var(--u) * 1) rgb(0 0 0 / calc(0.8 * var(--legible-icon, 0.5))))
     drop-shadow(0 0 calc(var(--u) * 2) rgb(0 0 0 / calc(0.5 * var(--legible-icon, 0.5))));
+}
+/* The settings door while it is out (`VaultDoor.svelte`): no halo. A filter
+   redrawn on every frame of the roll flickered dark in WebKitGTK (14-12-2026),
+   and the lit tab behind the door already keeps it readable. */
+.cx-top .cx-tab svg:is(.vault-opening, .vault-open, .vault-closing) {
+  filter: none;
 }
 .cx-top .cx-gl.sh {
   background: var(--smoke);
@@ -493,6 +511,11 @@
   --fade-from: calc(var(--u) * var(--fade-right-from, 130));
   --fade-to: calc(var(--u) * var(--fade-right-to, 24));
   --fade-rest: var(--fade-right-rest, 0);
+}
+/* The scrollbar's strip stays put with nothing to scroll: from a long tab to a
+   short one, the cover and everything else moved sideways by its width. */
+.cx-app :is(.cx-grid, .cx-page, .cx-setnav).scroll {
+  scrollbar-gutter: stable;
 }
 .cx-app :is(.cx-grid, .cx-page, .cx-setnav).scroll {
   -webkit-mask-image:
@@ -733,6 +756,10 @@
 .cx-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  /* As tall as one with words: a button that is only an icon came out shorter
+     than the one next to it. */
+  min-height: calc(var(--u) * 36);
   gap: calc(var(--u) * 6);
   background: color-mix(in oklab, var(--ink) 15%, var(--smoke));
   border: 1px solid color-mix(in oklab, var(--ink) 14%, transparent);
@@ -860,7 +887,7 @@
   --wash: color-mix(in oklab, var(--ink) 8%, transparent);
 }
 :is(.cx-tab, .cx-setitem)[aria-current="page"],
-.cx-chip[aria-pressed="true"] {
+.cx-chip:is([aria-pressed="true"], [aria-checked="true"]) {
   --wash: transparent;
 }
 /* The swell, on the pour's curve going in and the drain's coming out. */
@@ -947,6 +974,9 @@
   transition:
     background-color 0.12s,
     border-color 0.15s;
+}
+.cx-input:placeholder-shown {
+  text-overflow: ellipsis;
 }
 .cx-input::placeholder {
   color: var(--ink3);
@@ -1731,6 +1761,7 @@ html[data-focus-look="deck"] .cx-tile[data-hot]::before {
   color: var(--ink);
   font-weight: 900;
   min-width: calc(var(--u) * 22);
+  padding: 0 calc(var(--u) * 3);
   text-align: center;
 }
 /* A value with nothing to step (one year only): the same height as with
@@ -1773,7 +1804,7 @@ html[data-focus-look="deck"] .cx-tile[data-hot]::before {
     color 0.15s,
     transform 0.15s;
 }
-.cx-chip[aria-pressed="true"] {
+.cx-chip:is([aria-pressed="true"], [aria-checked="true"]) {
   color: var(--ink);
   background: var(--fill-on);
   border-color: color-mix(in oklab, var(--ink) 30%, transparent);
@@ -1920,6 +1951,10 @@ button.cx-chip:hover:not(:disabled) {
 }
 /* The way to the whole history, first in a game's Versions tab. */
 .cx-vtop {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  max-width: calc(var(--u) * 940);
   margin-bottom: calc(var(--u) * 12);
 }
 .cx-vtop .sp {
@@ -2255,6 +2290,11 @@ button.cx-vname:hover > span {
   align-items: center;
   gap: calc(var(--u) * 10);
 }
+.cx-row .rd code {
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+  color: var(--ink2);
+}
 .cx-row.danger .rt {
   color: var(--red);
 }
@@ -2413,8 +2453,8 @@ button.cx-where:hover {
   display: flex;
   align-items: flex-end;
   gap: calc(var(--u) * 6);
-  height: calc(var(--u) * 110);
-  margin-top: calc(var(--u) * 12);
+  height: calc(var(--u) * 150);
+  margin-top: calc(var(--u) * 14);
 }
 .cx-gsbars .col {
   flex: 1;
@@ -2715,7 +2755,7 @@ button.cx-where:hover {
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 14);
-  padding: calc(var(--u) * 14) 0 calc(var(--u) * 12);
+  padding: calc(var(--u) * 18) 0 calc(var(--u) * 12);
 }
 .cx-sthead h1 {
   margin: 0;
@@ -2787,11 +2827,12 @@ button.cx-where:hover {
   margin-top: calc(var(--u) * 14);
   line-height: 0.86;
   white-space: nowrap;
+  text-shadow: var(--halo-lg);
 }
 .cx-poster .big b {
   font-size: calc(var(--u) * 150);
   font-weight: 900;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
 .cx-poster .big span {
@@ -2817,10 +2858,8 @@ button.cx-where:hover {
    The keys still go first, second, third. */
 .cx-poster .podium {
   display: flex;
-  flex-direction: column;
-  gap: calc(var(--u) * 10);
-  min-width: 0;
-  padding-bottom: calc(var(--u) * 6);
+  align-items: flex-end;
+  gap: calc(var(--u) * 14);
 }
 .cx-poster .podium .cx-stgame {
   width: calc(var(--u) * 200);
@@ -2855,165 +2894,6 @@ button.cx-where:hover {
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: calc(var(--u) * 16);
   margin-top: calc(var(--u) * 12);
-}
-.cx-cal .mh {
-  display: flex;
-  flex-wrap: wrap;
-  gap: calc(var(--u) * 8);
-}
-.cx-cal .mh:disabled {
-  cursor: default;
-}
-.cx-cal .mh .cap {
-  text-transform: capitalize;
-}
-.cx-cal .mh .h {
-  color: var(--ink3);
-  font-weight: 500;
-}
-.cx-cal .m.now .mh {
-  color: var(--acc);
-}
-.cx-cal .mh:not(:disabled):hover,
-.cx-cal .mh.picked {
-  background: var(--fill-hi);
-}
-.cx-cal .g {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: calc(var(--u) * 3);
-}
-.cx-cal .g > *,
-.cx-calfoot i {
-  display: block;
-  border-radius: calc(var(--u) * 3);
-  background: var(--l2);
-}
-.cx-cal .g > * {
-  aspect-ratio: 1;
-}
-.cx-cal .g > .out {
-  background: transparent;
-}
-.cx-cal .g > .ahead {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.cx-cal .g button {
-  padding: 0;
-  cursor: pointer;
-  transition: transform 0.12s;
-}
-.cx-cal .g button.today {
-  box-shadow: 0 0 0 calc(var(--u) * 2) var(--ink2);
-}
-.cx-cal .g button:hover,
-.cx-cal .g button.picked {
-  box-shadow: 0 0 0 calc(var(--u) * 2) var(--ink);
-}
-.cx-cal .g button:hover {
-  transform: scale(1.3);
-}
-.cx-cal .l1,
-.cx-calfoot .l1 {
-  background: color-mix(in oklch, var(--acc) 34%, var(--l2));
-}
-.cx-cal .l2,
-.cx-calfoot .l2 {
-  background: color-mix(in oklch, var(--acc) 56%, var(--l2));
-}
-.cx-cal .l3,
-.cx-calfoot .l3 {
-  background: color-mix(in oklch, var(--acc) 78%, var(--l2));
-}
-.cx-cal .l4,
-.cx-calfoot .l4 {
-  background: var(--acc);
-}
-.cx-calfoot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: calc(var(--u) * 16);
-  margin: calc(var(--u) * 12) 0 0;
-  color: var(--ink2);
-  font-size: calc(var(--u) * 13);
-}
-.cx-calfoot .said {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 6);
-  min-width: 0;
-  /* Room for the ring of a chip reached with the keys. */
-  margin: calc(var(--u) * -4);
-  padding: calc(var(--u) * 4);
-  white-space: nowrap;
-}
-.cx-calfoot .cap::first-letter {
-  text-transform: uppercase;
-}
-.cx-calfoot .chip {
-  padding: calc(var(--u) * 2) calc(var(--u) * 9);
-  border-radius: 999px;
-  background: var(--l2);
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.cx-calfoot button.chip:not(:disabled):hover {
-  background: var(--fill-hi);
-}
-.cx-calfoot button.chip:disabled {
-  cursor: default;
-}
-.cx-calfoot .chip em {
-  font-style: normal;
-  color: var(--ink3);
-}
-.cx-calfoot .legend {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 4);
-  color: var(--ink3);
-}
-.cx-calfoot .legend i {
-  width: calc(var(--u) * 13);
-  height: calc(var(--u) * 13);
-}
-/* A game of the year: a cover with its rank in the podium, a row under it. */
-.cx-stgame {
-  width: calc(var(--u) * 200);
-  order: 1;
-}
-.cx-poster .podium .cx-stgame:nth-child(2) {
-  width: calc(var(--u) * 162);
-  order: 0;
-}
-.cx-poster .podium .cx-stgame:nth-child(3) {
-  width: calc(var(--u) * 138);
-  order: 2;
-}
-.cx-row.cx-stcard {
-  display: block;
-  max-width: none;
-  margin-bottom: calc(var(--u) * 12);
-  padding: calc(var(--u) * 18) calc(var(--u) * 24);
-}
-.cx-stcard h2 {
-  margin: 0;
-  font-size: inherit;
-}
-.cx-stcard > .cx-btn {
-  margin-top: calc(var(--u) * 10);
-}
-/* Twelve wall-calendar months in a row (his pick 1, 14-12-2026). Each
-   month's name and hours on top, picked like a day; today ringed, the days
-   still ahead outlined, the blanks before the 1st left out. */
-.cx-cal {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: calc(var(--u) * 16);
-  margin-top: calc(var(--u) * 10);
 }
 .cx-cal .mh {
   display: flex;
@@ -3115,6 +2995,181 @@ button.cx-where:hover {
   align-items: center;
   gap: calc(var(--u) * 6);
   min-width: 0;
+  /* Room for the ring of a chip reached with the keys. */
+  margin: calc(var(--u) * -4);
+  padding: calc(var(--u) * 4);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.cx-calfoot .cap::first-letter {
+  text-transform: uppercase;
+}
+.cx-calfoot .chip {
+  padding: calc(var(--u) * 2) calc(var(--u) * 9);
+  border-radius: 999px;
+  background: var(--l2);
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-calfoot button.chip:not(:disabled):hover {
+  background: var(--fill-hi);
+}
+.cx-calfoot button.chip:disabled {
+  cursor: default;
+}
+.cx-calfoot .chip em {
+  font-style: normal;
+  color: var(--ink3);
+}
+.cx-calfoot .legend {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  color: var(--ink3);
+}
+.cx-calfoot .legend i {
+  width: calc(var(--u) * 13);
+  height: calc(var(--u) * 13);
+}
+/* A game of the year: a cover with its rank in the podium, a row under it. */
+.cx-stgame {
+  width: calc(var(--u) * 200);
+  order: 1;
+}
+.cx-poster .podium .cx-stgame:nth-child(2) {
+  width: calc(var(--u) * 162);
+  order: 0;
+}
+.cx-poster .podium .cx-stgame:nth-child(3) {
+  width: calc(var(--u) * 138);
+  order: 2;
+}
+.cx-row.cx-stcard {
+  display: block;
+  max-width: none;
+  margin-bottom: calc(var(--u) * 12);
+  padding: calc(var(--u) * 18) calc(var(--u) * 24);
+}
+.cx-stcard h2 {
+  margin: 0;
+  font-size: inherit;
+}
+.cx-stcard > .cx-btn {
+  margin-top: calc(var(--u) * 10);
+}
+/* Twelve wall-calendar months in a row (his pick 1, 14-12-2026). Each
+   month's name and hours on top, picked like a day; today ringed, the days
+   still ahead outlined, the blanks before the 1st left out. */
+.cx-cal {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: calc(var(--u) * 16);
+  margin-top: calc(var(--u) * 12);
+}
+.cx-cal .mh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(var(--u) * 4);
+  width: 100%;
+  margin-bottom: calc(var(--u) * 6);
+  padding: calc(var(--u) * 2) calc(var(--u) * 4);
+  margin-inline: calc(var(--u) * -4);
+  box-sizing: content-box;
+  border-radius: calc(var(--u) * 8);
+  color: var(--ink);
+  font-size: calc(var(--u) * 13);
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cx-cal .mh:disabled {
+  cursor: default;
+}
+.cx-cal .mh .cap {
+  text-transform: capitalize;
+}
+.cx-cal .mh .h {
+  color: var(--ink3);
+  font-weight: 500;
+}
+.cx-cal .m.now .mh {
+  color: var(--acc);
+}
+.cx-cal .mh:not(:disabled):hover,
+.cx-cal .mh.picked {
+  background: var(--fill-hi);
+}
+.cx-cal .g {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: calc(var(--u) * 3);
+}
+.cx-cal .g > *,
+.cx-calfoot i {
+  display: block;
+  border-radius: calc(var(--u) * 3);
+  background: var(--l2);
+}
+.cx-cal .g > * {
+  aspect-ratio: 1;
+}
+.cx-cal .g > .out {
+  background: transparent;
+}
+.cx-cal .g > .ahead {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cx-cal .g button {
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.cx-cal .g button.today {
+  box-shadow: 0 0 0 calc(var(--u) * 2) var(--ink2);
+}
+.cx-cal .g button:hover,
+.cx-cal .g button.picked {
+  box-shadow: 0 0 0 calc(var(--u) * 2) var(--ink);
+}
+.cx-cal .g button:hover {
+  transform: scale(1.3);
+}
+.cx-cal .l1,
+.cx-calfoot .l1 {
+  background: color-mix(in oklch, var(--acc) 34%, var(--l2));
+}
+.cx-cal .l2,
+.cx-calfoot .l2 {
+  background: color-mix(in oklch, var(--acc) 56%, var(--l2));
+}
+.cx-cal .l3,
+.cx-calfoot .l3 {
+  background: color-mix(in oklch, var(--acc) 78%, var(--l2));
+}
+.cx-cal .l4,
+.cx-calfoot .l4 {
+  background: var(--acc);
+}
+.cx-calfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 16);
+  margin: calc(var(--u) * 12) 0 0;
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+}
+.cx-calfoot .said {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  min-width: 0;
+  /* Room for the ring of a chip reached with the keys. */
+  margin: calc(var(--u) * -4);
+  padding: calc(var(--u) * 4);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -3253,9 +3308,10 @@ button.cx-where:hover {
 .cx-strest .n {
   min-width: calc(var(--u) * 20);
   color: var(--ink2);
-  font-size: calc(var(--u) * 13);
+  font-size: calc(var(--u) * 14);
+  font-weight: 900;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  text-align: right;
 }
 .cx-strest .x {
   order: 2;
@@ -3277,6 +3333,7 @@ button.cx-where:hover {
 .cx-strest .bar {
   display: block;
   height: calc(var(--u) * 4);
+  margin-top: calc(var(--u) * 6);
   border-radius: 999px;
   background: var(--l2);
 }
@@ -3338,11 +3395,11 @@ button.cx-where:hover {
 .cx-carddots {
   display: flex;
   flex-wrap: wrap;
-  gap: calc(var(--u) * 8);
+  gap: calc(var(--u) * 6);
 }
 .cx-carddots button {
-  width: calc(var(--u) * 30);
-  height: calc(var(--u) * 30);
+  width: calc(var(--u) * 27);
+  height: calc(var(--u) * 27);
   border-radius: 999px;
   background: var(--g);
   border: calc(var(--u) * 3) solid transparent;
@@ -4145,6 +4202,9 @@ button.cx-where:hover {
     transform: translateY(calc(var(--u) * 10)) scale(0.98);
   }
 }
+.cx-dlgbody > .cx-input {
+  width: 100%;
+}
 /* One pick among several, as a row: a slot number, a side to keep. */
 .cx-choice {
   display: flex;
@@ -4187,6 +4247,9 @@ button.cx-where:hover {
   color: var(--ink3);
   font-size: calc(var(--u) * 13);
   overflow-wrap: anywhere;
+}
+.cx-choice > svg {
+  flex-shrink: 0;
 }
 .cx-choice .side {
   display: flex;
@@ -4857,78 +4920,8 @@ button.cx-where:hover {
   opacity: 0.4;
 }
 
-/* ---- a save's history: the game on top, then its versions, a day at a time */
-.cx-history {
-  padding: 0 calc(var(--u) * 40) calc(var(--u) * 90);
-}
-.cx-histhead {
-  display: flex;
-  align-items: flex-end;
-  gap: calc(var(--u) * 20);
-  margin-top: calc(var(--u) * 4);
-}
-.cx-histhead .cover {
-  flex-shrink: 0;
-  width: calc(var(--u) * 92);
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  border-radius: var(--r-cover);
-  outline: 1px solid oklch(1 0 0 / 0.12);
-  background: var(--l2);
-}
-.cx-histhead > div {
-  min-width: 0;
-}
-.cx-histhead h1 {
-  margin: 0;
-  font-size: calc(var(--u) * 34);
-  line-height: 1.1;
-  font-weight: 900;
-  letter-spacing: -0.01em;
-}
-.cx-histhead .rd {
-  margin-top: calc(var(--u) * 6);
-  color: var(--ink3);
-  font-family: var(--font-mono);
-  font-size: calc(var(--u) * 12);
-  overflow-wrap: anywhere;
-}
-.cx-history .cx-acts {
-  margin-bottom: calc(var(--u) * 14);
-}
-.cx-histbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: calc(var(--u) * 8);
-  max-width: calc(var(--u) * 940);
-  margin-bottom: calc(var(--u) * 4);
-}
-.cx-histbar .sp {
-  flex: 1;
-}
-.cx-histbar .count {
-  color: var(--ink2);
-  font-size: calc(var(--u) * 13);
-}
-.cx-histday {
-  display: flex;
-  align-items: baseline;
-  gap: calc(var(--u) * 12);
-  padding: calc(var(--u) * 16) calc(var(--u) * 4) calc(var(--u) * 7);
-  color: var(--ink3);
-  font-size: calc(var(--u) * 13);
-}
-.cx-histday .d {
-  display: inline-block;
-  color: var(--ink);
-  font-size: calc(var(--u) * 14.5);
-  font-weight: 900;
-}
-.cx-histday .d::first-letter {
-  text-transform: uppercase;
-}
-.cx-version > div:not(.rc) {
+/* ---- a version's row, and the box that picks it */
+.cx-version > div:not(.rc, .cx-vfiles) {
   flex: 1;
   min-width: 0;
 }
@@ -4953,11 +4946,15 @@ button.cx-where:hover {
     border-color 0.15s,
     transform 0.15s;
 }
-.cx-check[aria-checked="true"] {
+.cx-check[aria-checked="true"],
+.cx-vpick[aria-checked="true"] > .cx-check,
+.cx-choice[aria-checked="true"] > .cx-check {
   background: var(--acc);
   border-color: var(--acc);
 }
-.cx-check[aria-checked="true"]::after {
+.cx-check[aria-checked="true"]::after,
+.cx-vpick[aria-checked="true"] > .cx-check::after,
+.cx-choice[aria-checked="true"] > .cx-check::after {
   content: "";
   width: 32%;
   height: 58%;
@@ -5013,12 +5010,6 @@ button.cx-where:hover {
 }
 
 /* ---- file types (`lib/components/FileTypesButton.svelte`) */
-.cx-ftdot {
-  width: calc(var(--u) * 6);
-  height: calc(var(--u) * 6);
-  border-radius: 50%;
-  background: var(--acc);
-}
 .cx-ftbar,
 .cx-ftadd {
   display: flex;
@@ -5182,24 +5173,7 @@ button.cx-where:hover {
 .cx-ftfoot .sp {
   flex: 1;
 }
-.cx-files {
-  margin-top: calc(var(--u) * 10);
-  padding-top: calc(var(--u) * 8);
-  border-top: 1px solid var(--line);
-}
-.cx-files .f {
-  display: flex;
-  justify-content: space-between;
-  gap: calc(var(--u) * 16);
-  padding: calc(var(--u) * 2) 0;
-  color: var(--ink2);
-  font-family: var(--font-mono);
-  font-size: calc(var(--u) * 12);
-}
-.cx-files .f span:first-child {
-  overflow-wrap: anywhere;
-}
-/* History › "Files Hoard backs up" (`LearnedFiles`): the files a whole-game
+/* Versions › "Files Hoard backs up" (`LearnedFiles`): the files a whole-game
    folder sends, one per line, each with its way out or back in. */
 .cx-learned .rd.warnish {
   color: var(--ink2);

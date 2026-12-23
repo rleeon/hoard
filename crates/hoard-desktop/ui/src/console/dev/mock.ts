@@ -7,9 +7,11 @@
  * folder of `<slug>.jpg` served over HTTP and Vite proxies it under
  * `/mock-covers` (`vite.config.ts`); without it every game shows its initial.
  *
- * Two more switches in the query: `&frame` draws the window's own frame, as on
- * Windows, and `&tour` plays the welcome tour. The folder picker always answers
- * an emulator's shared folder, or `&pick=<path>`.
+ * More switches in the query: `&frame` draws the window's own frame, as on
+ * Windows, `&tour` plays the welcome tour, and `&oldserver` answers like a
+ * server that can't pin, secure or name versions, or cap a game's, and
+ * `&selfhosted` is one of the user's own, with a trash. The folder picker always
+ * answers an emulator's shared folder, or `&pick=<path>`.
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type * as api from "../../lib/api";
@@ -121,7 +123,6 @@ function install(): void {
     loose("Zelda - A Link to the Past (Europe)", 0, 0, 0),
   ];
 
-  const fileRules = new Map<string, { include?: string[]; exclude?: string[]; skip?: string[] }>();
   const typeFiles: Record<string, [string, number][]> = {
     sl2: [["ER0000.sl2", 28_400_000]],
     ini: [
@@ -194,6 +195,9 @@ function install(): void {
     }
     return list;
   }
+
+  const versionCaps = new Map<string, number | null>();
+  const fileRules = new Map<string, api.FileRules>();
 
   const playtime = (() => {
     const by_game: Record<string, number> = {};
@@ -356,7 +360,7 @@ const STORES: Record<string, api.StoreGame> = {
     start_minimised: false,
     seen_tray_hint: true,
     anonymous_telemetry: false,
-    wrapple_telemetry: false,
+    wrapple_telemetry: true,
     language: null,
     auto_restore: true,
     global_sync: true,
@@ -434,9 +438,19 @@ const STORES: Record<string, api.StoreGame> = {
   function handle(cmd: string, args: Record<string, unknown> = {}): unknown {
     switch (cmd) {
       case "current_user":
-        return null;
+      case "refresh_quota":
+        return query.has("selfhosted")
+          ? {
+              user_id: "mock",
+              username: "player",
+              is_admin: true,
+              server_url: "http://192.168.1.20:8080",
+              storage_used_bytes: 1.1e9,
+              storage_quota_bytes: 0,
+            }
+          : null;
       case "is_logged_in":
-        return false;
+        return query.has("selfhosted");
       case "cloud_export_status":
         return {
           job_id: "mock-export",
@@ -449,7 +463,7 @@ const STORES: Record<string, api.StoreGame> = {
         };
       case "cloud_current_account":
       case "cloud_refresh_account":
-        return account;
+        return query.has("selfhosted") ? null : account;
       case "get_prefs":
         return prefs;
       case "set_global_sync":
@@ -457,6 +471,9 @@ const STORES: Record<string, api.StoreGame> = {
         return prefs;
       case "set_automatic_mode":
         prefs.automatic_mode = !!args.enabled;
+        return prefs;
+      case "set_live_activity_visible":
+        prefs.live_activity_visible = !!args.visible;
         return prefs;
       case "window_titlebar":
         return { own: query.has("frame"), toggleable: true };
@@ -555,6 +572,36 @@ const STORES: Record<string, api.StoreGame> = {
             skip: args.skip as string[],
           });
         return null;
+      }
+      case "set_save_preset": {
+        const t = tracked.find((s) => s.save_id === args.saveId) as { preset: string | null } | undefined;
+        if (t) t.preset = args.preset as string | null;
+        return null;
+      }
+      case "set_save_local_path": {
+        const t = tracked.find((s) => s.save_id === args.saveId);
+        if (t) t.local_path = String(args.newPath);
+        return null;
+      }
+      case "get_save_version_cap":
+      case "set_save_version_cap": {
+        if (query.has("oldserver") || query.has("selfhosted")) return null;
+        const id = String(args.saveId);
+        const next = args.maxVersions as number | null;
+        const extra = versionsOf(id).filter((v) => !v.is_pinned).length - (next ?? Infinity);
+        const pruned = cmd === "set_save_version_cap" ? Math.max(0, extra) : 0;
+        if (cmd === "set_save_version_cap" && !args.dryRun) {
+          versionCaps.set(id, next);
+          const going = new Set(
+            versionsOf(id)
+              .filter((v) => !v.is_pinned)
+              .slice(-pruned || Infinity)
+              .map((v) => v.version_num),
+          );
+          versionLists.set(id, versionsOf(id).filter((v) => !going.has(v.version_num)));
+        }
+        const own = versionCaps.has(id) ? versionCaps.get(id)! : 20;
+        return { max_versions: own, chosen: versionCaps.has(id), account_max_versions: null, pruned };
       }
       case "unignore_detected_game":
         ignored = ignored.filter((s) => s !== args.slug);

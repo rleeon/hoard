@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * "File types" in History: which types of one tracked folder this machine
-   * backs up and syncs (`hoard_agent::filerules`).
+   * "File types", one of the folder's boxes in Versions: which types of one
+   * tracked folder this machine backs up and syncs (`hoard_agent::filerules`).
    *
    * A ticked type syncs between the machines that have it ticked; the rule is
    * this machine's and does not travel. The boxes start from what the
@@ -11,13 +11,15 @@
    * A ticked type opens into its files, and one unticked there is left out on
    * its own: not copied, and a restore does not touch it on this machine.
    */
-  import { ChevronDown, FileType, Minus, Plus, RotateCcw, Search, X } from "@lucide/svelte";
+  import { ChevronDown, Minus, Plus, RotateCcw, Search, X } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
 
   import Button from "./Button.svelte";
   import Modal from "./Modal.svelte";
+  import { byKeys, navFocus } from "../actions/spatialNav";
   import * as api from "../api";
   import type { FileRules, FileTypeRow, TypeFiles } from "../api";
+  import { typeHere } from "../stores/keyboard";
   import { toastError, toastSuccess } from "../stores/toasts";
   import { formatBytes } from "../utils/format";
 
@@ -28,14 +30,12 @@
     saveId,
     localPath,
     gameSlug,
-    disabled = false,
     legacyAllowConfig = false,
     onSaved,
   }: {
     saveId: string;
     localPath: string;
     gameSlug: string;
-    disabled?: boolean;
     /** The game was set to "restore settings: yes" before this panel existed:
      *  its config starts ticked, and saving moves that into the rule. */
     legacyAllowConfig?: boolean;
@@ -53,13 +53,16 @@
   let adding = $state(false);
   let newExt = $state("");
   let addInput = $state<HTMLInputElement | null>(null);
-  let hasRules = $state(false);
+  let addOpener = $state<HTMLButtonElement | null>(null);
   /** Files left out one by one, by path. Windows does not tell capitals apart,
    *  so they are compared without them. */
   let skip = $state<string[]>([]);
   let initialSkip = $state<string[]>([]);
   /** The types opened into their files; `null` while the list is on its way. */
   let filesOf = $state<Record<string, TypeFiles | null>>({});
+  /** How many types and files the user set by hand; the rest follow the
+   *  automatic rules. */
+  let ruled = $state(0);
 
   function ruleCount(r: FileRules): number {
     return (r.include?.length ?? 0) + (r.exclude?.length ?? 0) + (r.skip?.length ?? 0);
@@ -67,14 +70,10 @@
 
   $effect(() => {
     const path = localPath;
-    if (!path || disabled) {
-      hasRules = false;
-      return;
-    }
     api
       .saveFileRules(path)
-      .then((r) => (hasRules = ruleCount(r) > 0))
-      .catch(() => (hasRules = false));
+      .then((r) => (ruled = ruleCount(r)))
+      .catch(() => (ruled = 0));
   });
 
   function autoMark(r: Row): Mark {
@@ -192,7 +191,14 @@
   function startAdd() {
     adding = true;
     newExt = cleanQuery;
-    queueMicrotask(() => addInput?.focus());
+    queueMicrotask(() => {
+      if (addInput) typeHere(addInput);
+    });
+  }
+
+  function cancelAdd() {
+    adding = false;
+    if (addOpener && byKeys()) navFocus(addOpener);
   }
 
   function commitAdd() {
@@ -233,7 +239,7 @@
         .filter((r) => marks[r.ext] === false && autoMark(r) !== false)
         .map((r) => r.ext);
       await api.setSaveFileRules(saveId, include, exclude, skip);
-      hasRules = include.length + exclude.length + skip.length > 0;
+      ruled = include.length + exclude.length + skip.length;
       open = false;
       toastSuccess($_("filetypes.saved"));
       onSaved?.();
@@ -245,18 +251,10 @@
   }
 </script>
 
-<Button
-  variant="muted"
-  {disabled}
-  title={disabled ? $_("history.allow_config_game_orphan") : $_("filetypes.desc")}
-  onclick={openPanel}
->
-  <FileType size="1.05em" />
-  {$_("filetypes.button")}
-  {#if hasRules}
-    <span class="cx-ftdot" data-tip={$_("filetypes.has_rules")} aria-label={$_("filetypes.has_rules")}></span>
-  {/if}
-</Button>
+<button type="button" class="cx-box" data-tip={$_("tip.file_types")} onclick={openPanel}>
+  <small>{$_("filetypes.button")}</small>
+  <b>{ruled > 0 ? $_("filetypes.ruled", { values: { n: ruled } }) : $_("filetypes.auto")}</b>
+</button>
 
 <Modal
   {open}
@@ -275,6 +273,7 @@
         aria-label={$_("filetypes.add")}
         data-tip={$_("filetypes.add")}
         disabled={loading}
+        bind:this={addOpener}
         onclick={startAdd}
       >
         <Plus size="1.1em" />
@@ -306,17 +305,18 @@
           class="cx-input"
           placeholder={$_("filetypes.add_placeholder")}
           aria-label={$_("filetypes.add_placeholder")}
+          data-own-escape
           onkeydown={(e) => {
-            if (e.key === "Escape") {
-              e.stopPropagation();
-              adding = false;
-            }
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            e.stopPropagation();
+            cancelAdd();
           }}
         />
         <Button variant="secondary" type="submit" disabled={!cleanExt(newExt)}>
           {$_("filetypes.add")}
         </Button>
-        <button type="button" class="cx-ico" aria-label={$_("common.cancel")} onclick={() => (adding = false)}>
+        <button type="button" class="cx-ico" aria-label={$_("common.cancel")} onclick={cancelAdd}>
           <X size="1em" />
         </button>
       </form>

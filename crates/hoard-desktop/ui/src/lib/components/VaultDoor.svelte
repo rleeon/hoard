@@ -23,6 +23,12 @@
    *
    * `outline` draws it in line, as the Lucide icons beside it in the top bar:
    * the cog's edge and the 13, no channel. The roll is the same.
+   *
+   * The drawing's own box holds the whole scene (the door rolled out, the
+   * floor, the beacons), and the icon keeps the size it is given by taking the
+   * margin back. With the scene hanging out of a 24-unit box, WebKitGTK cut
+   * the rolling door in half and flickered (14-12-2026): it sizes the layer of
+   * a filtered element (the top bar's halo) to the element's box.
    */
   import { onMount } from "svelte";
   import type { LucideProps } from "@lucide/svelte";
@@ -37,6 +43,19 @@
   }: LucideProps & { outline?: boolean } = $props();
 
   const HOLD_MS = 2000;
+
+  // The scene around the 24-unit icon: the door rolls 13 out to the left, the
+  // floor reaches 15, the beacons' halos 7.4 above it; a little over that on
+  // each side. Past it only the beams' faint ends, which the nav's pill clips
+  // anyway.
+  const SIDE = 16;
+  const TOP = 9;
+  const VIEW = `${-SIDE} ${-TOP} ${24 + SIDE * 2} ${24 + TOP * 2}`;
+  const unit = $derived(typeof size === "number" ? `${size}px` : size);
+  const box = $derived(
+    `width:calc(${unit} * ${24 + SIDE * 2} / 24);height:calc(${unit} * ${24 + TOP * 2} / 24);` +
+      `margin:calc(${unit} * ${-TOP} / 24) calc(${unit} * ${-SIDE} / 24);`,
+  );
 
   /** A cog of `teeth` trapezoids around (12, 12), the first pointing up. Each
    *  tooth is `root`° wide at the rim and `tip`° at the top (half-angles). */
@@ -136,11 +155,10 @@
 
 <svg
   bind:this={el}
-  width={size}
-  height={size}
-  viewBox="0 0 24 24"
+  style={box}
+  viewBox={VIEW}
   fill="none"
-  overflow="visible"
+  overflow="hidden"
   xmlns="http://www.w3.org/2000/svg"
   class="vault-{phase} {klass}"
   aria-hidden="true"

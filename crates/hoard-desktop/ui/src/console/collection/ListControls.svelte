@@ -5,6 +5,8 @@
   import { _ } from "svelte-i18n";
   import { ArrowDownWideNarrow, Check, ChevronLeft, ChevronRight, Cloud, Gamepad2, Plus, Search, X } from "@lucide/svelte";
   import type { Filter, Order } from "./model";
+  import { byKeys, navFocus } from "../../lib/actions/spatialNav";
+  import { typeHere } from "../../lib/stores/keyboard";
   import { listCounts, listFilter, listOrder, listQuery } from "./view";
 
   const ORDERS: Order[] = ["recent", "played", "size", "name"];
@@ -22,18 +24,31 @@
 
   let searching = $state(false);
   let input = $state<HTMLInputElement | null>(null);
+  let box = $state<HTMLElement | null>(null);
+  let opener = $state<HTMLButtonElement | null>(null);
   const searchOpen = $derived(searching || $listQuery.length > 0);
 
   async function openSearch() {
     searching = true;
     await tick();
-    input?.focus();
-    input?.select();
+    if (input) typeHere(input);
   }
 
-  function closeSearch() {
+  /** From the keys the focus goes back to what opened it, not to nothing. */
+  async function closeSearch() {
+    const back = byKeys() && !!box?.contains(document.activeElement);
     listQuery.set("");
     searching = false;
+    if (!back) return;
+    await tick();
+    if (opener) navFocus(opener);
+  }
+
+  function onEscape(e: KeyboardEvent) {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    void closeSearch();
   }
 
   function onWindowKey(e: KeyboardEvent) {
@@ -65,7 +80,7 @@
 
 <div class="cx-listctl" data-nav-region data-tour="cx-head">
   {#if searchOpen}
-    <label class="cx-search">
+    <label class="cx-search" data-back="console.hint_close" bind:this={box}>
       <Search size="1em" class="ico" aria-hidden="true" />
       <input
         bind:this={input}
@@ -74,15 +89,9 @@
         bind:value={$listQuery}
         placeholder={$_("library.search")}
         aria-label={$_("library.search")}
-        onkeydown={(e) => {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            closeSearch();
-          }
-        }}
-        onblur={() => {
-          if (!$listQuery.trim()) closeSearch();
+        onkeydown={onEscape}
+        onblur={(e) => {
+          if (!$listQuery.trim() && !box?.contains(e.relatedTarget as Node | null)) void closeSearch();
         }}
       />
       <button
@@ -90,6 +99,7 @@
         class="cx-search-x"
         aria-label={$_("common.close")}
         onmousedown={(e) => e.preventDefault()}
+        onkeydown={onEscape}
         onclick={closeSearch}><X size="0.95em" /></button
       >
     </label>
@@ -121,6 +131,7 @@
     <button
       type="button"
       class="cx-search-btn"
+      bind:this={opener}
       aria-label={$_("library.search")}
       data-tip={$_("library.search")}
       onclick={() => void openSearch()}><Search size="1em" /></button

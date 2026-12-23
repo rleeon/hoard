@@ -151,7 +151,6 @@
     "/preferences": consoleRoute,
     "/stats": consoleRoute,
     "/plans": consoleRoute,
-    "/history/:saveId": consoleRoute,
     // Every state a game can show, for design work. Dev builds only: the build
     // turns `import.meta.env.DEV` into `false` and drops the route.
     ...(import.meta.env.DEV ? { "/states": consoleRoute } : {}),
@@ -164,9 +163,11 @@
   // location object. svelte-spa-router 5.1.1 cancels a lazy route's load when
   // that happens mid-load, then takes its loading placeholder for the loaded
   // component: the page sat on the spinner for good, with no error anywhere.
-  // Only navigate when it actually moves.
-  function landOn(path: string) {
-    if (router.location !== path) replace(path);
+  // Only navigate when it actually moves, and wait for the move: the pages are
+  // drawn once `booted` is set, and a page loaded on Settings (F5) was drawn
+  // there and moved to the list mid-load, which ended on the same spinner.
+  async function landOn(path: string) {
+    if (router.location !== path) await replace(path);
   }
 
   // Ticking clock (1s) for the Eye panel's elapsed-time counter, only while
@@ -294,12 +295,12 @@
     const asked = import.meta.env.DEV && router.location.startsWith("/states") ? router.location : null;
     const back = (await reopened) ? lastAppRoute() : asked;
     if ($auth.user) {
-      landOn(back ?? "/collection");
+      await landOn(back ?? "/collection");
     } else if ($cloud.account) {
       // Cloud-only user (signed in via Gmail, no self-hosted server). Without
       // this branch they'd be dumped back into the onboarding wizard on every
       // launch because the old boot only checked `$auth.user`.
-      landOn(back ?? "/collection");
+      await landOn(back ?? "/collection");
     } else {
       // No session at all → always start at the welcome screen. We used to
       // resume `routeForStep(loadStep())`, but a persisted "server" step (left
@@ -523,7 +524,6 @@
     "/preferences",
     "/stats",
     "/plans",
-    "/history",
     ...(import.meta.env.DEV ? ["/states"] : []),
   ];
   const isConsoleRoute = $derived(APP_ROUTE_PREFIXES.some((p) => router.location.startsWith(p)));

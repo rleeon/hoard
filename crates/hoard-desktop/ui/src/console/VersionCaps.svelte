@@ -125,14 +125,14 @@
   {#if rows}
     <div class="cx-row" data-tip={$_(manual ? "tip.max_manual" : "tip.max_versions")}>
       <div>
-        <div class="rt">{$_(manual ? "console.max_manual" : "console.max_versions")}</div>
+        <div class="rt">{$_(manual ? "console.max_manual" : "console.versions_keep")}</div>
         <div class="rd">{$_(manual ? "console.max_manual_desc" : "console.max_versions_desc")}</div>
       </div>
       <div class="rc"><span class="cx-lim">{@render stepper(manual, v)}</span></div>
     </div>
   {:else}
     <span class="cx-lim" data-tip={$_(manual ? "console.max_manual_desc" : "console.max_versions_desc")}>
-      {$_(manual ? "console.max_manual" : "console.max_versions")}
+      {$_(manual ? "console.max_manual" : "console.versions_keep")}
       {@render stepper(manual, v)}
     </span>
   {/if}

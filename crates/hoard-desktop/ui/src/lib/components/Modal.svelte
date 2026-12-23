@@ -54,6 +54,10 @@
     ) {
       return;
     }
+    // Nor one meant for something over this dialog (the on-screen keyboard), or
+    // for a field in it with an Escape of its own.
+    const over = e.target instanceof Element ? e.target.closest('[role="dialog"], [data-own-escape]') : null;
+    if (over && over !== card) return;
     e.stopPropagation();
     onClose();
   }

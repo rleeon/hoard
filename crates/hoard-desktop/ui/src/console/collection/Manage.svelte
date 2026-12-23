@@ -303,7 +303,6 @@
   title={$_("dashboard.delete_choose_title")}
   dismissible={!busy}
   onClose={close}
-  wide
 >
   {#if open?.kind === "remove"}
     {@const o = open}
@@ -315,13 +314,19 @@
       {#each here as s (s.save_id)}<p class="mono"><PathLink path={s.local_path} /></p>{/each}
     {/if}
     <button type="button" class="cx-choice" data-nav-danger disabled={busy} onclick={fromMachine}>
-      <span class="side"><HardDrive size="1.1em" />{$_("dashboard.delete_machine")}</span>
-      <span class="rd">{$_("dashboard.delete_machine_body")}</span>
+      <HardDrive class="ico" size="1.3em" aria-hidden="true" />
+      <div class="side">
+        <div class="rt">{$_("dashboard.delete_machine")}</div>
+        <div class="rd">{$_("dashboard.delete_machine_body")}</div>
+      </div>
     </button>
     {#if o.saves.some(onServer)}
       <button type="button" class="cx-choice" data-nav-danger disabled={busy} onclick={() => (o.step = "confirm")}>
-        <span class="side"><Cloud size="1.1em" />{$_("dashboard.delete_server")}</span>
-        <span class="rd">{$_("dashboard.delete_server_choice_body")}</span>
+        <Cloud class="ico" size="1.3em" aria-hidden="true" />
+        <div class="side">
+          <div class="rt">{$_("dashboard.delete_server")}</div>
+          <div class="rd">{$_("dashboard.delete_server_choice_body")}</div>
+        </div>
       </button>
     {/if}
   {/if}

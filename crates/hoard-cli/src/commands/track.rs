@@ -51,7 +51,7 @@ pub async fn run(args: Args) -> Result<()> {
         let target = resolve_target(&args, &state).await?;
         // `--path` rules; otherwise the best path the scan detected.
         let local_path = match args.path.clone().or_else(|| target.best_path.clone()) {
-            Some(p) => p,
+            Some(p) => std::path::absolute(p)?,
             None => bail!(
                 "detected \"{}\" ({}) but no save folder on disk. \
                  Pass it with --path <folder>.",

@@ -2,7 +2,7 @@
   /**
    * One controller button, drawn the way the controller in the user's hands
    * names it: A/B on Xbox and the Deck, the shapes on PlayStation, the keys
-   * when the keyboard is what drives (`gamepad.ts` tells which). `a` is what
+   * when no controller is driving (`gamepad.ts` tells which). `a` is what
    * confirms and `b` what goes back: the label is that of the physical button
    * doing it, which on a Nintendo controller (A on the right, B at the bottom)
    * depends on the choice in Settings › Controller and keys. `pad` draws the
@@ -23,7 +23,7 @@
   };
   const KEYS: Record<Button, string> = { a: "Enter", b: "Esc", lb: "Q", rb: "E" };
 
-  const keys = $derived(!pad && $navInput.kind === "keys");
+  const keys = $derived(!pad && $navInput.kind !== "pad" && $navInput.kind !== "steam");
   const family = $derived(familyFor($padGlyphs, $navInput.family));
   const faces = $derived(FACES[family]);
   const right = $derived(confirmsRight($padConfirm, family));

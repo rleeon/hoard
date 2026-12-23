@@ -14,6 +14,9 @@
    *    dumped the user into the file manager to hand-find a folder Hoard had
    *    already found. Best name match comes first and is badged.
    * 3. The folder picker, still there for what detection genuinely missed.
+   * 4. The path itself, typed or pasted. The picker hides dotted folders, where
+   *    most saves are on Linux, it is hard to use from a Steam Deck in Game Mode,
+   *    and it cannot point at a folder the game has not made yet.
    *
    * A cold cache (never scanned, the case for anyone who never turned automatic
    * mode on) is deliberately NOT rendered as "nothing found": we don't

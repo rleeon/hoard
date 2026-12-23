@@ -29,7 +29,8 @@
   } = $props();
 
   const close = () => {
-    if (dismissible) onClose();
+    if (!dismissible) return "stay";
+    onClose();
   };
 </script>
 

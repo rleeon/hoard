@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * Downloads one version of a save into a folder of its own, without touching
-   * the save: for taking one file out of it, or keeping a copy anywhere. History
-   * offers it on every version; the game's Actions on the newest. The folder
+   * the save: for taking one file out of it, or keeping a copy anywhere. The
+   * Versions tab offers it on every version; the game's Actions on the newest. The folder
    * picked stays picked while this dialog lives (the visit to that page).
    * Progress arrives on `export://progress`.
    */
@@ -19,7 +19,7 @@
   import { toastError } from "../../lib/stores/toasts";
   import { progressLabel, progressPercent } from "./progress";
 
-  /** `slug` names the new folder, as History always did. */
+  /** `slug` names the new folder. */
   let { saveId, slug }: { saveId: string; slug: string } = $props();
 
   let version = $state<number | null>(null);

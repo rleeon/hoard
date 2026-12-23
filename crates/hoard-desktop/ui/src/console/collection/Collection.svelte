@@ -32,6 +32,7 @@
   import WaitingTile from "./WaitingTile.svelte";
   import { listCounts, listFilter, listOrder, listQuery } from "./view";
   import GamePage from "./GamePage.svelte";
+  import { showEveryGame } from "./open";
   import { stageGame } from "../stage";
   import { switchOutMs } from "../switch";
   import { coverKey, heroUrl, warmHeroes } from "../../lib/stores/covers";
@@ -480,6 +481,11 @@
     selected = tile.dataset.slug ?? selected;
   }
 
+  function showWarned() {
+    showEveryGame();
+    selected = warned[0].slug;
+  }
+
   // ---- several at once
   // Picked with the box on the cover (`Tile.svelte`). While any is, a click on
   // a cover adds it or takes it out instead of opening its game.
@@ -605,7 +611,7 @@
             <div class="rt"><AlertTriangle size="1em" />{$_("warnings.summary", { values: { count: warned.length } })}</div>
           </div>
           <div class="rc">
-            <button type="button" class="cx-btn muted" onclick={() => (selected = warned[0].slug)}
+            <button type="button" class="cx-btn muted" onclick={showWarned}
               >{$_("warnings.expand")}</button
             >
           </div>

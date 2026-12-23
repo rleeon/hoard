@@ -5,16 +5,15 @@
    * backed up here, a save that only lives in the cloud, something detection
    * found, or an online game Hoard only counts hours for.
    *
-   * Restoring and the full timeline live on the game's history page; this
-   * page sends you there rather than growing a second copy of it. What takes
-   * more than a press (names, numbers, taking a save away, hiding a game) is
-   * in `Manage.svelte`; finding a folder by scanning one, and linking a cloud
-   * save to a folder detection knows, open the dialogs the Library had.
+   * The versions, and everything done with them, are the Versions tab
+   * (`GameVersions.svelte`). What takes more than a press (names, numbers,
+   * taking a save away, hiding a game) is in `Manage.svelte`; finding a folder
+   * by scanning one, and linking a cloud save to a folder detection knows, open
+   * the dialogs the Library had.
    */
   import { tick, untrack } from "svelte";
   import { _ } from "svelte-i18n";
   import PathLink from "../../lib/components/PathLink.svelte";
-  import { push } from "svelte-spa-router";
   import {
     CloudOff,
     Download,
@@ -60,7 +59,6 @@
   import { slotMap } from "../../lib/utils/slots";
   import { byKeys } from "../../lib/actions/spatialNav";
   import { enter } from "../enter";
-  import { keep, lastSeen } from "../lastSeen";
   import RestoreDialog from "../history/RestoreDialog.svelte";
   import ExportDialog from "../history/ExportDialog.svelte";
   import { Intent } from "../intent.svelte";
@@ -70,7 +68,10 @@
   import FolderFlow from "./FolderFlow.svelte";
   import { askRemoveMirror, askResolveMirror, mirrorsOf, refreshMirrors, type MirrorFolder } from "../../lib/stores/mirrors.svelte";
   import { prefs } from "../../lib/stores/prefs";
+  import GameStats from "./GameStats.svelte";
+  import GameVersions from "./GameVersions.svelte";
   import LaunchPanel from "./LaunchPanel.svelte";
+  import { takeWantedTab, type GameTab as Tab } from "./open";
   import { shortHours, type ConsoleGame, type GameState } from "./model";
 
   let {
@@ -105,13 +106,11 @@
   // (Dec 2026). A derived string only changes when the game does.
   const slug = $derived(game.slug);
   const kind = $derived(game.kind);
-  const primaryId = $derived<string | null>(game.saves[0]?.save_id ?? null);
 
-  type Tab = "details" | "versions" | "sessions" | "actions" | "launch" | "compat" | "perf";
   const TAB_KEY: Record<Tab, string> = {
     details: "console.tab_details",
     versions: "history.versions",
-    sessions: "console.tab_sessions",
+    stats: "console.tab_stats",
     actions: "console.tab_actions",
     launch: "console.tab_launch",
     compat: "console.tab_compat",
@@ -168,7 +167,9 @@
   const tabs = $derived<Tab[]>([
     "details",
     ...(game.kind === "tracked" || game.kind === "cloud" ? (["versions"] as const) : []),
-    ...(game.kind === "tracked" || game.kind === "played" ? (["sessions"] as const) : []),
+    // Whenever it has hours, whatever Hoard does with its saves: a game only
+    // found here, or only in the cloud, is played too (20-12-2026).
+    ...(game.seconds > 0 ? (["stats"] as const) : []),
     // Every game has its own: pin, rename, its cover and background (13-12-2026,
     // off the cover itself), hide.
     "actions",
@@ -179,7 +180,7 @@
   let tab = $state<Tab>("details");
   $effect(() => {
     void slug;
-    untrack(() => (tab = "details"));
+    untrack(() => (tab = takeWantedTab(slug) ?? "details"));
   });
   // A tab can go while it is open: the last folder untracked, say.
   $effect(() => {
@@ -193,9 +194,10 @@
   const primary = $derived<TrackedSave | null>(game.saves[0] ?? null);
   const localBytes = $derived(game.saves.reduce((n, s) => n + (s.local_size_bytes ?? 0), 0));
   const cloudBytes = $derived(game.saves.reduce((n, s) => n + s.total_size_bytes, 0));
-  const versions = $derived(
-    primary ? (versionCounts[primary.save_id] ?? primary.cloud_version_num ?? 0) : 0,
-  );
+  const countOf = (s: TrackedSave) => versionCounts[s.save_id] ?? s.cloud_version_num ?? 0;
+  const versions = $derived(game.saves.reduce((n, s) => n + countOf(s), 0));
+  /** The folders the top Restore can bring back. */
+  const restorable = $derived(game.saves.filter((s) => countOf(s) > 0));
   const pinned = $derived(pinPosition(game.slug) > 0);
 
 
@@ -260,7 +262,7 @@
     scanFor = {
       slug: game.slug,
       display_name: name,
-      install_dir: game.detected?.install_dir ?? null,
+      install_dir: game.detected?.install_dir ?? gl?.install_dir ?? null,
       seed_path: here ?? game.detected?.found_paths[0] ?? null,
       steam_app_id: game.steamAppId,
       no_paths: !here && !game.detected?.found_paths.length,
@@ -390,9 +392,6 @@
   const openStore = () => storePage && openExternal(storePage.url).catch((e) => toastError(errText(e)));
 
   const onServer = $derived(game.saves.some((s) => s.cloud_version_num != null || s.total_size_bytes > 0));
-
-  const setCounted = (count: boolean) =>
-    run(() => (count ? api.includePlaytimeGame(game.slug) : api.excludePlaytimeGame(game.slug)));
 
   // ---- launch
   // Through Steam only when detection found the game in Steam's library on
@@ -530,21 +529,19 @@
 
   // ---- versions
 
-  // The last ten, kept per save across visits: the tab opens on what it showed
-  // last time and fills in what is new, instead of blanking while it asks. A
-  // backup that lands (`versions` moves) brings the new one in.
-  let snapshots = $state<SnapshotEntry[] | null>(null);
-  let snapshotsOf: string | null = null;
   let restoreTarget = $state<SnapshotEntry | null>(null);
+  /** The folder the dialog below works on. Always set together with what it
+   *  restores, and never cleared: falling back to the first folder in between
+   *  would put one folder's version over another. */
+  let restoreFor = $state<TrackedSave | null>(null);
   let restorer = $state<ReturnType<typeof RestoreDialog>>();
   // What the top Restore is doing, in its own label; `null` when idle.
   let restoring = $state<string | null>(null);
 
   /** The top Restore: the newest version, at once. Asked for fresh rather than
    *  read from the tab's list, which may be a visit old. */
-  async function restoreLatest() {
-    if (!primary || restoring) return;
-    const save = primary;
+  async function restoreLatest(save: TrackedSave) {
+    if (restoring) return;
     let newest: SnapshotEntry | undefined;
     try {
       const list = await api.listSaveSnapshots(save.save_id, false);
@@ -559,49 +556,34 @@
       toastInfo($_("console.versions_empty"));
       return;
     }
+    restoreFor = save;
+    await tick();
     await restorer?.restoreNow(newest);
   }
-  $effect(() => {
-    if (tab !== "versions" || !primaryId) return;
-    const id = primaryId;
-    void versions;
-    if (snapshotsOf !== id) {
-      snapshotsOf = id;
-      snapshots = lastSeen<SnapshotEntry[]>(`versions:${id}`);
-    }
-    let alive = true;
-    api
-      .listSaveSnapshots(id, false)
-      .then((list) => {
-        if (!alive) return;
-        const top = [...list].sort((a, b) => b.version_num - a.version_num).slice(0, 10);
-        snapshots = top;
-        keep(`versions:${id}`, top);
-      })
-      .catch(() => {
-        if (alive && snapshots === null) snapshots = [];
-      });
-    return () => {
-      alive = false;
-    };
-  });
 
-  // ---- sessions
-
-  const days = $derived.by(() => {
-    const out: { key: string; secs: number }[] = [];
-    const today = new Date(now);
-    for (let i = 13; i >= 0; i--) {
-      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      out.push({ key, secs: playtime?.daily_by_game?.[key]?.[game.slug] ?? 0 });
-    }
-    return out;
-  });
-  const peak = $derived(Math.max(1, ...days.map((d) => d.secs)));
-  const fortnight = $derived(days.reduce((n, d) => n + d.secs, 0));
+  // With several folders the top Restore asks which: they do not go back
+  // together, and bringing the mods back is not bringing the saves back.
+  let askingFolders = $state(false);
+  let chosen = $state<string[]>([]);
+  function restoreTop() {
+    if (restorable.length > 1) {
+      chosen = [restorable[0].save_id];
+      askingFolders = true;
+    } else if (primary) void restoreLatest(restorable[0] ?? primary);
+  }
+  function choose(id: string) {
+    chosen = chosen.includes(id) ? chosen.filter((c) => c !== id) : [...chosen, id];
+  }
+  async function restoreChosen() {
+    const saves = restorable.filter((s) => chosen.includes(s.save_id));
+    askingFolders = false;
+    for (const s of saves) await restoreLatest(s);
+  }
 
   /** Focus landing on a tab picks it: the arrows read the tabs like the grid. */
+  /** A version's number, or a dash where there is none yet. */
+  const vn = (n: number | null | undefined) => (n == null ? "—" : `v${n}`);
+
   function onTabFocus(t: Tab) {
     if (byKeys()) tab = t;
   }
@@ -675,10 +657,15 @@
           type="button"
           class="cx-btn muted"
           disabled={!!restoring || versions === 0}
-          data-tip={$_(versions === 0 ? "console.versions_empty" : "tip.restore_latest", {
-            values: { version: primary.cloud_version_num ?? versions },
-          })}
-          onclick={restoreLatest}><RotateCcw size="1.05em" />{restoring ?? $_("console.restore")}</button
+          data-tip={$_(
+            versions === 0
+              ? "console.versions_empty"
+              : restorable.length > 1
+                ? "tip.restore_latest_many"
+                : "tip.restore_latest",
+            { values: { version: (restorable[0] ?? primary).cloud_version_num ?? versions } },
+          )}
+          onclick={restoreTop}><RotateCcw size="1.05em" />{restoring ?? $_("console.restore")}</button
         >
         <button
           type="button"
@@ -692,7 +679,7 @@
           type="button"
           class="cx-btn muted"
           data-tip={$_("tip.see_versions")}
-          onclick={() => push(`/history/${primary.save_id}`)}
+          onclick={() => (tab = "versions")}
           ><History size="1.05em" />{$_("console.see_versions")}</button
         >
       {:else if game.kind === "detected" && game.detected}
@@ -710,10 +697,6 @@
           data-tip={$_("tip.open_folder")}
           onclick={() => openFolder(game.detected!.found_paths[0])}
           ><FolderOpen size="1.05em" />{$_("history.export_open_folder")}</button
-        >
-      {:else if game.kind === "played" && game.played}
-        <button type="button" class="cx-btn" disabled={busy} onclick={() => setCounted(game.played!.excluded)}
-          >{game.played.excluded ? $_("library.playtime_include") : $_("library.playtime_exclude")}</button
         >
       {/if}
     </div>
@@ -980,13 +963,6 @@
               <button
                 type="button"
                 class="cx-btn muted"
-                data-tip={$_("tip.history")}
-                onclick={() => push(`/history/${s.save_id}`)}
-                ><History size="1.05em" />{$_("dashboard.history")}</button
-              >
-              <button
-                type="button"
-                class="cx-btn muted"
                 aria-label={$_("library.rename_modal_title", { values: { name } })}
                 data-tip={$_("tip.rename_folder")}
                 onclick={() => manage?.renameSlot(s)}><Pencil size="1.05em" /></button
@@ -1044,7 +1020,7 @@
               <div class="rt">{$_("console.version_title")}</div>
               <div class="rd">
                 {$_("console.version_line", {
-                  values: { here: s.local_version_num ?? "—", cloud: s.cloud_version_num ?? "—" },
+                  values: { here: vn(s.local_version_num), cloud: vn(s.cloud_version_num) },
                 })}
               </div>
             </div>
@@ -1081,21 +1057,14 @@
                 {s.name ?? (game.saves.length > 1 ? $_("console.folder_n", { values: { n: s.slot ?? 1 } }) : $_("overlay.saves_title"))}
               </div>
               <div class="rd">
-                {$_("console.version_line", { values: { here: "—", cloud: s.cloud_version_num ?? "—" } })}
+                {$_("console.version_line", { values: { here: vn(null), cloud: vn(s.cloud_version_num) } })}
               </div>
             </div>
             <div class="rc">
               <button
                 type="button"
                 class="cx-btn muted"
-                data-tip={$_("tip.history")}
-                onclick={() => push(`/history/${s.save_id}`)}
-                ><History size="1.05em" />{$_("dashboard.history")}</button
-              >
-              <button
-                type="button"
-                class="cx-btn muted"
-                aria-label={$_("dashboard.delete_server")}
+                aria-label={$_("console.delete_cloud")}
                 data-tip={$_("tip.remove_cloud")}
                 onclick={() => manage?.remove(s)}><Trash2 size="1.05em" /></button
               >
@@ -1134,7 +1103,7 @@
         {#if primary}
           <div class="cx-row">
             <div>
-              <div class="rt">{$_("library.link_detected_heading")}</div>
+              <div class="rt">{$_("console.link_pick_title")}</div>
               <div class="rd">{$_("console.link_pick_desc")}</div>
             </div>
             <div class="rc">
@@ -1185,11 +1154,32 @@
         </div>
       {:else if game.kind === "played" && game.played}
         <!-- What this game is to Hoard; whether to count it is on Actions, as
-             for every other game. -->
+             for every other game. Second, the way out when the catalogue is
+             wrong and it does keep saves here (20-12-2026): from then on it is
+             a game like any other. -->
         <div class="cx-row">
           <div>
             <div class="rt">{$_("library.playtime_badge")}</div>
             <div class="rd">{$_("library.playtime_hint")}</div>
+          </div>
+        </div>
+        <div class="cx-row">
+          <div>
+            <div class="rt">{$_("console.played_saves")}</div>
+            <div class="rd">{$_("console.played_saves_desc")}</div>
+          </div>
+          <div class="rc">
+            <button type="button" class="cx-btn muted" disabled={busy} data-tip={$_("tip.scan_folder")} onclick={scanForFolder}
+              ><Search size="1.05em" />{$_("scan_folder.title")}</button
+            >
+            <button
+              type="button"
+              class="cx-btn muted"
+              disabled={busy}
+              data-tip={$_("tip.pick_save_folder")}
+              onclick={() => pickFolder($_("library.pick_folder_title", { values: { name } }))}
+              ><FolderPlus size="1.05em" />{$_("library.pick_folder_button")}</button
+            >
           </div>
         </div>
       {/if}
@@ -1207,79 +1197,61 @@
         </div>
       {/if}
     {:else if tab === "versions"}
-      {#if primary}
-        <div class="cx-vtop">
-          <button
-            type="button"
-            class="cx-btn"
-            data-tip={$_("tip.full_history")}
-            onclick={() => push(`/history/${primary.save_id}`)}><History size="1.05em" />{$_("console.full_history")}</button
-          >
-        </div>
-      {/if}
-      {#if snapshots === null}
-        <div class="cx-empty">…</div>
-      {:else if snapshots.length === 0}
-        <div class="cx-empty">{$_("console.versions_empty")}</div>
-      {:else}
-        {#each snapshots as v (v.version_num)}
-          <div class="cx-row">
-            <div>
-              <div class="rt">v{v.version_num}</div>
-              <div class="rd">
-                {$fmtRelativeTime(v.created_at, now)}{#if v.device_name}&nbsp;· {v.device_name}{/if}&nbsp;· {formatBytes(
-                  v.total_size_bytes,
-                )}
-              </div>
-            </div>
-            <div class="rc">
-              <button
-                type="button"
-                class="cx-btn muted"
-                data-tip={$_("tip.restore_version")}
-                onclick={() => (restoreTarget = v)}
-                ><RotateCcw size="1.05em" />{$_("history.restore")}</button
-              >
-            </div>
-          </div>
-        {/each}
-      {/if}
-    {:else if tab === "sessions"}
-      <div class="cx-row" style="display:block">
-        <div class="rt">{$_("console.sessions_title")}</div>
-        <div class="rd">
-          {fortnight > 0
-            ? $_("console.sessions_total", { values: { time: shortHours(fortnight) } })
-            : $_("console.sessions_empty")}
-        </div>
-        <div class="cx-bars" aria-hidden="true">
-          {#each days as d, i (d.key)}
-            <i class:today={i === days.length - 1} style:height="{(d.secs / peak) * 100}%"></i>
-          {/each}
-        </div>
-      </div>
-      {#if game.seconds > 0}
-        <div class="cx-row">
-          <div>
-            <div class="rt">{$_("console.total_time")}</div>
-            <div class="rd">{$_("history.played_time", { values: { time: shortHours(game.seconds) } })}</div>
-          </div>
-        </div>
-      {/if}
+      {#key slug}
+        <GameVersions
+          saves={game.saves}
+          titleOf={saveTitle}
+          {countOf}
+          {playtime}
+          {now}
+          {onChanged}
+          onRestore={(save, v) => {
+            restoreFor = save;
+            restoreTarget = v;
+          }}
+        />
+      {/key}
+    {:else if tab === "stats"}
+      <GameStats {slug} {playtime} seconds={game.secondsHere} {now} />
     {/if}
   </div>
   <ExportDialog bind:this={exporter} saveId={exportOf?.save_id ?? ""} slug={game.slug} />
   <RestoreDialog
     bind:this={restorer}
     bind:working={restoring}
-    save={primary}
+    save={restoreFor}
     target={restoreTarget}
     onClose={() => (restoreTarget = null)}
-    onRestored={() => {
-      snapshotsOf = null;
-      onChanged();
-    }}
+    onRestored={() => void onChanged()}
   />
+  <Dialog open={askingFolders} title={$_("console.restore_which")} onClose={() => (askingFolders = false)}>
+    {#each restorable as s (s.save_id)}
+      <button
+        type="button"
+        class="cx-choice"
+        role="checkbox"
+        aria-checked={chosen.includes(s.save_id)}
+        onclick={() => choose(s.save_id)}
+      >
+        <span class="cx-check" aria-hidden="true"></span>
+        <div>
+          <div class="rt">{saveTitle(s)}</div>
+          <div class="rd">
+            {#if s.cloud_version_num != null}v{s.cloud_version_num}{/if}{#if s.last_backup_at}&nbsp;· {$fmtRelativeTime(
+                s.last_backup_at,
+                now,
+              )}{/if}
+          </div>
+        </div>
+      </button>
+    {/each}
+    {#snippet actions()}
+      <button type="button" class="cx-btn muted" onclick={() => (askingFolders = false)}>{$_("common.cancel")}</button>
+      <button type="button" class="cx-btn" data-tip={$_("tip.restore_which")} disabled={chosen.length === 0} onclick={restoreChosen}
+        ><RotateCcw size="1.05em" />{$_("console.restore")}</button
+      >
+    {/snippet}
+  </Dialog>
 </section>
 
 {#snippet frozen(s: TrackedSave)}

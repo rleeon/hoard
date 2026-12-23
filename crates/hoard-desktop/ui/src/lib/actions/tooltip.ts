@@ -42,6 +42,9 @@ let via: "pointer" | "focus" = "pointer";
 let px = Number.NaN;
 let py = Number.NaN;
 let follow = 0;
+/** The focus's tip has been shown: it may be hidden while its control is
+ *  scrolled out of the page, and comes back with it. */
+let placed = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let hiddenAt = 0;
 // The control just pressed shows no tip until the pointer leaves it: the
@@ -90,10 +93,21 @@ function place(el: HTMLElement): void {
   box.textContent = text;
   // Measured where it stands, still transparent, then moved into place.
   const r = el.getBoundingClientRect();
+  placed = true;
+  // Scrolled out under the bars, the tip was left over them on its own.
+  const page = el.closest(".scroll")?.getBoundingClientRect();
+  if (page && (r.bottom <= page.top || r.top >= page.bottom)) {
+    box.classList.remove("on");
+    return;
+  }
   const w = box.offsetWidth;
   const h = box.offsetHeight;
   const x = Math.min(Math.max(GAP, r.left + r.width / 2 - w / 2), window.innerWidth - w - GAP);
-  let y = r.top - h - GAP;
+  // At the end of a tall row the control sits half way down, and a tip right
+  // over it covered the row's own words: it goes over the row.
+  const row = el.closest(".cx-row > .rc")?.parentElement?.getBoundingClientRect();
+  const top = row && r.top - row.top > h / 2 ? row.top : r.top;
+  let y = top - h - GAP;
   if (y < GAP) y = r.bottom + GAP;
   box.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
   box.classList.add("on");
@@ -114,6 +128,7 @@ function show(el: HTMLElement, from: "pointer" | "focus"): void {
 
 function hide(): void {
   clearTimeout(timer);
+  placed = false;
   if (tip?.classList.contains("on")) {
     tip.classList.remove("on");
     hiddenAt = performance.now();
@@ -163,7 +178,10 @@ function onFocus(e: FocusEvent): void {
   // already the pointer's business.
   if (!byKeys()) return;
   const el = tipOf(e.target);
-  if (el && !el.hasAttribute("data-tip-mouse")) show(el, "focus");
+  // A row's can be for the mouse alone too, unless the control has its own.
+  const mouseOnly =
+    el?.hasAttribute("data-tip-mouse") || (!el?.dataset.tip && el?.closest(".cx-row")?.hasAttribute("data-tip-mouse"));
+  if (el && !mouseOnly) show(el, "focus");
   else hide();
 }
 
@@ -174,7 +192,7 @@ function onScroll(): void {
     hide();
     return;
   }
-  if (!tip?.classList.contains("on") || follow) return;
+  if (!placed || follow) return;
   follow = requestAnimationFrame(() => {
     follow = 0;
     if (anchor?.isConnected && via === "focus") place(anchor);

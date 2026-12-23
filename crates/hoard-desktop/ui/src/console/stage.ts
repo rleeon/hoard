@@ -1,7 +1,7 @@
 /**
  * The game whose art is behind the whole console (`Stage.svelte`): the one
- * chosen in the Collection, and still the last one chosen while Settings,
- * Stats or a save's history is open.
+ * chosen in the Collection, and still the last one chosen while Settings or
+ * Stats is open.
  */
 import { writable } from "svelte/store";
 

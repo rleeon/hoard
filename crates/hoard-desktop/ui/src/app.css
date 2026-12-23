@@ -232,9 +232,13 @@ html.is-linux body::before {
    read as a seam glued to the right edge. This is the app's own, thin and
    translucent, with the thumb only really appearing when the pointer is over
    it. Firefox gets the two-property version, WebKit and Chromium the parts. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: oklch(1 0 0 / 14%) transparent;
+/* Only where the parts do not exist: an engine that knows both follows these
+   two, and Chromium then adds its own little arrows at the ends. */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(1 0 0 / 14%) transparent;
+  }
 }
 ::-webkit-scrollbar {
   width: 10px;
@@ -529,10 +533,10 @@ html.is-linux body::before {
   transform-origin: center;
 }
 /* The outline door's face (`VaultDoor` `outline`): solid while the door is
-   out, so the mouth behind it does not show through; the tab's own grey,
-   from the console when it is there. */
+   out, so the mouth behind it does not show through; about the grey of the
+   lit tab it rolls across, not a dark disc on it. */
 .vault-face {
-  fill: var(--l2, oklch(0.2 0.01 165));
+  fill: color-mix(in oklab, var(--ink, oklch(0.96 0.004 160)) 10%, var(--l1, oklch(0.155 0.008 160)));
   opacity: 0;
 }
 :is(.vault-opening, .vault-open, .vault-closing) .vault-face {
@@ -824,10 +828,14 @@ h2 {
   }
 }
 
-/* Foco visible y coherente. Antes cada componente inventaba su anillo (o no
-   ponía ninguno); esto da uno solo, del color del acento, a cualquier cosa
-   enfocada por teclado. `:focus-visible` no dispara con el ratón, así que no
-   cambia nada al hacer clic. */
+/* One ring, in the accent, for whatever the keyboard focuses.
+
+   The two generic rules below weigh nothing (`:where`), and must not set a
+   control's shape. The build loads this sheet after `console.css`, the dev
+   server before it, so a rule here as heavy as a class wins only in the
+   installed app: `border-radius: inherit` turned every focused field, button
+   and cover into a rectangle there, and looked right in the browser preview
+   (23-12-2026). */
 /* An input that lives inside a box drawn to look like the control (the scale
    percentage next to its slider) draws the ring on the box, with
    `focus-within`, and not on itself: an outline inset two pixels inside a
@@ -851,11 +859,9 @@ h2 {
   --nav-ring: color-mix(in oklab, var(--color-accent) 72%, white);
 }
 
-/* A layer keeps its own corners: `inherit` would hand a game card the grid's. */
-:where(a, button, input, select, textarea, [tabindex]:not([data-nav-layer])):focus-visible {
+:where(a, button, input, select, textarea, [tabindex]:not([data-nav-layer])):where(:focus-visible) {
   outline: 2px solid var(--nav-ring);
   outline-offset: 2px;
-  border-radius: inherit;
 }
 
 /* After a click, none of the engine's own until a key that moves is pressed
@@ -872,7 +878,7 @@ html.pointer-led
    marks itself: WebKitGTK does not always grant `:focus-visible` to a focus
    moved from script, and a switch's hidden checkbox is drawn by its
    neighbours, so the mark goes on what the eye sees. */
-[data-nav-focus] {
+:where([data-nav-focus]) {
   outline: 2px solid var(--nav-ring);
   outline-offset: 2px;
 }
@@ -924,9 +930,7 @@ html.pointer-led
    button, and the pager's rounded edge, which clips what it holds, cut it off:
    only the inner edges showed and the corners went missing. Here it is drawn
    inside, and each side is rounded where the pager is (15 px, its 16 less the
-   border). The rounding lives here and not in a class: with the window in
-   front, the `:focus-visible` rule above hands a focused control its parent's
-   corners, square here, and as plain CSS it outranks any utility class. */
+   border). */
 [data-pager] button:is([data-nav-focus], :focus-visible) {
   outline: none;
   box-shadow: inset 0 0 0 2px var(--nav-ring);

@@ -87,6 +87,8 @@ const DIRS: Record<string, Dir> = {
 };
 
 let lastEl: HTMLElement | null = null;
+/** The control the arrows are still on while they scroll the page past it. */
+let reading: HTMLElement | null = null;
 let lastRect: DOMRect | null = null;
 let marked: Element | null = null;
 /** The last control focused outside any dialog: where the focus goes back to
@@ -187,6 +189,9 @@ function zoneStep(from: DOMRect, dir: Dir, origin: HTMLElement, pool: HTMLElemen
     const gap = Math.min(...zb.map((b) => Math.max(0, along(b.r))));
     const tilt = Math.min(...zb.map((b) => off(b.r) - Math.max(0, along(b.r))));
     if (!across && tilt > 0) continue;
+    // Standing beside ours is not over or under it: Down from a game's tabs
+    // went to the covers, and that opened another game.
+    if (!sideways && !across && beside(zr, own.getBoundingClientRect())) continue;
     const score = (across ? 0 : 1e6) + gap;
     if (score < bestScore) {
       bestScore = score;
@@ -194,6 +199,28 @@ function zoneStep(from: DOMRect, dir: Dir, origin: HTMLElement, pool: HTMLElemen
     }
   }
   return best && landingIn(best, pool, from, dir);
+}
+
+/** Two areas side by side, for most of the height of both. */
+function beside(a: DOMRect, b: DOMRect): boolean {
+  const shared = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return shared > a.height / 2 && shared > b.height / 2;
+}
+
+/** Below the last control there can be more to read, with nothing to press in
+ *  it (a game's Statistics): the page goes down first, and only at its end does
+ *  the arrow leave it. Up comes back the same way. True when it scrolled. */
+function readOn(el: HTMLElement, dir: Dir): boolean {
+  const scroller = pageScroller(el);
+  if (!scroller?.contains(el)) return false;
+  const view = scroller.getBoundingClientRect();
+  const more =
+    dir === "down"
+      ? scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 8
+      : reading === el && rectOf(el).top < view.top;
+  reading = more ? el : null;
+  if (more) scroller.scrollBy({ top: (dir === "down" ? 0.6 : -0.6) * scroller.clientHeight, behavior: "smooth" });
+  return more;
 }
 
 function scope(): Element | Document {
@@ -483,6 +510,7 @@ function move(el: HTMLElement, scroll = true): void {
   // arrow only took the mark off one of them, so the other stayed lit for
   // good (months of it, found 12-12-2026).
   if (mine !== moves) return;
+  reading = null;
   // Our own mark, not `:focus-visible`: WebKitGTK leaves that off a control
   // focused from script after a click. Settings clicked, then Up onto
   // Hoard-Wrapped: the focus was there and nothing showed (Linux, Oct 2026).
@@ -841,7 +869,7 @@ function onKeydown(e: KeyboardEvent): void {
   }
   // Scrolled out of sight (Ctrl+arrows, the wheel): start again from what is on screen.
   const gliding = performance.now() - movedAt < 700;
-  if (from && !gliding && (from.bottom < 0 || from.top > window.innerHeight)) from = null;
+  if (from && !gliding && origin !== reading && (from.bottom < 0 || from.top > window.innerHeight)) from = null;
 
   // Inside a layer the arrows stay in it, until its edge.
   const layer = origin ? layerOf(origin, root) : null;
@@ -858,6 +886,10 @@ function onKeydown(e: KeyboardEvent): void {
     target = origin && !zoned ? linked(origin, dir, pool) : null;
     if (zoned && origin) {
       target = zoneStep(from, dir, origin, pool);
+      const leaving = !target || zoneOf(target) !== zoneOf(origin);
+      if ((dir === "down" && leaving) || (dir === "up" && reading === origin)) {
+        if (readOn(origin, dir)) return;
+      }
     } else if (!target) {
       const boxes = pool.filter((el) => el !== origin).map((el) => ({ el, r: rectOf(el) }));
       target = pick(from, dir, region, boxes, layer !== null);
@@ -867,6 +899,15 @@ function onKeydown(e: KeyboardEvent): void {
     if (page && region !== page && root === document) target = startOf(page, pool) ?? target;
   } else {
     target = layer ? firstOnScreen(pool) : begin(root);
+  }
+  // Nothing that way, and the focus on nothing (what had it is gone): the
+  // arrows were dead until one happened to point at something.
+  if (!target && !active) target = origin && pool.includes(origin) ? origin : begin(root);
+  // Into a row of tabs from outside it: onto the open one. A tab opens when the
+  // arrows reach it, so landing on the nearest changed the page on the way up.
+  const tabs = target?.closest('[role="tablist"]');
+  if (tabs && !(origin && tabs.contains(origin))) {
+    target = pool.find((el) => tabs.contains(el) && el.getAttribute("aria-selected") === "true") ?? target;
   }
   if (target) {
     move(target);
@@ -909,9 +950,9 @@ function dialogStart(dialog: Element, pool: HTMLElement[]): HTMLElement | null {
   const marked = start && pool.find((el) => start.contains(el));
   if (marked) return marked;
   const safe = pool.filter((el) => !el.matches("[data-nav-danger]"));
-  const footer = dialog.querySelector("footer");
-  const way = footer && safe.find((el) => footer.contains(el));
-  if (safe.length < pool.length) return way || firstOnScreen(safe);
+  const inside = (row: Element | null) => row && safe.find((el) => row.contains(el));
+  const way = inside(dialog.querySelector("footer"));
+  if (safe.length < pool.length) return way || inside(dialog.querySelector(".cx-dlgacts")) || firstOnScreen(safe);
   return pool.find((el) => typing(el)) ?? way ?? firstOnScreen(pool);
 }
 
@@ -963,9 +1004,10 @@ export function navEnterDialog(dialog: HTMLElement): void {
  * devices). Opened from the keys, the arrows go into it and stay in it, and
  * Escape closes it and puts them back on the button that opened it. A panel
  * with nothing to press takes the focus itself, so there is still somewhere
- * for Escape to come from.
+ * for Escape to come from. `close` answers "stay" when it will not close now
+ * (a dialog with something running).
  */
-export function navPopup(node: HTMLElement, close: () => void): { destroy(): void } {
+export function navPopup(node: HTMLElement, close: () => unknown): { destroy(): void } {
   node.setAttribute("data-nav-popup", "");
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   if (keys) {
@@ -986,7 +1028,10 @@ export function navPopup(node: HTMLElement, close: () => void): { destroy(): voi
     e.preventDefault();
     // Out of the arrows' way at once, not after it has faded.
     node.removeAttribute("data-nav-popup");
-    close();
+    if (close() === "stay") {
+      node.setAttribute("data-nav-popup", "");
+      return;
+    }
     if (keys && opener?.isConnected) move(opener);
   };
   window.addEventListener("keydown", onKey);
