@@ -417,20 +417,6 @@ pub fn name_matches(steam_name: &str, slug: &str) -> bool {
     !a.is_empty() && a == b
 }
 
-/// The effective sync policy: the preset the user pinned wins; without one it falls
-/// back to the built-in catalogue. An unknown name gives an empty policy.
-///
-/// The slot plays no part here on purpose. Slots 2+ briefly forced
-/// `auto_restore = Some(false)`, which overrode the user's own preference and left
-/// the second machine's folder empty while the first uploaded into it, the opposite
-/// of what attaching several folders is for. Device-local files are already held
-/// back per file by [`hoard_core::kernel::fileclass`]; a per-slot rule on top of
-/// that only broke sync.
-pub fn resolve_policy(game_slug: &str, stored_preset: Option<&str>) -> SavePolicy {
-    let name = stored_preset.or_else(|| presets::builtin_preset_for(game_slug));
-    SavePolicy::from_preset(name)
-}
-
 /// The process names that mark "playing" for this slug.
 ///
 /// The main source is the manifest's `launch:` block, which carries the executable
@@ -947,7 +933,7 @@ pub fn watched_saves_from_state(
             shared_processes: s.shared_processes,
             policy: SavePolicy {
                 backup_on_close: s.backup_on_close,
-                ..resolve_policy(&s.game_slug, s.preset.as_deref())
+                ..SavePolicy::from_preset(s.preset.as_deref())
             },
             allow_device_local: s.allow_device_local,
             known_version: s.last_version_num,
@@ -983,7 +969,7 @@ pub fn watched_save_from(
     let processes = processes_override;
     let policy = SavePolicy {
         backup_on_close,
-        ..resolve_policy(&game_slug, preset)
+        ..SavePolicy::from_preset(preset)
     };
     WatchedSave {
         allow_device_local,
@@ -1639,10 +1625,7 @@ pub async fn add_to_tracking_detected(
         .or_else(|| args.label.clone())
         .unwrap_or_else(|| slots::label_for(slots::SAVES, args.name.as_deref()));
     let pinned_processes = args.processes.clone().unwrap_or_default();
-    let preset_name: Option<String> = args
-        .preset
-        .clone()
-        .or_else(|| presets::builtin_preset_for(&args.game_slug).map(str::to_string));
+    let preset_name: Option<String> = args.preset.clone();
 
     let local_path = PathBuf::from(&args.local_path);
     // Re-adding the SAME (game, label) is a legitimate flow (re-track,
@@ -1929,7 +1912,6 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
     if let Some(old) = superseded.as_deref() {
         cli_state.saves.remove(old);
     }
-    let preset = presets::builtin_preset_for(&args.game_slug).map(str::to_string);
     cli_state.saves.insert(
         args.save_id.clone(),
         SaveState {
@@ -1939,7 +1921,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
             last_backup_at: None,
             last_version_num: None,
             paused: false,
-            preset: preset.clone(),
+            preset: None,
             set_hash: None,
             shared_processes: !players.is_empty(),
             processes: players.clone(),
@@ -1956,7 +1938,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
         args.game_slug.clone(),
         args.label.clone(),
         local_path.clone(),
-        preset.as_deref(),
+        None,
         players.clone(),
         !players.is_empty(),
         None,
@@ -1978,7 +1960,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
             total_size_bytes: 0,
             orphan: false,
             local_size_bytes: None,
-            preset,
+            preset: None,
             allow_device_local: None,
             backup_on_close: None,
         },
@@ -3765,9 +3747,6 @@ pub fn set_paused(save_id: &str, paused: bool) -> Result<LiveReseat> {
     })
 }
 
-/// Pins, or clears, a save's sync preset. `None` or `"standard"` clears the override
-/// back to the global defaults. It reseats the agent so the new policy (interval,
-/// debounce, restore) applies at once, unless it is paused.
 /// When this save backs up: once its game closes (`Some(true)`), each time the
 /// game saves (`Some(false)`), or as the global setting says (`None`).
 pub fn set_backup_on_close(save_id: &str, on_close: Option<bool>) -> Result<LiveReseat> {
@@ -3789,6 +3768,9 @@ pub fn set_backup_on_close(save_id: &str, on_close: Option<bool>) -> Result<Live
     })
 }
 
+/// Pins, or clears, a save's sync preset. `None` or `"standard"` clears the override
+/// back to the global defaults. It reseats the agent so the new policy (interval,
+/// debounce, restore) applies at once, unless it is paused.
 pub fn set_preset(save_id: &str, preset: Option<String>) -> Result<LiveReseat> {
     // Normalise: empty or "standard" means no override.
     let preset = preset.filter(|p| !p.is_empty() && p != presets::PRESET_STANDARD);

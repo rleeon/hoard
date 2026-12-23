@@ -1,14 +1,13 @@
 //! Per-save sync presets.
 //!
 //! A preset is a named bundle of overrides layered on top of the global
-//! [`crate::agent::AgentConfig`] for a single save. They let us special-case
-//! games whose save folders behave oddly (R.E.P.O. wipes its own directory at the
-//! menu and plays in short bursts) without the user hand-tuning raw knobs,
-//! and let the user pin a manual preset when a game "goes weird".
+//! [`crate::agent::AgentConfig`] for a single save, for the user to pin when a
+//! game "goes weird" without hand-tuning raw knobs. No game comes with one: every
+//! save starts on `standard`.
 //!
-//! Flow: the desktop resolves a preset *name* (chosen by the user, or
-//! auto-assigned from [`builtin_preset_for`]) into a [`SavePolicy`], stores the
-//! name in `state.json`, and carries the resolved policy on the
+//! Flow: the desktop resolves the preset *name* the user chose into a
+//! [`SavePolicy`], stores the name in `state.json`, and carries the resolved
+//! policy on the
 //! [`crate::agent::WatchedSave`]. The agent loop reads
 //! `slot.save.policy.<field>.unwrap_or(config.<field>)` at each decision point,
 //! so a `None` field simply inherits the global setting.
@@ -45,6 +44,12 @@ pub struct SavePolicy {
 impl SavePolicy {
     /// Resolve a preset name into its policy. An unknown or `None` name yields
     /// the empty (all-inherit) policy.
+    ///
+    /// Which of a game's folders it is plays no part, on purpose. Slots 2+ briefly
+    /// forced `auto_restore = Some(false)`, which overrode the user's own preference
+    /// and left the second machine's folder empty while the first uploaded into it.
+    /// Device-local files are already held back per file by
+    /// [`hoard_core::kernel::fileclass`].
     pub fn from_preset(name: Option<&str>) -> Self {
         name.map(policy_for_preset).unwrap_or_default()
     }
@@ -70,12 +75,12 @@ pub const ALL_PRESETS: &[&str] = &[
 pub fn policy_for_preset(name: &str) -> SavePolicy {
     match name {
         // Short, bursty co-op rounds where the game rewrites/clears its own
-        // save folder (R.E.P.O.): back up eagerly so a round's progress lands
-        // before the next wipe, and keep restore on so the save reappears.
+        // save folder: a floor under the minute a burst gets, so a round's
+        // progress lands before the next wipe, and restore on so the save
+        // reappears.
         PRESET_SHORT_SESSION => SavePolicy {
             auto_restore: Some(true),
             min_snapshot_interval_secs: Some(30),
-            debounce_secs: Some(5),
             ..Default::default()
         },
         // Never overwrite local with the cloud copy. Pure one-way upload.
@@ -93,16 +98,6 @@ pub fn policy_for_preset(name: &str) -> SavePolicy {
     }
 }
 
-/// Built-in preset auto-assigned to a known-quirky game on track, unless the
-/// user has already pinned one. Keyed by game slug. This is "our own list of
-/// games that behave differently".
-pub fn builtin_preset_for(slug: &str) -> Option<&'static str> {
-    match slug {
-        "r-e-p-o" => Some(PRESET_SHORT_SESSION),
-        _ => None,
-    }
-}
-
 /// Process executable names for games the storefront/manifest can't supply on
 /// its own: non-Steam launchers (TLauncher Minecraft to `javaw.exe`) and games
 /// whose binary the catalog doesn't map. The agent's process poll matches these
@@ -110,8 +105,7 @@ pub fn builtin_preset_for(slug: &str) -> Option<&'static str> {
 /// running" works even without a Steam install dir. Linux-native and Windows
 /// variants are both listed because the match is exact on the process name.
 ///
-/// This is the same curated "games that behave differently" list, extended to
-/// the detection side: without it Minecraft and Factorio never register as
+/// This is our own list of games that behave differently: without it Minecraft and Factorio never register as
 /// "playing" and the running-game guards never engage.
 pub fn builtin_processes_for(slug: &str) -> &'static [&'static str] {
     match slug {
@@ -145,12 +139,6 @@ mod tests {
             policy_for_preset(PRESET_BACKUP_ONLY).auto_restore,
             Some(false)
         );
-    }
-
-    #[test]
-    fn repo_is_in_the_quirky_list() {
-        assert_eq!(builtin_preset_for("r-e-p-o"), Some(PRESET_SHORT_SESSION));
-        assert_eq!(builtin_preset_for("factorio"), None);
     }
 
     #[test]

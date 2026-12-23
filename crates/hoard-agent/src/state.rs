@@ -76,9 +76,8 @@ pub struct SaveState {
     /// Sync preset id for this save (see [`crate::presets`]). Resolves into a
     /// [`crate::presets::SavePolicy`] of overrides layered on the global
     /// config. `None`/absent = the implicit `standard` preset (inherit
-    /// everything). Auto-assigned from [`crate::presets::builtin_preset_for`]
-    /// on track for known-quirky games; user-overridable. `default` keeps
-    /// older `state.json` files loading without migration.
+    /// everything). Only the user sets it. `default` keeps older `state.json`
+    /// files loading without migration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
     /// Skip-by-set-hash cache (ADR 0019). A cheap signature over the save's
@@ -189,6 +188,11 @@ pub struct CliState {
     /// and each pass brought them back under fresh save ids.
     #[serde(default)]
     pub auto_declined: Vec<PathBuf>,
+    /// Whether [`clear_built_in_repo_preset`] has been over this context's
+    /// saves. Persisted per context, so it runs once and a preset chosen
+    /// afterwards stays.
+    #[serde(default)]
+    pub repo_preset_cleared: bool,
     /// Slugs [`cleanse`] flagged on load: well formed but degenerate (plumbing
     /// tokens, or the system account name). Not persisted (`skip`): it is
     /// recomputed on every load from what is on disk, so the state file's shape
@@ -233,6 +237,8 @@ struct DevicePrefs {
 struct ContextSaves {
     #[serde(default)]
     saves: HashMap<String, SaveState>,
+    #[serde(default)]
+    repo_preset_cleared: bool,
 }
 
 /// Read + deserialize a JSON state file, self-healing a corrupt one instead of
@@ -432,6 +438,24 @@ fn cleanse(state: &mut CliState) {
     state.quarantined_save_ids = bad_ids;
 }
 
+/// Puts R.E.P.O. back on `standard`, once per context.
+///
+/// Until 1.4.0 every R.E.P.O. save was given `short_session` as it was tracked,
+/// and choosing `standard` did not hold, so the name on disk says nothing about
+/// what the user wanted.
+fn clear_built_in_repo_preset(state: &mut CliState) {
+    if std::mem::replace(&mut state.repo_preset_cleared, true) {
+        return;
+    }
+    for save in state.saves.values_mut() {
+        if save.game_slug == "r-e-p-o"
+            && save.preset.as_deref() == Some(crate::presets::PRESET_SHORT_SESSION)
+        {
+            save.preset = None;
+        }
+    }
+}
+
 impl CliState {
     /// Global `device.json` path: machine-level prefs shared across contexts.
     pub fn device_path() -> Result<PathBuf> {
@@ -472,10 +496,12 @@ impl CliState {
             playtime_excluded: prefs.playtime_excluded,
             excluded_paths: prefs.excluded_paths,
             auto_declined: prefs.auto_declined,
+            repo_preset_cleared: ctx.repo_preset_cleared,
             quarantined_slugs: HashSet::new(),
             quarantined_save_ids: HashSet::new(),
         };
         cleanse(&mut state);
+        clear_built_in_repo_preset(&mut state);
         Ok(state)
     }
 
@@ -524,6 +550,7 @@ impl CliState {
             context_path,
             &ContextSaves {
                 saves: self.saves.clone(),
+                repo_preset_cleared: self.repo_preset_cleared,
             },
         )?;
         Ok(())
@@ -687,6 +714,39 @@ mod tests {
             processes: vec![],
             shared_processes: false,
         }
+    }
+
+    #[test]
+    fn the_built_in_repo_preset_goes_away_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let device = tmp.path().join("device.json");
+        let ctx = tmp.path().join("contexts/cloud-A.json");
+        let with = |slug: &str, preset: &str| SaveState {
+            preset: Some(preset.to_string()),
+            ..save_state(slug)
+        };
+        let preset_of = |state: &CliState, id: &str| state.saves[id].preset.clone();
+
+        let mut old = CliState::default();
+        old.saves
+            .insert("repo".into(), with("r-e-p-o", "short_session"));
+        old.saves
+            .insert("repo-2".into(), with("r-e-p-o", "data_saver"));
+        old.saves
+            .insert("l4d2".into(), with("left-4-dead-2", "short_session"));
+        old.save_split(&device, &ctx).unwrap();
+
+        let mut state = CliState::load_split(&device, &ctx).unwrap();
+        assert_eq!(preset_of(&state, "repo"), None);
+        // Only what we had put there: anything else was the user's choice.
+        assert_eq!(preset_of(&state, "repo-2").as_deref(), Some("data_saver"));
+        assert_eq!(preset_of(&state, "l4d2").as_deref(), Some("short_session"));
+
+        // Chosen by hand from now on, it stays.
+        state.saves.get_mut("repo").unwrap().preset = Some("short_session".into());
+        state.save_split(&device, &ctx).unwrap();
+        let state = CliState::load_split(&device, &ctx).unwrap();
+        assert_eq!(preset_of(&state, "repo").as_deref(), Some("short_session"));
     }
 
     /// The core partition invariant: two contexts sharing one `device.json`
