@@ -192,6 +192,8 @@
 
 <style>
   .prose {
+    /* A Proton path or a bare URL is one long word, wider than a phone. */
+    overflow-wrap: break-word;
     color: var(--color-ink-soft);
     line-height: 1.7;
     font-size: 1rem;

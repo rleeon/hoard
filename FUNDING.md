@@ -7,14 +7,22 @@ Every € goes to keeping it running and improving.
 
 ## Costs (Monthly / Total)
 
-Last change **29/11/2026**.
+Last change **23/12/2026**.
 - Hoard One: **716 Users**
 
 | Service | 07/2026 | 08/2026 | 09/2026 | 10/2026 | 11/2026 |
 |---------|----------------|----------------|----------------|----------------|----------------|
-| **Fly,io** (server hosting) | -8.73$ | -6.18$ | -6.02$ | -5.94$ | -5.88$ |
-| **Cloudflare R2** (storage) | free | free | -1.12$ | -2.15$ | -3.35$ |
+| **Fly,io** (server hosting, until 12/2026) | -8.73$ | -6.18$ | -6.02$ | -5.94$ | -5.88$ |
+| **Cloudflare R2** (storage, until 12/2026) | free | free | -1.12$ | -2.15$ | -3.35$ |
 | **Pro** | 0 | +2.26$ | +8.19$ | +7.47$ | +9.73$ |
+
+Since **12/2026** the server and the storage are on **Hetzner**, in Germany:
+
+| Hetzner | Monthly |
+|---------|----------------|
+| **Server** (CX23) | -5.99€ |
+| **Storage** (Storage Box, 1 TB) | -3.20€ |
+| **Total**, before taxes | **-9.19€** |
 
 
 In total "ignoring developing costs and including yearly subscriptions": **??** 

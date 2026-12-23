@@ -33,7 +33,7 @@ tar -chzf ~/emudeck-saves.tar.gz -C ~/Emulation saves
 
 É o `h` que segue os links. Se o EmuDeck estiver em um cartão microSD, troque `~/Emulation` pela pasta do cartão. Um aviso de arquivo não encontrado costuma ser um link para um emulador que não está instalado, e o resto é copiado mesmo assim. Depois leve o `emudeck-saves.tar.gz` para algum lugar que não seja o Deck.
 
-Isso dá uma cópia de um dia. Para ter uma versão nova a cada save, deixe com o Hoard. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
+Isso dá uma cópia de um dia. Para ter uma versão nova a cada save, deixe isso com o Hoard. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 ## EmuDeck CloudSync vs Hoard
 
@@ -56,7 +56,7 @@ O Hoard traz 21 presets de emuladores no Windows, Linux, macOS e Steam Deck (Fla
 - **Adicione a pasta que contém os saves, não a de cima:** `~/Emulation/saves/retroarch` só tem links, e o Hoard não segue links dentro de uma pasta. Adicione `~/Emulation/saves/retroarch/saves`. O que o Hoard detecta sozinho já aponta para o lugar certo.
 - **Feche o emulador antes de trocar de máquina:** suspender o Steam Deck deixa o processo aberto; feche o emulador para o Hoard enviar o snapshot final.
 - **Mantenha o mesmo tipo de memory card:** use o mesmo modo no PC e no Deck em [PCSX2](/guides/pcsx2-cloud-saves), [Dolphin](/guides/dolphin-cloud-saves) e [DuckStation](/guides/duckstation-cloud-saves).
-- **Cartões microSD:** se o cartão não estiver inserido, o Hoard aguarda sem gravar em caminho vazio.
+- **Cartões microSD:** se o cartão não estiver inserido, o Hoard aguarda sem salvar em caminho vazio.
 
 ## Hoard One ou servidor próprio
 

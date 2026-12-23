@@ -36,7 +36,7 @@ Para fazer backup de uma pasta no PC ainda não listada ou personalizada:
 2. **Adicione a pasta manualmente no Hoard.** [Baixe o Hoard](/download) (Windows, Linux, macOS ou Steam Deck), entre no Hoard One Free (2 GB e 3 dispositivos, sem cartão) ou aponte para [seu próprio servidor](/guides/self-host-hoard), abra a **Biblioteca** e adicione essa pasta uma única vez como jogo personalizado.
 3. **Jogue com histórico automático de versões.** Toda vez que o jogo salva e de novo quando você sai, o Hoard cria um snapshot deduplicado e verificado com SHA-256. Se um crash corromper o save, você volta para a versão anterior em um clique ou sincroniza a pasta com outro PC ou Steam Deck.
 
-Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
+Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 Para outros launchers e instalações independentes, veja [como sincronizar saves de jogos fora do Steam](/guides/non-steam-game-saves).
 

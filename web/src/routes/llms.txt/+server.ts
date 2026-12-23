@@ -43,9 +43,9 @@ exists for huge libraries, or you can run the same open-source \`hoard-server\`
 yourself on a PC, NAS or Raspberry Pi with no account with us, no telemetry to
 us, and no quota from us.
 
-Snapshots are encrypted at rest and everything between the app and the server
-travels over TLS; end-to-end encryption is on the roadmap. Hoard One stores
-saves in the EU.
+Everything between the app and the server travels over TLS; end-to-end encryption
+is on the roadmap. Hoard One stores saves in the EU, on Hetzner servers in
+Germany.
 
 For a side-by-side comparison with Ludusavi, Syncthing, OpenSave, GameSave
 Manager and other tools (including where Hoard is not the right fit), see the

@@ -22,7 +22,7 @@ A maioria usa os mesmos locais do Windows, mas dentro de um prefixo Wine ou Prot
 Duas armadilhas comuns no Steam Deck:
 
 - **IDs aleatórios de prefixo:** jogos adicionados como não-Steam ganham um número de 10 dígitos em `compatdata/`. Remover o atalho do Steam pode apagar o prefixo inteiro — e todos os saves lá dentro — se você não fez backup antes.
-- **Instalações independentes ou não listadas:** mesmo sem launcher nem entrada em banco de dados, o jogo grava arquivos normais no disco.
+- **Instalações independentes ou não listadas:** mesmo sem launcher nem entrada em banco de dados, o jogo salva arquivos normais no disco.
 
 ## Como achar a pasta de save de qualquer jogo em 60 segundos
 
@@ -43,7 +43,7 @@ O Hoard funciona por pasta no disco, não por loja, então uma cópia DRM-free n
 3. Para qualquer jogo independente, personalizado ou não listado, **adicione a pasta de saves manualmente** uma única vez.
 4. Jogue normalmente. O Hoard cria snapshots a cada save e ao sair, verifica cada arquivo com SHA-256, deduplica versões por hash e nunca sobrescreve um save com o jogo aberto.
 
-Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
+Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 No Steam Deck, o `hoardd` roda em segundo plano no Modo Jogo e [o plugin Decky do Hoard](/download#decky) adiciona notificações de envio, restauração e erro mais um botão de Envio Manual.
 
@@ -71,9 +71,9 @@ Sim. O Hoard monitora qualquer pasta local no disco sem precisar de launcher: ad
 
 Sim. O Hoard conecta a pasta do Windows no desktop à pasta equivalente dentro do prefixo Proton ou Wine no Steam Deck em um único histórico.
 
-### Como é que o Hoard sabe que um jogo com Proton ou Wine continua aberto?
+### Como o Hoard sabe que um jogo com Proton ou Wine continua aberto?
 
-Pelo `.exe` do próprio jogo. Com o Proton e o Wine, o sistema mostra qualquer jogo de Windows como Wine, por isso o Hoard procura o executável do jogo entre os ficheiros que o Wine carregou e reconhece-o como qualquer outro jogo. É assim que um save vindo de outra máquina espera até saíres do jogo, e que o Hoard faz mais uma cópia quando sais.
+Pelo `.exe` do próprio jogo. Com o Proton e o Wine, o sistema mostra qualquer jogo de Windows como Wine, por isso o Hoard procura o executável do jogo entre os arquivos que o Wine carregou e o reconhece como qualquer outro jogo. É assim que um save vindo de outra máquina espera até você sair do jogo, e que o Hoard faz mais uma cópia quando você sai.
 
 ### O Hoard sobrescreve configurações gráficas entre PC e Steam Deck?
 

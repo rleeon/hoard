@@ -1,39 +1,39 @@
 ---
 title: "Como sincronizar saves entre vários PCs"
-description: "Joga no fixo, no portátil e no Steam Deck sem perder progresso: sincroniza os saves entre PCs automaticamente, com histórico. Passo a passo."
+description: "Jogue no desktop, no notebook e no Steam Deck sem perder progresso: sincronize os saves entre PCs automaticamente, com histórico. Passo a passo."
 order: 2
 updated: 2026-12-23
 ---
 
-Se jogas em mais de um computador — um fixo em casa e um portátil em viagem — o Hoard mantém os teus saves sincronizados para que retomes sempre onde paraste.
+Se você joga em mais de um computador — um desktop em casa e um notebook em viagem — o Hoard mantém os seus saves sincronizados para que você retome sempre onde você parou.
 
 ## Como funciona a sincronização
 
-O Hoard faz backup de cada save para a tua nuvem e descarrega a versão mais recente nas tuas outras máquinas. Quando acabas de jogar num PC, o save mais recente espera-te no seguinte.
+O Hoard faz backup de cada save para a sua nuvem e baixa a versão mais recente nas suas outras máquinas. Quando você acaba de jogar em um PC, o save mais recente espera você no seguinte.
 
-Os saves sincronizam-se entre dispositivos de uma de duas maneiras. A nuvem de uma loja (Steam Cloud, Epic, GOG) envia ao sair os ficheiros que o jogo declara e descarrega-os antes de arrancar, mas só nos jogos em que o programador a ativou, só dentro do launcher dessa loja e só a última cópia. Uma ferramenta de sincronização trabalha sobre a própria pasta de saves, por isso não importa de onde veio o jogo.
+Os saves sincronizam-se entre dispositivos de uma de duas maneiras. A nuvem de uma loja (Steam Cloud, Epic, GOG) envia ao sair os arquivos que o jogo declara e baixa antes de iniciar, mas só nos jogos em que o desenvolvedor a ativou, só dentro do launcher dessa loja e só a última cópia. Uma ferramenta de sincronização trabalha sobre a própria pasta de saves, por isso não importa de onde veio o jogo.
 
 O Hoard é do segundo tipo. Passo a passo:
 
-1. Vigia a pasta de saves de cada jogo. Quando o jogo grava e a pasta está parada há uns segundos, o Hoard envia os ficheiros que mudaram, comprimidos, para o teu servidor: o Hoard One ou o teu.
-2. Volta a fazê-lo quando sais do jogo.
-3. As tuas outras máquinas veem a versão nova e descarregam-na antes de jogares nelas. Não precisam de estar ligadas ao mesmo tempo: o save mais recente espera no servidor.
+1. Ele vigia a pasta de saves de cada jogo. Quando o jogo salva e a pasta está parada há uns segundos, o Hoard envia os arquivos que mudaram, comprimidos, para o seu servidor: o Hoard One ou o seu.
+2. Ele faz isso de novo quando você sai do jogo.
+3. As suas outras máquinas veem a versão nova e a baixam antes de jogar nelas. Não precisam estar ligadas ao mesmo tempo: o save mais recente espera no servidor.
 4. Cada envio é uma versão no histórico, por isso a cópia que sincronizou nunca é a única.
 
-Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
+Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 ## Configurar a sincronização
 
-1. Instala o **Hoard** em cada PC onde jogas (Windows, macOS ou Linux).
-2. Inicia sessão com a **mesma conta** em cada máquina, ou liga-as ao mesmo servidor self-hosted.
-3. Adiciona os mesmos jogos à **Biblioteca** em cada PC. O Hoard associa-os por jogo, por isso um save feito num aparece nos outros.
-4. Mantém o **modo automático** ligado. O Hoard envia sempre que o jogo grava e descarrega a versão mais recente antes de começares.
+1. Instale o **Hoard** em cada PC onde você joga (Windows, macOS ou Linux).
+2. Entre com a **mesma conta** em cada máquina, ou conecte-as ao mesmo servidor self-hosted.
+3. Adicione os mesmos jogos à **Biblioteca** em cada PC. O Hoard os associa por jogo, por isso um save feito em um aparece nos outros.
+4. Mantenha o **modo automático** ligado. O Hoard envia sempre que o jogo salva e baixa a versão mais recente antes de começar.
 
-## Vens do Ludusavi?
+## Vindo do Ludusavi?
 
-O Ludusavi trata de backups locais manuais e pode enviar cópias para uma nuvem via Rclone, mas tanto a automatização como a sincronização entre dispositivos são montadas à mão: agendar cópias, configurar um remoto Rclone e lembrares-te de restaurar no outro PC antes de jogar.
+O Ludusavi trata de backups locais manuais e pode enviar cópias para uma nuvem via Rclone, mas tanto a automatização como a sincronização entre dispositivos são montadas à mão: agendar cópias, configurar um remoto Rclone e você se lembrar de restaurar no outro PC antes de jogar.
 
-O Hoard automatiza o fluxo todo de origem. Combina o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) com 10 sinais de deteção, envia automaticamente sempre que o jogo grava e descarrega a versão mais recente antes de começares, com histórico desduplicado verificado com SHA-256 em todos os teus PCs. Sem remotos Rclone, sem scripts, nuvem UE gratuita incluída (**Hoard One Free**, 2 GB, 3 dispositivos, sem cartão) e self-hosting sem limites quando quiseres. Vê a [comparação completa Hoard vs Ludusavi](/guides/ludusavi-alternative).
+O Hoard automatiza o fluxo todo de fábrica. Combina o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) com 10 sinais de detecção, envia automaticamente sempre que o jogo salva e baixa a versão mais recente antes de começar, com histórico desduplicado verificado com SHA-256 em todos os seus PCs. Sem remotos Rclone, sem scripts, nuvem UE gratuita incluída (**Hoard One Free**, 2 GB, 3 dispositivos, sem cartão) e self-hosting sem limites quando quiser. Veja a [comparação completa Hoard vs Ludusavi](/guides/ludusavi-alternative).
 
 ## Evitar conflitos
 
@@ -43,53 +43,53 @@ O Hoard tem em conta os conflitos: compara as datas de modificação e guarda um
 
 A montagem de duas máquinas mais comum é também a que mais se estraga quando é feita à mão, e quase sempre pelo mesmo motivo.
 
-No Windows, o save de um jogo pode estar em `Documentos\My Games\…` ou dentro do `userdata` da Steam. Numa Steam Deck, esse mesmo jogo de Windows corre com Proton, por isso o save vive dentro de um prefixo de compatibilidade: `steamapps/compatdata/<AppID>/pfx/drive_c/users/steamuser/…`. Dois caminhos muito diferentes, um só jogo, um só progresso. O Hoard lê os prefixos Proton além das localizações nativas e associa o que encontra por jogo, por isso o save da Deck e o do desktop passam a ser duas versões do mesmo histórico em vez de duas pastas sem relação.
+No Windows, o save de um jogo pode estar em `Documentos\My Games\…` ou dentro do `userdata` da Steam. Em um Steam Deck, esse mesmo jogo de Windows roda com Proton, por isso o save vive dentro de um prefixo de compatibilidade: `steamapps/compatdata/<AppID>/pfx/drive_c/users/steamuser/…`. Dois caminhos muito diferentes, um só jogo, um só progresso. O Hoard lê os prefixos Proton além das localizações nativas e associa o que encontra por jogo, por isso o save do Deck e o do desktop viram duas versões do mesmo histórico em vez de duas pastas sem relação.
 
-O detalhe de que tudo depende: nos jogos da Steam, o Hoard segue `<AppID>/remote/` dentro de `userdata`, e **não** a pasta acima. A pasta acima guarda também `remotecache.vdf` e arquivos de proezas e tempo de jogo próprios de cada máquina, que devem ser diferentes entre a tua Deck e o teu desktop. Se sincronizares a de cima, cada arranque parece um conflito mesmo sem nenhum save se ter mexido. É esse único erro que faz parecerem avariadas quase todas as montagens caseiras entre Deck e PC.
+O detalhe de que tudo depende: nos jogos da Steam, o Hoard segue `<AppID>/remote/` dentro de `userdata`, e **não** a pasta acima. A pasta acima guarda também `remotecache.vdf` e arquivos de conquistas e tempo de jogo próprios de cada máquina, que devem ser diferentes entre o seu Deck e o seu desktop. Se você sincronizar a de cima, cada inicialização parece um conflito mesmo sem nenhum save se ter mexido. É esse único erro que faz parecerem com defeito quase todas as montagens caseiras entre Deck e PC.
 
 ## Jogos que a Steam Cloud não cobre
 
-Se todos os jogos que jogas suportassem Steam Cloud, não precisarias de nada disto. Na prática:
+Se todos os jogos que você joga suportassem Steam Cloud, não precisaria de nada disto. Na prática:
 
-- **Jogos vindos de qualquer sítio que não a Steam.** GOG, Epic, itch, Battle.net, a app da Xbox e tudo o que instalaste à mão.
-- **Jogos da Steam em que o programador nunca a ativou**, ou ativou só para uma plataforma.
-- **Emuladores.** RetroArch, Dolphin, PCSX2, RPCS3 e companhia guardam onde lhes apetece, e a Steam não sabe nada disso.
+- **Jogos vindos de qualquer lugar que não a Steam.** GOG, Epic, itch, Battle.net, o app da Xbox e tudo o que você instalou à mão.
+- **Jogos da Steam em que o desenvolvedor nunca a ativou**, ou ativou só para uma plataforma.
+- **Emuladores.** RetroArch, Dolphin, PCSX2, RPCS3 e companhia guardam onde querem, e a Steam não sabe nada disso.
 - **Jogos que escrevem fora da pasta vigiada pela Steam**, e são mais do que se imagina.
 
-Ao Hoard tanto lhe faz quem publicou o jogo ou de onde veio: segue a pasta que muda quando jogas.
+Para o Hoard tanto faz quem publicou o jogo ou de onde veio: segue a pasta que muda quando você joga.
 
 ## Quando dois PCs mexem no mesmo save
 
-Jogas no portátil sem deixar o fixo acabar de sincronizar e tens o problema clássico: dois saves, ambos mais recentes do que a última versão comum.
+Você joga no notebook sem deixar o desktop acabar de sincronizar e você tem o problema clássico: dois saves, ambos mais recentes do que a última versão comum.
 
-O Hoard nunca escreve por cima às cegas. Compara datas de modificação, guarda uma cópia local do que substitui, e espera enquanto houver um jogo aberto ou o save tiver sido tocado nos últimos segundos: um arquivo a ser escrito não é um arquivo que queiras enviar a meio. Todas as versões anteriores ficam no histórico da nuvem, por isso enganares-te na versão custa dois cliques e não um fim de semana.
+O Hoard nunca escreve por cima às cegas. Compara datas de modificação, guarda uma cópia local do que substitui, e espera enquanto houver um jogo aberto ou o save tiver sido tocado nos últimos segundos: um arquivo sendo escrito não é um arquivo que você queira enviar pela metade. Todas as versões anteriores ficam no histórico da nuvem, por isso errar de versão custa dois cliques e não um fim de semana.
 
-O limite honesto: **o Hoard não funde dois saves divergentes.** Nenhuma ferramenta o consegue — um arquivo de save é opaco, e não há forma correta de misturar duas tardes de jogo diferentes. O que tens em troca é todas as versões, em todas as máquinas, e a possibilidade de escolher.
+O limite honesto: **o Hoard não funde dois saves divergentes.** Nenhuma ferramenta consegue — um arquivo de save é opaco, e não há forma correta de misturar duas sessões de jogo diferentes. O que você tem em troca é todas as versões, em todas as máquinas, e a possibilidade de escolher.
 
-## As definições sincronizam entre PCs?
+## As configurações sincronizam entre PCs?
 
-Os saves sim. As definições, por predefinição, não, e é de propósito. O Steam Deck mostra porquê: corre a 1280×800 com uma GPU de portátil, enquanto o teu PC talvez corra a 4K em algo muito maior. Copia o `graphics.ini` do PC para a Deck e o jogo arranca numa resolução que a tela não consegue mostrar, com definições que o hardware não aguenta.
+Os saves sim. As configurações, por padrão, não, e é de propósito. O Steam Deck mostra por quê: roda a 1280×800 com uma GPU de notebook, enquanto o seu PC talvez rode a 4K em algo muito maior. Copie o `graphics.ini` do PC para o Deck e o jogo inicia em uma resolução que a tela não consegue mostrar, com configurações que o hardware não aguenta.
 
-Por isso o Hoard classifica o que encontra numa pasta de saves:
+Por isso o Hoard classifica o que encontra em uma pasta de saves:
 
 - **Os saves** sincronizam entre máquinas, sempre que o jogo escreve um.
-- **Os arquivos de definições** (`graphics.ini`, `settings.cfg` e afins) ficam em cada backup, por isso nunca se perdem, mas um restauro não os escreve por cima dos de outra máquina. Se a entrada do jogo no banco de dados de saves disser que um `.ini` *é* o save, é tratado como save.
+- **Os arquivos de configurações** (`graphics.ini`, `settings.cfg` e afins) ficam em cada backup, por isso nunca se perdem, mas uma restauração não os escreve por cima dos de outra máquina. Se a entrada do jogo no banco de dados de saves disser que um `.ini` *é* o save, é tratado como save.
 - **O lixo**, como crash dumps, arquivos temporários, logs do motor tipo `Player.log` e a contabilidade própria do Steam, nem sequer entra no backup, para que abrir um jogo não crie por si só uma versão nova.
 
-Quando quiseres mesmo que as definições viajem, marca **Restaurar também os arquivos de definições** ao restaurar uma versão a partir do histórico, ou configura o jogo com **Restaurar também as definições** para que cada restauro as traga, incluindo os automáticos. Útil quando os dois PCs têm o mesmo tela e já afinaste o jogo uma vez.
+Quando você quiser mesmo que as configurações viajem, marque **Restaurar também os arquivos de configurações** ao restaurar uma versão a partir do histórico, ou configure o jogo com **Restaurar também as configurações** para que cada restauração as traga, incluindo as automáticas. Útil quando os dois PCs têm a mesma tela e já ajustou o jogo uma vez.
 
 ## Sincronizar sem passar pelos nossos servidores
 
-Vale a pena dizê-lo de forma explícita, porque é o ponto em que quase todas as comparações se enganam. Há duas formas de o usar:
+Vale a pena dizer isso de forma explícita, porque é o ponto em que quase todas as comparações se enganam. Há duas formas de o usar:
 
-- **O Hoard One** é a opção gerida, a que recomendamos a todos: inicias sessão e os teus saves ficam nos nossos servidores, na UE.
-- **O self-hosting é inteiramente teu.** Corres o `hoard-server` no teu PC ou no teu NAS e as tuas máquinas sincronizam através dele. **Não há conta conosco, nem telemetria para nós, nem quota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Vê [como alojar o Hoard tu mesmo](/guides/self-host-hoard).
+- **O Hoard One** é a opção gerenciada, a que recomendamos a todos: você entra na sua conta e os seus saves ficam nos nossos servidores, na UE.
+- **O self-hosting é inteiramente seu.** Roda o `hoard-server` no seu PC ou no seu NAS e as suas máquinas sincronizam através dele. **Não há conta conosco, nem telemetria para nós, nem cota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Veja [como hospedar o Hoard você mesmo](/guides/self-host-hoard).
 
-O mesmo programa, a mesma detecção. O que muda é de quem é o armazenamento, e uma predefinição: um servidor self-hosted vai desbastando as versões antigas com o tempo, a não ser que o desligues.
+O mesmo programa, a mesma detecção. O que muda é de quem é o armazenamento, e uma predefinição: um servidor self-hosted vai removendo aos poucos as versões antigas com o tempo, a não ser que você o desligue.
 
 ## Dica
 
-Dá a cada máquina um momento para terminar a sincronização antes de abrires um jogo — o painel mostra o estado em tempo real, por isso sabes que o save mais recente já está no sítio.
+Dê a cada máquina um momento para terminar a sincronização antes de abrir um jogo — o painel mostra o estado em tempo real, por isso sabe que o save mais recente já está no lugar.
 
 <!-- faq -->
 
@@ -97,24 +97,24 @@ Dá a cada máquina um momento para terminar a sincronização antes de abrires 
 
 ### Quantos PCs posso sincronizar?
 
-Três no plano gratuito, ilimitados no Pro e ilimitados em self-hosting: o teu servidor, as tuas regras.
+Três no plano gratuito, ilimitados no Pro e ilimitados em self-hosting: o seu servidor, as suas regras.
 
-### As duas máquinas têm de estar ligadas ao mesmo tempo?
+### As duas máquinas têm que estar ligadas ao mesmo tempo?
 
-Não. O teu save sobe para o servidor sempre que o jogo o escreve e desce quando a outra máquina o pede, por isso o segundo PC pode estar desligado uma semana e mesmo assim receber a versão mais recente ao ligar.
+Não. O seu save sobe para o servidor sempre que o jogo o escreve e desce quando a outra máquina o pede, por isso o segundo PC pode estar desligado uma semana e mesmo assim receber a versão mais recente ao ligar.
 
-### E se jogar sem ligação?
+### E se jogar sem conexão?
 
-Sem problema. O Hoard regista o que muda enquanto jogas sem ligação e envia o save mais recente sozinho assim que a máquina volta a ter ligação.
+Sem problema. O Hoard registra o que muda enquanto você joga sem conexão e envia o save mais recente sozinho assim que a máquina volta a ter conexão.
 
-### Também sincroniza mods e definições?
+### Também sincroniza mods e configurações?
 
-Os saves, sim. Os arquivos que pertencem a uma máquina em concreto — configuração, registos e afins — são enviados para ficarem no backup, mas não são escritos por cima da cópia de outro PC: uma definição gráfica que serve ao teu fixo raramente é a que o teu portátil quer.
+Os saves, sim. Os arquivos que pertencem a uma máquina em concreto — configuração, registros e afins — são enviados para ficarem no backup, mas não são escritos por cima da cópia de outro PC: uma configuração gráfica que serve ao seu desktop raramente é a que o seu notebook quer.
 
 ### O self-hosting envia alguma coisa para o Hoard?
 
-Não. Em modo self-hosted não há conta conosco nem telemetria para nós: os teus saves, os teus usuários e os teus registos vivem no teu próprio servidor e nunca tocam no nosso.
+Não. Em modo self-hosted não há conta conosco nem telemetria para nós: os seus saves, os seus usuários e os seus registros vivem no seu próprio servidor e nunca tocam no nosso.
 
-### Posso copiar as minhas definições para o outro PC mesmo assim?
+### Posso copiar as minhas configurações para o outro PC mesmo assim?
 
-Sim. Marca **Restaurar também os arquivos de definições** ao restaurar uma versão, ou configura o jogo com **Restaurar também as definições** para as trazer em cada restauro. Na linha de comandos, `hoard restore --allow-ini` faz o mesmo.
+Sim. Marque **Restaurar também os arquivos de configurações** ao restaurar uma versão, ou configure o jogo com **Restaurar também as configurações** para as trazer em cada restauração. Na linha de comando, `hoard restore --allow-ini` faz o mesmo.

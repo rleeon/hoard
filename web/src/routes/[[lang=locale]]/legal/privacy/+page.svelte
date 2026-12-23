@@ -208,9 +208,9 @@
         </thead>
         <tbody>
           <tr><td>Supabase (Supabase Pte Ltd, sobre AWS)</td><td>Autenticación</td><td>Fráncfort, Alemania</td></tr>
-          <tr><td>Cloudflare R2 (Cloudflare, Inc.)</td><td>Almacenamiento de instantáneas, cifrado en reposo</td><td>Unión Europea</td></tr>
+          <tr><td>Hetzner (Hetzner Online GmbH)</td><td>Alojamiento de la API, de la base de datos y de las partidas</td><td>Falkenstein, Alemania</td></tr>
+          <tr><td>Cloudflare (Cloudflare, Inc.)</td><td>Proxy y protección de la API</td><td>Red global de Cloudflare</td></tr>
           <tr><td>Cloudflare Turnstile (Cloudflare, Inc.)</td><td>Captcha del inicio de sesión web</td><td>Red global de Cloudflare</td></tr>
-          <tr><td>Fly.io (Fly.io, Inc.)</td><td>Alojamiento de la API y de la base de datos</td><td>París, Francia</td></tr>
           <tr><td>GitHub Pages (Microsoft Corp.)</td><td>Alojamiento del sitio público</td><td>Red CDN</td></tr>
           <tr><td>Polar Software Inc.</td><td>Comerciante Registrado: cobro, IVA, facturación</td><td>Estados Unidos</td></tr>
           <tr><td>Resend (Resend, Inc.)</td><td>Correo transaccional</td><td>Unión Europea</td></tr>
@@ -220,14 +220,16 @@
       <h2>4. Ubicación y transferencias internacionales</h2>
       <p>
         Tu cuenta, tus metadatos, tu tiempo de juego y tus instantáneas
-        <strong>se almacenan en la Unión Europea</strong>: la base de datos en París y los
-        archivos en almacenamiento de Cloudflare R2 con jurisdicción europea. La autenticación se
-        sirve desde Fráncfort. No replicamos ese contenido fuera de la UE.
+        <strong>se almacenan en la Unión Europea</strong>: la base de datos y los archivos, en
+        servidores de Hetzner en Falkenstein, Alemania. La autenticación se sirve desde
+        Fráncfort. No replicamos ese contenido fuera de la UE.
       </p>
       <p>
         Hay tratamientos accesorios que sí implican a proveedores establecidos en Estados
         Unidos: el <strong>captcha</strong> del inicio de sesión web (Cloudflare Turnstile ve tu
-        dirección IP y señales de tu navegador), la <strong>entrega del sitio público</strong>
+        dirección IP y señales de tu navegador), el <strong>proxy de la API</strong> (las
+        peticiones de la aplicación pasan por la red de Cloudflare, que ve tu dirección IP y ese
+        tráfico), la <strong>entrega del sitio público</strong>
         por CDN, y la <strong>facturación</strong> a través de Polar, que trata tus datos de
         pago como responsable independiente conforme a su propia política. Estas transferencias
         se amparan en el marco EU-U.S. Data Privacy Framework y, subsidiariamente, en cláusulas
@@ -310,8 +312,9 @@
 
       <h2>10. Seguridad e incidentes</h2>
       <p>
-        Las instantáneas se cifran en reposo en el almacenamiento y toda la comunicación entre
-        la aplicación y el servidor viaja por TLS. No almacenamos contraseñas en claro: la
+        Toda la comunicación entre la aplicación y el servidor viaja por TLS, y las copias de
+        seguridad de la base de datos se guardan cifradas. El contenido de tus partidas no se
+        cifra en el almacenamiento. No almacenamos contraseñas en claro: la
         autenticación está delegada en Supabase, que aplica funciones de hash robustas. Te
         avisamos por correo cuando un dispositivo nuevo inicia sesión en tu cuenta, y al
         desvincular uno su sesión se cierra y deja de poder sincronizar. El
@@ -503,9 +506,9 @@
         </thead>
         <tbody>
           <tr><td>Supabase (Supabase Pte Ltd, on AWS)</td><td>Authentication</td><td>Frankfurt, Germany</td></tr>
-          <tr><td>Cloudflare R2 (Cloudflare, Inc.)</td><td>Snapshot storage, encrypted at rest</td><td>European Union</td></tr>
+          <tr><td>Hetzner (Hetzner Online GmbH)</td><td>API, database and save storage hosting</td><td>Falkenstein, Germany</td></tr>
+          <tr><td>Cloudflare (Cloudflare, Inc.)</td><td>API proxy and protection</td><td>Cloudflare global network</td></tr>
           <tr><td>Cloudflare Turnstile (Cloudflare, Inc.)</td><td>Web sign-in captcha</td><td>Cloudflare global network</td></tr>
-          <tr><td>Fly.io (Fly.io, Inc.)</td><td>API and database hosting</td><td>Paris, France</td></tr>
           <tr><td>GitHub Pages (Microsoft Corp.)</td><td>Public site hosting</td><td>CDN network</td></tr>
           <tr><td>Polar Software Inc.</td><td>Merchant of Record: charging, VAT, invoicing</td><td>United States</td></tr>
           <tr><td>Resend (Resend, Inc.)</td><td>Transactional email</td><td>European Union</td></tr>
@@ -515,14 +518,16 @@
       <h2>4. Location and international transfers</h2>
       <p>
         Your account, metadata, playtime and snapshots are
-        <strong>stored in the European Union</strong>: the database in Paris and the files in
-        Cloudflare R2 storage with EU jurisdiction. Sign-in is served from Frankfurt. We do not
-        replicate that content outside the EU.
+        <strong>stored in the European Union</strong>: the database and the files, on Hetzner
+        servers in Falkenstein, Germany. Sign-in is served from Frankfurt. We do not replicate
+        that content outside the EU.
       </p>
       <p>
         Some ancillary processing does involve providers established in the United States: the
         web sign-in <strong>captcha</strong> (Cloudflare Turnstile sees your IP address and
-        browser signals), <strong>delivery of the public site</strong> over CDN, and
+        browser signals), the <strong>API proxy</strong> (requests from the application go
+        through Cloudflare's network, which sees your IP address and that traffic),
+        <strong>delivery of the public site</strong> over CDN, and
         <strong>billing</strong> through Polar, which processes your payment data as an
         independent controller under its own policy. These transfers rely on the EU-U.S. Data
         Privacy Framework and, in the alternative, on standard contractual clauses approved by
@@ -605,8 +610,9 @@
 
       <h2>10. Security and incidents</h2>
       <p>
-        Snapshots are encrypted at rest in storage and all communication between the application
-        and the server travels over TLS. We store no plaintext passwords: authentication is
+        All communication between the application and the server travels over TLS, and database
+        backups are stored encrypted. The contents of your saves are not encrypted in storage.
+        We store no plaintext passwords: authentication is
         delegated to Supabase, which applies strong hashing. We email you when a new device signs
         in to your account, and unlinking a device signs it out so it can no longer sync. API
         access is logged and service

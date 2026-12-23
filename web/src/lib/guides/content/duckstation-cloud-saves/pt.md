@@ -5,11 +5,11 @@ order: 16.5
 updated: 2026-12-23
 ---
 
-O DuckStation não sincroniza saves sozinho: seus memory cards de PS1 ficam em uma pasta local na máquina em que você jogou. O [Hoard](/download) adiciona sincronização automática na nuvem e histórico de versões por cima. Sempre que o DuckStation grava em um card, ele faz backup da pasta `memcards`, baixa os cards atualizados nos seus outros PCs e no Steam Deck e guarda cada versão anterior.
+O DuckStation não sincroniza saves sozinho: seus memory cards de PS1 ficam em uma pasta local na máquina em que você jogou. O [Hoard](/download) adiciona sincronização automática na nuvem e histórico de versões por cima. Sempre que o DuckStation salva em um card, ele faz backup da pasta `memcards`, baixa os cards atualizados nos seus outros PCs e no Steam Deck e guarda cada versão anterior.
 
 ## Onde o DuckStation guarda seus saves
 
-O DuckStation grava os memory cards de PlayStation 1 (arquivos `.mcd`) dentro de uma pasta `memcards`:
+O DuckStation salva os memory cards de PlayStation 1 (arquivos `.mcd`) dentro de uma pasta `memcards`:
 
 - **Windows:** `%LOCALAPPDATA%\DuckStation\memcards`. Instalações antigas usam `Documents\DuckStation\memcards`, e versões portáteis mantêm `memcards` ao lado do executável.
 - **Linux:** `~/.local/share/duckstation/memcards`.
@@ -29,7 +29,7 @@ Qualquer que seja a escolha, **use a mesma opção em todas as máquinas**. Se o
 
 ## Como o sync funciona no dia a dia
 
-Jogue no PC e salve dentro do jogo. Assim que a pasta `memcards` para de mudar, o Hoard envia os arquivos `.mcd` modificados, compactados e verificados com SHA-256. Quando você ligar o Steam Deck online, o Hoard baixa os cards novos antes de abrir o jogo. Os dois aparelhos não precisam ficar ligados ao mesmo tempo. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
+Jogue no PC e salve dentro do jogo. Assim que a pasta `memcards` para de mudar, o Hoard envia os arquivos `.mcd` modificados, compactados e verificados com SHA-256. Quando você ligar o Steam Deck online, o Hoard baixa os cards novos antes de abrir o jogo. Os dois aparelhos não precisam ficar ligados ao mesmo tempo. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 Se você usa Decky Loader no Steam Deck, [o plugin Decky do Hoard](/download#decky) mostra notificações de envio e restauração direto no Modo Jogo e adiciona um botão de Envio Manual.
 
@@ -56,7 +56,7 @@ O Hoard é gratuito e open source (AGPL-3.0). O **Hoard One** é nosso servidor 
 
 ### O DuckStation tem saves na nuvem integrados?
 
-Não. O DuckStation grava os memory cards de PS1 na pasta local `memcards` sem sincronizar. O Hoard monitora essa pasta e sincroniza automaticamente com histórico completo.
+Não. O DuckStation salva os memory cards de PS1 na pasta local `memcards` sem sincronizar. O Hoard monitora essa pasta e sincroniza automaticamente com histórico completo.
 
 ### Posso sincronizar saves do DuckStation entre Windows e Steam Deck?
 

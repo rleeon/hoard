@@ -1,6 +1,6 @@
 ---
 title: "Como auto-hospedar o Hoard com Docker (self-hosted)"
-description: "Corre o teu servidor Hoard com Docker Compose e sincroniza os saves entre todos os teus dispositivos: grátis, código aberto, sem conta conosco e sem quota."
+description: "Rode o seu servidor Hoard com Docker Compose e sincronize os saves entre todos os seus dispositivos: grátis, código aberto, sem conta conosco e sem cota."
 order: 0
 featured: true
 updated: 2026-12-02
@@ -12,20 +12,20 @@ O Hoard é de código aberto e pode ser auto-hospedado. Em vez de usar o Hoard O
 
 - **Controle total.** Seus saves ficam em hardware que você controla, não na nuvem de outra pessoa.
 - **Sem cota.** O espaço é limitado apenas pelo seu próprio disco.
-- **A mesma app, as mesmas funcionalidades.** A sincronização em segundo plano e o histórico versionado funcionam como no Hoard One, com uma predefinição própria: o servidor vai desbastando as versões antigas com o tempo (detalhes mais abaixo).
+- **O mesmo app, os mesmos recursos.** A sincronização em segundo plano e o histórico versionado funcionam como no Hoard One, com uma predefinição própria: o servidor vai removendo aos poucos as versões antigas com o tempo (detalhes mais abaixo).
 - **Código aberto.** Você pode ler, auditar e modificar o servidor.
 
-Esta é a diferença principal face a ferramentas manuais como o [Ludusavi](/guides/ludusavi-alternative): o Ludusavi deixa os backups manuais e locais até montares scripts e Rclone por conta própria. O Hoard dá-te um servidor dedicado de backup e sincronização que arrancas uma vez e ao qual cada dispositivo faz backup e sincroniza automaticamente com histórico desduplicado e verificado com SHA-256.
+Esta é a diferença principal em comparação com ferramentas manuais como o [Ludusavi](/guides/ludusavi-alternative): o Ludusavi deixa os backups manuais e locais até você montar scripts e Rclone por conta própria. O Hoard dá a você um servidor dedicado de backup e sincronização que você inicia uma vez e ao qual cada dispositivo faz backup e sincroniza automaticamente com histórico desduplicado e verificado com SHA-256.
 
-## O que o self-hosting significa para os teus dados
+## O que o self-hosting significa para os seus dados
 
-Vale a pena dizê-lo sem rodeios, porque é o ponto em que quase todas as comparações se enganam sobre o Hoard.
+Vale a pena dizer isso sem rodeios, porque é o ponto em que quase todas as comparações se enganam sobre o Hoard.
 
-**O Hoard One** é a opção gerida, a que recomendamos a todos: inicias sessão e os teus saves ficam nos nossos servidores, na UE.
+**O Hoard One** é a opção gerenciada, a que recomendamos a todos: você entra na sua conta e os seus saves ficam nos nossos servidores, na UE.
 
-**Um Hoard self-hosted é inteiramente teu.** Os teus dispositivos falam com o teu servidor e com mais nada. **Não há conta conosco, nem telemetria para nós, nem quota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Não conseguimos ver um save, o nome de um jogo ou um endereço de email, pela simples razão de que nada disso nos chega. Se o Hoard One fechasse amanhã, a tua instalação continuaria igual.
+**Um Hoard self-hosted é inteiramente seu.** Os seus dispositivos falam com o seu servidor e com mais nada. **Não há conta conosco, nem telemetria para nós, nem cota, nem retransmissão**: não passa nada pelos nossos servidores, porque não há nada nosso no caminho. Não conseguimos ver um save, o nome de um jogo ou um endereço de email, pela simples razão de que nada disso nos chega. Se o Hoard One fechasse amanhã, a sua instalação continuaria igual.
 
-E, para ser exato numa coisa: o teu servidor tem sim os seus próprios acessos — o usuário que crias mais abaixo e um token por dispositivo. São teus, na tua máquina, na tua banco de dados. O que não existe é uma conta conosco.
+E, para ser exato em uma coisa: o seu servidor tem sim os seus próprios acessos — o usuário que você cria mais abaixo e um token por dispositivo. São seus, na sua máquina, no seu banco de dados. O que não existe é uma conta conosco.
 
 ## O que você precisa
 
@@ -46,7 +46,7 @@ HOARD_ADMIN_USERNAME=alice HOARD_ADMIN_PASSWORD='CHANGE_ME' docker compose up -d
 docker compose logs -f server                  # wait for "listening", then copy the token
 ```
 
-Na primeira inicialização, o contêiner grava um `config.toml` funcional em `./config/`, ao lado do arquivo compose; com o `docker compose` puro, não há nada a preparar. Os dados ficam em um volume nomeado do Docker (`hoard-data`) — faça backup como em qualquer outro volume. O contêiner escuta internamente na porta `12421`; use outra porta do host com `HOARD_PORT=9000 docker compose up -d`.
+Na primeira inicialização, o contêiner salva um `config.toml` funcional em `./config/`, ao lado do arquivo compose; com o `docker compose` puro, não há nada a preparar. Os dados ficam em um volume nomeado do Docker (`hoard-data`) — faça backup como em qualquer outro volume. O contêiner escuta internamente na porta `12421`; use outra porta do host com `HOARD_PORT=9000 docker compose up -d`.
 
 Prefere ler a configuração antes de iniciar qualquer coisa, ou compilar a imagem você mesmo? O [guia de self-hosting do repositório](https://github.com/rleeon/hoard/blob/main/SELF-HOST_GUIDE.md) explica como cloná-lo.
 
@@ -78,7 +78,7 @@ docker compose exec server hoard-admin --config /etc/hoard/config.toml \
     token create alice --device 'desktop'
 ```
 
-O token é exibido uma única vez e **não pode ser recuperado depois**, então copie-o agora. Para cada dispositivo que você adicionar depois, não é preciso terminal: abra o endereço do servidor no navegador, entre no painel web com esse usuário e essa senha e use **Utilizadores** → **Novo token**.
+O token é exibido uma única vez e **não pode ser recuperado depois**, então copie-o agora. Para cada dispositivo que você adicionar depois, não é preciso terminal: abra o endereço do servidor no navegador, entre no painel web com esse usuário e essa senha e use **Usuários** → **Novo token**.
 
 ## Conecte o app de desktop
 
@@ -114,9 +114,9 @@ O Container Manager só mostra *Update available* em imagens `:latest` do Docker
 
 ## Quanto histórico guarda
 
-O Hoard One guarda todas as versões. Um servidor self-hosted, tal como vem, vai desbastando as antigas: o histórico recente fica completo e o antigo mais espaçado. Com a predefinição, guarda as 15 versões mais recentes de cada jogo e, depois, a última de cada uma das 19 horas, dos 11 dias e das 6 semanas mais recentes em que jogaste. As versões mais antigas são removidas, exceto as fixadas e a mais recente de cada jogo, e uma versão removida fica 30 dias no lixo do servidor antes de ser apagada de vez.
+O Hoard One guarda todas as versões. Um servidor self-hosted, tal como vem, vai removendo aos poucos as antigas: o histórico recente fica completo e o antigo mais espaçado. Com a predefinição, guarda as 15 versões mais recentes de cada jogo e, depois, a última de cada uma das 19 horas, dos 11 dias e das 6 semanas mais recentes em que você jogou. As versões mais antigas são removidas, exceto as fixadas e a mais recente de cada jogo, e uma versão removida fica 30 dias no lixo do servidor antes de ser apagada de vez.
 
-Para guardar tudo, define `snapshot_pruning = false` na secção `[retention]` do `config.toml` (em `./config/`, ao lado do arquivo compose) e reinicia o servidor (`docker compose restart` com Docker). Na mesma secção, `data_saving` muda o equilíbrio: `0.0` guarda quase tudo, `1.0` só o essencial.
+Para guardar tudo, defina `snapshot_pruning = false` na seção `[retention]` do `config.toml` (em `./config/`, ao lado do arquivo compose) e reinicie o servidor (`docker compose restart` com Docker). Na mesma seção, `data_saving` muda o equilíbrio: `0.0` guarda quase tudo, `1.0` só o essencial.
 
 ## Em produção
 
@@ -130,30 +130,30 @@ Auto-hospedar é ideal se você já tem um servidor e quer controle total sem co
 
 ## Perguntas frequentes
 
-### Um Hoard self-hosted comunica convosco?
+### Um Hoard self-hosted se comunica com vocês?
 
-Não. A aplicação de área de trabalho fala com o endereço de servidor que lhe deres. Os teus saves, os teus usuários e os teus registos ficam na tua máquina, e nada disso nos chega.
+Não. O app de área de trabalho fala com o endereço de servidor que você informar. Os seus saves, os seus usuários e os seus registros ficam na sua máquina, e nada disso nos chega.
 
 ### O servidor self-hosted é o mesmo código do Hoard One?
 
-Sim, o mesmo código do `hoard-server`, sob AGPL-3.0. A versão alojada acrescenta o que só um serviço público precisa, como o registo, os planos e a faturação; tudo o que encontra, sincroniza e versiona os teus saves é comum. Não há uma edição comunitária reduzida.
+Sim, o mesmo código do `hoard-server`, sob AGPL-3.0. A versão hospedada acrescenta o que só um serviço público precisa, como o registro, os planos e a cobrança; tudo o que encontra, sincroniza e versiona os seus saves é comum. Não há uma edição comunitária reduzida.
 
 ### Onde ficam realmente guardados os saves?
 
-Por omissão, no volume Docker que deres ao contentor, no teu próprio disco. Se já tens armazenamento de objetos, o servidor também fala S3, por isso MinIO, Garage ou Backblaze B2 servem de repositório. Em qualquer dos casos, os teus dispositivos só falam com o teu servidor.
+Por padrão, no volume Docker que você der ao contêiner, no seu próprio disco. Se você já tem armazenamento de objetos, o servidor também fala S3, por isso MinIO, Garage ou Backblaze B2 servem de repositório. Em qualquer dos casos, os seus dispositivos só falam com o seu servidor.
 
-### Posso pô-lo a correr num NAS?
+### Posso rodar o servidor em um NAS?
 
-Sim, em qualquer NAS que corra Docker. No Synology, segue os passos do Container Manager acima; para o Unraid, o repositório inclui um template. Em ambos os casos a imagem desce para os `PUID`/`PGID` que indicares, para que as pastas montadas fiquem do usuário certo em vez de root.
+Sim, em qualquer NAS que rode Docker. No Synology, siga os passos do Container Manager acima; para o Unraid, o repositório inclui um template. Em ambos os casos a imagem desce para os `PUID`/`PGID` que você indicar, para que as pastas montadas fiquem do usuário certo em vez de root.
 
 ### Preciso de domínio e HTTPS?
 
-Na tua própria rede local, não. A partir do momento em que o servidor é acessível de fora, põe um proxy inverso à frente e termina aí o TLS: Caddy, nginx ou Traefik servem.
+Nsua própria rede local, não. A partir do momento em que o servidor é acessível de fora, coloque um proxy reverso à frente e termine o TLS ali: Caddy, nginx ou Traefik servem.
 
-### E se o meu servidor estiver em baixo quando acabo de jogar?
+### E se o meu servidor estiver fora do ar quando eu terminar de jogar?
 
 O snapshot é tirado localmente, por isso não se perde nada. Sobe sozinho assim que o servidor voltar a responder.
 
 ### Posso começar no Hoard One e mudar mais tarde?
 
-Sim, nos dois sentidos. Podes exportar tudo a partir da página da tua conta, e a aplicação pode ser apontada a outro servidor sem reinstalar nada.
+Sim, nos dois sentidos. Você pode exportar tudo a partir da página da sua conta, e o app pode ser apontado a outro servidor sem reinstalar nada.
