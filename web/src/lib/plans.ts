@@ -47,40 +47,50 @@ export const PLANS: Record<PlanId, PlanLimits> = {
 
 export const PLAN_ORDER: PlanId[] = ['free', 'pro'];
 
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < MB) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < GB) return `${(bytes / MB).toFixed(1)} MB`;
-  return `${(bytes / GB).toFixed(1)} GB`;
+/** A size in the page's language: French counts in octets ("2 Go"), and the
+ *  decimal mark follows the language too. Without one it reads in English. */
+function size(value: number, unit: 'B' | 'KB' | 'MB' | 'GB', digits = 0, lang?: string | null): string {
+  const text = value.toLocaleString(lang || 'en', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    useGrouping: false
+  });
+  return `${text} ${lang?.startsWith('fr') ? unit.replace('KB', 'ko').replace('B', 'o') : unit}`;
 }
 
-export function formatPlanQuota(plan: PlanId): string {
-  const limit = PLANS[plan].storageBytes;
-  if (limit >= GB) return `${Math.round(limit / GB)} GB`;
-  return `${Math.round(limit / MB)} MB`;
+function wholeSize(bytes: number, lang?: string | null): string {
+  return bytes >= GB ? size(bytes / GB, 'GB', 0, lang) : size(bytes / MB, 'MB', 0, lang);
+}
+
+export function formatBytes(bytes: number, lang?: string | null): string {
+  if (bytes < 1024) return size(bytes, 'B', 0, lang);
+  if (bytes < MB) return size(bytes / 1024, 'KB', 1, lang);
+  if (bytes < GB) return size(bytes / MB, 'MB', 1, lang);
+  return size(bytes / GB, 'GB', 1, lang);
+}
+
+export function formatPlanQuota(plan: PlanId, lang?: string | null): string {
+  return wholeSize(PLANS[plan].storageBytes, lang);
 }
 
 /** "1 GB" / "10 GB", used in plan-card feature list. */
-export function formatMaxSaveSize(plan: PlanId): string {
-  const limit = PLANS[plan].maxSaveSizeBytes;
-  if (limit >= GB) return `${Math.round(limit / GB)} GB`;
-  return `${Math.round(limit / MB)} MB`;
+export function formatMaxSaveSize(plan: PlanId, lang?: string | null): string {
+  return wholeSize(PLANS[plan].maxSaveSizeBytes, lang);
 }
 
 /** The cap's default and how far the user can push it: "1 GB" when the plan
  *  has no room above the default, "1 GB (up to 1.5 GB)" when it does. */
-export function formatMaxSaveSizeRange(plan: PlanId): string {
+export function formatMaxSaveSizeRange(plan: PlanId, lang?: string | null): string {
   const p = PLANS[plan];
-  if (p.maxSaveSizeCeilingBytes <= p.maxSaveSizeBytes) return formatMaxSaveSize(plan);
+  if (p.maxSaveSizeCeilingBytes <= p.maxSaveSizeBytes) return formatMaxSaveSize(plan, lang);
   const ceiling = p.maxSaveSizeCeilingBytes / GB;
-  return `${formatMaxSaveSize(plan)} \u2013 ${ceiling.toFixed(1).replace(/\.0$/, '')} GB`;
+  const top = size(ceiling, 'GB', Number.isInteger(ceiling) ? 0 : 1, lang);
+  return `${formatMaxSaveSize(plan, lang)} \u2013 ${top}`;
 }
 
 /** "5 GB" / "15 GB", used in plan-card feature list. */
-export function formatBandwidthQuota(plan: PlanId): string {
-  const limit = PLANS[plan].bandwidthQuotaBytes;
-  if (limit >= GB) return `${Math.round(limit / GB)} GB`;
-  return `${Math.round(limit / MB)} MB`;
+export function formatBandwidthQuota(plan: PlanId, lang?: string | null): string {
+  return wholeSize(PLANS[plan].bandwidthQuotaBytes, lang);
 }
 
 export function usagePercent(used: number, plan: PlanId): number {

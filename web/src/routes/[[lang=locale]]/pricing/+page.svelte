@@ -47,12 +47,12 @@
 
   // Every paying customer so far paid because one of their games was over the
   // per-game cap and Free could not sync it whole, so the page leads with that.
-  const sizes = {
-    perSave: formatMaxSaveSize('free'),
-    total: formatPlanQuota('free'),
-    proPerSave: formatMaxSaveSize('pro'),
-    proTotal: formatPlanQuota('pro')
-  };
+  const sizes = $derived({
+    perSave: formatMaxSaveSize('free', $locale),
+    total: formatPlanQuota('free', $locale),
+    proPerSave: formatMaxSaveSize('pro', $locale),
+    proTotal: formatPlanQuota('pro', $locale)
+  });
 
   const money = $derived({
     perUser: FUNDING.perUserEur.toLocaleString($locale ?? undefined, {
@@ -92,14 +92,14 @@
 
   type Cell = string | boolean;
   const rows: { label: string; proTip?: string; free: Cell; pro: Cell }[] = $derived([
-    { label: $_('pricing.row_storage'), free: formatPlanQuota('free'), pro: formatPlanQuota('pro') },
+    { label: $_('pricing.row_storage'), free: formatPlanQuota('free', $locale), pro: formatPlanQuota('pro', $locale) },
     {
       label: $_('pricing.row_save_size'),
       // Stated as a range on Free: the cap is the user's to move from the app,
       // and the number that decides whether their one big game syncs is the
       // top of it, not the default.
-      free: formatMaxSaveSizeRange('free'),
-      pro: formatMaxSaveSize('pro')
+      free: formatMaxSaveSizeRange('free', $locale),
+      pro: formatMaxSaveSize('pro', $locale)
     },
     {
       label: $_('pricing.row_devices'),
