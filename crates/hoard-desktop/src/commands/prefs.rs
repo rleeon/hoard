@@ -115,6 +115,20 @@ pub async fn save_prefs(
         )
         .await;
     }
+
+    let backup_wait_changed = match &prev {
+        Some(p) => p.backup_wait() != prefs.backup_wait(),
+        None => true,
+    };
+    if backup_wait_changed {
+        push_pref(
+            &state,
+            Request::SetBackupWait {
+                secs: prefs.backup_wait(),
+            },
+        )
+        .await;
+    }
     Ok(prefs)
 }
 

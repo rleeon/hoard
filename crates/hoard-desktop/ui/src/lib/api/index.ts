@@ -1143,6 +1143,8 @@ export type Prefs = {
    *  both the client's min-snapshot-interval and the server's retention policy.
    *  Default 0.3. */
   data_saving: number;
+  /** Seconds a save has to stay quiet before it is backed up. */
+  backup_wait_secs: number;
   /** Back saves up once their game closes instead of each time it saves.
    *  Each save can override it from History. */
   backup_on_close: boolean;

@@ -193,6 +193,16 @@ pub async fn notify_backup_on_close(enabled: bool) -> &'static str {
     }
 }
 
+/// The wait before a backup changed in the prefs file.
+pub async fn notify_backup_wait(secs: u64) -> &'static str {
+    let request = Request::SetBackupWait { secs };
+    if notify("push the wait before a backup", request).await {
+        "the sync service picked it up"
+    } else {
+        "it applies when the sync service starts"
+    }
+}
+
 /// Automatic mode's timers moved in the prefs file. The service reads them on
 /// every pass anyway; this has it start over on them now, as the app's sliders
 /// do.

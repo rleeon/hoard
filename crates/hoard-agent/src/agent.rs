@@ -61,6 +61,8 @@ use crate::backup::{upload_directory_checked, BackupResult, ServerHead};
 ///   without pestering the user forever.
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
+    /// `Prefs::backup_wait`: how long a save has to stay quiet before it is
+    /// backed up. Every write starts it over, up to [`MAX_BACKUP_WAIT_SECS`].
     pub debounce_secs: u64,
     pub poll_secs: u64,
     pub max_retries: u32,
@@ -396,6 +398,8 @@ enum AgentCommand {
     SetGlobalSync(bool),
     /// The global "back up when the game closes" setting moved.
     SetBackupOnClose(bool),
+    /// Settings' wait before a backup moved. See [`AgentConfig::debounce_secs`].
+    SetBackupWait(u64),
     /// "Everything by hand" went on or off. See [`AgentConfig::manual_only`].
     SetManualOnly(bool),
     /// Overwrite the client's cached per-save cap after the user changed it.
@@ -632,6 +636,13 @@ impl AgentHandle {
         self.tx
             .send(AgentCommand::SetBackupOnClose(enabled))
             .await?;
+        Ok(())
+    }
+
+    /// Push the wait before a backup into the running agent. See
+    /// [`AgentConfig::debounce_secs`].
+    pub async fn set_backup_wait(&self, secs: u64) -> Result<()> {
+        self.tx.send(AgentCommand::SetBackupWait(secs)).await?;
         Ok(())
     }
 
@@ -2279,6 +2290,11 @@ async fn run_agent(
                             &cloud_heads,
                         );
                     }
+                    // A countdown already running keeps the wait it started with.
+                    Some(AgentCommand::SetBackupWait(secs)) => {
+                        config.debounce_secs = secs;
+                        tracing::info!(secs, "agent: wait before a backup updated");
+                    }
                     Some(AgentCommand::SetBackupOnClose(enabled)) => {
                         config.backup_on_close = enabled;
                         tracing::info!(
@@ -3163,8 +3179,9 @@ const STRONG_STOP_GRACE_FLOOR_SECS: u64 = 6;
 /// that autosaves every second would never settle and never flush. Once
 /// the oldest un-backed-up change has waited this long, the fs handler
 /// forces the backup with a zero delay even though writes keep arriving.
-/// Kept comfortably above the default 5 s debounce so normal saves still
-/// coalesce; only pathological writers ever hit it.
+/// Kept comfortably above the longest wait Settings offers
+/// ([`crate::prefs::BACKUP_WAIT_SECS`]) so normal saves still coalesce; only
+/// pathological writers ever hit it.
 const MAX_BACKUP_WAIT_SECS: i64 = 30;
 
 /// True if `path` doesn't exist on disk, or exists as a directory that

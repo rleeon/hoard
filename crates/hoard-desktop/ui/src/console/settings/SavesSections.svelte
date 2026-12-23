@@ -175,6 +175,20 @@
     }
   }
 
+  // ---- the wait before a backup
+
+  const WAITS = [3, 5, 10, 15];
+  const wait = $derived($prefs?.backup_wait_secs ?? 5);
+  // The CLI takes any number in between: the one it left is a stop too.
+  const waits = $derived([...new Set([...WAITS, wait])].sort((a, b) => a - b));
+  async function setWait(secs: number) {
+    try {
+      await updatePrefs({ backup_wait_secs: secs });
+    } catch (e) {
+      toastError(errorText(e));
+    }
+  }
+
   // ---- finding games
   // What the Library's buttons did: scan again, scan where the periodic scan
   // does not look, scan one folder, or track by hand what no scan finds.
@@ -302,7 +316,23 @@
       {#if syncMode === m.mode}<span class="tag">{$_("settings.mode_active_badge")}</span>{/if}
     </button>
   {/each}
-  <div class="cx-grp">{$_("settings.section_startup")}</div>
+  <div class="cx-grp">{$_("settings.section_backups")}</div>
+  <div class="cx-row">
+    <div>
+      <div class="rt">{$_("settings.backup_wait_label")}</div>
+      <div class="rd">{$_("settings.backup_wait_desc")}</div>
+    </div>
+    <div class="rc">
+      <Stepper
+        value={wait}
+        options={waits}
+        label={(n) => $fmtNumber(n, { style: "unit", unit: "second", unitDisplay: "short" })}
+        onchange={setWait}
+        tip={$_("tip.backup_wait")}
+        clamp
+      />
+    </div>
+  </div>
   <Toggle
     field="backup_on_close"
     title={$_("settings.backup_on_close_label")}
@@ -311,6 +341,7 @@
       : $_("settings.backup_on_close_desc")}
     tip={$_("tip.backup_on_close")}
   />
+  <div class="cx-grp">{$_("settings.section_startup")}</div>
   <Toggle
     title={$_("settings.service_autostart_label")}
     desc={$_("settings.service_autostart_desc")}

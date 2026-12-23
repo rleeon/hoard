@@ -817,6 +817,7 @@ fn engine_config() -> AgentConfig {
     AgentConfig {
         auto_restore: prefs.auto_restore || headless,
         global_sync: prefs.global_sync || headless,
+        debounce_secs: prefs.backup_wait(),
         backup_on_close: prefs.backup_on_close,
         manual_only: prefs.manual_only,
         conflict_retention_days: prefs.conflict_retention_days,

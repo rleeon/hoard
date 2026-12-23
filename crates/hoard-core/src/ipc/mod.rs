@@ -304,6 +304,11 @@ pub enum Request {
     SetBackupOnClose {
         enabled: bool,
     },
+    /// How long a save has to stay quiet before it is backed up. An older daemon
+    /// answers [`IpcError::Unsupported`] and goes on with its five seconds.
+    SetBackupWait {
+        secs: u64,
+    },
     /// "Everything by hand" went on or off. An older daemon answers
     /// [`IpcError::Unsupported`], and the client must not take the mode as
     /// applied: that daemon doesn't know the setting in the prefs file either,

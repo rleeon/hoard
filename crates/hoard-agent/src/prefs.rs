@@ -283,6 +283,10 @@ pub struct Prefs {
     #[serde(default = "default_data_saving")]
     pub data_saving: f64,
 
+    /// How long a save has to stay quiet before it is backed up, in seconds.
+    /// Read it through [`Prefs::backup_wait`].
+    #[serde(default = "default_backup_wait_secs")]
+    pub backup_wait_secs: u64,
     /// Back saves up once their game closes instead of each time it saves. Off by
     /// default: a session's progress going up as it happens is the protection,
     /// and a game Hoard cannot see running is backed up as it saves either way.
@@ -314,6 +318,16 @@ pub const SCAN_INTERVAL_SECS: std::ops::RangeInclusive<u64> = 60..=3600;
 /// What its backup sweep may be set to. It re-hashes every save's bytes, so
 /// from every 5 minutes to once a day.
 pub const BACKUP_INTERVAL_SECS: std::ops::RangeInclusive<u64> = 300..=86400;
+
+/// What the wait before a backup may be set to. Under three seconds a game that
+/// writes its save in pieces is copied halfway: on one machine's log
+/// (Aug to Dec 2026) one second started 60 % more backups than five, the game
+/// that never stops writing left out.
+pub const BACKUP_WAIT_SECS: std::ops::RangeInclusive<u64> = 3..=15;
+
+fn default_backup_wait_secs() -> u64 {
+    5
+}
 
 /// One of automatic mode's two timers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -387,6 +401,7 @@ impl Default for Prefs {
             cloud_savings_mode: false,
             live_activity_visible: true,
             data_saving: default_data_saving(),
+            backup_wait_secs: default_backup_wait_secs(),
             backup_on_close: false,
             manual_only: false,
         }
@@ -476,6 +491,28 @@ impl Prefs {
             );
         }
         *field = secs;
+        Ok(())
+    }
+
+    /// The wait before a backup, brought into [`BACKUP_WAIT_SECS`] in case the
+    /// file was edited by hand.
+    pub fn backup_wait(&self) -> u64 {
+        self.backup_wait_secs
+            .clamp(*BACKUP_WAIT_SECS.start(), *BACKUP_WAIT_SECS.end())
+    }
+
+    /// Moves the wait before a backup. Refused out of range, like
+    /// [`Self::set_automatic_interval`].
+    pub fn set_backup_wait(&mut self, secs: u64) -> Result<()> {
+        if !BACKUP_WAIT_SECS.contains(&secs) {
+            anyhow::bail!(
+                "the wait before a backup goes from {} to {}, and {} is outside that",
+                fmt_interval(*BACKUP_WAIT_SECS.start()),
+                fmt_interval(*BACKUP_WAIT_SECS.end()),
+                fmt_interval(secs)
+            );
+        }
+        self.backup_wait_secs = secs;
         Ok(())
     }
 
@@ -764,6 +801,25 @@ mod tests {
             "a refusal changes nothing"
         );
         assert_eq!(p.automatic_backup_interval_secs, 86400);
+    }
+
+    #[test]
+    fn the_wait_before_a_backup_stays_in_range() {
+        // A file from before the setting existed.
+        let old: Prefs = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.backup_wait(), 5);
+
+        let mut p = Prefs::default();
+        p.set_backup_wait(15).unwrap();
+        assert_eq!(p.backup_wait(), 15);
+        assert_eq!(
+            p.set_backup_wait(1).unwrap_err().to_string(),
+            "the wait before a backup goes from 3s to 15s, and 1s is outside that"
+        );
+        assert_eq!(p.backup_wait(), 15, "a refusal changes nothing");
+
+        p.backup_wait_secs = 0;
+        assert_eq!(p.backup_wait(), 3);
     }
 
     #[test]

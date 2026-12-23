@@ -20,10 +20,11 @@ pub enum ConfigCommand {
     Show,
     /// Set a config field. Supported: server.url; and the app's Settings
     /// switches: sync.mode (`manual`, `backup` or `sync`), detection.auto (`on`
-    /// or `off`), backup.when (`saving` or `closing`), and automatic mode's
-    /// timers: detection.scan_interval (how often it looks for new games, 1m to
-    /// 1h) and detection.backup_interval (how often it re-checks every save for
-    /// changes, 5m to 24h), as `90s`, `10m`, `2h` or seconds
+    /// or `off`), backup.when (`saving` or `closing`), backup.wait (how long a
+    /// save has to stay quiet before it is backed up, 3s to 15s), and automatic
+    /// mode's timers: detection.scan_interval (how often it looks for new games,
+    /// 1m to 1h) and detection.backup_interval (how often it re-checks every save
+    /// for changes, 5m to 24h). Times are `90s`, `10m`, `2h` or seconds
     Set { key: String, value: String },
     /// Print the path of the config file (whether it exists or not)
     Path,
@@ -73,6 +74,7 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                     "saving"
                 }
             );
+            println!("backup.wait = \"{}\"", fmt_interval(prefs.backup_wait()));
             println!(
                 "detection.scan_interval = \"{}\"",
                 fmt_interval(prefs.automatic_scan_interval_secs)
@@ -84,6 +86,9 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
         }
         ConfigCommand::Set { key, value } if key == "backup.when" => {
             set_backup_when(&value).await?;
+        }
+        ConfigCommand::Set { key, value } if key == "backup.wait" => {
+            set_backup_wait(&value).await?;
         }
         ConfigCommand::Set { key, value } if key == "sync.mode" => {
             set_sync_mode(&value).await?;
@@ -110,7 +115,8 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                 }
                 other => bail!(
                     "unknown key: {other} (supported: server.url, sync.mode, detection.auto, \
-                     backup.when, detection.scan_interval, detection.backup_interval)"
+                     backup.when, backup.wait, detection.scan_interval, \
+                     detection.backup_interval)"
                 ),
             }
             cfg.save(&path)?;
@@ -212,6 +218,22 @@ async fn set_backup_when(value: &str) -> Result<()> {
     let applied = crate::commands::link::notify_backup_on_close(enabled).await;
     let said = if enabled { "closes" } else { "saves" };
     println!("saves back up when the game {said} ({applied})");
+    Ok(())
+}
+
+/// `backup.wait`: the seconds in Settings › Sync, through the same rule.
+async fn set_backup_wait(value: &str) -> Result<()> {
+    let Some(secs) = parse_interval(value) else {
+        bail!("`{value}` isn't a duration; write it as `5s` or a number of seconds");
+    };
+    let (mut prefs, path) = Prefs::load_for_cli_edit()?;
+    prefs.set_backup_wait(secs)?;
+    prefs.save(&path)?;
+    let applied = crate::commands::link::notify_backup_wait(secs).await;
+    println!(
+        "saves back up {} after the game's last write ({applied})",
+        fmt_interval(secs)
+    );
     Ok(())
 }
 

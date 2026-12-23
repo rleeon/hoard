@@ -93,6 +93,7 @@ async function hydrateNow(): Promise<void> {
       cloud_savings_mode: false,
       live_activity_visible: true,
       data_saving: 0.3,
+      backup_wait_secs: 5,
       backup_on_close: false,
     });
   }

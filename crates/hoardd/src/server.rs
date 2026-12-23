@@ -410,6 +410,10 @@ impl Daemon {
                 self.with_engine(|h| async move { h.set_backup_on_close(enabled).await })
                     .await
             }
+            Request::SetBackupWait { secs } => {
+                self.with_engine(|h| async move { h.set_backup_wait(secs).await })
+                    .await
+            }
             Request::SetManualOnly { enabled } => {
                 self.with_engine(|h| async move { h.set_manual_only(enabled).await })
                     .await
