@@ -524,6 +524,19 @@ const STORES: Record<string, api.StoreGame> = {
           : { saves: tracked, server: true };
       case "list_local_saves":
         return tracked.filter((t) => !t.orphan).map((t) => ({ ...t, local_size_bytes: null }));
+      // `&others=N`: how many other machines keep the save.
+      case "save_places": {
+        const save = args.save as { game_slug: string };
+        const hours = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+        const all: api.SavePlace[] = [
+          { device_name: "steamdeck", device_kind: "steamdeck", os: "linux", path: `~/.local/share/Steam/steamapps/compatdata/1086940/pfx/drive_c/users/steamuser/Saved Games/${save.game_slug}`, version_num: 24, version_at: hours(2) },
+          { device_name: "PC-SALON", device_kind: "desktop", os: "windows", path: `~\\Saved Games\\${save.game_slug}`, version_num: 22, version_at: hours(30) },
+          { device_name: "MacBook", device_kind: "desktop", os: "macos", path: `~/Library/Application Support/${save.game_slug}`, version_num: 19, version_at: null },
+          { device_name: "ROG Ally", device_kind: "desktop", os: "windows", path: `D:\\Saves\\${save.game_slug}`, version_num: 18, version_at: hours(90) },
+          { device_name: "work-pc", device_kind: "desktop", os: "windows", path: `~\\AppData\\Roaming\\${save.game_slug}`, version_num: null, version_at: null },
+        ].map((d, i) => ({ device_id: String(i), ...d }));
+        return all.slice(0, Number(query.get("others") ?? 2));
+      }
       case "untrack_save": {
         const t = tracked.find((s) => s.save_id === args.saveId);
         if (t) Object.assign(t, { orphan: true, local_path: "", local_size_bytes: null, local_version_num: null });

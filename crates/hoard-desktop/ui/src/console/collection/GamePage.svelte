@@ -47,6 +47,7 @@
   import { togglePin, pinPosition, pinnedCount, setPinPosition } from "../../lib/stores/pins.svelte";
   import { archivedSaves, openExternal, reactivateAndRefresh } from "../../lib/stores/cloud";
   import ScanFolderModal, { type ScanTarget } from "../../lib/components/ScanFolderModal.svelte";
+  import OtherDevices from "./OtherDevices.svelte";
   import LinkOrphanModal from "../../lib/components/LinkOrphanModal.svelte";
   import Stepper from "../settings/Stepper.svelte";
   import Manage from "./Manage.svelte";
@@ -1040,6 +1041,7 @@
               </div>
             </div>
           </div>
+          <OtherDevices save={s} />
         {/each}
         <div class="cx-grp">{$_("console.more_folders")}</div>
         <div class="cx-row">

@@ -711,6 +711,7 @@ async fn start(events_tx: mpsc::Sender<AgentEvent>) -> anyhow::Result<Started> {
     let config = engine_config();
 
     let (presence_handle, presence_task) = presence::spawn(active.client.clone());
+    let places_task = hoard_agent::places::keep_reported(active.client.clone());
     // Two clones before `agent::spawn` consumes the client. `ApiClient` shares its
     // token cell across clones, so the JWT the refresher rotates reaches the engine
     // and the Cloud push too.
@@ -720,7 +721,7 @@ async fn start(events_tx: mpsc::Sender<AgentEvent>) -> anyhow::Result<Started> {
     let global_sync = config.global_sync;
     let (handle, task) = agent::spawn(active.client, config, saves, events_tx);
 
-    let mut aux = vec![presence_task];
+    let mut aux = vec![presence_task, tokio::spawn(places_task)];
     // The low-latency Cloud push (the server's event stream plus a backup poll). Cloud
     // only, and only with global sync: `backup_only` never writes.
     if active.is_cloud && global_sync {

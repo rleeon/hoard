@@ -118,6 +118,10 @@ pub struct Health {
     /// `/v1/saves` listing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub version_counts: bool,
+    /// Each machine can say where it keeps every save, and ask where the others
+    /// do (`/v1/device-saves`). Absent, nobody reports and nothing is shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub save_places: bool,
 }
 
 // ---- GET /v1/auth/whoami and PUT /v1/me/max-versions
@@ -571,6 +575,77 @@ pub struct DeviceOut {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceListOut {
     pub devices: Vec<DeviceOut>,
+}
+
+// ---- /v1/device-saves: where each machine keeps each save
+
+/// Most saves one `PUT /v1/device-saves` may carry; the client sends the rest in
+/// further requests.
+pub const SAVE_PLACES_MAX: usize = 500;
+
+/// Longest folder a machine may report, in characters. A longer one is dropped.
+pub const SAVE_PLACE_PATH_MAX: usize = 1024;
+
+/// One save on the machine that reports it.
+///
+/// The slug and label travel with the id because a machine can know a save by an
+/// id the server never saw; an upload resolves it the same way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavePlace {
+    pub save_id: String,
+    pub game_slug: String,
+    pub label: String,
+    /// The folder, with the home written as `~`: it is shown on other machines
+    /// and has no reason to carry the name of the OS user.
+    pub path: String,
+    /// The version this machine holds, `None` before its first one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version_num: Option<i64>,
+}
+
+/// Body of `PUT /v1/device-saves`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SavePlacesIn {
+    #[serde(default)]
+    pub saves: Vec<SavePlace>,
+    /// Ids this machine no longer keeps.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<String>,
+    /// Forget what this machine had said before taking `saves`: the first report
+    /// after a start, which may follow changes nobody reported.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reset: bool,
+}
+
+/// Query of `GET /v1/device-saves`: the save being looked at.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavePlacesQuery {
+    pub save_id: String,
+    pub game_slug: String,
+    pub label: String,
+}
+
+/// Where another machine keeps the save.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavePlaceOut {
+    pub device_id: String,
+    pub device_name: String,
+    #[serde(default)]
+    pub device_kind: Option<String>,
+    #[serde(default)]
+    pub os: Option<String>,
+    pub path: String,
+    #[serde(default)]
+    pub version_num: Option<i64>,
+    /// When that version was made. `None` once it has been cleaned up.
+    #[serde(default)]
+    pub version_at: Option<String>,
+}
+
+/// The other machines, newest version first. The asking one is not in it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SavePlacesOut {
+    pub places: Vec<SavePlaceOut>,
 }
 
 // ---- POST /v1/logs (the cloud namespace mounts this same body)

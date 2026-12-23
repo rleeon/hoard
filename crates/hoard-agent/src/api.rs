@@ -653,6 +653,7 @@ pub struct ApiClient {
     blob_patch: Arc<OnceCell<bool>>,
     save_version_cap: Arc<OnceCell<bool>>,
     version_counts: Arc<OnceCell<bool>>,
+    save_places: Arc<OnceCell<bool>>,
     /// The plan's per-save cap, learned from the last 413.
     ///
     /// It is not a probe like the ones above, which is why it is not a
@@ -757,6 +758,7 @@ impl ApiClient {
             blob_patch: Arc::new(OnceCell::new()),
             save_version_cap: Arc::new(OnceCell::new()),
             version_counts: Arc::new(OnceCell::new()),
+            save_places: Arc::new(OnceCell::new()),
             plan_cap: Arc::new(RwLock::new(None)),
             sync_cache: Arc::new(std::sync::Mutex::new(None)),
             relay: storage_relay::Relay::default(),
@@ -850,6 +852,7 @@ impl ApiClient {
                 let _ = self.blob_patch.set(h.blob_patch);
                 let _ = self.save_version_cap.set(h.save_version_cap);
                 let _ = self.version_counts.set(h.version_counts);
+                let _ = self.save_places.set(h.save_places);
                 Ok::<_, anyhow::Error>(h.mode)
             })
             .await
@@ -1550,6 +1553,44 @@ impl ApiClient {
             .await?;
         let resp = Self::ok_or_err(resp).await?;
         Ok(resp.json().await?)
+    }
+
+    /// Does this server keep where each machine has its saves? Off on any doubt.
+    pub async fn has_save_places(&self) -> bool {
+        let _ = self.server_mode().await;
+        self.save_places.get().copied().unwrap_or(false)
+    }
+
+    /// `PUT /v1/device-saves`: where this machine keeps its saves.
+    pub async fn report_save_places(&self, body: &SavePlacesIn) -> Result<()> {
+        let dev = crate::logship::device_identity();
+        let mut req = self
+            .http
+            .put(self.url("/v1/device-saves"))
+            .header("authorization", self.auth_header())
+            .header("x-hoard-device-fp", &dev.fingerprint)
+            .header("x-hoard-device-os", &dev.os)
+            .header("x-hoard-app-version", env!("CARGO_PKG_VERSION"));
+        if let Some(name) = dev.name.as_deref() {
+            req = req.header("x-hoard-device-name", name);
+        }
+        Self::ok_or_err(req.json(body).send().await?).await?;
+        Ok(())
+    }
+
+    /// `GET /v1/device-saves`: where the other machines keep one save.
+    pub async fn other_save_places(&self, save: &SavePlacesQuery) -> Result<Vec<SavePlaceOut>> {
+        let dev = crate::logship::device_identity();
+        let resp = self
+            .http
+            .get(self.url("/v1/device-saves"))
+            .query(save)
+            .header("authorization", self.auth_header())
+            .header("x-hoard-device-fp", &dev.fingerprint)
+            .send()
+            .await?;
+        let out: SavePlacesOut = Self::ok_or_err(resp).await?.json().await?;
+        Ok(out.places)
     }
 
     /// `GET /v1/notifications`: the operator's broadcasts, for the bell.
@@ -2258,7 +2299,10 @@ pub struct CloudVersionManifestOut {
 // `hoard_core::wire` and both ends compile against a single definition. They are
 // re-exported here because `api::DeviceOut` is the public path the desktop
 // already imports.
-pub use hoard_core::wire::{DeviceListOut, DeviceOut, DevicePlaying, Heartbeat, PlayingBeat};
+pub use hoard_core::wire::{
+    DeviceListOut, DeviceOut, DevicePlaying, Heartbeat, PlayingBeat, SavePlace, SavePlaceOut,
+    SavePlacesIn, SavePlacesOut, SavePlacesQuery,
+};
 
 /// An operator broadcast (`GET /v1/notifications`). Same shape as the
 /// `ServerNotification` the UI expects (stores/notifications.ts) plus

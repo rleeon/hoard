@@ -1982,6 +1982,73 @@ button.cx-chip:hover:not(:disabled) {
   font-size: calc(var(--u) * 12);
 }
 
+/* ---- where the other machines keep a save (`OtherDevices`): the name drops
+   the list of machines, over the whole window like any other layer. */
+button.cx-where {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  margin-left: calc(var(--u) * -12);
+  padding: calc(var(--u) * 4) calc(var(--u) * 12);
+  border-radius: 999px;
+  background: var(--fill);
+  font-weight: 800;
+}
+button.cx-where:hover {
+  background: var(--fill-hi);
+}
+.cx-wherewhen {
+  margin-left: calc(var(--u) * 10);
+  color: var(--ink3);
+  font-weight: 600;
+}
+.cx-whereback {
+  position: fixed;
+  inset: 0;
+}
+.cx-wherelist {
+  position: fixed;
+  min-width: calc(var(--u) * 300);
+  max-height: calc(var(--u) * 340);
+  overflow-y: auto;
+  margin: calc(var(--u) * 8) 0;
+  padding: calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 20);
+  background: var(--l2);
+  border: 1px solid var(--edge);
+  box-shadow: 0 calc(var(--u) * 14) calc(var(--u) * 40) rgb(0 0 0 / 0.6);
+  transform-origin: top left;
+  animation: cx-dlg-in 0.16s var(--spring);
+}
+.cx-wherelist.up {
+  transform-origin: bottom left;
+}
+.cx-wherelist button {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  width: 100%;
+  padding: calc(var(--u) * 11) calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 14);
+  color: var(--ink);
+  font-size: calc(var(--u) * 14.5);
+  font-weight: 800;
+  text-align: left;
+  white-space: nowrap;
+}
+.cx-wherelist button > span {
+  margin-left: auto;
+  padding-left: calc(var(--u) * 30);
+  color: var(--ink3);
+  font-weight: 600;
+}
+.cx-wherelist button[aria-current] {
+  background: var(--fill);
+}
+.cx-wherelist button:is(:hover, [data-nav-focus]) {
+  background: var(--fill-hi);
+}
+
 /* ---- a path the app prints (`PathLink`): copied and opened when pressed.
    Underlined, in the second ink (a step under the titles, still readable
    on the grey of a row's line), not blue: blue was tried on 13-12-2026 and

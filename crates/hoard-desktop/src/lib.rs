@@ -417,6 +417,7 @@ pub fn run() {
             commands::cloud_feed::notifications_backlog,
             commands::cloud_feed::devices_refresh,
             commands::devices::devices_list,
+            commands::devices::save_places,
             commands::cloud_feed::notification_dismiss,
         ])
         .setup(|app| {

@@ -107,7 +107,12 @@ enum Commands {
     /// `hoard sync status`
     Status,
     /// List the machines on this account: which are on and what they're playing
-    Devices,
+    Devices {
+        /// List instead where the others keep one save, and at which version
+        /// (its id, as `hoard saves` shows it)
+        #[arg(long, value_name = "SAVE_ID")]
+        save: Option<String>,
+    },
     /// Check this machine's tracked saves for the mistakes that break syncing,
     /// such as folders that vanished, backup mirrors tracked instead of the real
     /// save, or rows named after an installer, and print the command that fixes
@@ -516,7 +521,8 @@ async fn dispatch(cli: Cli, path: &str) -> Result<()> {
         }
         Commands::Saves => commands::tracked::run().await,
         Commands::Status => commands::status::run().await,
-        Commands::Devices => commands::devices::run().await,
+        Commands::Devices { save: Some(id) } => commands::devices::kept_elsewhere(&id).await,
+        Commands::Devices { save: None } => commands::devices::run().await,
         Commands::Doctor => commands::doctor::run().await,
         Commands::Notifications { command } => commands::notifications::run(command).await,
         Commands::Config { action } => commands::config::run(action).await,

@@ -9,7 +9,7 @@
 //! calls this while the panel is open; with a cloud session the Realtime push keeps
 //! arriving down its own road.
 
-use hoard_agent::api::DeviceListOut;
+use hoard_agent::api::{DeviceListOut, SavePlaceOut, SavePlacesQuery};
 use tauri::{AppHandle, State};
 
 use crate::state::AppState;
@@ -40,4 +40,17 @@ pub async fn devices_list(
             _ => Err(format!("{e:#}")),
         },
     }
+}
+
+/// Where the account's other machines keep a save, for the game's page.
+#[tauri::command]
+pub async fn save_places(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    save: SavePlacesQuery,
+) -> Result<Vec<SavePlaceOut>, String> {
+    let client = crate::commands::library::current_client(&app, &state).await?;
+    hoard_agent::places::kept_elsewhere(&client, &save)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }

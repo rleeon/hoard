@@ -41,6 +41,7 @@ pub mod lutris;
 pub mod manifest;
 pub mod mirror;
 pub mod pathexpand;
+pub mod places;
 pub mod playtime;
 pub mod playtime_catalog;
 pub mod playtime_index;

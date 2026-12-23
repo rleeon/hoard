@@ -1425,6 +1425,28 @@ export type VersionInsight = {
   src: string;
 };
 
+/** Where another machine of the account keeps a save, as `/v1/device-saves`
+ *  answers. */
+export type SavePlace = {
+  device_id: string;
+  device_name: string;
+  device_kind: string | null;
+  os: string | null;
+  /** That machine's own writing of it, the home shortened to `~`. */
+  path: string;
+  version_num: number | null;
+  /** When that version was made; `null` once it has been cleaned up. */
+  version_at: string | null;
+};
+
+/** The other machines that keep this save, newest version first. Empty when the
+ *  server is too old to say. */
+export function savePlaces(s: Pick<TrackedSave, "save_id" | "game_slug" | "label">): Promise<SavePlace[]> {
+  return invoke("save_places", {
+    save: { save_id: s.save_id, game_slug: s.game_slug, label: s.label },
+  });
+}
+
 export type SnapshotEntry = {
   version_num: number;
   file_count: number;
