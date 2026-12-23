@@ -38,16 +38,27 @@ const MAX_CHANNEL_BYTES: usize = 64 * 1024;
 const MAX_SIG_BYTES: usize = 16 * 1024;
 const MAX_MODEL_BYTES: usize = 2 * 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SavesMode {
     /// The saves model does not run.
     Off,
     /// It runs next to the heuristic detector and only reports where they disagree.
-    #[default]
     Judge,
     /// It decides what automatic mode tracks, and the heuristic only feeds it.
     Detector,
+}
+
+impl Default for SavesMode {
+    /// What runs until the channel says otherwise. A release only reports, and the
+    /// channel's `mode` and `percent` turn the detector on without a new one. A build
+    /// for trying it out is compiled with `HOARD_AI_SAVES_MODE=detector`.
+    fn default() -> Self {
+        match option_env!("HOARD_AI_SAVES_MODE") {
+            Some("detector") => SavesMode::Detector,
+            _ => SavesMode::Judge,
+        }
+    }
 }
 
 impl SavesMode {
@@ -282,9 +293,18 @@ pub fn is_due() -> bool {
 /// The saves mode on this machine once the rollout share is applied: a machine
 /// outside `percent` stays in `judge`.
 pub fn effective_saves_mode(ch: &Channel) -> SavesMode {
+    mode_for(ch, SavesMode::default())
+}
+
+/// `built_in` is what this binary was compiled to do. One built to decide keeps
+/// deciding while the channel only asks for `judge`; `off` still turns it off.
+fn mode_for(ch: &Channel, built_in: SavesMode) -> SavesMode {
     let mode = ch.saves.mode;
-    if mode != SavesMode::Detector {
+    if mode == SavesMode::Off {
         return mode;
+    }
+    if built_in == SavesMode::Detector || mode == SavesMode::Judge {
+        return built_in;
     }
     match ch.saves.percent {
         Some(p) if p < 100 && rollout_bucket() >= p => SavesMode::Judge,
@@ -710,7 +730,7 @@ mod tests {
         assert!(parse_verified(br#"{"format":2}"#, b"sig", &accept).is_err());
         let ch = parse_verified(body, b"sig", &accept).unwrap();
         assert_eq!(ch.every_secs(), 3600);
-        assert_eq!(ch.saves.mode, SavesMode::Judge);
+        assert_eq!(ch.saves.mode, SavesMode::default());
         assert!(ch.process.enabled && ch.compress.enabled);
     }
 
@@ -739,16 +759,32 @@ mod tests {
             format: FORMAT,
             ..Channel::default()
         };
+        let released = |ch: &Channel| mode_for(ch, SavesMode::Judge);
         ch.saves.mode = SavesMode::Detector;
         ch.saves.percent = Some(0);
-        assert_eq!(effective_saves_mode(&ch), SavesMode::Judge);
+        assert_eq!(released(&ch), SavesMode::Judge);
         ch.saves.percent = Some(100);
-        assert_eq!(effective_saves_mode(&ch), SavesMode::Detector);
+        assert_eq!(released(&ch), SavesMode::Detector);
         ch.saves.percent = None;
-        assert_eq!(effective_saves_mode(&ch), SavesMode::Detector);
+        assert_eq!(released(&ch), SavesMode::Detector);
+        ch.saves.mode = SavesMode::Judge;
+        assert_eq!(released(&ch), SavesMode::Judge);
         ch.saves.mode = SavesMode::Off;
         ch.saves.percent = Some(0);
-        assert_eq!(effective_saves_mode(&ch), SavesMode::Off);
+        assert_eq!(released(&ch), SavesMode::Off);
+    }
+
+    #[test]
+    fn a_trial_build_keeps_deciding_until_the_channel_turns_it_off() {
+        let trial = |ch: &Channel| mode_for(ch, SavesMode::Detector);
+        let mut ch = Channel::default();
+        ch.saves.mode = SavesMode::Judge;
+        assert_eq!(trial(&ch), SavesMode::Detector);
+        ch.saves.mode = SavesMode::Detector;
+        ch.saves.percent = Some(0);
+        assert_eq!(trial(&ch), SavesMode::Detector);
+        ch.saves.mode = SavesMode::Off;
+        assert_eq!(trial(&ch), SavesMode::Off);
     }
 
     /// A stand-in signature for the end-to-end test: the body's sha256. The real
@@ -815,6 +851,7 @@ mod tests {
             check_every_minutes: Some(60),
             ..Channel::default()
         };
+        ch.saves.mode = SavesMode::Judge;
         ch.saves.models.push(refs[0].clone());
         ch.process.models.push(refs[1].clone());
         let releases = format!("file://{}", rel.display());
