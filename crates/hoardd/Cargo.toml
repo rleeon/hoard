@@ -76,3 +76,5 @@ windows-sys = { version = "0.59", features = [
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# Paused time: a restore's hold is minutes long.
+tokio = { workspace = true, features = ["test-util"] }

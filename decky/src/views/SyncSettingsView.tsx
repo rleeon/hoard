@@ -104,7 +104,12 @@ export function SyncSettingsView({
       setSavingCap(true);
       const preview = await previewMaxVersions(next, false);
       setSavingCap(false);
-      if (preview.ok && (preview.would_delete ?? 0) > 0) {
+      // A cap deletes versions for good: with no count, there is nothing to confirm.
+      if (!preview.ok || preview.would_delete === undefined) {
+        toaster.toast({ title: "Could not update version cap", body: preview.error ?? "Failed" });
+        return;
+      }
+      if (preview.would_delete > 0) {
         confirmAction({
           title: `Keep last ${next} versions?`,
           description: `Lowering the limit will delete ${preview.would_delete} older automatic versions across your saves. Pinned copies stay.`,

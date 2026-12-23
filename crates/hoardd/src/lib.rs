@@ -48,6 +48,7 @@ pub mod codec;
 pub mod detect;
 pub mod endpoint;
 pub mod engine;
+mod hold;
 pub mod journal;
 pub mod notify;
 pub mod server;

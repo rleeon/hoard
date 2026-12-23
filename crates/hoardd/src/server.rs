@@ -21,15 +21,16 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use hoard_agent::session::LendError;
 use hoard_core::ipc::{
-    BackupAllTarget, ClientFrame, DaemonStatus, Hello, HoldState, IgnoredEntry, IpcError,
-    JournalEntry, NotificationSwitches, Payload, Rejected, Reply, Request, ScanNote, ServerFrame,
-    SyncPrefChange, SyncPrefs, Welcome, CAP_DETECTION, CAP_NOTICES, PROTOCOL_VERSION,
+    BackupAllTarget, ClientFrame, DaemonStatus, Hello, IgnoredEntry, IpcError, JournalEntry,
+    NotificationSwitches, Payload, Rejected, Reply, Request, ScanNote, ServerFrame, SyncPrefChange,
+    SyncPrefs, Welcome, CAP_DETECTION, CAP_NOTICES, PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::codec::{read_frame, write_frame};
 use crate::engine::{self, Engine};
+use crate::hold::RestoreHold;
 use crate::journal::EventLog;
 use crate::notify::{Claim, Delivery, Kind, Notifier, Way};
 use crate::transport::Listener;
@@ -935,14 +936,7 @@ impl Daemon {
         let label = state_entry.label.clone();
         let allow_config = state_entry.allow_device_local.unwrap_or(false);
 
-        let handle = self.engine.handle();
-        let mut held = false;
-        if let Some(ref h) = handle {
-            if let Ok(state) = h.hold_save(&save_id, 180, None).await {
-                held = !matches!(state, HoldState::NotWatched);
-            }
-        }
-
+        let mut hold = RestoreHold::take(&self.engine, &save_id).await;
         let result = async {
             let mut safety_version = None;
             if backup_first && local_path.exists() {
@@ -990,21 +984,6 @@ impl Daemon {
             .await
             .context("building restore gate")?;
 
-            let before_place = async {
-                if held {
-                    if let Some(ref h) = handle {
-                        for _ in 0..30 {
-                            match h.hold_save(&save_id, 180, None).await {
-                                Ok(HoldState::Busy) => {
-                                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                                }
-                                _ => break,
-                            }
-                        }
-                    }
-                }
-            };
-
             let outcome = hoard_agent::restore::download_snapshot_gated(
                 &client,
                 &save_id,
@@ -1020,7 +999,7 @@ impl Daemon {
                     narrow: Some(narrow),
                 },
                 |_, _| {},
-                before_place,
+                hold.until_held(),
             )
             .await?;
 
@@ -1030,18 +1009,16 @@ impl Daemon {
 
         match result {
             Ok((outcome, safety_version)) => {
-                if held {
-                    if let Some(ref h) = handle {
-                        let head = hoard_agent::restore::resolve_version(&client, &save_id, None)
-                            .await
-                            .ok()
-                            .or(safety_version);
-                        let _ = h.hold_save(&save_id, 0, head).await;
-                        let manual_only = hoard_agent::prefs::Prefs::load_default()
-                            .is_ok_and(|(p, _)| p.manual_only);
-                        if manual_only && safety_version.is_some() {
-                            let _ = h.backup_now(save_id.clone()).await;
-                        }
+                let head = hoard_agent::restore::resolve_version(&client, &save_id, None)
+                    .await
+                    .ok()
+                    .or(safety_version);
+                hold.release(head).await;
+                let manual_only =
+                    hoard_agent::prefs::Prefs::load_default().is_ok_and(|(p, _)| p.manual_only);
+                if manual_only && safety_version.is_some() {
+                    if let Some(h) = self.engine.handle() {
+                        let _ = h.backup_now(save_id.clone()).await;
                     }
                 }
                 Reply::Ok(Payload::Restored {
@@ -1052,11 +1029,7 @@ impl Daemon {
                 })
             }
             Err(err) => {
-                if held {
-                    if let Some(ref h) = handle {
-                        let _ = h.hold_save(&save_id, 0, None).await;
-                    }
-                }
+                hold.release(None).await;
                 internal(err)
             }
         }

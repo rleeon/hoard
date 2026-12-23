@@ -850,7 +850,8 @@ class Plugin:
             }
             if version_num is not None:
                 op["version_num"] = int(version_num)
-            reply = await request(op, timeout=300.0)
+            # hoardd alone may wait ten minutes for an upload of this save to end.
+            reply = await request(op, timeout=1800.0)
             return ok_reply(
                 version_num=reply.get("version_num"),
                 files_extracted=reply.get("files_extracted", 0),
@@ -1153,7 +1154,7 @@ class Plugin:
                     "dry_run": True,
                 }
             )
-            return ok_reply(would_delete=int(reply.get("would_delete", 0)))
+            return ok_reply(would_delete=int(reply["would_delete"]))
         except Exception as e:
             return err_reply(e)
 
