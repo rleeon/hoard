@@ -14,11 +14,12 @@
     setHotkeyEnabled,
     setHotkeyAccel,
   } from "../../lib/stores/hotkey";
-  import { openRepoPage } from "../../lib/stores/panels";
+  import { openRepoPage, updatePromptOpen } from "../../lib/stores/panels";
   import { toastError } from "../../lib/stores/toasts";
   import { checkForUpdates, lastReport } from "../../lib/stores/updates";
   import { APP_VERSION } from "../../lib/version";
   import { tapVersion } from "../../lib/stores/versionTap";
+  import AiModels from "./AiModels.svelte";
   import Toggle from "./Toggle.svelte";
   import { errorText } from "./prefs";
 
@@ -149,7 +150,7 @@
       <!-- The self-hosted copy talks about your server; on Hoard One it would
            be telling someone something untrue. Five quick taps on it open the
            diagnostics, as on the old sidebar's version. -->
-      <button type="button" class="rt" tabindex="-1" onclick={tap}>
+      <button type="button" class="rt" tabindex="-1" data-nav-skip onclick={tap}>
         {$_($cloud.account ? "settings.about_cloud_line_1" : "settings.about_line_1", {
           values: { version: APP_VERSION },
         })}
@@ -177,11 +178,19 @@
       {/if}
     </div>
     <div class="rc">
+      <!-- The same question the top bar's update icon asks, from where people
+           look for it. -->
+      {#if client?.available}
+        <button type="button" class="cx-btn" data-tip={$_("tip.update_now")} onclick={() => updatePromptOpen.set(true)}
+          >{$_("console.update_now")}</button
+        >
+      {/if}
       <button type="button" class="cx-btn" disabled={checking} data-tip={$_("tip.check_updates")} onclick={check}
         >{$_("console.check_updates")}</button
       >
     </div>
   </div>
+  <AiModels />
   <!-- Also in the top bar, as a star. -->
   <div class="cx-row">
     <div><div class="rt">{$_("github.star_label")}</div></div>

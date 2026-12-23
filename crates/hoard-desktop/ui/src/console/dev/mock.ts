@@ -224,6 +224,17 @@ function install(): void {
   // PEAK came from Epic through Heroic; R.E.P.O. sits in a folder of its own.
   /** GE-Proton and umu for Settings › Proton: an older GE-Proton put there by
  *  hand, and a download that moves 90 MB per look. */
+let mockAi = {
+  every_minutes: 1440,
+  saves_mode: "detector",
+  saves_build: 202612173,
+  process_enabled: true,
+  process_build: 202612172,
+  compress_enabled: true,
+  compress_build: 202612162,
+  checked_at: Math.floor(Date.now() / 1000) - 3 * 3600,
+};
+
 const COMPAT_LATEST: api.CompatTools["latest"] = [
   { kind: "ge-proton", version: "GE-Proton11-16", bytes: 598727793, published: "2026-12-01T01:15:25Z" },
   { kind: "umu", version: "1.4.4", bytes: 430080, published: "2026-07-25T00:25:27Z" },
@@ -617,6 +628,17 @@ const STORES: Record<string, api.StoreGame> = {
         return mockArtScreenshots(Number(args.appId));
       case "art_size":
         return mockArtSize(String(args.url));
+      // The three models as on a real Windows machine; a check finds nothing new
+      // after a second, as it would with every model current.
+      case "ai_status":
+        return mockAi;
+      case "ai_check":
+        return new Promise((done) =>
+          setTimeout(() => {
+            mockAi = { ...mockAi, checked_at: Math.floor(Date.now() / 1000) };
+            done({ installed: [], status: mockAi });
+          }, 1000),
+        );
       case "set_custom_cover_from_url":
         ownArt.set(ownKey(args), String(args.url));
         return null;
