@@ -1307,7 +1307,9 @@ pub(crate) struct SeenFolder {
 
 /// Walks this machine's save roots with `model`. Blocking: tens of milliseconds on
 /// Linux, about half a second on a Windows profile with dozens of games.
-pub(crate) fn explore_machine(model: &TriageModel) -> ExploreOutcome {
+/// Nothing inside `excluded`, the folders the user told Hoard not to look into, is
+/// read or judged.
+pub(crate) fn explore_machine(model: &TriageModel, excluded: &[PathBuf]) -> ExploreOutcome {
     let started = Instant::now();
     let os_kind = super::features::host_os_kind();
     let book = CatalogBook::from_catalog(os_kind);
@@ -1317,6 +1319,12 @@ pub(crate) fn explore_machine(model: &TriageModel) -> ExploreOutcome {
         book: &book,
         os_kind,
         sandbox_root: None,
+        // One that is not on this disk has nothing to keep out of.
+        excluded: excluded
+            .iter()
+            .filter_map(|p| p.canonicalize().ok())
+            .collect(),
+        skip: Vec::new(),
         visited_paths: HashSet::new(),
         unreal_appids: HashMap::new(),
         retrobats: crate::retrobat::installs(),
@@ -2036,11 +2044,35 @@ fn decide_descend(
     false
 }
 
+/// The excluded folders under `root`, spelled as the walk will meet them: a root
+/// can be reached through a link (`~/.steam/steam`) and the folder picked by its
+/// real path. `None` when the whole root is inside one. `excluded` is resolved.
+fn excluded_under(root: &Path, excluded: &[PathBuf]) -> Option<Vec<PathBuf>> {
+    if excluded.is_empty() {
+        return Some(Vec::new());
+    }
+    let real = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    if excluded.iter().any(|e| real.starts_with(e)) {
+        return None;
+    }
+    Some(
+        excluded
+            .iter()
+            .filter_map(|e| e.strip_prefix(&real).ok())
+            .map(|rel| root.join(rel))
+            .collect(),
+    )
+}
+
 struct Explorer<'a> {
     model: &'a TriageModel,
     book: &'a CatalogBook,
     os_kind: u8,
     sandbox_root: Option<PathBuf>,
+    /// The folders the user excluded, links resolved.
+    excluded: Vec<PathBuf>,
+    /// Those of them inside the root being walked ([`excluded_under`]).
+    skip: Vec<PathBuf>,
     visited_paths: HashSet<PathBuf>,
     /// The Steam appid each Unreal project's log names, read once per project.
     unreal_appids: HashMap<PathBuf, Option<u64>>,
@@ -2069,6 +2101,10 @@ impl<'a> Explorer<'a> {
     }
 
     fn walk_root(&mut self, root: &ExploreRoot) {
+        let Some(skip) = excluded_under(&root.path, &self.excluded) else {
+            return;
+        };
+        self.skip = skip;
         self.walk_children(&root.path, root, 1);
     }
 
@@ -2146,7 +2182,7 @@ impl<'a> Explorer<'a> {
             if self.retrobats.iter().any(|r| r.owns(&path)) {
                 continue;
             }
-            if !self.visited_paths.insert(path.clone()) {
+            if self.skip.contains(&path) || !self.visited_paths.insert(path.clone()) {
                 continue;
             }
 
@@ -2826,6 +2862,8 @@ mod tests {
             book: BOOK.get_or_init(|| CatalogBook::from_catalog(OS_WINDOWS)),
             os_kind: OS_WINDOWS,
             sandbox_root: Some(disk.to_path_buf()),
+            excluded: Vec::new(),
+            skip: Vec::new(),
             visited_paths: HashSet::new(),
             unreal_appids: HashMap::new(),
             retrobats: Vec::new(),
@@ -3123,6 +3161,8 @@ mod tests {
             book: &book,
             os_kind,
             sandbox_root: Some(disk.to_path_buf()),
+            excluded: Vec::new(),
+            skip: Vec::new(),
             visited_paths: HashSet::new(),
             unreal_appids: HashMap::new(),
             retrobats,
@@ -3288,5 +3328,78 @@ mod tests {
         let mut slugs: Vec<_> = findings.iter().map(|f| f.slug.as_str()).collect();
         slugs.sort();
         assert_eq!(slugs, vec!["one", "two"]);
+    }
+
+    /// A tree with a game in it twice, one of them in a folder the user excluded.
+    fn visited(root: &Path, excluded: &[PathBuf]) -> Vec<PathBuf> {
+        let model = super::super::active_model();
+        let book = CatalogBook::from_catalog(OS_LINUX);
+        let mut explorer = Explorer {
+            model: &model,
+            book: &book,
+            os_kind: OS_LINUX,
+            sandbox_root: None,
+            excluded: excluded
+                .iter()
+                .filter_map(|p| p.canonicalize().ok())
+                .collect(),
+            skip: Vec::new(),
+            visited_paths: HashSet::new(),
+            unreal_appids: HashMap::new(),
+            retrobats: Vec::new(),
+            findings: Vec::new(),
+            discarded: Vec::new(),
+            visited_log: Some(Vec::new()),
+            stats: ExploreStats::default(),
+        };
+        explorer.walk_root(&ExploreRoot {
+            path: root.to_path_buf(),
+            dangerous: false,
+            context_appid: None,
+            context_game: None,
+            install_root: None,
+        });
+        let found = explorer.findings.into_iter().map(|f| f.path);
+        let log = explorer.visited_log.unwrap_or_default();
+        log.into_iter().map(|v| v.path).chain(found).collect()
+    }
+
+    #[test]
+    fn an_excluded_folder_is_neither_read_nor_judged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("share");
+        for dir in ["Hades/Saves", "Old/Hades/Saves"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("Profile1.sav"), [7u8; 4096]).unwrap();
+        }
+        let inside = |seen: &[PathBuf], dir: &Path| seen.iter().any(|p| p.starts_with(dir));
+        let old = root.join("Old");
+
+        let all = visited(&root, &[]);
+        assert!(inside(&all, &old) && inside(&all, &root.join("Hades")));
+
+        let seen = visited(&root, std::slice::from_ref(&old));
+        assert!(!inside(&seen, &old), "{seen:?}");
+        assert!(inside(&seen, &root.join("Hades")));
+
+        assert!(visited(&root, &[tmp.path().to_path_buf()]).is_empty());
+        // Gone from the disk, it keeps nothing out.
+        assert_eq!(visited(&root, &[root.join("Gone")]).len(), all.len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_excluded_by_its_real_path_is_met_through_a_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().join("real");
+        fs::create_dir_all(real.join("Old/Saves")).unwrap();
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let excluded = [real.join("Old").canonicalize().unwrap()];
+        assert_eq!(
+            excluded_under(&link, &excluded),
+            Some(vec![link.join("Old")])
+        );
+        assert_eq!(excluded_under(&link.join("Old/Saves"), &excluded), None);
     }
 }

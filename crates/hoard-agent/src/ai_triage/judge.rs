@@ -46,20 +46,25 @@ const JUDGE_SEEN_FILENAME: &str = "ai-judge-seen.json";
 
 struct Walk {
     at: Instant,
+    /// What the user had excluded then: with another list the walk is another.
+    excluded: Vec<PathBuf>,
     outcome: Arc<ExploreOutcome>,
 }
 
 static LAST: Mutex<Option<Walk>> = Mutex::new(None);
 
 /// The latest walk if it is recent enough, a new one otherwise. Blocking.
-fn walk(max_age: Duration) -> Arc<ExploreOutcome> {
+fn walk(max_age: Duration, excluded: &[PathBuf]) -> Arc<ExploreOutcome> {
     if let Ok(last) = LAST.lock() {
-        if let Some(w) = last.as_ref().filter(|w| w.at.elapsed() < max_age) {
+        if let Some(w) = last
+            .as_ref()
+            .filter(|w| w.at.elapsed() < max_age && w.excluded == excluded)
+        {
             return Arc::clone(&w.outcome);
         }
     }
     let model = super::active_model();
-    let outcome = Arc::new(explore_machine(&model));
+    let outcome = Arc::new(explore_machine(&model, excluded));
     tracing::info!(
         findings = outcome.findings.len(),
         visited = outcome.visited,
@@ -71,6 +76,7 @@ fn walk(max_age: Duration) -> Arc<ExploreOutcome> {
     if let Ok(mut last) = LAST.lock() {
         *last = Some(Walk {
             at: Instant::now(),
+            excluded: excluded.to_vec(),
             outcome: Arc::clone(&outcome),
         });
     }
@@ -88,6 +94,10 @@ pub async fn after_detection(report: &mut DetectionReport, state: &CliState) {
     if mode == SavesMode::Off {
         return;
     }
+    // Out before the comparison too: a folder the model may not look into is not
+    // one it missed.
+    crate::library::apply_excluded_paths(report, state);
+    let excluded = state.excluded_paths.clone();
     let reporting = super::diagnostics_enabled() && super::has_shipping_session();
     let games = report.games.clone();
     let tracked: Vec<PathBuf> = state.saves.values().map(|s| s.local_path.clone()).collect();
@@ -95,12 +105,12 @@ pub async fn after_detection(report: &mut DetectionReport, state: &CliState) {
         if reporting {
             // Never in the way of the scan: the comparison goes out on its own.
             tokio::task::spawn_blocking(move || {
-                report_walk(mode, &games, &tracked, &walk(JUDGE_REUSE))
+                report_walk(mode, &games, &tracked, &walk(JUDGE_REUSE, &excluded))
             });
         }
         return;
     }
-    match tokio::task::spawn_blocking(|| walk(DETECTOR_REUSE)).await {
+    match tokio::task::spawn_blocking(move || walk(DETECTOR_REUSE, &excluded)).await {
         Ok(outcome) => {
             if reporting {
                 let walked = Arc::clone(&outcome);
@@ -482,7 +492,7 @@ pub fn untrack_candidates(state: &CliState) -> Vec<(String, PathBuf)> {
     if super::mode() != SavesMode::Detector || state.ai_tracked.is_empty() {
         return Vec::new();
     }
-    let outcome = walk(DETECTOR_REUSE);
+    let outcome = walk(DETECTOR_REUSE, &state.excluded_paths);
     let out: Vec<(String, PathBuf)> = state
         .saves
         .iter()
@@ -519,7 +529,7 @@ pub fn alerts(state: &CliState) -> Vec<AiAlert> {
     if super::mode() != SavesMode::Detector {
         return Vec::new();
     }
-    let outcome = walk(JUDGE_REUSE);
+    let outcome = walk(JUDGE_REUSE, &state.excluded_paths);
     let held: HashSet<PathBuf> = {
         let ai_rejected: Vec<&SaveState> = state
             .saves
@@ -624,6 +634,7 @@ pub(crate) fn set_walk_for_test(outcome: ExploreOutcome) {
     if let Ok(mut last) = LAST.lock() {
         *last = Some(Walk {
             at: Instant::now(),
+            excluded: Vec::new(),
             outcome: Arc::new(outcome),
         });
     }
@@ -908,7 +919,7 @@ mod tests {
             let other = super::super::explore::looks_like_other_system(&d, os_kind);
             eprintln!("drive {} other_system={other}", d.display());
         }
-        let o = walk(Duration::ZERO);
+        let o = walk(Duration::ZERO, &[]);
         eprintln!(
             "roots {} visited {} took {} ms",
             o.roots, o.visited, o.took_ms
