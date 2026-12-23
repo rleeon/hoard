@@ -5,6 +5,7 @@
 //! which translate library errors into messages suitable for end users.
 
 pub mod agent;
+pub mod ai;
 pub mod auth;
 pub mod automatic;
 pub mod catalog;

@@ -631,6 +631,10 @@ pub enum Request {
     /// The on-device models and the switches the AI channel set. Answers
     /// [`Payload::AiStatus`].
     AiStatus,
+    /// Look at the AI channel now rather than at the channel's own time: a newer
+    /// model is downloaded, checked and put in place straight away. Answers
+    /// [`Payload::AiChecked`]; it can take as long as three downloads.
+    AiCheck,
     /// Tracked folders the saves model reads as no save, for the alert mark, and
     /// the folders the AI tracked itself, the ones a "Keep" applies to. Answers
     /// [`Payload::AiAlerts`].
@@ -987,6 +991,10 @@ pub enum Payload {
     /// `hoard_agent::ai::channel::ChannelStatus`, as JSON.
     AiStatus {
         status: serde_json::Value,
+    },
+    /// `hoard_agent::ai::channel::Checked`, as JSON.
+    AiChecked {
+        checked: serde_json::Value,
     },
     /// `hoard_agent::ai_triage::judge::AiView`, as JSON.
     AiAlerts {

@@ -272,6 +272,8 @@ pub fn run() {
             commands::covers::set_custom_cover_from_url,
             commands::covers::save_art_copy,
             commands::covers::save_current_art,
+            commands::ai::ai_status,
+            commands::ai::ai_check,
             commands::covers::art_size,
             commands::covers::art_stage_preview,
             commands::covers::art_search,

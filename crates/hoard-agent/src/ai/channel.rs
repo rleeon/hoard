@@ -223,6 +223,10 @@ impl Store {
 static LIVE: RwLock<Option<Channel>> = RwLock::new(None);
 static LAST_REPORTED: Mutex<Option<String>> = Mutex::new(None);
 
+/// One check at a time: the daily one and one somebody asked for could otherwise
+/// both download a model and race to write the same file.
+static CHECKING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn ai_dir() -> Option<PathBuf> {
     Some(crate::config::CliConfig::cache_dir().ok()?.join("ai"))
 }
@@ -484,6 +488,35 @@ pub struct Refresh {
     pub saves_mode: &'static str,
 }
 
+/// What a check somebody asked for found: the models it put in place (each is
+/// live as soon as it is listed here, no restart) and how things stand after it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Checked {
+    pub installed: Vec<Installed>,
+    pub status: ChannelStatus,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Installed {
+    /// `saves`, `process` or `compress`.
+    pub model: &'static str,
+    pub build: u32,
+}
+
+/// Looks at the channel now instead of waiting for the clock, for whoever asked.
+/// A failure keeps the models in use, as the daily check does.
+pub async fn check_now() -> Result<Checked> {
+    let refresh = refresh().await?;
+    Ok(Checked {
+        installed: refresh
+            .installed
+            .into_iter()
+            .map(|(model, build)| Installed { model, build })
+            .collect(),
+        status: status(),
+    })
+}
+
 fn channel_url() -> String {
     std::env::var(CHANNEL_URL_ENV)
         .ok()
@@ -522,6 +555,7 @@ async fn download_bounded(client: &reqwest::Client, url: &str, max: usize) -> Re
 /// yet, then installs them all or none. The check is stamped whatever happens, so a
 /// broken channel is retried on the clock and never in a loop.
 pub async fn refresh() -> Result<Refresh> {
+    let _one = CHECKING.lock().await;
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent(concat!("hoard-agent/", env!("CARGO_PKG_VERSION")))

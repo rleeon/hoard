@@ -698,6 +698,16 @@ impl Daemon {
             Request::AiStatus => json_payload(&hoard_agent::ai::channel::status(), |status| {
                 Payload::AiStatus { status }
             }),
+            Request::AiCheck => match hoard_agent::ai::channel::check_now().await {
+                Ok(checked) => {
+                    tracing::info!(installed = checked.installed.len(), "ai channel checked on request");
+                    json_payload(&checked, |checked| Payload::AiChecked { checked })
+                }
+                Err(err) => {
+                    tracing::warn!(error = %format!("{err:#}"), "ai channel check on request failed; keeping the models in use");
+                    internal(err)
+                }
+            },
             // Blocking: it may walk this machine's save roots.
             Request::AiAlerts => {
                 match tokio::task::spawn_blocking(hoard_agent::ai_triage::judge::view_now).await {

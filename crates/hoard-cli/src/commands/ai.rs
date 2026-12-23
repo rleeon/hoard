@@ -11,10 +11,16 @@ use serde_json::Value;
 use crate::commands::link;
 use crate::output;
 
+/// Three model downloads at the channel's own 30 s each, and the channel itself.
+const CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(150);
+
 #[derive(Subcommand)]
 pub enum AiCommand {
     /// Which models run here, their builds and the mode of the saves model
     Status,
+    /// Look for new models now instead of at the daily check; a newer one is put
+    /// in place straight away
+    Check,
     /// Tracked folders the saves model reads as no save, and the folders it
     /// tracked itself
     Alerts,
@@ -31,6 +37,12 @@ pub async fn run(command: Option<AiCommand>) -> Result<()> {
             Payload::AiStatus { status } => output::emit(&status, print_status),
             other => bail!("unexpected answer about the ai: {other:?}"),
         },
+        AiCommand::Check => {
+            match link::ask_within(&mut client, Request::AiCheck, CHECK_LIMIT).await? {
+                Payload::AiChecked { checked } => output::emit(&checked, print_checked),
+                other => bail!("unexpected answer about the ai: {other:?}"),
+            }
+        }
         AiCommand::Alerts => match link::ask(&mut client, Request::AiAlerts).await? {
             Payload::AiAlerts { view } => output::emit(&view, print_alerts),
             other => bail!("unexpected answer about the ai: {other:?}"),
@@ -81,6 +93,25 @@ fn on_off(s: &Value, key: &str) -> &'static str {
     match s.get(key).and_then(Value::as_bool) {
         Some(false) => " (off)",
         _ => "",
+    }
+}
+
+fn print_checked(v: &Value) {
+    let installed = v
+        .get("installed")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if installed.is_empty() {
+        println!("No new models: these are the latest.");
+    }
+    for m in &installed {
+        let model = m.get("model").and_then(Value::as_str).unwrap_or("?");
+        let build = m.get("build").map(|b| b.to_string()).unwrap_or_default();
+        println!("{model} model: build {build} is in use now");
+    }
+    if let Some(status) = v.get("status") {
+        print_status(status);
     }
 }
 
