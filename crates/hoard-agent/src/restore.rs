@@ -1377,7 +1377,7 @@ where
                 }
 
                 if file.encoding.as_deref() == Some(crate::delta::V3_STANDALONE) {
-                    fetch_v3_standalone(client, file, dest_path, store, &keyframes, patch_gate)
+                    fetch_v3_standalone(client, file, dest_path, store, keyframes, patch_gate)
                         .await?;
                     let n = file.size_bytes.max(0) as u64;
                     let done = landed.fetch_add(n, Ordering::Relaxed) + n;

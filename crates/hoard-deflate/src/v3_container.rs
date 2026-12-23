@@ -69,7 +69,7 @@ pub(crate) fn valid_zlib_header(b0: u8, b1: u8) -> bool {
     (b0 & 0x0f) == 8
         && (b0 >> 4) <= 7
         && (b1 & 0x20) == 0
-        && (((b0 as u16) << 8) | (b1 as u16)) % 31 == 0
+        && (((b0 as u16) << 8) | (b1 as u16)).is_multiple_of(31)
 }
 
 pub(crate) fn parse_gzip_header_len(data: &[u8]) -> Option<usize> {

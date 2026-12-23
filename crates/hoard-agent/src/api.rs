@@ -1546,6 +1546,7 @@ impl ApiClient {
     /// compressed, and the server needs telling because it cannot work it out
     /// from the object alone. `raw` names the ones tried and kept raw, so the
     /// server's sweep doesn't try again. An older server ignores the body.
+    #[allow(clippy::too_many_arguments)]
     pub async fn cloud_cas_commit(
         &self,
         save_id: &str,

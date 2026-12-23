@@ -21,6 +21,9 @@ fn zerr(code: usize) -> anyhow::Error {
     anyhow::anyhow!("zstd: {}", zstd::zstd_safe::get_error_name(code))
 }
 
+/// The zlib level and memory level that last rebuilt a stream.
+pub type DeflateHint = Option<(u8, u8)>;
+
 /// Patch `new` against `base` at the default level.
 pub(crate) fn make(base: &[u8], new: &[u8]) -> Result<Vec<u8>> {
     make_with_level(base, new, LEVEL)
@@ -94,8 +97,8 @@ pub(crate) fn apply_inflated(base: &[u8], blob: &[u8], size: usize) -> Result<Ve
 /// `new` against `base`, verified to rebuild `sha` bit-for-bit.
 pub(crate) struct InflatedV2Result {
     pub blob: Vec<u8>,
-    pub hint_raw: Option<(u8, u8)>,
-    pub hint_zlib: Option<(u8, u8)>,
+    pub hint_raw: DeflateHint,
+    pub hint_zlib: DeflateHint,
 }
 
 pub(crate) fn make_inflated_v2(
@@ -315,8 +318,8 @@ pub(crate) fn encode_hybrid_delta(
 
 pub(crate) struct V3StandaloneResult {
     pub blob: Vec<u8>,
-    pub hint_raw: Option<(u8, u8)>,
-    pub hint_zlib: Option<(u8, u8)>,
+    pub hint_raw: DeflateHint,
+    pub hint_zlib: DeflateHint,
     pub struct_bin_won: Option<hoard_deflate::struct_bin::StructBinParams>,
     pub tried_struct_bin: bool,
 }
@@ -331,8 +334,8 @@ pub(crate) fn make_v3_standalone(
     max_inflated: usize,
     max_window_log: u32,
     allow_sync_flush: bool,
-    hint_raw: Option<(u8, u8)>,
-    hint_zlib: Option<(u8, u8)>,
+    hint_raw: DeflateHint,
+    hint_zlib: DeflateHint,
     struct_hint: Option<hoard_deflate::struct_bin::StructBinParams>,
     struct_in_cooldown: bool,
 ) -> Result<Option<V3StandaloneResult>> {
@@ -420,8 +423,8 @@ pub(crate) fn make_v3_standalone(
 
 pub(crate) struct V3PatchResult {
     pub blob: Vec<u8>,
-    pub hint_raw: Option<(u8, u8)>,
-    pub hint_zlib: Option<(u8, u8)>,
+    pub hint_raw: DeflateHint,
+    pub hint_zlib: DeflateHint,
     pub used_container: bool,
 }
 
@@ -438,8 +441,8 @@ pub(crate) fn make_v3_patch(
     allow_sync_flush: bool,
     max_inflated: usize,
     max_window_log: u32,
-    hint_raw: Option<(u8, u8)>,
-    hint_zlib: Option<(u8, u8)>,
+    hint_raw: DeflateHint,
+    hint_zlib: DeflateHint,
     struct_hint: Option<hoard_deflate::struct_bin::StructBinParams>,
 ) -> Result<Option<V3PatchResult>> {
     use hoard_deflate::struct_bin::apply_struct_bin;
@@ -449,7 +452,7 @@ pub(crate) fn make_v3_patch(
         V3ContainerOpts,
     };
 
-    let mut best: Option<(Vec<u8>, Option<(u8, u8)>, Option<(u8, u8)>, bool)> = None;
+    let mut best: Option<(Vec<u8>, DeflateHint, DeflateHint, bool)> = None;
 
     // 1. Container-space delta (ZIP, GZIP, PNG, deep zlib, Z_SYNC_FLUSH, VOX).
     let maybe_cont = may_be_v3_container(&new[..new.len().min(4096)])

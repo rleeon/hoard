@@ -17,6 +17,7 @@ use std::sync::{Mutex, OnceLock};
 use self::features::{probe_file, read_head_sig, CompressAction};
 use self::memory::CompressionMemory;
 use self::model::{active_model, CompressCapabilities};
+use crate::delta::DeflateHint;
 
 pub use self::model::{
     active_model as current_model, model_cache_path, reload_from_bytes, swap_model, CompressModel,
@@ -416,17 +417,13 @@ pub(crate) fn decide_whole_file(
             // Catch compressible small files (256 B..16 KiB) that bypassed memory,
             // and large unknown-binary blobs (>= 1 MiB) with long-distance repeats.
             if act == CompressAction::Raw
-                && size_bytes >= 256
-                && size_bytes < features::SMALL_FILE_FLOOR
-                && sanity_probe_compressible_file(path, size_bytes)
-            {
-                act = CompressAction::ZstdFast;
-            } else if act == CompressAction::Raw
-                && !live
-                && !constrained
-                && magic_tag == features::MAGIC_UNKNOWN
-                && size_bytes >= (1 << 20)
-                && ldm_l1_rescue_file(path, size_bytes)
+                && (((256..features::SMALL_FILE_FLOOR).contains(&size_bytes)
+                    && sanity_probe_compressible_file(path, size_bytes))
+                    || (!live
+                        && !constrained
+                        && magic_tag == features::MAGIC_UNKNOWN
+                        && size_bytes >= (1 << 20)
+                        && ldm_l1_rescue_file(path, size_bytes)))
             {
                 act = CompressAction::ZstdFast;
             }
@@ -475,15 +472,15 @@ pub(crate) fn decide_whole_file(
     // Verify cold Raw predictions with a fast multi-offset probe so files with
     // random headers and compressible bodies are not skipped, plus a fast L1
     // LDM screen for larger unknown binaries with long-distance repeats.
-    if action == CompressAction::Raw && size_bytes >= 256 {
-        if sanity_probe_compressible_file(path, size_bytes)
+    if action == CompressAction::Raw
+        && size_bytes >= 256
+        && (sanity_probe_compressible_file(path, size_bytes)
             || (!live
                 && !constrained
                 && probe.mem_magic_tag == features::MAGIC_UNKNOWN
-                && ldm_l1_rescue_file(path, size_bytes))
-        {
-            action = CompressAction::ZstdFast;
-        }
+                && ldm_l1_rescue_file(path, size_bytes)))
+    {
+        action = CompressAction::ZstdFast;
     }
 
     if live && action == CompressAction::HighRatio {
@@ -579,7 +576,7 @@ pub(crate) fn deflate_hints(
     rel: &str,
     path: &Path,
     size_bytes: u64,
-) -> (u8, u8, Option<(u8, u8)>, Option<(u8, u8)>) {
+) -> (u8, u8, DeflateHint, DeflateHint) {
     let ext = file_ext(rel);
     let Ok((magic_tag, ent_bucket, _)) = read_head_sig(path) else {
         return (features::MAGIC_UNKNOWN, 1, None, None);
@@ -600,8 +597,8 @@ pub(crate) fn record_outcome(
     attempted: CompressAction,
     succeeded: CompressAction,
     ratio: f32,
-    hint_raw: Option<(u8, u8)>,
-    hint_zlib: Option<(u8, u8)>,
+    hint_raw: DeflateHint,
+    hint_zlib: DeflateHint,
 ) {
     let ext = file_ext(rel);
     let _ = with_memory(|mem| {

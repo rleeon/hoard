@@ -333,7 +333,7 @@ impl Keyframes {
                     Some((bs, be, bat, _)) => {
                         score > bs + 1e-6
                             || ((score - bs).abs() <= 1e-6
-                                && (same_ext > be || (same_ext == be && *at > bat)))
+                                && ((same_ext && !be) || (same_ext == be && *at > bat)))
                     }
                 };
                 if better {

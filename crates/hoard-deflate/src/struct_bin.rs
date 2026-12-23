@@ -118,7 +118,7 @@ pub fn apply_struct_bin(data: &[u8], params: StructBinParams) -> Vec<u8> {
                 work[i] = body[i].wrapping_sub(body[i - s]);
             }
         }
-        2 | 6 if s % 2 == 0 => {
+        2 | 6 if s.is_multiple_of(2) => {
             let zz = params.mode == 6;
             work[..s].copy_from_slice(&body[..s]);
             for r in 1..nrec {
@@ -135,7 +135,7 @@ pub fn apply_struct_bin(data: &[u8], params: StructBinParams) -> Vec<u8> {
                 }
             }
         }
-        3 | 7 if s % 4 == 0 => {
+        3 | 7 if s.is_multiple_of(4) => {
             let zz = params.mode == 7;
             work[..s].copy_from_slice(&body[..s]);
             for r in 1..nrec {
@@ -152,7 +152,7 @@ pub fn apply_struct_bin(data: &[u8], params: StructBinParams) -> Vec<u8> {
                 }
             }
         }
-        4 | 8 if s % 8 == 0 => {
+        4 | 8 if s.is_multiple_of(8) => {
             let zz = params.mode == 8;
             work[..s].copy_from_slice(&body[..s]);
             for r in 1..nrec {
@@ -211,7 +211,7 @@ pub fn invert_struct_bin(data: &[u8], params: StructBinParams) -> Result<Vec<u8>
                 work[i] = work[i].wrapping_add(work[i - s]);
             }
         }
-        2 | 6 if s % 2 == 0 => {
+        2 | 6 if s.is_multiple_of(2) => {
             let zz = params.mode == 6;
             for r in 1..nrec {
                 let cur = r * s;
@@ -226,7 +226,7 @@ pub fn invert_struct_bin(data: &[u8], params: StructBinParams) -> Result<Vec<u8>
                 }
             }
         }
-        3 | 7 if s % 4 == 0 => {
+        3 | 7 if s.is_multiple_of(4) => {
             let zz = params.mode == 7;
             for r in 1..nrec {
                 let cur = r * s;
@@ -241,7 +241,7 @@ pub fn invert_struct_bin(data: &[u8], params: StructBinParams) -> Result<Vec<u8>
                 }
             }
         }
-        4 | 8 if s % 8 == 0 => {
+        4 | 8 if s.is_multiple_of(8) => {
             let zz = params.mode == 8;
             for r in 1..nrec {
                 let cur = r * s;

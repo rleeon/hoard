@@ -210,7 +210,7 @@ const MAX_PART_TRANSIENT_RETRIES: u32 = 3;
 fn is_transient_part_error(e: &anyhow::Error) -> bool {
     if let Some(api) = e.chain().find_map(|c| c.downcast_ref::<ApiError>()) {
         return match api {
-            ApiError::Server { status, .. } => matches!(*status, 502 | 503 | 504),
+            ApiError::Server { status, .. } => matches!(*status, 502..=504),
             ApiError::Network(req) => {
                 req.is_timeout() || req.is_connect() || req.is_body() || req.is_request()
             }
