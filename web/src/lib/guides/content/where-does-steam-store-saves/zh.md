@@ -2,7 +2,7 @@
 title: "Steam 游戏存档位置在哪里？PC 和 Steam Deck 上的所有位置"
 description: "Steam 有一个 userdata 文件夹，但大多数游戏把存档放在 AppData、文档或自己的文件夹里。教你在 Windows、Steam Deck 和 Mac 上去哪里找。"
 order: 30
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Steam 有一个自己的存档文件夹，即 Steam 文件夹里的 `userdata\<account-id>\<AppID>\remote`，但大多数游戏根本不用它。社区存档数据库收录了 10,937 款 Steam 游戏在 Windows 上的存档路径，其中只有**大约十分之一**把存档放在这里。其余的写进 AppData、文档或自己的安装文件夹；如果游戏支持 Steam 云，Steam 会直接从文件所在的位置同步。
@@ -49,11 +49,11 @@ Windows 游戏在 Deck 上通过 Proton 运行，每款游戏都在 `~/.local/sh
 
 ## 用 Hoard 自动备份和同步
 
-[Hoard](/download) 免费且开源。无论游戏把存档放在哪里，userdata、AppData、文档、安装文件夹，还是 Deck 上的 Proton 前缀，它都能找到；每次游戏写入存档时备份，退出时再备份一次，保留可以随时回退的历史记录，并在你的 PC 和 Steam Deck 之间同步。在 Steam 的文件夹里，它追踪的是 `<AppID>/remote/`，不碰 `remotecache.vdf`，所以你的 PC 和 Deck 永远不会看起来互相冲突。
+[Hoard](/download) 免费且开源。无论游戏把存档放在哪里，userdata、AppData、文档、安装文件夹，还是 Deck 上的 Proton 前缀，它都能找到；每次游戏写入存档时备份，退出时再备份一次，保留可以随时回退的历史记录，并在你的 PC 和 Steam Deck 之间同步。在 Steam 的文件夹里，它追踪的是 `<AppID>/remote/`，不碰 `remotecache.vdf`，所以你的 PC 和 Deck 永远不会看起来互相冲突。想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 1. 安装 Hoard 并登录 Hoard One（推荐所有人使用），或者把它指向[你自己的服务器](/guides/self-host-hoard)。
 2. 打开**游戏库**。你的 Steam 游戏会通过你的 Steam 库和社区存档数据库被识别出来。
-3. 开始游戏。退出后，第一个版本就会出现在历史记录里。
+3. 开始游戏。游戏存档后不久，第一个版本就会出现在历史记录里。
 
 ## Hoard One，或者你自己的服务器
 

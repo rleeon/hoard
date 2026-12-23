@@ -2,7 +2,7 @@
 title: "GTA 6 存档位置与 PC 备份同步（PS5、Xbox 与 PC）"
 description: "GTA 6 在 PS5 和 Xbox 的存档位置、PC 版预计路径，以及如何用 Hoard 自动备份并同步任意独立或自定义 PC 存档文件夹。"
 order: 25
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 GTA 6 目前**仅登陆主机平台（PS5 与 Xbox Series X|S）**，Rockstar 尚未公布官方 PC 版发售日。在主机上，存档保存在主机系统与主机云端，无法像电脑文件夹一样直接打开。下文列出主机存档位置、按 Rockstar 历代 PC 版推算的预计路径，以及如何用 [Hoard](/download) 自动备份并同步**任意独立、未收录或自定义路径的 PC 存档文件夹**，防止崩溃或坏档毁掉进度。
@@ -36,11 +36,17 @@ Hoard 不依赖 Steam 云、Rockstar Games Launcher，也不要求游戏必须�
 2. **在 Hoard 中手动添加该文件夹。** [下载 Hoard](/download)（支持 Windows、Linux、macOS 与 Steam Deck），登录免费的 Hoard One（2 GB、3 台设备、无需信用卡）或连接[自托管服务器](/guides/self-host-hoard)，在**游戏库**中把该文件夹作为自定义游戏添加一次即可。
 3. **自动保留每次存档的历史版本。** 游戏每次写入存档以及退出时，Hoard 都会生成经过 SHA-256 校验与去重的快照。如果版本不稳定导致崩溃坏档，一键即可回退到上一个正常版本，并自动同步到另一台 PC 或 Steam Deck。
 
+想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
+
 其他启动器与独立安装的用法，见[同步非 Steam 游戏存档](/guides/non-steam-game-saves)。
 
 ## Rockstar 在 PC 上的自带云存档
 
 在 GTA V 和荒野大镖客 2 的 PC 版中，云同步走的是 Rockstar Games Launcher 而非 Steam 云（即使在 Steam 购买也一样）。它只保留最新一份存档、没有历史版本，一旦上传坏档就会覆盖好档。配合 Hoard 可以补上完整历史记录。
+
+## 在此期间，在 PC 上玩 GTA V 或荒野大镖客 2？
+
+这两款都已经有 PC 版，也都收录在 Hoard 使用的社区存档数据库里，所以不需要指定任何文件夹：Hoard 会自己找到 `Profiles` 文件夹。Rockstar 的启动器只保留最新的一份，因此在崩溃或装错 Mod 之后，能让你回到昨天存档的是历史记录。设置方法和其他游戏一样：参见[如何备份游戏存档](/guides/back-up-game-saves)和[如何在多台 PC 之间同步存档](/guides/sync-game-saves-across-pcs)。
 
 ## Hoard 能备份主机版存档吗？
 

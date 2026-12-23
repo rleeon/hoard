@@ -2,7 +2,7 @@
 title: "Dove sono i salvataggi di Baldur's Gate 3 (PC e Steam Deck)"
 description: "Dove Baldur's Gate 3 tiene i salvataggi su Windows, Steam Deck e Mac, cosa è salvataggio e cosa sono mod o impostazioni, la modalità Onore, backup e sync."
 order: 23
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Su Windows, Baldur's Gate 3 tiene i salvataggi in `%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles\Public\Savegames\Story`, una cartella per salvataggio. È il percorso che Larian indica nella propria FAQ di supporto. Qui sotto trovi i percorsi su Steam Deck e Mac, cosa c'è accanto ai salvataggi, la modalità Onore e come tenere tutto al sicuro e sincronizzato tra PC e Steam Deck.
@@ -26,6 +26,12 @@ Ogni salvataggio è **una cartella** dentro `Story`, con un file `.lsv` e una mi
 
 La trappola sono le mod. Un salvataggio creato con delle mod si aspetta le stesse mod attive al caricamento. Se sposti un salvataggio con mod su un altro PC, porta con te anche l'elenco delle mod, altrimenti il gioco segnala mod mancanti e il salvataggio potrebbe non caricarsi come previsto.
 
+## Quanto pesano i salvataggi di Baldur's Gate 3
+
+Un salvataggio da solo pesa poco. Il problema è che ogni salvataggio che tieni, manuale, rapido o automatico, è un'altra cartella dentro `Story`, e in una campagna lunga si accumulano. Capita spesso che la cartella `Story` superi 1 GB, e alcune arrivano a diversi.
+
+Per snellirla, elimina dalla schermata di caricamento del gioco i salvataggi che non caricherai più, oppure elimina le loro cartelle da `Story` a gioco chiuso. Tieni i più recenti e quelli a cui vorresti tornare prima di una scelta importante.
+
 ## La modalità Onore
 
 La modalità Onore ha un unico salvataggio che il gioco sovrascrive mentre giochi, e se il tuo gruppo cade la partita in Onore è finita (puoi continuare in modalità Personalizzata, senza l'Onore). Fare il backup di quel salvataggio è una tua scelta: una copia prima di uno scontro difficile è tecnicamente una via di ritorno, e alcuni la vogliono proprio dopo un crash o un bug, mentre altri lo considerano barare. Uno strumento di backup tiene comunque le versioni; se ne ripristini mai una, è una questione tra te e i dadi.
@@ -42,13 +48,19 @@ Sì. Su Steam usa Steam Cloud, che tiene allineati gli ultimi salvataggi tra le 
 
 ## Backup e sync automatici con Hoard
 
-[Hoard](/download) fa il backup della cartella ogni volta che il gioco salva e un'altra volta quando esci, e tiene tutte le versioni, così un salvataggio rotto dall'aggiornamento di una mod o da una patch è a un ripristino di distanza. Tiene anche la cartella sincronizzata tra i tuoi PC e una Steam Deck.
+[Hoard](/download) fa il backup della cartella ogni volta che il gioco salva e un'altra volta quando esci, e tiene tutte le versioni, così un salvataggio rotto dall'aggiornamento di una mod o da una patch è a un ripristino di distanza. Tiene anche la cartella sincronizzata tra i tuoi PC e una Steam Deck. Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
-1. Installa Hoard e accedi, oppure puntalo verso [il tuo server](/guides/self-host-hoard).
+1. Installa Hoard e accedi a Hoard One, consigliato per tutti, oppure puntalo verso [il tuo server](/guides/self-host-hoard).
 2. Apri la **Libreria**. Baldur's Gate 3 viene rilevato dalla tua libreria Steam e dal database comunitario dei salvataggi.
-3. Gioca. Quando esci, la prima versione compare nella cronologia.
+3. Gioca. La prima versione compare nella cronologia poco dopo che il gioco ha salvato.
 
 Ogni backup aggiunge una versione con tutti i salvataggi dentro. Per tornare indietro, apri la cronologia e [ripristina una versione precedente](/guides/restore-a-game-save); quello che hai ora sul PC viene salvato prima, quindi provare una versione vecchia non è mai un viaggio di sola andata.
+
+### Cartelle di salvataggio grandi
+
+Hoard tratta l'intera cartella `Story` come un unico salvataggio, quindi conta la dimensione della cartella. Ogni salvataggio al suo interno è però un file a sé, e un backup carica solo i file nuovi o cambiati: i salvataggi già conservati non vengono inviati né archiviati di nuovo, quindi dieci versioni della cartella occupano poco più di una, non dieci volte tanto.
+
+Con il piano gratuito di Hoard One un salvataggio può arrivare a 1 GB, e puoi portarlo a 1,5 GB nell'app, in **Account**, **Dimensione per salvataggio**. [Pro](/pricing) lo porta a 10 GB per salvataggio e 100 GB in totale. Sul tuo server il limite lo decidi tu: `max_snapshot_size_mb` nella sua configurazione, 4 GB nel file di esempio. Se la cartella supera il limite, Hoard te lo dice e aspetta che la cartella cambi; sul tuo PC non viene toccato nulla.
 
 <!-- faq -->
 
@@ -65,6 +77,10 @@ Sì, purché l'altro PC abbia le stesse mod installate e attive nello stesso ord
 ### Posso fare il backup di un salvataggio in modalità Onore?
 
 Il salvataggio è una cartella normale, quindi sì, qualsiasi strumento di backup può copiarlo. Se ripristinarlo rispetti lo spirito della modalità, lo decidi tu.
+
+### Perché il mio salvataggio di Baldur's Gate 3 non viene copiato?
+
+Di solito perché la cartella `Story` ha superato il limite per salvataggio, 1 GB con il piano gratuito di Hoard One. Elimina dalla schermata di caricamento del gioco i salvataggi che non ti servono più, oppure alza il limite a 1,5 GB in **Account**, **Dimensione per salvataggio**.
 
 ### Perché il mio salvataggio dice che mancano delle mod?
 

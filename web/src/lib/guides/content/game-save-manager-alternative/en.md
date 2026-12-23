@@ -2,7 +2,7 @@
 title: "GameSave Manager alternative: auto sync on Windows & Linux"
 description: "Looking for a GameSave Manager alternative? Hoard backs up every save on its own, syncs it between PCs and a Steam Deck, and runs on Linux and macOS."
 order: 27
-updated: 2026-12-02
+updated: 2026-12-23
 related: game-save-sync-comparison, ludusavi-alternative, back-up-game-saves, transfer-game-saves-to-new-pc, sync-game-saves-across-pcs
 published: 2026-11-05
 ---
@@ -27,13 +27,15 @@ If you only ever play on one Windows PC and are happy pressing a button, any of 
 
 | | Game Save Manager tools | Hoard |
 |---|---|---|
-| When it backs up | When you press the button, or on a schedule | Every time the game saves, and again when you quit |
+| When it backs up | When you press the button, or on a schedule | Your choice: on every save, on close, spaced out or by hand |
 | Sync between PCs | Export and import, or a cloud folder through Sync & Link | Automatic: the newest save is waiting on the next machine |
 | Other PC can be off | Only through a cloud folder | Yes, the save waits on the server |
 | History | Local backups, or whatever the cloud drive keeps | Every version, deduplicated, on every machine |
 | Half-written saves | A cloud client can sync a linked folder while the game writes it | Never uploads a half-written file, never swaps a save under a running game |
 | Platforms | Windows | Windows, Linux, macOS and SteamOS |
 | Licence | Closed source, GPL-3.0 or AGPL-3.0 | AGPL-3.0, free |
+
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 The Linux row is the one people search for. None of the Game Save Manager tools runs on Linux or a Steam Deck. Hoard does, natively: the same app on all four systems, with Proton and Wine prefixes detected, so a game's save on your Windows PC and the same game's save on the Deck become two versions of one history.
 

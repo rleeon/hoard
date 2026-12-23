@@ -2,7 +2,7 @@
 title: "EmuDeck cloud saves: sync emulatori tra Deck e PC"
 description: "Sincronizza automaticamente i salvataggi di EmuDeck tra Steam Deck e PC con cronologia: percorsi ~/Emulation/saves, plugin Decky e guida."
 order: 14.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 EmuDeck configura gli emulatori sullo Steam Deck e raccoglie le loro cartelle sotto `~/Emulation/saves/`, ma tenerli sincronizzati con un PC Windows o Linux — con una vera cronologia delle versioni — è un altro lavoro. [Hoard](/download) esegue backup e sincronizzazione in background dalla modalità Gioco, include un [plugin Decky Loader](/download#decky) e abbina le cartelle dello Steam Deck agli stessi emulatori sul tuo PC fisso.
@@ -20,6 +20,20 @@ Percorsi principali di EmuDeck:
 - **PPSSPP (PSP):** `~/Emulation/saves/ppsspp/saves`
 - **RPCS3 (PS3):** `~/Emulation/saves/rpcs3/saves`
 - **Cemu (Wii U):** `~/Emulation/saves/cemu/saves`
+
+## Fare il backup di EmuDeck a mano
+
+Copiare `~/Emulation/saves` su una chiavetta USB sembra un backup, ma potrebbe non esserlo: dove una cartella è un collegamento, rischi di copiare il collegamento e non i salvataggi che ci stanno dietro. È la stessa wiki di EmuDeck ad avvertirlo.
+
+Per avere i file veri, chiudi gli emulatori, passa alla **modalità Desktop**, apri Konsole e crea un archivio che segua i collegamenti:
+
+```
+tar -chzf ~/emudeck-saves.tar.gz -C ~/Emulation saves
+```
+
+È la `h` a seguire i collegamenti. Se EmuDeck è su una scheda microSD, sostituisci `~/Emulation` con la cartella sulla scheda. Un avviso su un file mancante di solito indica un collegamento a un emulatore che non hai installato, e il resto viene copiato lo stesso. Poi sposta `emudeck-saves.tar.gz` in un posto che non sia il Deck.
+
+Così hai una copia di un giorno. Per una nuova versione dopo ogni salvataggio, lascia fare a Hoard. Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 ## EmuDeck CloudSync vs Hoard
 
@@ -39,6 +53,7 @@ Hoard include 21 preset di emulatori su Windows, Linux, macOS e Steam Deck (Flat
 ## Trappole da evitare
 
 - **Non usare due strumenti sulla stessa cartella:** disattiva EmuDeck CloudSync per gli emulatori gestiti da Hoard.
+- **Aggiungi la cartella con i salvataggi, non quella sopra:** `~/Emulation/saves/retroarch` contiene solo collegamenti, e Hoard non segue i collegamenti dentro una cartella. Aggiungi invece `~/Emulation/saves/retroarch/saves`. Quello che Hoard rileva da solo punta già al posto giusto.
 - **Chiudi l'emulatore prima di cambiare dispositivo:** sospendere il Deck non chiude il processo.
 - **Allinea le impostazioni delle memory card:** stessa modalità su PC e Deck per [PCSX2](/guides/pcsx2-cloud-saves), [Dolphin](/guides/dolphin-cloud-saves) e [DuckStation](/guides/duckstation-cloud-saves).
 - **microSD:** se la scheda non è inserita, Hoard attende senza scrivere su percorsi vuoti.

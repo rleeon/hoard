@@ -2,7 +2,7 @@
 title: "Alternativa ao OpenSave: direto entre máquinas ou com um servidor teu"
 description: "O OpenSave sincroniza ponto a ponto; o Hoard passa por um servidor, o nosso ou o teu, e guarda cada versão. Quando ganha cada abordagem."
 order: 8
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 As duas ferramentas resolvem o mesmo problema e discordam quanto à arquitetura, que é a única coisa que vale a pena comparar. Esta página põe os dois desenhos lado a lado, incluindo os casos em que o outro é a melhor resposta.
@@ -11,7 +11,7 @@ As duas ferramentas resolvem o mesmo problema e discordam quanto à arquitetura,
 
 **O OpenSave** é ponto a ponto. As tuas máquinas falam diretamente umas com as outras e no meio não há nada. Sem conta e sem armazenamento a pagar, e opcionalmente pode espelhar uma cópia para uma nuvem que já tenhas.
 
-**O Hoard** sincroniza através de um servidor. Esse servidor é o Hoard One, gerido por nós, ou o `hoard-server` a correr no teu PC ou no teu NAS. O teu save sobe sempre que o jogo o escreve, e desce quando outra máquina o pede.
+**O Hoard** sincroniza através de um servidor. Esse servidor é o Hoard One, gerido por nós, ou o `hoard-server` a correr no teu PC ou no teu NAS. O teu save sobe sempre que o jogo o escreve, e desce quando outra máquina o pede. Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 Tudo o resto sai dessa única escolha.
 

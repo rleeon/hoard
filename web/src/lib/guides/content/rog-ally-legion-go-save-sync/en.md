@@ -2,7 +2,7 @@
 title: "Sync saves between ROG Ally, Legion Go, MSI Claw and your PC"
 description: "Windows handhelds like the ROG Ally, Legion Go and MSI Claw are just PCs. Sync their game saves with your desktop automatically, with version history."
 order: 19
-updated: 2026-11-05
+updated: 2026-12-23
 related: sync-game-saves-across-pcs, sync-saves-steam-deck-pc, epic-gog-cloud-saves, steam-cloud-alternative
 published: 2026-10-10
 ---
@@ -24,7 +24,7 @@ What's left over: games whose developer never turned cloud saves on, emulators, 
 3. Open the **Library** and check what Hoard found. Add anything missing by pointing at its folder, such as an emulator.
 4. **On the desktop**, install Hoard with the same account. The same games match up on their own.
 
-The sync engine runs as a background service that starts with Windows, so it keeps working while you're in Armoury Crate, Legion Space, MSI Center M or Steam's Big Picture mode. You don't need to open Hoard's window to play.
+The sync engine runs as a background service that starts with Windows, so it keeps working while you're in Armoury Crate, Legion Space, MSI Center M or Steam's Big Picture mode. You don't need to open Hoard's window to play. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 ## Handheld traps
 

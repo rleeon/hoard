@@ -2,7 +2,7 @@
 title: "Alternative à GameSave Manager : synchro auto & Linux"
 description: "Une alternative à GameSave Manager ? Hoard sauvegarde chaque partie tout seul, la synchronise entre vos PC et un Steam Deck, et tourne sous Linux et macOS."
 order: 27
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Trois programmes différents s'appellent Game Save Manager, et tous les trois sauvegardent des parties sur un seul PC Windows. Si vous voulez des sauvegardes qui se font toutes seules et vous suivent sur vos autres PC, un Steam Deck ou Linux, [Hoard](/download) est gratuit, open source et fait exactement pour ça.
@@ -25,13 +25,15 @@ Si vous ne jouez que sur un PC Windows et qu'appuyer sur un bouton vous convient
 
 | | Outils Game Save Manager | Hoard |
 |---|---|---|
-| Quand il sauvegarde | Quand vous appuyez sur le bouton, ou selon un planning | À chaque sauvegarde du jeu, et une fois de plus quand vous quittez |
+| Quand il sauvegarde | Quand vous appuyez sur le bouton, ou selon un planning | Au choix : à chaque sauvegarde du jeu, à la fermeture, par intervalles ou à la main |
 | Synchro entre PC | Export et import, ou un dossier cloud via Sync & Link | Automatique : la sauvegarde la plus récente attend sur la machine suivante |
 | L'autre PC peut être éteint | Seulement via un dossier cloud | Oui, la sauvegarde attend sur le serveur |
 | Historique | Sauvegardes locales, ou ce que garde le cloud | Toutes les versions, dédupliquées, sur toutes vos machines |
 | Sauvegardes à moitié écrites | Un client cloud peut synchroniser un dossier lié pendant que le jeu écrit | N'envoie jamais un fichier à moitié écrit et ne remplace jamais la sauvegarde d'un jeu en cours |
 | Plateformes | Windows | Windows, Linux, macOS et SteamOS |
 | Licence | Code fermé, GPL-3.0 ou AGPL-3.0 | AGPL-3.0, gratuit |
+
+Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 La ligne Linux est celle que les gens cherchent. Aucun des outils Game Save Manager ne tourne sous Linux ni sur un Steam Deck. Hoard si, en natif : la même application sur les quatre systèmes, avec les préfixes Proton et Wine détectés, si bien que la sauvegarde d'un jeu sur votre PC Windows et celle du même jeu sur le Deck deviennent deux versions d'un même historique.
 

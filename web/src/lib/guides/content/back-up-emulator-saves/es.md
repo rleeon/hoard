@@ -2,7 +2,7 @@
 title: "Copia y sincroniza partidas de emuladores (PC y Deck)"
 description: "Copia y sincroniza partidas de emuladores entre PC y Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation y más, con historial y dónde guarda cada uno."
 order: 6
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Las partidas de emulador se pierden con facilidad: los archivos de guardado y los estados guardados viven en carpetas dispersas, y una reinstalación o un PC nuevo pueden borrar años de progreso. Hoard hace la copia automáticamente y los mantiene sincronizados entre equipos, Steam Deck incluida.
@@ -25,6 +25,8 @@ Como Hoard combina el manifiesto comunitario de PCGamingWiki (más de 20.000 jue
 2. Abre la **Biblioteca** y añade tu emulador, o añade manualmente su carpeta de guardados/estados si has cambiado la ubicación por defecto.
 3. Mantén el **modo automático** activado. Hoard hace la copia cada vez que el emulador guarda, y otra vez al salir, y guarda un historial versionado.
 4. Instala Hoard en tus otros PC con la misma cuenta para sincronizar esas partidas en todas partes; mira [cómo sincronizar partidas entre PC](/guides/sync-game-saves-across-pcs).
+
+¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 ## ¿Ludusavi para emuladores?
 
@@ -72,11 +74,11 @@ RetroArch separa `saves/` (las partidas del juego) de `states/` (los estados gua
 
 - Windows: `%APPDATA%\RetroArch`, o junto a `retroarch.exe` en una instalación portable
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, o `~/Emulation/saves/retroarch` si lo instalaste con EmuDeck Para una guía completa con EmuDeck y el plugin de Decky de Hoard, ver [EmuDeck en la nube](/guides/emudeck-cloud-saves).
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, o `~/Emulation/saves/retroarch` si lo instalaste con EmuDeck. Para una guía completa con EmuDeck y el plugin de Decky de Hoard, ver [EmuDeck en la nube](/guides/emudeck-cloud-saves).
 
 RetroArch tiene además un Cloud Sync integrado que habla con un servidor WebDAV que pones tú. Es una opción razonable si sólo usas RetroArch y ya tienes WebDAV. Hoard no necesita WebDAV, guarda un historial de versiones al que volver y cubre también los emuladores sueltos.
 
-### PPSSPP (PSP)
+### PPSSPP: partidas en la nube (PSP)
 
 Las partidas van a `PSP/SAVEDATA` y los estados a `PSP/PPSSPP_STATE`:
 
@@ -84,9 +86,17 @@ Las partidas van a `PSP/SAVEDATA` y los estados a `PSP/PPSSPP_STATE`:
 - Linux: `~/.config/ppsspp/PSP/SAVEDATA`
 - Steam Deck: `~/.var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SAVEDATA`
 
-### RPCS3 (PS3)
+¿No está ahí en Windows? **Settings → System → PSP Memory Stick → Show Memory Stick folder** abre la que está usando PPSSPP. Cada partida es una carpeta propia dentro de `SAVEDATA`, así que en Hoard cada una tiene su historial, y volver atrás en un juego no toca los demás.
 
-Las partidas viven en `dev_hdd0/home/00000001/savedata`, dentro de la carpeta de RPCS3 en Windows y bajo `~/.config/rpcs3/` en Linux y Steam Deck.
+### RPCS3: partidas en la nube (PS3)
+
+Las partidas viven en `dev_hdd0/home/00000001/savedata`:
+
+- Windows: dentro de la carpeta de RPCS3, junto a `rpcs3.exe`
+- Linux: bajo `~/.config/rpcs3/`
+- Steam Deck: `~/.var/app/net.rpcs3.RPCS3/config/rpcs3/`, o `~/.config/rpcs3/` con el AppImage
+
+`00000001` es el primer usuario de RPCS3. Si creaste otro, sus partidas están en la carpeta con su número. Cada partida es una carpeta que empieza por el identificador del juego, como `BLUS30443`, y Hoard guarda un historial aparte para cada una.
 
 ### Emuladores de Switch: Ryujinx, yuzu, Eden, Suyu, Citron, Sudachi
 
@@ -107,7 +117,7 @@ Las partidas están muy abajo, en `sdmc/Nintendo 3DS/<id0>/<id1>/title/…`, y `
 
 ## Partidas de emulador en una Steam Deck
 
-En una Steam Deck los emuladores suelen venir de Flatpak, así que sus carpetas están bajo `~/.var/app/<id>/` en vez de en los habituales `~/.config` o `~/.local/share`. EmuDeck lo reúne todo en `~/Emulation/saves/`, una carpeta por emulador. En cualquier caso, añades la carpeta una vez y Hoard la vigila.
+En una Steam Deck los emuladores suelen venir de Flatpak, así que sus carpetas están bajo `~/.var/app/<id>/` en vez de en los habituales `~/.config` o `~/.local/share`. EmuDeck lo reúne todo en `~/Emulation/saves/`, una carpeta por emulador, y casi todo lo que hay dentro son enlaces a esas carpetas de Flatpak. Si añades una a mano, elige la que contiene las partidas, como `retroarch/saves`, y no `retroarch`: Hoard no sigue los enlaces que encuentra dentro de una carpeta.
 
 Lo que importa en una portátil: el motor de Hoard corre como un servicio en segundo plano, así que hace la copia en el modo Juego, mientras juegas y al salir, sin ninguna ventana abierta. Coges la Deck después de una sesión en el sobremesa y la partida ya está ahí.
 

@@ -2,7 +2,7 @@
 title: "Saves na nuvem da Epic e GOG: o que cobrem e como sincronizar"
 description: "A nuvem da Epic e da GOG só funciona para alguns jogos, só no seu launcher e sem histórico. O que cobre e como sincronizar o resto automaticamente."
 order: 19.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 Tanto a Epic como a GOG têm saves na nuvem, com as mesmas limitações do Steam: o programador tem de os suportar jogo a jogo, só funcionam através do launcher da própria loja e guardam a última cópia em vez de um histórico. Aqui tens o que cada uma cobre, onde estão as falhas e como manter todos os teus jogos sincronizados entre os teus PCs e um Steam Deck, comprados onde forem.
@@ -35,7 +35,7 @@ O Ubisoft Connect e a app da EA têm saves na nuvem para muitos dos seus própri
 
 ## Sincronizar o resto
 
-O Hoard trabalha por jogo, não por loja. Encontra a pasta de saves de cada jogo com um banco de dados comunitário que cobre milhares de títulos, venha o jogo de onde vier, faz backup dela automaticamente sempre que o jogo grava e sincroniza-a com os teus outros PCs e a tua Steam Deck, guardando todas as versões.
+O Hoard trabalha por jogo, não por loja. Encontra a pasta de saves de cada jogo com um banco de dados comunitário que cobre milhares de títulos, venha o jogo de onde vier, faz backup dela automaticamente sempre que o jogo grava e sincroniza-a com os teus outros PCs e a tua Steam Deck, guardando todas as versões. Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 Isso cobre as falhas acima:
 

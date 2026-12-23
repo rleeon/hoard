@@ -2,7 +2,7 @@
 title: "非 Steam 游戏存档同步：Heroic、Lutris 与 Steam Deck"
 description: "非 Steam、Heroic、Lutris、免 DRM 与自定义 PC 游戏在 Windows 和 Steam Deck 上的存档路径，以及如何用 Hoard 自动备份同步。"
 order: 11.5
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Steam 云只覆盖在 Steam 购买且开发者开启云存档的游戏。其余全部——GOG 离线安装包、itch.io 游戏、通过 Heroic、Lutris 或 Bottles 安装的游戏、添加到 Steam Deck 的非 Steam 快捷方式，以及独立或自定义路径的 PC 安装——都没有 Steam 云。[Hoard](/download) 直接基于硬盘上的本地文件夹工作，可自动识别数千款非 Steam 游戏，也支持一键添加任何自定义文件夹并保留完整历史版本。
@@ -40,6 +40,8 @@ Hoard 按本地目录追踪，不绑定商店账号，因此 PC 上的免 DRM �
 2. 打开**游戏库**，Hoard 会自动扫描社区存档库（20,000+ 款游戏）以及 Heroic、Lutris、Bottles、Proton 前缀和添加到 Steam 的非 Steam 快捷方式。
 3. 对于独立版、自定义或未收录的游戏，**手动添加一次存档目录**即可。
 4. 正常游戏即可：每次存档及退出时自动生成经过 SHA-256 校验与去重的快照，且绝不会覆盖正在运行的游戏存档。
+
+想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 在 Steam Deck 上，`hoardd` 会在游戏模式后台运行，搭配 [Hoard 的 Decky 插件](/download#decky)可显示同步通知并提供手动上传按钮。
 

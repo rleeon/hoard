@@ -1,8 +1,8 @@
 ---
 title: "Onde ficam os saves de Cyberpunk 2077 (PC e Steam Deck)"
-description: "Onde o Cyberpunk 2077 guarda os saves no Windows, Steam Deck e Mac, o que tem em cada pasta e como fazer backup e sincronizar entre PCs."
+description: "Onde ficam os saves de Cyberpunk 2077 no PC, Steam Deck e Mac, porque desaparecem os autosaves antigos e como copiar tudo automaticamente para o Deck."
 order: 20
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 No Windows, o Cyberpunk 2077 guarda os saves em `%USERPROFILE%\Saved Games\CD Projekt Red\Cyberpunk 2077`, uma pasta por save. Essa é a resposta curta. O resto da página cobre os caminhos no Steam Deck e no Mac, o que há realmente na pasta e como mantê-la com backup e sincronizada entre o PC e o Steam Deck.
@@ -45,12 +45,12 @@ Funciona, mas só com a frequência com que te lembrares, e só tens a cópia da
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões, por isso um save corrompido ou um autosave que já rodou estão a um clique. Também sincroniza a pasta entre os teus PCs e um Steam Deck.
+O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões, por isso um save corrompido ou um autosave que já rodou estão a um clique. Também sincroniza a pasta entre os teus PCs e um Steam Deck. Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 1. Instala o Hoard e inicia sessão, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
 2. Abre a **Biblioteca**. O Cyberpunk é detectado a partir da tua biblioteca Steam e do banco de dados comunitário de saves.
 3. Confirma que a pasta mostrada é a de `Saved Games\CD Projekt Red\Cyberpunk 2077`. Se aparecer a de `AppData\Local`, muda-a: essa só tem definições.
-4. Joga. Ao sair, a primeira versão aparece no histórico.
+4. Joga. A primeira versão aparece no histórico pouco depois de o jogo gravar.
 
 O Hoard acompanha a pasta inteira, por isso cada `AutoSave`, `ManualSave` e `QuickSave` entra na mesma versão. Com uma Deck e um PC, a versão mais recente espera por ti no que pegares a seguir — vê [como funciona a sincronização entre PCs](/guides/sync-game-saves-across-pcs).
 

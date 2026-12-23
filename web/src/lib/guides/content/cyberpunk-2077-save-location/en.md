@@ -1,8 +1,8 @@
 ---
 title: "Cyberpunk 2077 save location (PC & Steam Deck)"
-description: "Where Cyberpunk 2077 keeps its saves on Windows, Steam Deck and Mac, what each folder holds, and how to back them up and sync them between PCs."
+description: "Cyberpunk 2077 save location on PC, Steam Deck and Mac, why old autosaves vanish, and how to back up every save automatically and sync it to your Deck."
 order: 20
-updated: 2026-11-05
+updated: 2026-12-23
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
 published: 2026-10-03
 ---
@@ -47,12 +47,12 @@ It works, but only as often as you remember to do it, and only the copy you made
 
 ## Keep it backed up and in sync with Hoard
 
-[Hoard](/download) backs up the save folder every time the game saves and again when you quit and keeps every version, so a corrupted save or an autosave that rotated away is one click back. It also syncs the folder between your PCs and a Steam Deck.
+[Hoard](/download) backs up the save folder every time the game saves and again when you quit and keeps every version, so a corrupted save or an autosave that rotated away is one click back. It also syncs the folder between your PCs and a Steam Deck. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 1. Install Hoard and sign in, or point it at [your own server](/guides/self-host-hoard).
 2. Open the **Library**. Cyberpunk is detected from your Steam library and the community save database.
 3. Check that the folder shown is the `Saved Games\CD Projekt Red\Cyberpunk 2077` one. If it shows the `AppData\Local` folder instead, change it: that one only has settings.
-4. Play. When you quit, the first version appears in the history.
+4. Play. The first version appears in the history soon after the game saves.
 
 Hoard tracks the whole folder, so every `AutoSave`, `ManualSave` and `QuickSave` goes into the same version. On a Deck and a desktop, the newest version is waiting on whichever one you pick up next — see [how syncing between PCs works](/guides/sync-game-saves-across-pcs).
 

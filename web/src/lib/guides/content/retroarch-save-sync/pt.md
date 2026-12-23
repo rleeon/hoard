@@ -2,10 +2,10 @@
 title: "Sincronizar saves do RetroArch entre PC e Steam Deck"
 description: "Sincroniza saves e estados do RetroArch entre PC, Steam Deck e portátil: onde ficam os .srm, Cloud Sync integrado ou sincronização automática, e as armadilhas."
 order: 14
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-O RetroArch guarda os saves do jogo como arquivos `.srm` numa pasta `saves` e os estados numa pasta `states`. Para os sincronizar entre dispositivos podes usar o Cloud Sync que vem no RetroArch, com um servidor WebDAV que forneças tu, ou uma ferramenta que vigie as duas pastas. O Hoard faz a segunda coisa automaticamente: faz backup das duas pastas quando sais do RetroArch, descarrega-as nas outras máquinas, guarda todas as versões e percebe as instalações do EmuDeck.
+O RetroArch guarda os saves do jogo como arquivos `.srm` numa pasta `saves` e os estados numa pasta `states`. Para os sincronizar entre dispositivos podes usar o Cloud Sync que vem no RetroArch, com um servidor WebDAV que forneças tu, ou uma ferramenta que vigie as duas pastas. O Hoard faz a segunda coisa automaticamente: faz backup das duas pastas sempre que o RetroArch escreve nelas e outra vez quando sais, descarrega-as nas outras máquinas, guarda todas as versões e percebe as instalações do EmuDeck.
 
 ## Onde o RetroArch guarda os saves
 
@@ -19,7 +19,7 @@ O RetroArch guarda os saves do jogo como arquivos `.srm` numa pasta `saves` e os
 
 Isto apanha muita gente. O RetroArch mantém o save do jogo em memória e só escreve o `.srm` quando fechas o jogo ou sais do RetroArch, a não ser que tenhas definido **Settings → Saving → SaveRAM Autosave Interval**. Até lá não há nada no disco: um crash ou uma bateria vazia levam tudo desde a última escrita, e nenhuma ferramenta de sincronização consegue mover um save que não foi escrito.
 
-Define um intervalo de gravação automática de poucos segundos. E antes de mudares de dispositivo, **sai do RetroArch**, não só do jogo: o Hoard faz backup quando o RetroArch fecha, por isso nunca copia um save a meio. Num Deck, suspender não conta como sair.
+Define um intervalo de gravação automática de poucos segundos. E antes de mudares de dispositivo, **sai do RetroArch**, não só do jogo: é aí que acontece a última escrita, e o Hoard nunca troca um save enquanto o RetroArch está aberto. Num Deck, suspender não conta como sair. Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 ## Configura todos os dispositivos da mesma forma
 
@@ -38,6 +38,20 @@ Sendo justo com os dois:
 - **O Hoard** não precisa de servidor WebDAV. Faz backup e sincroniza automaticamente, guarda um histórico de versões para onde voltar e cobre também os teus emuladores autónomos e os jogos de PC. Trata a pasta `saves` inteira como um só elemento, por isso voltar atrás restaura todos os jogos lá dentro tal como estavam nesse momento. Antes de confirmares, mostra o que vai mudar, e os teus arquivos atuais são guardados primeiro.
 
 Escolhe um por pasta. Duas ferramentas a escrever os mesmos saves é a receita para conflitos.
+
+### Ativar o Cloud Sync do RetroArch
+
+Se fores pela via do WebDAV, leva um minuto em cada dispositivo:
+
+1. Abre **Settings → Saving → Cloud Sync** e ativa **Enable Cloud Sync**.
+2. Põe **Cloud Sync Backend** em `webdav`.
+3. Escreve o URL do WebDAV. A documentação do RetroArch pede uma barra no fim. No Nextcloud é algo como `https://<your-server>/remote.php/dav/files/<user>/RetroArch/`.
+4. Escreve o utilizador e a palavra-passe. Se a tua conta Nextcloud usa autenticação de dois fatores, cria uma palavra-passe de aplicação para isto.
+5. Reinicia o RetroArch. A primeira sincronização começa sozinha.
+
+Sincroniza quando o RetroArch arranca e quando voltas ao menu dele, por isso usa **Close Content** antes de sair, ou o último save pode não ser enviado.
+
+O Hoard não precisa de nada disto: é o mesmo início de sessão em todos os dispositivos.
 
 ## Configurar com o Hoard
 

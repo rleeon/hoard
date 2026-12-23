@@ -2,7 +2,7 @@
 title: "How to sync game saves across multiple PCs"
 description: "Play on your desktop, laptop and Steam Deck without losing progress: sync game saves between PCs automatically, with version history. Step by step."
 order: 2
-updated: 2026-12-02
+updated: 2026-12-23
 related: steam-cloud-alternative, back-up-emulator-saves, self-host-hoard, sync-saves-steam-deck-pc, transfer-game-saves-to-new-pc, dual-boot-game-saves, rog-ally-legion-go-save-sync
 published: 2026-06-16
 ---
@@ -12,6 +12,17 @@ If you play on more than one computer — a desktop at home and a laptop on the 
 ## How sync works
 
 Hoard backs up each save to your cloud and pulls the latest version down on your other machines. When you finish playing on one PC, the newest save is waiting on the next one.
+
+Game saves sync between devices in one of two ways. A store's cloud (Steam Cloud, Epic, GOG) uploads the files a game declares when you quit and downloads them before you launch, but only for games whose developer turned it on, only inside that store's launcher, and only the latest copy. A sync tool works on the save folder itself, so it doesn't matter where the game came from.
+
+Hoard is the second kind. Step by step:
+
+1. It watches each game's save folder. When the game writes a save and the folder has been still for a few seconds, Hoard uploads the files that changed, compressed, to your server: Hoard One or your own.
+2. It does it again when you quit the game.
+3. Your other machines see the new version and download it before you play there. They don't need to be on at the same time: the newest save waits on the server.
+4. Every upload is a version in the history, so the copy that synced is never the only one.
+
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 ## Set up sync
 

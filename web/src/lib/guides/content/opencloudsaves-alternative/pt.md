@@ -2,7 +2,7 @@
 title: "Alternativa ao OpenCloudSaves: substituto open source ativo"
 description: "O OpenCloudSaves está arquivado desde janeiro de 2025. O Hoard é um substituto mantido e open source que sincroniza sozinho e guarda todas as versões."
 order: 28
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 O OpenCloudSaves foi arquivado a 20 de janeiro de 2025. O código e a última versão continuam lá, mas o projeto já não aceita alterações, por isso nada o vai corrigir para jogos novos, launchers novos ou atualizações do sistema. Se sincronizava os teus saves através de uma nuvem, o [Hoard](/download) é um substituto gratuito e open source, mantido ativamente, que encontra os teus saves sozinho e os sincroniza sempre que o jogo escreve um.
@@ -26,11 +26,13 @@ O OpenCloudSaves foi arquivado a 20 de janeiro de 2025. O código e a última ve
 |---|---|---|
 | Mantido | Arquivado desde janeiro de 2025 | Sim, open source (AGPL-3.0) |
 | Encontrar saves | Definições de saves, mais pastas que adicionas | Automático: banco de dados comunitário, Steam, Epic, GOG, prefixos do Proton e do Wine, 21 emuladores |
-| Quando sincroniza | Quando corre uma sincronização, depois de um ensaio | Sempre que o jogo grava, e outra vez quando sais |
+| Quando sincroniza | Quando corre uma sincronização, depois de um ensaio | Como quiseres: sempre que o jogo grava, ao fechar, de tempos a tempos ou à mão |
 | Onde vivem os saves | A tua nuvem | Hoard One, ou o teu próprio servidor em disco local ou qualquer armazenamento compatível com S3 |
 | Histórico | O que a nuvem guardar | Todas as versões, desduplicadas |
 | Dez versões de um save de 2 GB | Cerca de 20 GB de quota da nuvem | Cerca de 2 GB, porque as versões partilham o que não mudou |
 | Plataformas | Windows, macOS, Linux | Windows, Linux, macOS e SteamOS |
+
+Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 A única coisa que o Hoard não faz é escrever no teu Google Drive ou OneDrive. Sincroniza através de um servidor, e é isso que lhe dá o histórico e deixa a outra máquina estar desligada. Se o que querias era armazenamento que controlas, mais do que essa nuvem em concreto, um Hoard self-hosted escreve num NAS, num disco local ou em qualquer bucket compatível com S3, como o Backblaze B2. Se tem de ser essa nuvem, o Ludusavi com um remoto Rclone é a opção mantida mais próxima.
 

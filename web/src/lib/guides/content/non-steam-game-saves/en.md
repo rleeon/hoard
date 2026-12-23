@@ -3,7 +3,7 @@ title: "Sync non-Steam game saves: Heroic, Lutris & Steam Deck"
 description: "Where non-Steam, Heroic, Lutris, DRM-free and custom PC games keep saves on Windows and Steam Deck, and how to back up and sync them with Hoard."
 order: 11.5
 published: 2026-11-30
-updated: 2026-12-02
+updated: 2026-12-23
 related: where-are-pc-game-saves-stored, sync-saves-steam-deck-pc, epic-gog-cloud-saves, back-up-game-saves, steam-cloud-alternative
 ---
 
@@ -44,6 +44,8 @@ Hoard works by folder on disk, not by store account, so a DRM-free copy on your 
 2. Open the **Library**. Hoard automatically scans the community database (20,000+ games) plus Heroic, Lutris, Bottles, Proton prefixes, and non-Steam shortcuts added to Steam.
 3. For any standalone, custom or unlisted game, click to **add its save folder manually** once.
 4. Play as normal. Hoard snapshots every save while you play and again when you quit, verifies every file with SHA-256, deduplicates versions by content hash, and never overwrites a save while the game is still open.
+
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 On Steam Deck, `hoardd` runs silently in Game Mode, and [Hoard's Decky plugin](/download#decky) adds upload, restore and error notifications plus a Manual Upload button.
 

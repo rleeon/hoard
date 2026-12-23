@@ -2,7 +2,7 @@
 title: "SaveSync 替代方案：免费开源的游戏存档同步"
 description: "在找免费的 SaveSync 替代品？Hoard 会为所有游戏备份和同步存档，不只是合作游戏，支持 Windows、Linux、macOS 和 Steam Deck。"
 order: 29
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 SaveSync 是 Steam 上的一款付费应用，目前处于抢先体验阶段，围绕合作游戏打造：它通过私密的 Steam 创意工坊条目，让一个共享世界在房主离线时也能供整个小组使用。如果你想要的是免费同步自己的存档，覆盖你玩的每款游戏和你拥有的每台机器，[Hoard](/download) 就能做到，而且它是开源的。
@@ -31,6 +31,8 @@ SaveSync 是 Steam 上的一款付费应用，目前处于抢先体验阶段，�
 1. 安装 Hoard，登录我们推荐给所有人的 Hoard One，或者把它指向[你自己的服务器](/guides/self-host-hoard)。
 2. 打开**库**。你的游戏会通过启动器和社区存档数据库被识别出来。
 3. 开始玩。每次存档都会增加一个版本；在其他机器上用同一账号装好 Hoard，最新的存档就已经在那边等你。参见[如何在 Steam Deck 和 PC 之间同步存档](/guides/sync-saves-steam-deck-pc)。
+
+想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 ## Hoard One，或者你自己的服务器
 

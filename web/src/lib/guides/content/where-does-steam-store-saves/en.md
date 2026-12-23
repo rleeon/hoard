@@ -2,7 +2,7 @@
 title: "Where does Steam store game saves? Every location on PC and Steam Deck"
 description: "Steam has a userdata folder for saves, but most games save in AppData, Documents or their own folder. Where to look on Windows, Steam Deck and Mac."
 order: 30
-updated: 2026-11-05
+updated: 2026-12-23
 related: where-are-pc-game-saves-stored, sync-saves-steam-deck-pc, steam-cloud-alternative, transfer-game-saves-to-new-pc, back-up-game-saves
 published: 2026-11-05
 ---
@@ -51,11 +51,11 @@ It keeps the latest state, not a history, so a corrupted save syncs as faithfull
 
 ## Keep it backed up and in sync with Hoard
 
-[Hoard](/download) is free and open source. It finds each game's saves wherever the game put them, userdata, AppData, Documents, the install folder or a Proton prefix on the Deck, backs them up every time the game writes one and again when you quit, keeps a history you can go back to, and syncs them between your PCs and a Steam Deck. In Steam's folder it tracks `<AppID>/remote/` and leaves `remotecache.vdf` alone, so your PC and your Deck never look like they disagree.
+[Hoard](/download) is free and open source. It finds each game's saves wherever the game put them, userdata, AppData, Documents, the install folder or a Proton prefix on the Deck, backs them up every time the game writes one and again when you quit, keeps a history you can go back to, and syncs them between your PCs and a Steam Deck. In Steam's folder it tracks `<AppID>/remote/` and leaves `remotecache.vdf` alone, so your PC and your Deck never look like they disagree. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 1. Install Hoard and sign in to Hoard One, recommended for everyone, or point it at [your own server](/guides/self-host-hoard).
 2. Open the **Library**. Your Steam games are detected from your Steam library and the community save database.
-3. Play. When you quit, the first version appears in the history.
+3. Play. The first version appears in the history soon after the game saves.
 
 ## Hoard One, or your own server
 

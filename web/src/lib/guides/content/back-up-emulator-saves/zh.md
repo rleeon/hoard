@@ -2,7 +2,7 @@
 title: "备份并同步模拟器存档（RetroArch、Dolphin、PCSX2）"
 description: "在 PC 和 Steam Deck 之间备份与同步 RetroArch、Dolphin、PCSX2、DuckStation 等模拟器存档，保留版本历史，并列出各自的存档位置。"
 order: 6
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 模拟器存档很容易丢失：存档文件和即时存档散落在各处的文件夹里，一次重装或换一台新电脑就可能抹掉多年的进度。Hoard 会自动备份它们，并在你的所有设备之间保持同步，包括 Steam Deck。
@@ -25,6 +25,8 @@ mGBA（GBA）和 melonDS（DS）也能识别，但它们把存档放在 ROM 旁�
 2. 打开**库**并添加你的模拟器；如果你更改了默认位置，请手动添加它的存档／即时存档文件夹。
 3. 保持**自动模式**开启。模拟器每次存档以及你退出时，Hoard 都会备份，并保留版本历史。
 4. 在其他 PC 上用同一账号安装 Hoard，这些存档就会在所有设备间同步——参见[如何在多台 PC 之间同步存档](/guides/sync-game-saves-across-pcs)。
+
+想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 ## 模拟器用 Ludusavi？
 
@@ -72,11 +74,11 @@ RetroArch 把 `saves/`（游戏内存档）和 `states/`（即时存档）分开
 
 - Windows：`%APPDATA%\RetroArch`，便携版则在 `retroarch.exe` 旁边
 - Linux：`~/.config/retroarch`
-- Steam Deck：`~/.var/app/org.libretro.RetroArch/config/retroarch`；如果是用 EmuDeck 配置的，则在 `~/Emulation/saves/retroarch` 搭配 EmuDeck 与 Hoard Decky 插件的完整教程见 [EmuDeck 云存档](/guides/emudeck-cloud-saves)。
+- Steam Deck：`~/.var/app/org.libretro.RetroArch/config/retroarch`；如果是用 EmuDeck 配置的，则在 `~/Emulation/saves/retroarch`。搭配 EmuDeck 与 Hoard Decky 插件的完整教程见 [EmuDeck 云存档](/guides/emudeck-cloud-saves)。
 
 RetroArch 还内置了 Cloud Sync，需要连接你自己提供的 WebDAV 服务器。如果你只用 RetroArch 且已有 WebDAV，这是个合理的选择。Hoard 不需要 WebDAV，保留可回滚的版本历史，并且也覆盖各独立模拟器。
 
-### PPSSPP（PSP）
+### PPSSPP 云存档（PSP）
 
 存档放在 `PSP/SAVEDATA`，即时存档放在 `PSP/PPSSPP_STATE`：
 
@@ -84,9 +86,17 @@ RetroArch 还内置了 Cloud Sync，需要连接你自己提供的 WebDAV 服务
 - Linux：`~/.config/ppsspp/PSP/SAVEDATA`
 - Steam Deck：`~/.var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SAVEDATA`
 
-### RPCS3（PS3）
+Windows 上不在那里？用 **Settings → System → PSP Memory Stick → Show Memory Stick folder** 可以打开 PPSSPP 正在使用的文件夹。每个存档都是 `SAVEDATA` 里单独的文件夹，所以在 Hoard 里各有各的历史记录，回退一个游戏不会影响其他游戏。
 
-存档位于 `dev_hdd0/home/00000001/savedata`：Windows 上在 RPCS3 文件夹内，Linux 和 Steam Deck 上在 `~/.config/rpcs3/` 下。
+### RPCS3 云存档（PS3）
+
+存档位于 `dev_hdd0/home/00000001/savedata`：
+
+- Windows：在 RPCS3 文件夹内，与 `rpcs3.exe` 同级
+- Linux：在 `~/.config/rpcs3/` 下
+- Steam Deck：`~/.var/app/net.rpcs3.RPCS3/config/rpcs3/`，AppImage 版则在 `~/.config/rpcs3/`
+
+`00000001` 是 RPCS3 的第一个用户。如果你创建了第二个，它的存档就在对应编号的文件夹下。每个存档都是以游戏 ID 开头的文件夹，例如 `BLUS30443`，Hoard 会为每个存档分别保留历史记录。
 
 ### Switch 模拟器：Ryujinx、yuzu、Eden、Suyu、Citron、Sudachi
 
@@ -107,7 +117,7 @@ Ryujinx 把存档放在 `bis/user/save`（位于 `%APPDATA%\Ryujinx` 或 `~/.con
 
 ## Steam Deck 上的模拟器存档
 
-在 Steam Deck 上，模拟器通常来自 Flatpak，所以它们的文件夹位于 `~/.var/app/<id>/`，而不是常见的 `~/.config` 或 `~/.local/share`。EmuDeck 会把一切集中到 `~/Emulation/saves/`，每个模拟器一个文件夹。无论哪种方式，添加一次文件夹，Hoard 就会持续监视。
+在 Steam Deck 上，模拟器通常来自 Flatpak，所以它们的文件夹位于 `~/.var/app/<id>/`，而不是常见的 `~/.config` 或 `~/.local/share`。EmuDeck 会把一切集中到 `~/Emulation/saves/`，每个模拟器一个文件夹，而里面大多是指向这些 Flatpak 文件夹的链接。手动添加时，请选择真正放存档的文件夹，例如 `retroarch/saves`，而不是 `retroarch`：Hoard 不会跟随文件夹里的链接。
 
 在掌机上最关键的一点：Hoard 的引擎作为后台服务运行，所以在游戏模式下，无论是玩的过程中还是退出时，无需打开任何窗口都会完成备份。在台式机上玩完一局后拿起 Deck，存档已经在那里了。
 

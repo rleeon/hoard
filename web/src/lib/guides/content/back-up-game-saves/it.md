@@ -2,7 +2,7 @@
 title: "Come fare il backup dei salvataggi automaticamente"
 description: "Backup automatico dei salvataggi PC a ogni salvataggio e sincronizzazione con gli altri PC e lo Steam Deck, con cronologia: non perdi più nulla."
 order: 1
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Perdere un salvataggio significa perdere ore di progressi. **Hoard** è uno strumento gratuito e open source (AGPL-3.0) che fa il backup dei tuoi salvataggi PC automaticamente ogni volta che un gioco salva, verifica ogni file con SHA-256, conserva una cronologia completa delle versioni per tornare indietro in un clic e sincronizza ogni salvataggio tra i tuoi PC e lo Steam Deck.
@@ -57,6 +57,16 @@ Quello che arriva dalle tue altre macchine va al contrario: aspetta che tu chiud
 
 Ogni cattura è una versione. Gli snapshot sono archiviati per hash del contenuto, quindi un file invariato viene salvato una volta sola: dieci versioni di un salvataggio da 2 GB che cambia poco tra una sessione e l'altra occupano circa 2 GB, non 20.
 
+### Scegli quando Hoard fa il backup
+
+Fare il backup a ogni salvataggio è l'impostazione predefinita, non una regola. Decidi tu:
+
+- **Ogni volta che il gioco salva:** l'impostazione predefinita. La copia parte 5 secondi dopo l'ultima scrittura, o dopo 30 se il gioco non smette mai di scrivere. Un gioco che salva in automatico di continuo si assesta su una versione al minuto.
+- **Solo alla chiusura del gioco:** **Backup alla chiusura del gioco**, in **Impostazioni**, vale per tutti i giochi, e ogni gioco può avere la sua scelta. Le sessioni molto lunghe hanno comunque una copia di sicurezza ogni quattro ore, e se Hoard non vede il gioco in esecuzione, fa il backup a ogni salvataggio.
+- **Ogni tanto:** nella pagina del gioco, il preset **Risparmio dati** fa al massimo un backup ogni 10 minuti, e **Sessione breve** al massimo uno ogni 30 secondi.
+- **Solo quando vuoi tu:** con **Tutto manuale**, in **Impostazioni**, niente viene caricato o scaricato da solo. Premi **Backup ora**, un pulsante che funziona in tutte le modalità.
+- **Con i tuoi orari:** `hoard backup <save-id>` fa il backup di un gioco dal terminale, quindi cron o l'Utilità di pianificazione di Windows possono lanciarlo ogni quanto vuoi. `hoard saves` mostra gli ID.
+
 ## E sincronizzati su ogni macchina
 
 Un backup ti salva già da un file corrotto. Se giochi su più di una macchina, gli stessi backup diventano anche sincronizzazione: installa Hoard sugli altri PC o su uno Steam Deck con lo stesso account e Hoard abbina ogni gioco tra le macchine. Quando smetti di giocare su una, il salvataggio più recente ti aspetta sulla successiva. Altro in [sincronizzare i salvataggi tra più PC](/guides/sync-game-saves-across-pcs) e [tra Steam Deck e PC](/guides/sync-saves-steam-deck-pc).
@@ -81,7 +91,7 @@ Sì. App desktop, CLI, plugin Decky e server sono 100 % gratuiti e open source (
 
 ### Hoard fa backup mentre gioco?
 
-Sì. Ogni volta che il gioco finisce di scrivere un salvataggio e la cartella resta ferma per qualche secondo, Hoard lo cattura, e un'ultima volta quando esci. Non carica mai un file scritto a metà, e i salvataggi delle tue altre macchine aspettano che tu chiuda il gioco.
+Sì. Ogni volta che il gioco finisce di scrivere un salvataggio e la cartella resta ferma per qualche secondo, Hoard lo cattura, e un'ultima volta quando esci. Non carica mai un file scritto a metà, e i salvataggi delle tue altre macchine aspettano che tu chiuda il gioco. Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 ### Quanto spazio occupano i miei salvataggi?
 

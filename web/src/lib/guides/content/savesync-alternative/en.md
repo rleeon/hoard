@@ -2,7 +2,7 @@
 title: "SaveSync alternative: free, open-source game save sync"
 description: "Want a free SaveSync alternative? Hoard syncs and backs up saves for every game, not only co-op ones, on Windows, Linux, macOS and Steam Deck."
 order: 29
-updated: 2026-11-30
+updated: 2026-12-23
 related: game-save-sync-comparison, sync-game-saves-across-pcs, steam-cloud-alternative, sync-saves-steam-deck-pc, self-host-hoard
 published: 2026-11-05
 ---
@@ -33,6 +33,8 @@ The last row is the honest one. If the point is passing a world between friends,
 1. Install Hoard and sign in to Hoard One, recommended for everyone, or point it at [your own server](/guides/self-host-hoard).
 2. Open the **Library**. Your games are detected from your launchers and the community save database.
 3. Play. Every save adds a version, and with Hoard on your other machines under the same account, the newest one is waiting there. See [how to sync saves between Steam Deck and PC](/guides/sync-saves-steam-deck-pc).
+
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 ## Hoard One, or your own server
 

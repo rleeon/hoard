@@ -3,7 +3,7 @@ title: "GTA 6 save location & PC backup (PS5, Xbox & PC)"
 description: "Where GTA 6 saves live on PS5 and Xbox, expected PC save paths, and how to back up and sync any standalone or custom GTA 6 PC save folder with Hoard."
 order: 25
 published: 2026-10-18
-updated: 2026-11-30
+updated: 2026-12-23
 related: where-are-pc-game-saves-stored, back-up-game-saves, non-steam-game-saves, sync-game-saves-across-pcs
 ---
 
@@ -38,11 +38,17 @@ If you are backing up an unlisted or custom-path PC folder:
 2. **Add the folder manually in Hoard.** [Download Hoard](/download) (Windows, Linux, macOS or Steam Deck), sign in to Hoard One Free (2 GB, 3 devices, no card required) or connect [your own self-hosted server](/guides/self-host-hoard), open **Library**, and point Hoard at that save folder once as a custom game.
 3. **Play with automatic version history.** Every time the game writes a save and again when you quit, Hoard creates a SHA-256 verified, deduplicated snapshot. If a crash or unstable build corrupts your save file, open the history and roll back to the previous working version in one click, or sync the exact same folder across a second PC or Steam Deck.
 
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
+
 For other launchers and standalone installs, see [syncing non-Steam game saves](/guides/non-steam-game-saves).
 
 ## Rockstar's own cloud saves on PC
 
 In GTA V and Red Dead Redemption 2 on PC, cloud sync runs through the Rockstar Games Launcher rather than Steam Cloud, even on Steam copies. Like Steam Cloud, it only keeps the latest state with no version history: if a corrupted save uploads, it overwrites the good copy. Pairing launcher sync with Hoard adds versioned history so you can always step back.
+
+## Playing GTA V or Red Dead Redemption 2 on PC meanwhile?
+
+Both are already on PC, and both are in the community save database Hoard uses, so there's no folder to point at: Hoard finds the `Profiles` folder on its own. Rockstar's launcher keeps only the latest copy, so the history is what gets you back to yesterday's save after a crash or a bad mod. The setup is the same as for any game: see [how to back up game saves](/guides/back-up-game-saves) and [how to sync saves across PCs](/guides/sync-game-saves-across-pcs).
 
 ## Can I back up console saves with Hoard?
 

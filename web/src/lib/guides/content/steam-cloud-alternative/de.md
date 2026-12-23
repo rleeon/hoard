@@ -2,7 +2,7 @@
 title: "Steam-Cloud-Alternative: Spielstände automatisch sichern"
 description: "Steam Cloud lässt viele Spiele aus und hat keinen Verlauf. Synchronisiere und sichere jedes Spiel aus jedem Launcher zwischen PCs und Steam Deck, mit Versionen."
 order: 7
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 Steam Cloud macht die eng umrissene Aufgabe, die sie hat, wirklich gut, und die meisten stoßen erst an dem Tag an ihre Grenzen, an dem etwas verloren geht. Diese Anleitung zeigt, wo diese Grenzen liegen und was mit den Spielen zu tun ist, die dahinter liegen.
@@ -32,6 +32,8 @@ Hoard beobachtet den Ordner, in den ein Spiel wirklich schreibt, und sichert **b
 - **Jede Version bleibt erhalten**, ein beschädigter Stand oder eine schlechte Entscheidung kosten also zwei Klicks statt eines Spieldurchgangs.
 - **Es synchronisiert zwischen deinen Geräten**, Steam Deck und Desktop eingeschlossen.
 - **Nichts wird stillschweigend zerstört.** Der ersetzte Stand wird zuerst gesichert, selbst eine falsche Wiederherstellung ist also umkehrbar.
+
+Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 Snapshots werden per Inhalts-Hash gespeichert, zehn Versionen eines 2 GB großen Stands, an dem sich zwischen den Sitzungen wenig ändert, kosten also etwa 2 GB, nicht 20, und das macht die komplette Historie überhaupt praktikabel.
 

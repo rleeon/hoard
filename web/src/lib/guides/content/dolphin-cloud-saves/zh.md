@@ -2,10 +2,10 @@
 title: "Dolphin 云存档：在 PC 和 Steam Deck 同步 GC 与 Wii"
 description: "Dolphin 没有云存档。在 PC 和 Steam Deck 之间自动同步 GameCube 和 Wii 存档，并保留版本历史：存档路径、记忆卡类型和常见陷阱。"
 order: 17
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-Dolphin 不会在机器之间同步存档：你的 GameCube 记忆卡和模拟的 Wii 都在一台 PC 的文件夹里。Hoard 会自动同步它们。你关闭 Dolphin 时，它会备份 GameCube 和 Wii 的存档，把它们带到你的其他 PC 和 Steam Deck 上，并保留每个版本，让你随时都能回退。
+Dolphin 不会在机器之间同步存档：你的 GameCube 记忆卡和模拟的 Wii 都在一台 PC 的文件夹里。Hoard 会自动同步它们。每次 Dolphin 写入存档，它都会备份 GameCube 和 Wii 的存档，把它们带到你的其他 PC 和 Steam Deck 上，并保留每个版本，让你随时都能回退。
 
 ## Dolphin 把存档放在哪里
 
@@ -43,11 +43,11 @@ Wii 存档在 `Wii` 文件夹里，光盘游戏位于 `Wii/title/00010000/<游�
 
 ## 日常同步是怎样的
 
-你在台式机上玩完，关闭 Dolphin。Hoard 会等 Dolphin 退出、文件夹安静下来，然后上传新版本。之后你拿起 Steam Deck；一联网，Hoard 就会把更新的存档取下来。在 Deck 上关闭 Dolphin，同样的事会反方向发生一次。两台机器不需要同时开机。
+你在台式机上玩。每次存档，Hoard 都会等文件夹安静下来再上传新版本，关闭 Dolphin 时再把剩下的传上去。之后你拿起 Steam Deck；一联网，Hoard 就会把更新的存档取下来。在 Deck 上关闭 Dolphin，同样的事会反方向发生一次。两台机器不需要同时开机。想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 ## 需要了解的陷阱
 
-- **关闭 Dolphin，而不只是游戏。** Hoard 在模拟器退出后才备份。在 Deck 上，睡眠不算关闭。
+- **关闭 Dolphin，而不只是游戏。** 最后一次写入可能发生在退出时，而且只要模拟器还开着，Hoard 就绝不会替换存档。在 Deck 上，睡眠不算关闭。
 - **即时存档很脆弱。** Dolphin 的即时存档经常在版本之间失效。Hoard 同步的是真正的存档；如果你也想要 `StateSaves`，就把它作为单独的条目添加，并让所有地方的 Dolphin 保持同一版本。
 - **自定义路径。** 如果你在 **Options → Configuration → Paths** 中修改过 Wii NAND 根目录或 GCI 文件夹路径，就把那些文件夹指定给 Hoard。
 

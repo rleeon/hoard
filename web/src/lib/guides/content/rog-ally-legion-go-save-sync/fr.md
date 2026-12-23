@@ -2,7 +2,7 @@
 title: "Synchroniser ses sauvegardes entre ROG Ally, Legion Go, MSI Claw et son PC"
 description: "La ROG Ally, la Legion Go et la MSI Claw sont des PC sous Windows. Synchronisez leurs sauvegardes avec votre PC fixe automatiquement, avec historique."
 order: 19
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 La ROG Ally, la Legion Go et la MSI Claw tournent sous Windows : pour un jeu, ce sont simplement d'autres PC. C'est justement le problème : votre PC fixe et votre console portable gardent chacun leurs propres sauvegardes. Steam Cloud couvre une partie de votre bibliothèque et le cloud Xbox couvre le Game Pass, mais tout le reste reste sur la machine où vous avez joué. Hoard garde vos sauvegardes synchronisées entre la portable et le PC fixe automatiquement : arrêtez de jouer sur l'une et votre partie vous attend sur l'autre, avec chaque version précédente conservée.
@@ -22,7 +22,7 @@ Ce qui reste : les jeux dont le développeur n'a jamais activé le cloud, les é
 3. Ouvrez la **Bibliothèque** et vérifiez ce que Hoard a trouvé. Ajoutez ce qui manque en indiquant son dossier, un émulateur par exemple.
 4. **Sur le PC fixe**, installez Hoard avec le même compte. Les mêmes jeux s'associent tout seuls.
 
-Le moteur de synchronisation est un service d'arrière-plan qui démarre avec Windows, il continue donc à fonctionner pendant que vous êtes dans Armoury Crate, Legion Space, MSI Center M ou le mode Big Picture de Steam. Pas besoin d'ouvrir la fenêtre de Hoard pour jouer.
+Le moteur de synchronisation est un service d'arrière-plan qui démarre avec Windows, il continue donc à fonctionner pendant que vous êtes dans Armoury Crate, Legion Space, MSI Center M ou le mode Big Picture de Steam. Pas besoin d'ouvrir la fenêtre de Hoard pour jouer. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 ## Les pièges des consoles portables
 

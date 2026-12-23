@@ -2,10 +2,10 @@
 title: "DuckStation en la nube: sincroniza PS1 (PC y Deck)"
 description: "DuckStation no tiene nube propia. Sincroniza tarjetas de memoria de PS1 entre PC y Steam Deck automáticamente con historial: rutas, tipos de tarjeta y trampas."
 order: 16.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-DuckStation no sincroniza partidas por sí solo: tus tarjetas de memoria de PS1 viven en una carpeta local de la máquina donde jugaste. [Hoard](/download) añade sincronización automática en la nube e historial de versiones encima. Al cerrar DuckStation copia tu carpeta `memcards`, baja las tarjetas nuevas a tus otros PC y a la Steam Deck y guarda cada versión anterior para que un mal guardado no arruine una partida.
+DuckStation no sincroniza partidas por sí solo: tus tarjetas de memoria de PS1 viven en una carpeta local de la máquina donde jugaste. [Hoard](/download) añade sincronización automática en la nube e historial de versiones encima. Cada vez que DuckStation escribe en una tarjeta, copia tu carpeta `memcards`, baja las tarjetas nuevas a tus otros PC y a la Steam Deck y guarda cada versión anterior para que un mal guardado no arruine una partida.
 
 ## Dónde guarda DuckStation tus partidas
 
@@ -29,13 +29,13 @@ Elijas el modo que elijas, **usa la misma opción en todas las máquinas**. Si e
 
 ## Cómo funciona la sincronización día a día
 
-Juegas en el PC, guardas en el juego y cierras DuckStation. En cuanto el proceso termina y `memcards` deja de cambiar, Hoard sube los archivos `.mcd` modificados, comprimidos y verificados con SHA-256. Al encender la Steam Deck con conexión, Hoard descarga las tarjetas más recientes antes de que abras el emulador. No hace falta tener los dos equipos encendidos a la vez.
+Juegas en el PC y guardas en el juego. En cuanto `memcards` deja de cambiar, Hoard sube los archivos `.mcd` modificados, comprimidos y verificados con SHA-256. Al encender la Steam Deck con conexión, Hoard descarga las tarjetas más recientes antes de que abras el emulador. No hace falta tener los dos equipos encendidos a la vez. ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 Si usas Decky Loader en la Deck, [el plugin de Decky de Hoard](/download#decky) muestra avisos de subida y restauración dentro del modo Juego e incluye un botón de subida manual.
 
 ## Trampas que conviene evitar
 
-- **Cierra DuckStation, no solo el juego.** Hoard hace la copia final al cerrarse el emulador para no leer una tarjeta a medio escribir. Suspender la Steam Deck deja el proceso abierto, así que cierra DuckStation antes de cambiar de equipo.
+- **Cierra DuckStation, no solo el juego.** La última escritura puede llegar al salir, y Hoard nunca cambia una tarjeta mientras el emulador sigue abierto. Suspender la Steam Deck deja el proceso abierto, así que cierra DuckStation antes de cambiar de equipo.
 - **Misma región de disco.** Las imágenes NTSC-U (`SLUS`/`SCUS`), PAL (`SLES`/`SCES`) y NTSC-J (`SLPS`/`SCPS`) tienen seriales distintos y no cargan entre sí tarjetas por juego.
 - **Los save states se rompen al actualizar.** Los archivos de `savestates/` dependen de la versión exacta de DuckStation. Hoard sincroniza las tarjetas reales por defecto; si quieres estados, añade `savestates/` a mano y mantén la misma versión en todos los equipos.
 

@@ -2,12 +2,12 @@
 title: "How to sync saves between Steam Deck and PC"
 description: "Keep Steam Deck and PC saves in sync automatically, including non-Steam games, emulators and games without Steam Cloud. Setup, paths and traps."
 order: 10
-updated: 2026-12-02
+updated: 2026-12-23
 related: sync-game-saves-across-pcs, retroarch-save-sync, steam-cloud-alternative, where-are-pc-game-saves-stored, rog-ally-legion-go-save-sync, dual-boot-game-saves, where-does-steam-store-saves, emudeck-cloud-saves, non-steam-game-saves
 published: 2026-10-10
 ---
 
-For Steam games with Steam Cloud, your Deck and your PC already share saves. Everything else needs help: games where the developer never turned Steam Cloud on, Epic and GOG games running through Heroic, emulators, and anything you added as a non-Steam game. Hoard covers all of them automatically. When you quit a game on one machine it backs up the save, and the other machine pulls it down, with every earlier version kept in case something goes wrong.
+For Steam games with Steam Cloud, your Deck and your PC already share saves. Everything else needs help: games where the developer never turned Steam Cloud on, Epic and GOG games running through Heroic, emulators, and anything you added as a non-Steam game. Hoard covers all of them automatically. Every time a game saves on one machine it backs up the save, and the other machine pulls it down, with every earlier version kept in case something goes wrong.
 
 ## What Steam Cloud already does on the Deck
 
@@ -47,7 +47,7 @@ Hoard Setup puts the app in your home folder and the sync engine in a background
 
 ## What a normal day looks like
 
-You play on the PC in the evening. Every time the game saves, Hoard uploads it a few seconds later, and once more when you quit. The next morning you pick up the Deck. Once it's online, Hoard sees the newer version and writes it into the Proton prefix. You launch the game and carry on. When you quit on the Deck, the same thing happens in reverse.
+You play on the PC in the evening. Every time the game saves, Hoard uploads it a few seconds later, and once more when you quit. The next morning you pick up the Deck. Once it's online, Hoard sees the newer version and writes it into the Proton prefix. You launch the game and carry on. When you quit on the Deck, the same thing happens in reverse. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 Neither machine has to be on at the same time as the other. The save waits on the server until the other machine asks for it.
 
@@ -87,6 +87,10 @@ If no browser comes up when you sign in, Hoard tries the phone's browser and, fa
 ## Steam Cloud and Hoard together
 
 They don't get in each other's way. For a game with Steam Cloud, let Steam keep syncing it. What Hoard adds there is the version history, so a broken save on one machine doesn't take your progress with it. For every other game, Hoard does the syncing as well.
+
+## Using Ludusavi on the Deck?
+
+Ludusavi runs on the Deck too, and it's a good way to make a copy by hand before you try something risky. To carry a save from the Deck to the PC with it, you back up on one, send the copy through an Rclone remote you set up, and restore on the other, every time you switch. Hoard does those three steps by itself, from a background service that keeps running in Game Mode. You can use both. See [Hoard and Ludusavi compared](/guides/ludusavi-alternative).
 
 ## Without our servers
 

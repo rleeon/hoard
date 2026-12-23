@@ -2,7 +2,7 @@
 title: "GameSave Manager Alternative: Auto-Sync für Windows & Linux"
 description: "Auf der Suche nach einer GameSave-Manager-Alternative? Hoard sichert jeden Spielstand von selbst, synchronisiert PCs und Steam Deck, auch unter Linux."
 order: 27
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Drei verschiedene Programme heißen Game Save Manager, und alle drei sichern Spielstände auf einem einzigen Windows-PC. Wenn du Backups willst, die von selbst passieren und dir auf deine anderen PCs, ein Steam Deck oder Linux folgen, ist [Hoard](/download) kostenlos, Open Source und genau dafür gebaut.
@@ -25,13 +25,15 @@ Spielst du nur an einem Windows-PC und drückst gern einen Knopf, macht jedes da
 
 | | Game-Save-Manager-Tools | Hoard |
 |---|---|---|
-| Wann gesichert wird | Auf Knopfdruck oder nach Zeitplan | Bei jedem Speichern und noch einmal beim Beenden |
+| Wann gesichert wird | Auf Knopfdruck oder nach Zeitplan | Wie du willst: bei jedem Speichern, beim Beenden, in Abständen oder von Hand |
 | Sync zwischen PCs | Export und Import, oder ein Cloud-Ordner über Sync & Link | Automatisch: Der neueste Stand wartet auf dem nächsten Rechner |
 | Anderer PC darf aus sein | Nur über einen Cloud-Ordner | Ja, der Stand wartet auf dem Server |
 | Historie | Lokale Backups, oder was der Cloud-Speicher behält | Jede Version, dedupliziert, auf jedem Rechner |
 | Halb geschriebene Stände | Ein Cloud-Client kann einen verknüpften Ordner synchronisieren, während das Spiel schreibt | Lädt nie eine halb geschriebene Datei hoch und tauscht nie den Stand eines laufenden Spiels aus |
 | Plattformen | Windows | Windows, Linux, macOS und SteamOS |
 | Lizenz | Closed Source, GPL-3.0 oder AGPL-3.0 | AGPL-3.0, kostenlos |
+
+Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 Die Linux-Zeile ist die, nach der gesucht wird. Keines der Game-Save-Manager-Tools läuft unter Linux oder auf einem Steam Deck. Hoard schon, nativ: dieselbe App auf allen vier Systemen, mit erkannten Proton- und Wine-Präfixen, sodass der Spielstand eines Spiels auf deinem Windows-PC und der desselben Spiels auf dem Deck zwei Versionen einer Historie werden.
 

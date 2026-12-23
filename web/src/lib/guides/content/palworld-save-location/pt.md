@@ -2,7 +2,7 @@
 title: "Onde ficam os saves de Palworld (PC e Steam Deck)"
 description: "Onde o Palworld guarda os mundos no PC e no Steam Deck, o que é cada arquivo, como funcionam os mundos em co-op e como fazer backup e sincronizar os saves."
 order: 24
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 No PC (Steam), o Palworld guarda os saves em `%LOCALAPPDATA%\Pal\Saved\SaveGames\<o teu ID do Steam>`, com uma pasta por mundo lá dentro. É o caminho que a Pocketpair indica no seu FAQ oficial. Abaixo tens o caminho no Steam Deck, o que faz cada arquivo, o que muda no co-op e como manter os teus mundos com backup e sincronizados entre o PC e o Steam Deck.
@@ -46,11 +46,11 @@ A versão Steam usa o Steam Cloud, que mantém em dia o último estado dos teus 
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) faz backup dos teus mundos sempre que o jogo grava e outra vez quando sais, e guarda todas as versões fora da máquina, por isso um mundo corrompido ou um disco perdido não são o fim de uma base em que andas há semanas. Também sincroniza os mundos entre os teus PCs e um Steam Deck.
+O [Hoard](/download) faz backup dos teus mundos sempre que o jogo grava e outra vez quando sais, e guarda todas as versões fora da máquina, por isso um mundo corrompido ou um disco perdido não são o fim de uma base em que andas há semanas. Também sincroniza os mundos entre os teus PCs e um Steam Deck. Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 1. Instala o Hoard e inicia sessão, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
 2. Abre a **Biblioteca**. O Palworld é detectado a partir da tua biblioteca Steam e do banco de dados comunitário de saves.
-3. Joga. Ao sair, a primeira versão aparece no histórico.
+3. Joga. A primeira versão aparece no histórico pouco depois de o jogo gravar.
 
 Se és anfitrião no co-op, esta é a máquina que importa: faz backup do anfitrião e o mundo partilhado fica coberto. Para recuar um mundo, [restaura uma versão anterior](/guides/restore-a-game-save).
 

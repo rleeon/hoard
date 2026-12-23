@@ -2,7 +2,7 @@
 title: "Salvataggi GTA 6: percorso e backup su PC, PS5 e Xbox"
 description: "Dove sono i salvataggi di GTA 6 su PS5 e Xbox, percorsi PC attesi e come fare backup e sync di qualsiasi cartella PC personalizzata con Hoard."
 order: 25
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 GTA 6 è attualmente **solo su console (PS5 e Xbox Series X|S)**, senza una data ufficiale di uscita su PC annunciata da Rockstar. Su console i salvataggi restano nel sistema chiuso della console e nel relativo cloud, non in una cartella apribile da computer. Qui trovi dove stanno su console, dove finiranno probabilmente su PC secondo i recenti titoli Rockstar e come fare backup e sincronizzazione automatica di **qualsiasi cartella di salvataggio PC autonoma, non elencata o personalizzata** con [Hoard](/download) per proteggerti da crash e file corrotti.
@@ -36,11 +36,17 @@ Per proteggere una cartella PC non elencata o personalizzata:
 2. **Aggiungi la cartella a mano in Hoard.** [Scarica Hoard](/download) (Windows, Linux, macOS o Steam Deck), accedi a Hoard One Free (2 GB, 3 dispositivi, senza carta) oppure collega [il tuo server](/guides/self-host-hoard), apri la **Libreria** e aggiungi quella cartella una volta come gioco personalizzato.
 3. **Gioca con cronologia automatica.** Ogni volta che il gioco salva e di nuovo quando esci, Hoard crea uno snapshot deduplicato e verificato con SHA-256. Se un crash corrompe il file, torni alla versione precedente con un clic o sincronizzi la cartella con un secondo PC o uno Steam Deck.
 
+Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
+
 Per altri launcher e giochi autonomi, vedi [sincronizzare i salvataggi dei giochi non-Steam](/guides/non-steam-game-saves).
 
 ## Il cloud di Rockstar su PC
 
 Su GTA V e Red Dead Redemption 2 per PC, il cloud passa dal Rockstar Games Launcher invece che da Steam Cloud, anche sulle copie Steam. Come Steam Cloud conserva solo lo stato più recente, senza cronologia: un file corrotto sovrascrive quello buono. Hoard aggiunge la cronologia completa sopra.
+
+## Nel frattempo giochi a GTA V o Red Dead Redemption 2 su PC?
+
+Sono già entrambi su PC ed entrambi sono nel database comunitario dei salvataggi che Hoard usa, quindi non c'è nessuna cartella da indicare: Hoard trova da solo la cartella `Profiles`. Il launcher di Rockstar tiene solo l'ultima copia, quindi è la cronologia a riportarti al salvataggio di ieri dopo un crash o una mod sbagliata. La configurazione è la stessa di qualsiasi gioco: vedi [come fare il backup dei salvataggi](/guides/back-up-game-saves) e [come sincronizzarli tra più PC](/guides/sync-game-saves-across-pcs).
 
 ## Posso fare il backup dei salvataggi console con Hoard?
 

@@ -2,7 +2,7 @@
 title: "Alternativa a GameSave Manager: sync automatico e Linux"
 description: "Cerchi un'alternativa a GameSave Manager? Hoard salva ogni partita da solo, la sincronizza tra PC e Steam Deck, e funziona anche su Linux e macOS."
 order: 27
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Tre programmi diversi si chiamano Game Save Manager, e tutti e tre fanno il backup dei salvataggi su un solo PC Windows. Se vuoi backup che avvengano da soli e ti seguano sugli altri PC, su uno Steam Deck o su Linux, [Hoard](/download) è gratis, open source e fatto proprio per questo.
@@ -25,13 +25,15 @@ Se giochi solo su un PC Windows e premere un pulsante ti va bene, uno qualsiasi 
 
 | | Strumenti Game Save Manager | Hoard |
 |---|---|---|
-| Quando fa il backup | Quando premi il pulsante, o con una pianificazione | A ogni salvataggio, e ancora quando esci |
+| Quando fa il backup | Quando premi il pulsante, o con una pianificazione | Come vuoi tu: a ogni salvataggio, alla chiusura, a intervalli o a mano |
 | Sincronizzazione tra PC | Esporta e importa, o una cartella cloud con Sync & Link | Automatica: il salvataggio più recente ti aspetta sulla macchina successiva |
 | L'altro PC può essere spento | Solo tramite una cartella cloud | Sì, il salvataggio aspetta sul server |
 | Cronologia | Backup locali, o quello che tiene il cloud | Ogni versione, deduplicata, su tutte le tue macchine |
 | Salvataggi scritti a metà | Un client cloud può sincronizzare una cartella collegata mentre il gioco scrive | Non carica mai un file scritto a metà e non sostituisce mai il salvataggio di un gioco aperto |
 | Piattaforme | Windows | Windows, Linux, macOS e SteamOS |
 | Licenza | Closed source, GPL-3.0 o AGPL-3.0 | AGPL-3.0, gratis |
+
+Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 La riga di Linux è quella che la gente cerca. Nessuno degli strumenti Game Save Manager gira su Linux o su uno Steam Deck. Hoard sì, in modo nativo: la stessa app su tutti e quattro i sistemi, con i prefissi Proton e Wine rilevati, così il salvataggio di un gioco sul tuo PC Windows e quello dello stesso gioco sul Deck diventano due versioni di un'unica cronologia.
 

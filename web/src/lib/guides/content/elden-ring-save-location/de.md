@@ -2,7 +2,7 @@
 title: "Elden Ring: Speicherort der Spielstände (PC & Steam Deck)"
 description: "Wo Elden Ring ER0000.sl2 auf PC und Steam Deck ablegt, was darin steckt, Seamless Co-op und Nightreign, und wie du alle Charaktere sicherst."
 order: 26
-updated: 2026-10-18
+updated: 2026-12-23
 ---
 
 Auf dem PC legt Elden Ring seine Spielstände in `%APPDATA%\EldenRing\<deine Steam-ID>` ab, in einer einzigen Datei namens `ER0000.sl2`, die alle deine Charaktere enthält, bis zu zehn. Darunter findest du den Pfad auf dem Steam Deck, was sonst im Ordner liegt, wo Seamless Co-op und Nightreign speichern und wie du alles gesichert und zwischen PC und Steam Deck synchron hältst.
@@ -49,11 +49,11 @@ Ja, über Steam Cloud, die `ER0000.sl2` zwischen Rechnern mit demselben Konto ab
 
 ## Automatisch sichern und synchronisieren mit Hoard
 
-[Hoard](/download) ist kostenlos und Open Source. Es sichert deine Elden-Ring-Spielstände jedes Mal, wenn das Spiel speichert, und noch einmal beim Beenden, führt einen Verlauf, zu dem du zurückkehren kannst, und synchronisiert den Ordner zwischen deinen PCs und einem Steam Deck. Nur geänderte Dateien werden übertragen, komprimiert, und jede Datei wird bei der Rückkehr gegen ihren SHA-256-Hash geprüft.
+[Hoard](/download) ist kostenlos und Open Source. Es sichert deine Elden-Ring-Spielstände jedes Mal, wenn das Spiel speichert, und noch einmal beim Beenden, führt einen Verlauf, zu dem du zurückkehren kannst, und synchronisiert den Ordner zwischen deinen PCs und einem Steam Deck. Nur geänderte Dateien werden übertragen, komprimiert, und jede Datei wird bei der Rückkehr gegen ihren SHA-256-Hash geprüft. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 1. Installiere Hoard und melde dich bei Hoard One an, empfohlen für alle, oder richte es auf [deinen eigenen Server](/guides/self-host-hoard).
 2. Öffne die **Bibliothek**. Elden Ring wird über deine Steam-Bibliothek und die Community-Datenbank für Spielstände erkannt.
-3. Spiele. Beim Beenden erscheint die erste Version im Verlauf.
+3. Spiele. Kurz nachdem das Spiel gespeichert hat, erscheint die erste Version im Verlauf.
 
 Hoard nimmt den ganzen Steam-ID-Ordner mit, also steckt auch ein Seamless-Co-op-Spielstand in jeder Version. Jede Version enthält alle deine Charaktere zu diesem Zeitpunkt: Zum Zurückgehen [stellst du eine frühere Version wieder her](/guides/restore-a-game-save), und die neueren Versionen bleiben im Verlauf, falls du es dir anders überlegst.
 

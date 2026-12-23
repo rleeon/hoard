@@ -2,7 +2,7 @@
 title: "Game save sync compared: Hoard vs Ludusavi, Syncthing & more"
 description: "Hoard, Ludusavi, Syncthing, OpenSave, GameSave Manager, SaveState, EmuSync and more compared: automatic game save backup and sync, side by side."
 order: 4
-updated: 2026-12-02
+updated: 2026-12-23
 related: ludusavi-alternative, steam-cloud-alternative, syncthing-game-saves, game-save-manager-alternative, opencloudsaves-alternative, savesync-alternative
 published: 2026-08-11
 ---
@@ -13,7 +13,7 @@ If you want one tool that solves **automatic game save backup and cross-device s
 
 ## 1. Hoard (best overall for automatic backup and sync)
 
-Hoard backs up every save automatically as soon as the game finishes writing it, whether you play on a single PC or across a desktop, laptop and Steam Deck. The engine runs as a lightweight background service, `hoardd`, with no window open, so it keeps working in SteamOS Game Mode as well as on Windows, Linux and macOS. It waits until the save folder has been quiet for a few seconds so it never captures a half-written file, takes one more snapshot when you quit, and never swaps a save under a running game (updates from another machine wait until you close the game).
+Hoard backs up every save automatically as soon as the game finishes writing it, whether you play on a single PC or across a desktop, laptop and Steam Deck. The engine runs as a lightweight background service, `hoardd`, with no window open, so it keeps working in SteamOS Game Mode as well as on Windows, Linux and macOS. It waits until the save folder has been quiet for a few seconds so it never captures a half-written file, takes one more snapshot when you quit, and never swaps a save under a running game (updates from another machine wait until you close the game). Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 - **100% free and open source, with optional free cloud backup nobody else gives you.** The desktop app, CLI, Decky Loader plugin and server are all free under AGPL-3.0. **Hoard One**, our managed EU cloud recommended for everyone, is completely optional and starts **free forever** with 2 GB, 3 devices, unlimited games and full version history (no credit card). Even though 2 GB may sound small at first glance, most game saves are kilobytes to a few megabytes, and Hoard deduplicates every version by content hash (unchanged files are stored only once across your entire history, cutting space by **10x to 100x** compared to full-folder backups, while zstd compression keeps transfers fast and self-hosted storage tiny). Most players run on the free 2 GB tier without ever touching the limit. Optional Pro (€1.99/month for 100 GB and unlimited devices) only exists if your library grows huge, or you can run `hoard-server` yourself on a PC, NAS or Raspberry Pi with **zero quotas, no account with us and no telemetry to us**.
 - **Built for single-PC backup as well as multi-device sync.** Even on one computer, Hoard gives you hands-free automatic backups on every save plus an off-machine copy (following the 3-2-1 backup principle) so a corrupted save, bad mod or failed SSD never wipes your progress. Add a second PC or a Steam Deck and the same history syncs automatically, even when the other machine is switched off.
@@ -35,7 +35,7 @@ Ludusavi (by mtkennerly) is a well-known free, open-source (MIT) backup tool wit
 
 | Tool | Automatic backup on save | Automatic sync | Works with other device off | Where saves live | Version history | Platforms | Cost & licence |
 |---|---|---|---|---|---|---|---|
-| **Hoard** | Yes, every save + on exit | Yes, automatic | Yes | Optional free EU cloud (Hoard One, 2 GB) or your own server (disk / S3) | Every version, content-hash deduplicated (up to 10x-100x less space) | Win · Linux · macOS · Deck | Free (AGPL-3.0); optional cloud Pro €1.99/mo; unlimited self-host |
+| **Hoard** | Yes: every save, on close, spaced out or by hand | Yes, automatic | Yes | Optional free EU cloud (Hoard One, 2 GB) or your own server (disk / S3) | Every version, content-hash deduplicated (up to 10x-100x less space) | Win · Linux · macOS · Deck | Free (AGPL-3.0); optional cloud Pro €1.99/mo; unlimited self-host |
 | **Ludusavi** | No (manual, or DIY scripts / Playnite) | No (manual, or DIY Rclone) | Only with DIY Rclone remote | Local disk, plus DIY Rclone remote | Local versioned backups | Win · Linux · macOS · Deck | Free (MIT) |
 | **Syncthing** | Continuous file mirror (not save-aware) | Yes, live mirror | No, both devices must be on | Your devices only | Per-file versioning only | Everything | Free (MPL-2.0) |
 | **OpenSave** | Yes, snapshots | Yes, peer-to-peer | No, unless you configure a cloud mirror | Your devices, optional cloud mirror | Snapshots and branches | Win · Linux · macOS · Deck | Free (MIT) |

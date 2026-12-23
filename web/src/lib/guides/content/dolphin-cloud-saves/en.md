@@ -2,12 +2,12 @@
 title: "Dolphin cloud saves: sync GameCube & Wii (PC & Deck)"
 description: "Dolphin has no cloud saves. Sync GameCube and Wii saves automatically between PCs and Steam Deck, with version history: paths, card types and traps."
 order: 17
-updated: 2026-11-30
+updated: 2026-12-23
 related: back-up-emulator-saves, pcsx2-cloud-saves, retroarch-save-sync, sync-saves-steam-deck-pc, duckstation-cloud-saves, emudeck-cloud-saves
 published: 2026-10-10
 ---
 
-Dolphin doesn't sync saves between machines: your GameCube memory cards and your emulated Wii live in a folder on one PC. Hoard syncs them automatically. When you close Dolphin it backs up your GameCube and Wii saves, brings them down on your other PCs and your Steam Deck, and keeps every version so you can always go back.
+Dolphin doesn't sync saves between machines: your GameCube memory cards and your emulated Wii live in a folder on one PC. Hoard syncs them automatically. Every time Dolphin writes a save, it backs up your GameCube and Wii saves, brings them down on your other PCs and your Steam Deck, and keeps every version so you can always go back.
 
 ## Where Dolphin keeps your saves
 
@@ -45,11 +45,11 @@ If you only want to move one Wii save by hand, Dolphin can export it: right-clic
 
 ## How syncing works day to day
 
-You play on the desktop and close Dolphin. Hoard waits until Dolphin has exited and the folders have gone quiet, then uploads the new version. Later you pick up the Steam Deck; once it's online, Hoard brings the newer saves down. Close it on the Deck and the same thing happens the other way. Neither machine has to be on at the same time as the other.
+You play on the desktop. Each time you save, Hoard waits for the folders to go quiet and uploads the new version, and when you close Dolphin it sends whatever was left. Later you pick up the Steam Deck; once it's online, Hoard brings the newer saves down. Close it on the Deck and the same thing happens the other way. Neither machine has to be on at the same time as the other. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 ## Traps worth knowing
 
-- **Close Dolphin, not just the game.** Hoard backs up once the emulator has exited. On a Deck, suspending doesn't count as closing.
+- **Close Dolphin, not just the game.** The last write can happen on the way out, and Hoard never swaps a save while the emulator is still open. On a Deck, suspending doesn't count as closing.
 - **Save states are fragile.** Dolphin's states often break between Dolphin versions. Hoard syncs the real saves; if you want `StateSaves` too, add it as its own item and keep Dolphin on the same version everywhere.
 - **Custom paths.** If you changed the Wii NAND root or the GCI folder path in **Options → Configuration → Paths**, point Hoard at those folders instead.
 

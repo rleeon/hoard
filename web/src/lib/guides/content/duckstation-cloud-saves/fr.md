@@ -2,10 +2,10 @@
 title: "Sauvegardes cloud DuckStation : PS1 (PC & Steam Deck)"
 description: "DuckStation n'a pas de cloud intégré. Synchronisez vos cartes mémoire PS1 entre PC et Steam Deck avec historique : chemins, types de cartes et pièges."
 order: 16.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-DuckStation ne synchronise pas vos sauvegardes tout seul : vos cartes mémoire PS1 restent dans un dossier local sur la machine utilisée. [Hoard](/download) ajoute la synchronisation cloud automatique et l'historique des versions. Quand vous fermez DuckStation, il sauvegarde votre dossier `memcards`, récupère les nouvelles cartes sur vos autres PC et votre Steam Deck et garde chaque version antérieure.
+DuckStation ne synchronise pas vos sauvegardes tout seul : vos cartes mémoire PS1 restent dans un dossier local sur la machine utilisée. [Hoard](/download) ajoute la synchronisation cloud automatique et l'historique des versions. Chaque fois que DuckStation écrit sur une carte, il sauvegarde votre dossier `memcards`, récupère les nouvelles cartes sur vos autres PC et votre Steam Deck et garde chaque version antérieure.
 
 ## Où DuckStation range vos sauvegardes
 
@@ -29,13 +29,13 @@ Quel que soit votre choix, **utilisez le même réglage sur chaque machine**. Si
 
 ## Fonctionnement au quotidien
 
-Jouez sur PC, sauvegardez en jeu et fermez DuckStation. Une fois le processus arrêté, Hoard envoie les fichiers `.mcd` modifiés, compressés et vérifiés en SHA-256. Dès que le Steam Deck est en ligne, Hoard télécharge la nouvelle version avant le lancement. Les deux machines n'ont pas besoin d'être allumées en même temps.
+Jouez sur PC et sauvegardez en jeu. Dès que `memcards` ne bouge plus, Hoard envoie les fichiers `.mcd` modifiés, compressés et vérifiés en SHA-256. Dès que le Steam Deck est en ligne, Hoard télécharge la nouvelle version avant le lancement. Les deux machines n'ont pas besoin d'être allumées en même temps. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 Avec Decky Loader, [le plugin Decky de Hoard](/download#decky) affiche les notifications d'envoi et de restauration en mode Jeu avec un bouton d'envoi manuel.
 
 ## Pièges à connaître
 
-- **Fermez DuckStation, pas seulement le jeu.** Hoard prend la capture à la fermeture de l'émulateur ; mettre le Steam Deck en veille laisse le processus ouvert.
+- **Fermez DuckStation, pas seulement le jeu.** Hoard ne remplace jamais une carte tant que l'émulateur est ouvert ; mettre le Steam Deck en veille laisse le processus ouvert.
 - **Même région de disque.** NTSC-U (`SLUS`), PAL (`SLES`) et NTSC-J (`SLPS`) ont des identifiants différents et ne partagent pas leurs cartes par jeu.
 - **Les save states cassent entre versions.** `savestates/` dépend de la version exacte de DuckStation. Hoard synchronise les vraies cartes mémoire par défaut ; ajoutez `savestates/` à la main uniquement si vous gardez la même version partout.
 

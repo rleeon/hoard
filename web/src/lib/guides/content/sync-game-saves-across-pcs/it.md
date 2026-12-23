@@ -2,7 +2,7 @@
 title: "Come sincronizzare i salvataggi tra più PC"
 description: "Gioca su fisso, portatile e Steam Deck senza perdere progressi: sincronizza i salvataggi tra PC in automatico, con cronologia. Passo dopo passo."
 order: 2
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Se giochi su più di un computer — un fisso a casa e un portatile in giro — Hoard mantiene i salvataggi sincronizzati così riprendi sempre da dove avevi lasciato.
@@ -10,6 +10,17 @@ Se giochi su più di un computer — un fisso a casa e un portatile in giro — 
 ## Come funziona la sincronizzazione
 
 Hoard fa il backup di ogni salvataggio sul tuo cloud e scarica l'ultima versione sulle altre macchine. Quando finisci di giocare su un PC, il salvataggio più recente ti aspetta sul successivo.
+
+I salvataggi si sincronizzano tra dispositivi in uno di due modi. Il cloud di un negozio (Steam Cloud, Epic, GOG) carica all'uscita i file che il gioco dichiara e li scarica prima dell'avvio, ma solo per i giochi in cui lo sviluppatore l'ha attivato, solo dentro il launcher di quel negozio e solo l'ultima copia. Uno strumento di sincronizzazione lavora sulla cartella dei salvataggi stessa, quindi non importa da dove arrivi il gioco.
+
+Hoard è del secondo tipo. Passo dopo passo:
+
+1. Tiene d'occhio la cartella dei salvataggi di ogni gioco. Quando il gioco salva e la cartella è ferma da qualche secondo, Hoard carica i file cambiati, compressi, sul tuo server: Hoard One o il tuo.
+2. Lo fa di nuovo quando esci dal gioco.
+3. Le altre macchine vedono la nuova versione e la scaricano prima che tu ci giochi. Non devono essere accese nello stesso momento: l'ultimo salvataggio aspetta sul server.
+4. Ogni caricamento è una versione nella cronologia, quindi la copia sincronizzata non è mai l'unica.
+
+Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 ## Imposta la sincronizzazione
 

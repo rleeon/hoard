@@ -2,7 +2,7 @@
 title: "Dove sono i salvataggi di Palworld (PC e Steam Deck)"
 description: "Dove Palworld tiene i mondi su PC e Steam Deck, a cosa serve ogni file, come funzionano i mondi in co-op e come fare il backup e sincronizzare i salvataggi."
 order: 24
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Su PC (Steam), Palworld tiene i salvataggi in `%LOCALAPPDATA%\Pal\Saved\SaveGames\<il tuo ID Steam>`, con una cartella per mondo all'interno. È il percorso che Pocketpair indica nella sua FAQ ufficiale. Qui sotto trovi il percorso su Steam Deck, a cosa serve ogni file, cosa cambia in co-op e come tenere i tuoi mondi al sicuro e sincronizzati tra PC e Steam Deck.
@@ -46,11 +46,11 @@ La versione Steam usa Steam Cloud, che tiene allineato l'ultimo stato dei tuoi m
 
 ## Backup e sync automatici con Hoard
 
-[Hoard](/download) fa il backup dei tuoi mondi ogni volta che il gioco salva e un'altra volta quando esci, e tiene tutte le versioni fuori dalla macchina, così un mondo corrotto o un disco perso non sono la fine di una base costruita in settimane. Sincronizza anche i mondi tra i tuoi PC e una Steam Deck.
+[Hoard](/download) fa il backup dei tuoi mondi ogni volta che il gioco salva e un'altra volta quando esci, e tiene tutte le versioni fuori dalla macchina, così un mondo corrotto o un disco perso non sono la fine di una base costruita in settimane. Sincronizza anche i mondi tra i tuoi PC e una Steam Deck. Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 1. Installa Hoard e accedi, oppure puntalo verso [il tuo server](/guides/self-host-hoard).
 2. Apri la **Libreria**. Palworld viene rilevato dalla tua libreria Steam e dal database comunitario dei salvataggi.
-3. Gioca. Quando esci, la prima versione compare nella cronologia.
+3. Gioca. La prima versione compare nella cronologia poco dopo che il gioco ha salvato.
 
 Se fai da host in co-op, è questa la macchina che conta: fai il backup dell'host e il mondo condiviso è coperto. Per riportare indietro un mondo, [ripristina una versione precedente](/guides/restore-a-game-save).
 

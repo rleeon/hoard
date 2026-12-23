@@ -2,7 +2,7 @@
 title: "ROG Ally、Legion Go、MSI Claw と PC の間でセーブを同期する方法"
 description: "ROG Ally、Legion Go、MSI Claw のような Windows 携帯機は、中身は PC です。デスクトップとセーブを自動で同期し、バージョン履歴も残す方法。"
 order: 19
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 ROG Ally、Legion Go、MSI Claw は Windows で動くので、ゲームから見ればただの PC がもう一台あるだけです。そしてそれこそが問題です。デスクトップと携帯機は、それぞれ自分のセーブを持っています。Steam Cloud はライブラリの一部を、Xbox のクラウドセーブは Game Pass をカバーしますが、それ以外は遊んだマシンに残ったままです。Hoard は携帯機とデスクトップの間でセーブを自動で同期します。片方で遊び終えれば、もう片方でゲームが待っていて、以前のバージョンもすべて残ります。
@@ -22,7 +22,7 @@ ROG Ally、Legion Go、MSI Claw は Windows で動くので、ゲームから見
 3. **ライブラリ** を開き、Hoard が見つけたものを確認します。足りないもの、たとえばエミュレーターは、フォルダーを指定して追加します。
 4. **デスクトップで** 同じアカウントで Hoard をインストールします。同じゲームは自動で対応づけられます。
 
-同期エンジンは Windows と一緒に起動するバックグラウンドサービスなので、Armoury Crate、Legion Space、MSI Center M、Steam の Big Picture モードを使っている間も動き続けます。遊ぶために Hoard のウィンドウを開く必要はありません。
+同期エンジンは Windows と一緒に起動するバックグラウンドサービスなので、Armoury Crate、Legion Space、MSI Center M、Steam の Big Picture モードを使っている間も動き続けます。遊ぶために Hoard のウィンドウを開く必要はありません。ゲームの終了時だけ、最大で 10 分に 1 回、または自分で押したときだけバックアップしたい場合は、[バックアップのタイミングを選ぶ](/guides/back-up-game-saves#ハ-ックアッフ-のタイミンク-を選ふ)をご覧ください。
 
 ## 携帯機の落とし穴
 

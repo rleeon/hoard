@@ -2,10 +2,10 @@
 title: "Sincronizar partidas de RetroArch entre PC y Steam Deck"
 description: "Sincroniza partidas y estados de RetroArch entre PC, Steam Deck y portátil: dónde están los .srm, Cloud Sync integrado frente a sync automático, y las trampas."
 order: 14
-updated: 2026-10-09
+updated: 2026-12-23
 ---
 
-RetroArch guarda las partidas del juego como ficheros `.srm` en una carpeta `saves` y los estados en una carpeta `states`. Para sincronizarlos entre dispositivos puedes usar el Cloud Sync que trae RetroArch, con un servidor WebDAV que pongas tú, o una herramienta que vigile las dos carpetas. Hoard hace lo segundo de forma automática: respalda las dos carpetas cuando cierras RetroArch, las baja en tus otras máquinas, guarda todas las versiones y entiende las instalaciones de EmuDeck.
+RetroArch guarda las partidas del juego como ficheros `.srm` en una carpeta `saves` y los estados en una carpeta `states`. Para sincronizarlos entre dispositivos puedes usar el Cloud Sync que trae RetroArch, con un servidor WebDAV que pongas tú, o una herramienta que vigile las dos carpetas. Hoard hace lo segundo de forma automática: respalda las dos carpetas cada vez que RetroArch escribe en ellas y otra vez al cerrarlo, las baja en tus otras máquinas, guarda todas las versiones y entiende las instalaciones de EmuDeck.
 
 ## Dónde guarda RetroArch las partidas
 
@@ -19,7 +19,7 @@ RetroArch guarda las partidas del juego como ficheros `.srm` en una carpeta `sav
 
 Esto pilla a mucha gente. RetroArch mantiene la partida del juego en memoria y solo escribe el `.srm` cuando cierras el juego o sales de RetroArch, salvo que tengas puesto **Settings → Saving → SaveRAM Autosave Interval**. Hasta entonces no hay nada en el disco, así que un cuelgue o una batería agotada se llevan todo desde la última escritura, y ninguna herramienta de sincronización puede mover una partida que no se ha escrito.
 
-Pon un intervalo de autoguardado de unos segundos. Y antes de cambiar de dispositivo, **cierra RetroArch**, no solo el juego: Hoard respalda cuando RetroArch se ha cerrado, así que nunca copia una partida a medio escribir. En un Deck, suspender no cuenta como cerrar.
+Pon un intervalo de autoguardado de unos segundos. Y antes de cambiar de dispositivo, **cierra RetroArch**, no solo el juego: es entonces cuando se hace la última escritura, y Hoard nunca cambia una partida mientras RetroArch sigue abierto. En un Deck, suspender no cuenta como cerrar. ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 ## Configura igual todos los dispositivos
 
@@ -38,6 +38,20 @@ Siendo justos con los dos:
 - **Hoard** no necesita servidor WebDAV. Respalda y sincroniza solo, guarda un historial de versiones al que volver, y cubre también tus emuladores independientes y tus juegos de PC. Trata la carpeta `saves` entera como un solo elemento, así que volver atrás restaura todos los juegos que hay dentro tal como estaban en ese momento. Antes de confirmar te enseña qué va a cambiar, y tus ficheros actuales se guardan primero.
 
 Elige uno por carpeta. Dos herramientas escribiendo las mismas partidas es la receta de los conflictos.
+
+### Activar el Cloud Sync de RetroArch
+
+Si te decides por WebDAV, se tarda un minuto en cada dispositivo:
+
+1. Abre **Settings → Saving → Cloud Sync** y activa **Enable Cloud Sync**.
+2. Pon **Cloud Sync Backend** en `webdav`.
+3. Escribe la URL de WebDAV. La documentación de RetroArch pide que acabe en barra. En Nextcloud es algo como `https://<your-server>/remote.php/dav/files/<user>/RetroArch/`.
+4. Escribe el usuario y la contraseña. Si tu cuenta de Nextcloud usa verificación en dos pasos, crea una contraseña de aplicación para esto.
+5. Reinicia RetroArch. La primera sincronización arranca sola.
+
+Sincroniza al abrir RetroArch y al volver a su menú, así que usa **Close Content** antes de salir, o puede que la última partida no suba.
+
+Hoard no necesita nada de eso: es el mismo inicio de sesión en todos los dispositivos.
 
 ## Configurarlo con Hoard
 

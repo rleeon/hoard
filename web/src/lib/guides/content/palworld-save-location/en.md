@@ -2,7 +2,7 @@
 title: "Palworld save location (PC & Steam Deck)"
 description: "Where Palworld keeps its worlds on PC and Steam Deck, what each file is, how co-op worlds work, and how to back up your saves and sync them between PCs."
 order: 24
-updated: 2026-11-05
+updated: 2026-12-23
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
 published: 2026-10-03
 ---
@@ -48,11 +48,11 @@ The Steam version uses Steam Cloud, which keeps the latest state of your worlds 
 
 ## Keep it backed up and in sync with Hoard
 
-[Hoard](/download) backs up your worlds every time the game saves and again when you quit and keeps every version off the machine, so a corrupted world or a lost drive isn't the end of a base you spent weeks on. It also syncs the worlds between your PCs and a Steam Deck.
+[Hoard](/download) backs up your worlds every time the game saves and again when you quit and keeps every version off the machine, so a corrupted world or a lost drive isn't the end of a base you spent weeks on. It also syncs the worlds between your PCs and a Steam Deck. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 1. Install Hoard and sign in, or point it at [your own server](/guides/self-host-hoard).
 2. Open the **Library**. Palworld is detected from your Steam library and the community save database.
-3. Play. When you quit, the first version appears in the history.
+3. Play. The first version appears in the history soon after the game saves.
 
 If you host co-op, this is the machine that matters: back up the host, and the shared world is covered. To roll a world back, [restore an earlier version](/guides/restore-a-game-save).
 

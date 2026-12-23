@@ -2,7 +2,7 @@
 title: "Onde ficam os saves de Crimson Desert (PC e Steam Deck)"
 description: "Onde o Crimson Desert guarda os saves no Windows, Steam Deck e Mac, que pasta os contém realmente e como fazer backup e sincronizá-los entre PCs."
 order: 21
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 No Windows, o Crimson Desert guarda os saves em `%LOCALAPPDATA%\Pearl Abyss\CD\save`. É a pasta que a Pearl Abyss indica no seu próprio FAQ. Abaixo tens os caminhos no Steam Deck e no Mac, o que há lá dentro e como a manter com backup e sincronizada entre o PC e o Steam Deck.
@@ -43,11 +43,11 @@ Serve como cópia pontual antes de uma grande atualização ou de uma reinstala�
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões, por isso podes voltar atrás depois de um save estragado ou de uma escolha de que te arrependes. Também mantém a pasta sincronizada entre os teus PCs e um Steam Deck.
+O [Hoard](/download) faz backup da pasta de saves sempre que o jogo grava e outra vez quando sais, e guarda todas as versões, por isso podes voltar atrás depois de um save estragado ou de uma escolha de que te arrependes. Também mantém a pasta sincronizada entre os teus PCs e um Steam Deck. Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 1. Instala o Hoard e inicia sessão, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
 2. Abre a **Biblioteca**. O Crimson Desert é detectado a partir da tua biblioteca Steam e do banco de dados comunitário de saves, no caminho acima.
-3. Joga. Ao sair, a primeira versão aparece no histórico.
+3. Joga. A primeira versão aparece no histórico pouco depois de o jogo gravar.
 
 A partir daí cada gravação junta uma versão, e a mais recente está na máquina em que te sentares a seguir. Se um save se estragar, [restaurar um anterior](/guides/restore-a-game-save) são dois cliques.
 

@@ -2,7 +2,7 @@
 title: "So synchronisierst du Spielstände über mehrere PCs"
 description: "Spiele auf Desktop, Laptop und Steam Deck ohne Fortschrittsverlust: Spielstände automatisch zwischen PCs synchronisieren, mit Versionsverlauf."
 order: 2
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Wenn du an mehr als einem Computer spielst — ein Desktop zu Hause und ein Laptop unterwegs — hält Hoard deine Stände synchron, damit du immer dort weitermachst, wo du aufgehört hast.
@@ -10,6 +10,17 @@ Wenn du an mehr als einem Computer spielst — ein Desktop zu Hause und ein Lapt
 ## So funktioniert die Synchronisierung
 
 Hoard sichert jeden Stand in deine Cloud und lädt die neueste Version auf deinen anderen Geräten herunter. Wenn du auf einem PC fertig bist, wartet der neueste Stand auf dem nächsten.
+
+Spielstände werden auf eine von zwei Arten zwischen Geräten synchronisiert. Die Cloud eines Stores (Steam Cloud, Epic, GOG) lädt beim Beenden die Dateien hoch, die ein Spiel angibt, und lädt sie vor dem Start herunter, aber nur bei Spielen, deren Entwickler sie eingeschaltet hat, nur im Launcher dieses Stores und nur den letzten Stand. Ein Sync-Tool arbeitet direkt mit dem Spielstandordner, es ist also egal, woher das Spiel kommt.
+
+Hoard gehört zur zweiten Art. Schritt für Schritt:
+
+1. Es beobachtet den Spielstandordner jedes Spiels. Hat das Spiel gespeichert und ist der Ordner ein paar Sekunden ruhig, lädt Hoard die geänderten Dateien komprimiert auf deinen Server hoch: Hoard One oder deinen eigenen.
+2. Beim Beenden des Spiels macht es das noch einmal.
+3. Deine anderen Geräte sehen die neue Version und laden sie herunter, bevor du dort spielst. Sie müssen nicht gleichzeitig an sein: Der neueste Stand wartet auf dem Server.
+4. Jeder Upload ist eine Version im Verlauf, die synchronisierte Kopie ist also nie die einzige.
+
+Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 ## Synchronisierung einrichten
 

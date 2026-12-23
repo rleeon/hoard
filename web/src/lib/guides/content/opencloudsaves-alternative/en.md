@@ -2,7 +2,7 @@
 title: "OpenCloudSaves alternative: maintained open-source sync"
 description: "OpenCloudSaves was archived in January 2025. Hoard is a maintained, open-source replacement that syncs saves automatically and keeps every version."
 order: 28
-updated: 2026-11-30
+updated: 2026-12-23
 related: game-save-sync-comparison, ludusavi-alternative, onedrive-game-saves, syncthing-game-saves, self-host-hoard
 published: 2026-11-05
 ---
@@ -28,11 +28,13 @@ OpenCloudSaves was archived on 20 January 2025. The code and the last release ar
 |---|---|---|
 | Maintained | Archived since January 2025 | Yes, open source (AGPL-3.0) |
 | Finding saves | Save definitions, plus folders you add | Automatic: community save database, Steam, Epic, GOG, Proton and Wine prefixes, 21 emulators |
-| When it syncs | When a sync runs, after a dry run | Every time the game saves, and again when you quit |
+| When it syncs | When a sync runs, after a dry run | Your choice: on every save, on close, spaced out or by hand |
 | Where saves live | Your cloud drive | Hoard One, or your own server on local disk or any S3-compatible storage |
 | History | Whatever the drive keeps | Every version, deduplicated |
 | Ten versions of a 2 GB save | About 20 GB of drive quota | About 2 GB, because versions share what didn't change |
 | Platforms | Windows, macOS, Linux | Windows, Linux, macOS and SteamOS |
+
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 The one thing Hoard won't do is write into your Google Drive or OneDrive. It syncs through a server instead, which is what gives it the history and lets the other machine be off. If what you wanted was storage you control rather than that particular drive, a self-hosted Hoard writes to a NAS, a local disk or any S3-compatible bucket such as Backblaze B2. If it has to be the drive itself, Ludusavi with an Rclone remote is the closest maintained option.
 

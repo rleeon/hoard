@@ -2,7 +2,7 @@
 title: "Back up & sync emulator saves (RetroArch, Dolphin, PCSX2)"
 description: "Back up and sync emulator saves between PCs and Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation and more, with version history and where each one saves."
 order: 6
-updated: 2026-12-02
+updated: 2026-12-23
 related: sync-game-saves-across-pcs, back-up-game-saves, ludusavi-alternative, retroarch-save-sync, pcsx2-cloud-saves, dolphin-cloud-saves, duckstation-cloud-saves, emudeck-cloud-saves
 published: 2026-06-28
 ---
@@ -27,6 +27,8 @@ Because Hoard combines the PCGamingWiki community save manifest (20,000+ games) 
 2. Open the **Library** and add your emulator, or add its saves/states folder manually if you've changed the default location.
 3. Keep **automatic mode** on. Hoard backs up every time the emulator saves, and again when you quit, and keeps a versioned history.
 4. Install Hoard on your other PCs with the same account to sync those saves everywhere — see [syncing saves across PCs](/guides/sync-game-saves-across-pcs).
+
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 ## Ludusavi for emulators?
 
@@ -74,11 +76,11 @@ RetroArch splits `saves/` (the in-game saves) from `states/` (save states). Hoar
 
 - Windows: `%APPDATA%\RetroArch`, or next to `retroarch.exe` on a portable install
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, or `~/Emulation/saves/retroarch` if you set it up with EmuDeck For a full EmuDeck walkthrough including Hoard's Decky plugin, see [EmuDeck cloud saves](/guides/emudeck-cloud-saves).
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, or `~/Emulation/saves/retroarch` if you set it up with EmuDeck. For a full EmuDeck walkthrough including Hoard's Decky plugin, see [EmuDeck cloud saves](/guides/emudeck-cloud-saves).
 
 RetroArch also has a built-in Cloud Sync that talks to a WebDAV server you provide. It's a reasonable choice if you only use RetroArch and already run WebDAV. Hoard needs no WebDAV, keeps a version history you can roll back, and covers the standalone emulators too.
 
-### PPSSPP (PSP)
+### PPSSPP cloud saves (PSP)
 
 Saves go to `PSP/SAVEDATA`, states to `PSP/PPSSPP_STATE`:
 
@@ -86,9 +88,17 @@ Saves go to `PSP/SAVEDATA`, states to `PSP/PPSSPP_STATE`:
 - Linux: `~/.config/ppsspp/PSP/SAVEDATA`
 - Steam Deck: `~/.var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SAVEDATA`
 
-### RPCS3 (PS3)
+Not there on Windows? **Settings → System → PSP Memory Stick → Show Memory Stick folder** opens the one PPSSPP is using. Every save is its own folder inside `SAVEDATA`, so in Hoard each one has its own history, and going back in one game doesn't touch the rest.
 
-Saves live in `dev_hdd0/home/00000001/savedata`, inside the RPCS3 folder on Windows and under `~/.config/rpcs3/` on Linux and Steam Deck.
+### RPCS3 cloud saves (PS3)
+
+Saves live in `dev_hdd0/home/00000001/savedata`:
+
+- Windows: inside the RPCS3 folder, next to `rpcs3.exe`
+- Linux: under `~/.config/rpcs3/`
+- Steam Deck: `~/.var/app/net.rpcs3.RPCS3/config/rpcs3/`, or `~/.config/rpcs3/` with the AppImage
+
+`00000001` is the first RPCS3 user. If you made a second one, its saves are under that user's number. Each save is a folder that starts with the game's ID, such as `BLUS30443`, and Hoard keeps a separate history for each.
 
 ### Switch emulators: Ryujinx, yuzu, Eden, Suyu, Citron, Sudachi
 
@@ -109,7 +119,7 @@ Saves sit deep under `sdmc/Nintendo 3DS/<id0>/<id1>/title/…`, and `id0`/`id1` 
 
 ## Emulator saves on a Steam Deck
 
-On a Steam Deck the emulators usually come from Flatpak, so their folders sit under `~/.var/app/<id>/` rather than the usual `~/.config` or `~/.local/share`. EmuDeck gathers everything under `~/Emulation/saves/`, one folder per emulator. Either way, add the folder once and Hoard watches it.
+On a Steam Deck the emulators usually come from Flatpak, so their folders sit under `~/.var/app/<id>/` rather than the usual `~/.config` or `~/.local/share`. EmuDeck gathers everything under `~/Emulation/saves/`, one folder per emulator, and most of what's inside is links to those Flatpak folders. If you add one by hand, pick the folder with the saves in it, such as `retroarch/saves`, not `retroarch`: Hoard doesn't follow links it finds inside a folder.
 
 The part that matters on a handheld: Hoard's engine runs as a background service, so it backs up in Game Mode, while you play and when you quit, without any window open. Pick the Deck up after a session on the desktop and the save is already there.
 

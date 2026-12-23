@@ -1,8 +1,8 @@
 ---
 title: "Cyberpunk 2077: Speicherort der Spielstände (PC & Steam Deck)"
-description: "Wo Cyberpunk 2077 seine Spielstände unter Windows, Steam Deck und Mac ablegt, was in den Ordnern steckt und wie du sie sicherst und synchronisierst."
+description: "Speicherort von Cyberpunk 2077 auf PC, Steam Deck und Mac, warum alte Autosaves verschwinden und wie du alles automatisch sicherst und synchronisierst."
 order: 20
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Unter Windows legt Cyberpunk 2077 seine Spielstände in `%USERPROFILE%\Saved Games\CD Projekt Red\Cyberpunk 2077` ab, ein Ordner pro Spielstand. Das ist die kurze Antwort. Der Rest der Seite behandelt die Pfade auf Steam Deck und Mac, was wirklich im Ordner liegt und wie du ihn gesichert und zwischen PC und Steam Deck synchron hältst.
@@ -45,12 +45,12 @@ Das funktioniert, aber nur so oft, wie du daran denkst, und du hast immer nur di
 
 ## Automatisch sichern und synchronisieren mit Hoard
 
-[Hoard](/download) sichert den Spielstand-Ordner bei jedem Speichern und noch einmal beim Beenden und behält jede Version — ein beschädigter Spielstand oder ein weggerotierter Autosave ist also einen Klick entfernt. Außerdem synchronisiert es den Ordner zwischen deinen PCs und einem Steam Deck.
+[Hoard](/download) sichert den Spielstand-Ordner bei jedem Speichern und noch einmal beim Beenden und behält jede Version — ein beschädigter Spielstand oder ein weggerotierter Autosave ist also einen Klick entfernt. Außerdem synchronisiert es den Ordner zwischen deinen PCs und einem Steam Deck. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 1. Installiere Hoard und melde dich an, oder richte es auf [deinen eigenen Server](/guides/self-host-hoard).
 2. Öffne die **Bibliothek**. Cyberpunk wird über deine Steam-Bibliothek und die Community-Datenbank für Spielstände erkannt.
 3. Prüfe, dass der angezeigte Ordner der unter `Saved Games\CD Projekt Red\Cyberpunk 2077` ist. Steht dort der Ordner unter `AppData\Local`, ändere ihn: Der enthält nur Einstellungen.
-4. Spiele. Beim Beenden erscheint die erste Version im Verlauf.
+4. Spiele. Kurz nachdem das Spiel gespeichert hat, erscheint die erste Version im Verlauf.
 
 Hoard verfolgt den ganzen Ordner, also landet jeder `AutoSave`, `ManualSave` und `QuickSave` in derselben Version. Mit Deck und Desktop wartet die neueste Version auf dem Gerät, das du als Nächstes in die Hand nimmst — siehe [wie die Synchronisierung zwischen PCs funktioniert](/guides/sync-game-saves-across-pcs).
 

@@ -2,10 +2,10 @@
 title: "DuckStation na nuvem: sincronize PS1 (PC e Steam Deck)"
 description: "O DuckStation não tem nuvem nativa. Sincronize memory cards de PS1 entre PC e Steam Deck automaticamente com histórico: caminhos, tipos de card e dicas."
 order: 16.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-O DuckStation não sincroniza saves sozinho: seus memory cards de PS1 ficam em uma pasta local na máquina em que você jogou. O [Hoard](/download) adiciona sincronização automática na nuvem e histórico de versões por cima. Quando você fecha o DuckStation, ele faz backup da pasta `memcards`, baixa os cards atualizados nos seus outros PCs e no Steam Deck e guarda cada versão anterior.
+O DuckStation não sincroniza saves sozinho: seus memory cards de PS1 ficam em uma pasta local na máquina em que você jogou. O [Hoard](/download) adiciona sincronização automática na nuvem e histórico de versões por cima. Sempre que o DuckStation grava em um card, ele faz backup da pasta `memcards`, baixa os cards atualizados nos seus outros PCs e no Steam Deck e guarda cada versão anterior.
 
 ## Onde o DuckStation guarda seus saves
 
@@ -29,7 +29,7 @@ Qualquer que seja a escolha, **use a mesma opção em todas as máquinas**. Se o
 
 ## Como o sync funciona no dia a dia
 
-Jogue no PC, salve dentro do jogo e feche o DuckStation. Assim que o processo encerra, o Hoard envia os arquivos `.mcd` modificados, compactados e verificados com SHA-256. Quando você ligar o Steam Deck online, o Hoard baixa os cards novos antes de abrir o jogo. Os dois aparelhos não precisam ficar ligados ao mesmo tempo.
+Jogue no PC e salve dentro do jogo. Assim que a pasta `memcards` para de mudar, o Hoard envia os arquivos `.mcd` modificados, compactados e verificados com SHA-256. Quando você ligar o Steam Deck online, o Hoard baixa os cards novos antes de abrir o jogo. Os dois aparelhos não precisam ficar ligados ao mesmo tempo. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 Se você usa Decky Loader no Steam Deck, [o plugin Decky do Hoard](/download#decky) mostra notificações de envio e restauração direto no Modo Jogo e adiciona um botão de Envio Manual.
 

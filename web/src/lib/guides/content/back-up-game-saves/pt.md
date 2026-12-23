@@ -2,7 +2,7 @@
 title: "Como fazer backup dos teus saves automaticamente"
 description: "Faz backup dos saves do PC automaticamente sempre que o jogo grava e sincroniza-os com os teus outros PCs e o Steam Deck, com histórico de versões."
 order: 1
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Perder um save significa perder horas de progresso. O **Hoard** é uma ferramenta gratuita e open source (AGPL-3.0) que faz backup dos teus saves de PC automaticamente sempre que o jogo grava, verifica cada ficheiro com SHA-256, guarda um histórico completo de versões para voltares atrás num clique e sincroniza cada save entre os teus PCs e o Steam Deck.
@@ -57,6 +57,16 @@ O que chega das tuas outras máquinas funciona ao contrário: espera que feches 
 
 Cada captura é uma versão. Os snapshots são guardados por hash de conteúdo, por isso um arquivo que não muda é guardado uma só vez: dez versões de um save de 2 GB que muda pouco entre sessões ocupam cerca de 2 GB, não 20.
 
+### Escolhe quando o Hoard faz backup
+
+Fazer backup a cada save é a predefinição, não uma regra. Decides tu:
+
+- **Sempre que o jogo grava:** a predefinição. A cópia sobe 5 segundos depois da última escrita, ou ao fim de 30 se o jogo nunca parar de escrever. Um jogo que grava automaticamente sem parar fica por uma versão por minuto.
+- **Só quando o jogo fecha:** **Fazer backup ao fechar o jogo**, em **Definições**, aplica-se a todos os jogos, e cada jogo pode ter a sua escolha. As sessões muito longas têm na mesma uma cópia de segurança a cada quatro horas, e se o Hoard não vir o jogo aberto, faz backup à medida que ele grava.
+- **De tempos a tempos:** na página do jogo, a predefinição **Economia de dados** faz no máximo um backup a cada 10 minutos, e **Sessão curta**, no máximo um a cada 30 segundos.
+- **Só quando pedires:** com **Tudo manual**, em **Definições**, nada sobe nem desce sozinho. Carregas em **Enviar agora**, um botão que funciona em todos os modos.
+- **Com o teu próprio horário:** `hoard backup <save-id>` faz backup de um jogo a partir do terminal, por isso o cron ou o Agendador de Tarefas do Windows podem corrê-lo as vezes que quiseres. `hoard saves` mostra os IDs.
+
 ## E sincronizados em todas as máquinas
 
 Um backup já te salva de um arquivo corrompido. Se jogas em mais de uma máquina, os mesmos backups dão-te também a sincronização: instala o Hoard nos teus outros PCs ou numa Steam Deck com a mesma conta, e o Hoard associa cada jogo entre eles. Quando deixas de jogar num, o save mais recente espera-te no seguinte. Mais em [sincronizar saves entre PCs](/guides/sync-game-saves-across-pcs) e [entre Steam Deck e PC](/guides/sync-saves-steam-deck-pc).
@@ -81,7 +91,7 @@ Sim. A aplicação de secretária, a CLI, o plugin do Decky e o servidor são 10
 
 ### O Hoard faz cópias enquanto jogo?
 
-Sim. Sempre que o jogo acaba de escrever um save e a pasta fica quieta durante uns segundos, o Hoard captura-o, e mais uma vez quando sais. Nunca envia um arquivo escrito a meio, e os saves das tuas outras máquinas esperam que feches o jogo.
+Sim. Sempre que o jogo acaba de escrever um save e a pasta fica quieta durante uns segundos, o Hoard captura-o, e mais uma vez quando sais. Nunca envia um arquivo escrito a meio, e os saves das tuas outras máquinas esperam que feches o jogo. Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 ### Quanto espaço ocupam os meus saves?
 

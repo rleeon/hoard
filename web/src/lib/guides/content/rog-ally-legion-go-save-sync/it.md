@@ -2,7 +2,7 @@
 title: "Sincronizzare i salvataggi tra ROG Ally, Legion Go, MSI Claw e il tuo PC"
 description: "Le console portatili con Windows come ROG Ally, Legion Go e MSI Claw sono PC. Sincronizza i loro salvataggi con il desktop in automatico, con cronologia."
 order: 19
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 ROG Ally, Legion Go e MSI Claw funzionano con Windows, quindi per un gioco sono solo un altro PC. Ed è proprio questo il problema: il desktop e la portatile tengono ognuno i propri salvataggi. Steam Cloud copre parte della tua libreria e il cloud di Xbox copre il Game Pass, ma tutto il resto resta sulla macchina dove hai giocato. Hoard tiene i salvataggi sincronizzati tra la portatile e il desktop in automatico: smetti di giocare su una e il gioco ti aspetta sull'altra, con ogni versione precedente conservata.
@@ -22,7 +22,7 @@ Quello che resta fuori: giochi in cui lo sviluppatore non ha mai attivato il clo
 3. Apri la **Libreria** e controlla cosa ha trovato Hoard. Aggiungi quello che manca indicando la sua cartella, per esempio un emulatore.
 4. **Sul desktop**, installa Hoard con lo stesso account. Gli stessi giochi si abbinano da soli.
 
-Il motore di sincronizzazione è un servizio in background che parte con Windows, quindi continua a funzionare mentre sei in Armoury Crate, Legion Space, MSI Center M o nella modalità Big Picture di Steam. Non serve aprire la finestra di Hoard per giocare.
+Il motore di sincronizzazione è un servizio in background che parte con Windows, quindi continua a funzionare mentre sei in Armoury Crate, Legion Space, MSI Center M o nella modalità Big Picture di Steam. Non serve aprire la finestra di Hoard per giocare. Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 ## Le trappole delle portatili
 

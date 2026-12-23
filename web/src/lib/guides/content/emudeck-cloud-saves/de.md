@@ -2,7 +2,7 @@
 title: "EmuDeck Cloud-Saves: Steam Deck & PC Emulatoren syncen"
 description: "Synchronisiere EmuDeck-Spielstände automatisch zwischen Steam Deck und PC mit Verlauf: ~/Emulation/saves-Pfade, Hoards Decky-Plugin und Einrichtung."
 order: 14.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 EmuDeck richtet Emulatoren auf dem Steam Deck ein und sammelt ihre Spielstände unter `~/Emulation/saves/`. Diese Spielstände aber zuverlässig mit einem Windows- oder Linux-PC abzugleichen — samt echtem Versionsverlauf — ist eine eigene Aufgabe. [Hoard](/download) sichert und synchronisiert EmuDeck-Emulatoren automatisch im Hintergrund aus dem Spielmodus heraus, bringt ein [Decky-Loader-Plugin](/download#decky) mit und ordnet Deck-Ordner direkt denselben Emulatoren auf dem PC zu.
@@ -20,6 +20,20 @@ Typische EmuDeck-Pfade:
 - **PPSSPP (PSP):** `~/Emulation/saves/ppsspp/saves`
 - **RPCS3 (PS3):** `~/Emulation/saves/rpcs3/saves`
 - **Cemu (Wii U):** `~/Emulation/saves/cemu/saves`
+
+## EmuDeck-Spielstände von Hand sichern
+
+`~/Emulation/saves` auf einen USB-Stick zu kopieren sieht nach einem Backup aus, ist aber vielleicht keins: Wo ein Ordner nur eine Verknüpfung ist, kopierst du womöglich die Verknüpfung und nicht die Spielstände dahinter. Das eigene Wiki von EmuDeck warnt davor.
+
+Um die echten Dateien zu bekommen, schließ deine Emulatoren, wechsle in den **Desktop-Modus**, öffne Konsole und leg ein Archiv an, das den Verknüpfungen folgt:
+
+```
+tar -chzf ~/emudeck-saves.tar.gz -C ~/Emulation saves
+```
+
+Das `h` sorgt dafür, dass den Verknüpfungen gefolgt wird. Liegt EmuDeck auf einer microSD-Karte, ersetze `~/Emulation` durch den Ordner auf der Karte. Eine Warnung über eine fehlende Datei bedeutet meist eine Verknüpfung zu einem Emulator, den du nicht installiert hast; der Rest wird trotzdem kopiert. Bring `emudeck-saves.tar.gz` danach an einen Ort, der nicht das Deck ist.
+
+Damit hast du eine Kopie von einem Tag. Für eine neue Version nach jedem Speichern überlass es Hoard. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 ## EmuDeck CloudSync vs. Hoard
 
@@ -39,6 +53,7 @@ Hoard kennt 21 Emulator-Presets unter Windows, Linux, macOS und Steam Deck (Flat
 ## Typische Stolperfallen
 
 - **Nicht zwei Sync-Tools parallel laufen lassen:** Deaktiviere EmuDeck CloudSync für Ordner, die Hoard übernimmt.
+- **Den Ordner mit den Spielständen hinzufügen, nicht den darüber:** `~/Emulation/saves/retroarch` enthält nur Verknüpfungen, und Hoard folgt keinen Verknüpfungen in einem Ordner. Füge stattdessen `~/Emulation/saves/retroarch/saves` hinzu. Was Hoard selbst erkennt, zeigt schon auf die richtige Stelle.
 - **Emulator schließen statt nur Standby:** Erst beim Beenden erstellt Hoard den finalen Snapshot.
 - **Gleiche Memory-Card-Einstellungen:** Nutze auf PC und Deck denselben Modus in [PCSX2](/guides/pcsx2-cloud-saves), [Dolphin](/guides/dolphin-cloud-saves) und [DuckStation](/guides/duckstation-cloud-saves).
 - **microSD-Karten:** Fehlt die Karte, wartet Hoard sicher ab, statt in einen leeren Pfad zu schreiben.

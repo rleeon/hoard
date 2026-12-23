@@ -2,7 +2,7 @@
 title: "Steam Cloud alternative: sync & back up every PC game"
 description: "Steam Cloud skips many games and keeps no history. Sync and back up every game from any launcher between PCs and Steam Deck, with versions to roll back."
 order: 7
-updated: 2026-11-30
+updated: 2026-12-23
 related: sync-game-saves-across-pcs, restore-a-game-save, game-save-sync-comparison, sync-saves-steam-deck-pc, epic-gog-cloud-saves, where-does-steam-store-saves
 published: 2026-09-01
 ---
@@ -34,6 +34,8 @@ Hoard watches the folder each game actually writes to and captures a **new versi
 - **Every version is kept**, so rolling back a corrupted save or a bad decision is two clicks rather than a lost run.
 - **It syncs between your machines** the same way, including a Steam Deck and a desktop.
 - **Nothing is destroyed silently.** The save being replaced is captured first, so even a wrong restore is reversible.
+
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 Snapshots are stored by content hash, so ten versions of a 2 GB save where little changes between sessions cost about 2 GB, not 20, which is what makes keeping the whole history practical.
 

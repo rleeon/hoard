@@ -2,7 +2,7 @@
 title: "OpenSave alternative: peer-to-peer or a server you own"
 description: "OpenSave syncs saves peer-to-peer; Hoard syncs through a server, ours or yours, and keeps every version. An honest look at when each design wins."
 order: 8
-updated: 2026-11-30
+updated: 2026-12-23
 related: game-save-sync-comparison, self-host-hoard, syncthing-game-saves
 published: 2026-09-01
 ---
@@ -13,7 +13,7 @@ Both tools solve the same problem and disagree about the architecture, which is 
 
 **OpenSave** is peer-to-peer. Your machines talk to each other directly, and nothing sits in between. There's no account and no storage to pay for, and it can optionally mirror a copy to a cloud drive you already have.
 
-**Hoard** syncs through a server. That server is either Hoard One, managed by us, or `hoard-server` running on your own PC or NAS. Your save goes up every time the game writes it, and comes down when another machine asks for it.
+**Hoard** syncs through a server. That server is either Hoard One, managed by us, or `hoard-server` running on your own PC or NAS. Your save goes up every time the game writes it, and comes down when another machine asks for it. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 Everything else follows from that one choice.
 

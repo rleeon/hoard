@@ -2,7 +2,7 @@
 title: "艾尔登法环（Elden Ring）存档位置（PC 与 Steam Deck）"
 description: "艾尔登法环的 ER0000.sl2 在 PC 和 Steam Deck 上的位置、里面有什么、Seamless Co-op 与黑夜君临的存档，以及如何备份所有角色。"
 order: 26
-updated: 2026-10-18
+updated: 2026-12-23
 ---
 
 在 PC 上，艾尔登法环把存档放在 `%APPDATA%\EldenRing\<你的 Steam ID>`，全部在一个名为 `ER0000.sl2` 的文件里，其中包含你创建的所有角色，最多十个。下面是 Steam Deck 上的路径、文件夹里还有什么、Seamless Co-op 和黑夜君临把存档放在哪里，以及如何让这一切都有备份，并在 PC 和 Steam Deck 之间保持同步。
@@ -49,11 +49,11 @@ Seamless Co-op 模组不会动 `ER0000.sl2`，而是在同一个文件夹里保�
 
 ## 用 Hoard 自动备份和同步
 
-[Hoard](/download) 免费且开源。每次游戏写入存档时它都会备份你的艾尔登法环存档，退出时再备份一次，保留可以随时回退的历史记录，并在你的 PC 和 Steam Deck 之间同步该文件夹。只有改动过的文件会被传输，而且经过压缩；每个文件取回时都会用 SHA-256 哈希校验。
+[Hoard](/download) 免费且开源。每次游戏写入存档时它都会备份你的艾尔登法环存档，退出时再备份一次，保留可以随时回退的历史记录，并在你的 PC 和 Steam Deck 之间同步该文件夹。只有改动过的文件会被传输，而且经过压缩；每个文件取回时都会用 SHA-256 哈希校验。想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 1. 安装 Hoard 并登录 Hoard One（推荐所有人使用），或者把它指向[你自己的服务器](/guides/self-host-hoard)。
 2. 打开**游戏库**。艾尔登法环会通过你的 Steam 库和社区存档数据库被识别出来。
-3. 开始游戏。退出后，第一个版本就会出现在历史记录里。
+3. 开始游戏。游戏存档后不久，第一个版本就会出现在历史记录里。
 
 Hoard 会带走整个 Steam ID 文件夹，所以 Seamless Co-op 的存档也在每个版本里。每个版本都是你所有角色在那一刻的状态：想回退，就[还原一个早先的版本](/guides/restore-a-game-save)；如果改变主意，更新的版本仍留在历史记录里。
 

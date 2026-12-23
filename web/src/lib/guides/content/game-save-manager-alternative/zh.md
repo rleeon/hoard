@@ -2,7 +2,7 @@
 title: "GameSave Manager 替代方案：自动同步，支持 Linux"
 description: "在找 GameSave Manager 的替代品？Hoard 会自动备份每个存档，在多台 PC 和 Steam Deck 之间同步，并且支持 Linux 和 macOS。"
 order: 27
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 叫 Game Save Manager 的程序有三个，而且三个都只在一台 Windows 电脑上备份存档。如果你想要自动进行、并能跟着你去其他电脑、Steam Deck 或 Linux 的备份，[Hoard](/download) 免费、开源，正是为此而做的。
@@ -25,13 +25,15 @@ updated: 2026-12-02
 
 | | Game Save Manager 类工具 | Hoard |
 |---|---|---|
-| 何时备份 | 你点按钮时，或按计划 | 游戏每次存档时，退出时再备份一次 |
+| 何时备份 | 你点按钮时，或按计划 | 由你选择：每次存档、关闭时、按间隔或手动 |
 | 多台 PC 同步 | 导出再导入，或通过 Sync & Link 用云盘文件夹 | 自动：最新的存档已在下一台机器上等你 |
 | 另一台 PC 可以关机 | 只能通过云盘文件夹 | 可以，存档在服务器上等着 |
 | 历史 | 本地备份，或云盘保留多少就有多少 | 所有版本，带去重，所有机器上都有 |
 | 写到一半的存档 | 游戏还在写入时，云盘客户端可能就同步了链接的文件夹 | 绝不上传写到一半的文件，也从不替换正在运行的游戏的存档 |
 | 平台 | Windows | Windows、Linux、macOS 和 SteamOS |
 | 许可 | 闭源、GPL-3.0 或 AGPL-3.0 | AGPL-3.0，免费 |
+
+想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 大家搜的其实是 Linux 那一行。Game Save Manager 类工具没有一个能在 Linux 或 Steam Deck 上运行。Hoard 可以，而且是原生的：四个系统用同一个应用，还能识别 Proton 和 Wine 前缀，所以同一款游戏在 Windows 电脑上的存档和在 Deck 上的存档，会成为同一段历史里的两个版本。
 

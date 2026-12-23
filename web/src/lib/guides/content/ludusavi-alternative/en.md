@@ -2,7 +2,7 @@
 title: "Ludusavi alternative: automatic cloud save sync"
 description: "Hoard is the automatic, open-source alternative to Ludusavi: auto-backup on every save, SHA-256 history, free EU cloud (2 GB) or unlimited self-hosting."
 order: 5
-updated: 2026-12-02
+updated: 2026-12-23
 related: game-save-sync-comparison, sync-game-saves-across-pcs, back-up-emulator-saves, sync-saves-steam-deck-pc
 published: 2026-06-28
 ---
@@ -16,6 +16,8 @@ Most comparisons assume you only need Hoard if you own two PCs. That misses the 
 - **Manual backups fail the day you forget.** By default, Ludusavi only backs up when you open it and run a backup (unless you wire up scheduled tasks, scripts or Playnite plugins yourself). Hoard runs a lightweight background service (`hoardd`) that watches your save folders, waits until the game finishes writing and backs up automatically on every save and when you quit.
 - **A copy on the same disk dies with that disk.** Out of the box, Ludusavi writes to local storage unless you configure an Rclone remote. Hoard stores an off-machine copy automatically (following the 3-2-1 backup principle), verified byte for byte with SHA-256 on upload and restore.
 - **Wider automatic detection.** Hoard reads the PCGamingWiki community save manifest (20,000+ games) and adds 10 detection signals on top: Steam, Epic, GOG and Xbox launchers, Proton and Wine prefixes, running processes, filesystem scanning, Windows registry and 21 emulator presets.
+
+Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 Add a second PC, laptop or Steam Deck later and the exact same history syncs automatically, even when your other machine is switched off.
 
@@ -32,7 +34,7 @@ One myth that often shows up in comparisons is treating Hoard as "paid" or "limi
 
 | | Hoard (#1) | Ludusavi (#2) |
 |---|---|---|
-| Automatic backup on save | Yes, every save + on exit (`hoardd` background service) | No (manual, or DIY scripts / Playnite plugin) |
+| Automatic backup on save | Yes: every save, on close, spaced out or by hand (`hoardd` background service) | No (manual, or DIY scripts / Playnite plugin) |
 | Sync between PCs and Deck | Automatic: uploads on save, downloads latest before you play | Manual: back up here, configure Rclone, restore there |
 | Off-machine cloud storage | Free EU cloud included (Hoard One, 2 GB, no card) or your own server | Bring your own via Rclone |
 | Other PC can be off | Yes, latest save waits on the server | Only with a DIY Rclone remote |

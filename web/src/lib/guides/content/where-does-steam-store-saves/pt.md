@@ -2,7 +2,7 @@
 title: "Onde ficam os saves da Steam? Todas as localizações no PC e no Steam Deck"
 description: "O Steam tem uma pasta userdata, mas a maioria dos jogos grava em AppData, Documentos ou na própria pasta. Onde procurar no Windows, no Steam Deck e no Mac."
 order: 30
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 O Steam tem uma pasta própria para saves, `userdata\<account-id>\<AppID>\remote` dentro da pasta do Steam, mas a maioria dos jogos nunca a usa. No banco de dados comunitário de saves, que conhece o caminho do Windows de 10 937 jogos do Steam, só **1 em cada 10** grava lá. Os restantes escrevem em AppData, em Documentos ou na própria pasta de instalação, e o Steam Cloud, quando o jogo o tem, vai buscar os arquivos onde quer que estejam.
@@ -49,11 +49,11 @@ Guarda o último estado, não um histórico, por isso um save corrompido sincron
 
 ## Backup e sincronização automáticos com o Hoard
 
-O [Hoard](/download) é gratuito e de código aberto. Encontra os saves de cada jogo onde o jogo os pôs, userdata, AppData, Documentos, a pasta de instalação ou um prefixo do Proton na Deck, faz backup deles sempre que o jogo grava e outra vez quando sais, guarda um histórico para onde podes voltar e sincroniza-os entre os teus PCs e um Steam Deck. Na pasta do Steam segue `<AppID>/remote/` e deixa `remotecache.vdf` em paz, para que o teu PC e a tua Deck nunca pareçam estar em desacordo.
+O [Hoard](/download) é gratuito e de código aberto. Encontra os saves de cada jogo onde o jogo os pôs, userdata, AppData, Documentos, a pasta de instalação ou um prefixo do Proton na Deck, faz backup deles sempre que o jogo grava e outra vez quando sais, guarda um histórico para onde podes voltar e sincroniza-os entre os teus PCs e um Steam Deck. Na pasta do Steam segue `<AppID>/remote/` e deixa `remotecache.vdf` em paz, para que o teu PC e a tua Deck nunca pareçam estar em desacordo. Preferes que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando pedires? [Escolhe quando o Hoard faz backup](/guides/back-up-game-saves#escolhe-quando-o-hoard-faz-backup).
 
 1. Instala o Hoard e inicia sessão no Hoard One, recomendado para todos, ou aponta-o para [o teu próprio servidor](/guides/self-host-hoard).
 2. Abre a **Biblioteca**. Os teus jogos do Steam são detectados a partir da tua biblioteca Steam e do banco de dados comunitário de saves.
-3. Joga. Ao sair, a primeira versão aparece no histórico.
+3. Joga. A primeira versão aparece no histórico pouco depois de o jogo gravar.
 
 ## Hoard One, ou o teu próprio servidor
 

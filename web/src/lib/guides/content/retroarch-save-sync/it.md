@@ -2,10 +2,10 @@
 title: "Sincronizzare i salvataggi di RetroArch tra PC e Steam Deck"
 description: "Sincronizza salvataggi e stati di RetroArch tra PC, Steam Deck e portatile: dove stanno i .srm, Cloud Sync integrato o sync automatico, e le trappole."
 order: 14
-updated: 2026-10-09
+updated: 2026-12-23
 ---
 
-RetroArch tiene i salvataggi del gioco come file `.srm` in una cartella `saves` e gli stati in una cartella `states`. Per sincronizzarli tra dispositivi puoi usare il Cloud Sync integrato di RetroArch con un server WebDAV tuo, oppure uno strumento che tenga d'occhio entrambe le cartelle. Hoard fa la seconda cosa in automatico: salva le due cartelle quando chiudi RetroArch, le scarica sulle altre macchine, conserva ogni versione e capisce le installazioni con EmuDeck.
+RetroArch tiene i salvataggi del gioco come file `.srm` in una cartella `saves` e gli stati in una cartella `states`. Per sincronizzarli tra dispositivi puoi usare il Cloud Sync integrato di RetroArch con un server WebDAV tuo, oppure uno strumento che tenga d'occhio entrambe le cartelle. Hoard fa la seconda cosa in automatico: salva le due cartelle ogni volta che RetroArch ci scrive e di nuovo quando lo chiudi, le scarica sulle altre macchine, conserva ogni versione e capisce le installazioni con EmuDeck.
 
 ## Dove RetroArch tiene i salvataggi
 
@@ -19,7 +19,7 @@ RetroArch tiene i salvataggi del gioco come file `.srm` in una cartella `saves` 
 
 Qui casca un sacco di gente. RetroArch tiene il salvataggio del gioco in memoria e scrive il `.srm` solo quando chiudi il gioco o esci da RetroArch, a meno che non sia impostato **Settings → Saving → SaveRAM Autosave Interval**. Fino ad allora sul disco non c'è niente: un crash o una batteria scarica si portano via tutto dall'ultima scrittura, e nessuno strumento di sincronizzazione può spostare un salvataggio che non è stato scritto.
 
-Imposta un intervallo di salvataggio automatico di qualche secondo. E prima di cambiare dispositivo, **chiudi RetroArch**, non solo il gioco: Hoard salva quando RetroArch si è chiuso, quindi non copia mai un salvataggio scritto a metà. Su un Deck, sospendere non vale come chiudere.
+Imposta un intervallo di salvataggio automatico di qualche secondo. E prima di cambiare dispositivo, **chiudi RetroArch**, non solo il gioco: è lì che avviene l'ultima scrittura, e Hoard non sostituisce mai un salvataggio finché RetroArch è aperto. Su un Deck, sospendere non vale come chiudere. Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 ## Configura tutti i dispositivi allo stesso modo
 
@@ -38,6 +38,20 @@ Per essere onesti con entrambi:
 - **Hoard** non ha bisogno di un server WebDAV. Salva e sincronizza in automatico, tiene una cronologia di versioni a cui tornare e copre anche gli emulatori standalone e i giochi PC. Tratta l'intera cartella `saves` come un unico elemento, quindi tornare indietro ripristina ogni gioco che contiene così com'era in quel momento. Prima di confermare ti mostra cosa cambierà, e i file attuali vengono copiati prima.
 
 Scegline uno per cartella. Due strumenti che scrivono gli stessi salvataggi sono la ricetta dei conflitti.
+
+### Attivare il Cloud Sync di RetroArch
+
+Se scegli la strada di WebDAV, ci vuole un minuto per dispositivo:
+
+1. Apri **Settings → Saving → Cloud Sync** e attiva **Enable Cloud Sync**.
+2. Imposta **Cloud Sync Backend** su `webdav`.
+3. Inserisci l'URL WebDAV. La documentazione di RetroArch chiede una barra alla fine. Su Nextcloud è qualcosa come `https://<your-server>/remote.php/dav/files/<user>/RetroArch/`.
+4. Inserisci nome utente e password. Se il tuo account Nextcloud usa l'accesso a due fattori, crea una password per app apposta.
+5. Riavvia RetroArch. La prima sincronizzazione parte da sola.
+
+Sincronizza all'avvio di RetroArch e quando torni al suo menu, quindi usa **Close Content** prima di uscire, altrimenti l'ultimo salvataggio potrebbe non essere caricato.
+
+Hoard non ha bisogno di niente di tutto questo: è lo stesso accesso su ogni dispositivo.
 
 ## Configurarlo con Hoard
 

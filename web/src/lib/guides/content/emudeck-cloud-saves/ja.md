@@ -2,7 +2,7 @@
 title: "EmuDeck クラウドセーブ：Steam Deck と PC を自動同期"
 description: "EmuDeck のエミュレーターセーブを Steam Deck と PC 間で自動同期・履歴保存する方法。~/Emulation/saves の仕組み、Decky プラグイン、設定手順。"
 order: 14.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 EmuDeck は Steam Deck 上のエミュレーター環境を整え、セーブを `~/Emulation/saves/` 配下にまとめてくれますが、Windows や Linux PC と履歴付きで自動同期し続けるのは別の課題です。[Hoard](/download) はゲームモードの裏で EmuDeck のセーブを自動バックアップ・同期し、[Decky Loader プラグイン](/download#decky)とも連携し、Steam Deck と PC の異なるパスをエミュレーター単位で自動的に結び付けます。
@@ -20,6 +20,20 @@ EmuDeck は `~/Emulation/saves/`（SD カード構成では `<microSD>/Emulation
 - **PPSSPP（PSP）：** `~/Emulation/saves/ppsspp/saves`
 - **RPCS3（PS3）：** `~/Emulation/saves/rpcs3/saves`
 - **Cemu（Wii U）：** `~/Emulation/saves/cemu/saves`
+
+## EmuDeck のセーブを手動でバックアップする
+
+`~/Emulation/saves` を USB メモリーにコピーすればバックアップになりそうですが、そうとは限りません。フォルダーがリンクになっている場所では、その先のセーブではなくリンクだけをコピーしてしまうことがあります。これは EmuDeck の公式 Wiki でも注意されています。
+
+本物のファイルを取り出すには、エミュレーターを閉じて **デスクトップモード** に切り替え、Konsole を開いて、リンクをたどるアーカイブを作ります。
+
+```
+tar -chzf ~/emudeck-saves.tar.gz -C ~/Emulation saves
+```
+
+リンクをたどるのは `h` の働きです。EmuDeck が microSD カードにある場合は、`~/Emulation` をカード上のフォルダーに置き換えてください。ファイルが見つからないという警告は、たいていインストールしていないエミュレーターへのリンクで、残りはそのままコピーされます。最後に `emudeck-saves.tar.gz` を Deck 以外の場所へ移します。
+
+これで手に入るのは、ある日のコピー 1 つです。セーブのたびに新しいバージョンを残したいなら、Hoard に任せてください。ゲームの終了時だけ、最大で 10 分に 1 回、または自分で押したときだけバックアップしたい場合は、[バックアップのタイミングを選ぶ](/guides/back-up-game-saves#ハ-ックアッフ-のタイミンク-を選ふ)をご覧ください。
 
 ## EmuDeck CloudSync と Hoard の違い
 
@@ -39,6 +53,7 @@ Hoard は Windows・Linux・macOS・Steam Deck（Flatpak・EmuDeck）の 21 種�
 ## 注意点
 
 - **同じフォルダーに 2 つの同期ツールを併用しない：** Hoard を使うエミュレーターでは EmuDeck CloudSync をオフにしてください。
+- **1 つ上ではなく、セーブが入っているフォルダーを追加する：** `~/Emulation/saves/retroarch` の中身はリンクだけで、Hoard はフォルダー内のリンクをたどりません。代わりに `~/Emulation/saves/retroarch/saves` を追加してください。Hoard が自動で検出したものは、すでに正しい場所を指しています。
 - **スリープではなくエミュレーターを閉じる：** 終了時に最終スナップショットがアップロードされます。
 - **メモリーカード方式を揃える：** [PCSX2](/guides/pcsx2-cloud-saves)、[Dolphin](/guides/dolphin-cloud-saves)、[DuckStation](/guides/duckstation-cloud-saves) は PC と Deck で同じカード方式にしてください。
 - **microSD カード：** カード未挿入時は空のパスへ書き込まず安全に待機します。

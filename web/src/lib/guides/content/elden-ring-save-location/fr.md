@@ -2,7 +2,7 @@
 title: "Emplacement des sauvegardes d'Elden Ring (PC et Steam Deck)"
 description: "Où Elden Ring range ER0000.sl2 sur PC et Steam Deck, ce qu'il contient, Seamless Co-op et Nightreign, et comment sauvegarder tous vos personnages."
 order: 26
-updated: 2026-10-18
+updated: 2026-12-23
 ---
 
 Sur PC, Elden Ring range ses sauvegardes dans `%APPDATA%\EldenRing\<votre identifiant Steam>`, dans un seul fichier, `ER0000.sl2`, qui contient tous les personnages que vous avez créés, jusqu'à dix. Vous trouverez ci-dessous le chemin sur Steam Deck, ce qu'il y a d'autre dans le dossier, où Seamless Co-op et Nightreign rangent leurs sauvegardes, et comment garder le tout sauvegardé et synchronisé entre votre PC et votre Steam Deck.
@@ -49,11 +49,11 @@ Oui, via Steam Cloud, qui garde `ER0000.sl2` à jour entre les machines d'un mê
 
 ## Sauvegarde et synchro automatiques avec Hoard
 
-[Hoard](/download) est gratuit et open source. Il sauvegarde vos parties d'Elden Ring chaque fois que le jeu en écrit une, puis encore quand vous quittez, garde un historique où revenir et synchronise le dossier entre vos PC et une Steam Deck. Seuls les fichiers modifiés voyagent, compressés, et chaque fichier est vérifié par son empreinte SHA-256 à son retour.
+[Hoard](/download) est gratuit et open source. Il sauvegarde vos parties d'Elden Ring chaque fois que le jeu en écrit une, puis encore quand vous quittez, garde un historique où revenir et synchronise le dossier entre vos PC et une Steam Deck. Seuls les fichiers modifiés voyagent, compressés, et chaque fichier est vérifié par son empreinte SHA-256 à son retour. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 1. Installez Hoard et connectez-vous à Hoard One, recommandé pour tout le monde, ou pointez-le vers [votre propre serveur](/guides/self-host-hoard).
 2. Ouvrez la **Bibliothèque**. Elden Ring est détecté à partir de votre bibliothèque Steam et de la base de données communautaire des sauvegardes.
-3. Jouez. En quittant, la première version apparaît dans l'historique.
+3. Jouez. La première version apparaît dans l'historique peu après la première sauvegarde du jeu.
 
 Hoard prend tout le dossier de l'identifiant Steam, donc une sauvegarde Seamless Co-op figure aussi dans chaque version. Chaque version, ce sont tous vos personnages à ce moment-là : pour revenir en arrière, [restaurez une version antérieure](/guides/restore-a-game-save), et les versions plus récentes restent dans l'historique si vous changez d'avis.
 

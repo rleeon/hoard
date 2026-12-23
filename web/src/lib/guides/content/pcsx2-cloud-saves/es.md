@@ -2,10 +2,10 @@
 title: "PCSX2 en la nube: sincroniza tarjetas PS2 (PC y Deck)"
 description: "PCSX2 no tiene partidas en la nube. Sincroniza tus tarjetas de PS2 entre PC y Steam Deck automáticamente, con historial: rutas, tarjetas de carpeta y trampas."
 order: 16
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-PCSX2 no sincroniza las partidas por su cuenta: tu progreso de PS2 vive en ficheros de tarjeta de memoria en una sola máquina, y la otra nunca se entera. Hoard las sincroniza de forma automática. Cuando cierras PCSX2, respalda tus tarjetas de memoria, las baja en tus otros PC y en tu Steam Deck, y guarda todas las versiones para que una mala partida nunca te cueste la aventura.
+PCSX2 no sincroniza las partidas por su cuenta: tu progreso de PS2 vive en ficheros de tarjeta de memoria en una sola máquina, y la otra nunca se entera. Hoard las sincroniza de forma automática. Cada vez que PCSX2 escribe en una tarjeta, respalda tus tarjetas de memoria, las baja en tus otros PC y en tu Steam Deck, y guarda todas las versiones para que una mala partida nunca te cueste la aventura.
 
 ## Dónde guarda PCSX2 tus partidas
 
@@ -29,13 +29,13 @@ Puedes crear cualquiera de las dos desde **Settings → Memory Cards**. Elijas l
 
 ## Cómo funciona la sincronización en el día a día
 
-Juegas en el sobremesa y cierras PCSX2. Hoard espera a que PCSX2 haya salido y a que las tarjetas dejen de cambiar, y sube la versión nueva. Más tarde coges la Steam Deck. En cuanto tiene conexión, Hoard baja las tarjetas más nuevas, y cuando abres PCSX2 tu partida está ahí. Ciérralo en el Deck y pasa lo mismo en sentido contrario.
+Juegas en el sobremesa. Cada vez que guardas, Hoard espera a que las tarjetas dejen de cambiar y sube la versión nueva, y al cerrar PCSX2 envía lo que quedara. Más tarde coges la Steam Deck. En cuanto tiene conexión, Hoard baja las tarjetas más nuevas, y cuando abres PCSX2 tu partida está ahí. Ciérralo en el Deck y pasa lo mismo en sentido contrario. ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 Ninguna de las dos máquinas tiene que estar encendida a la vez. Las tarjetas esperan en el servidor hasta que la otra máquina las pide.
 
 ## Trampas que conviene conocer
 
-- **Cierra PCSX2, no solo el juego.** Hoard respalda cuando el emulador ha salido, así que nunca copia una tarjeta a mitad de escritura. En un Deck, suspender no cuenta como cerrar.
+- **Cierra PCSX2, no solo el juego.** La última escritura puede llegar al salir, y Hoard nunca cambia una tarjeta mientras el emulador sigue abierto. En un Deck, suspender no cuenta como cerrar.
 - **Mismo disco, misma región.** Las versiones PAL y NTSC de un juego tienen números de serie distintos (SLES y SLUS, por ejemplo), así que no ven las partidas de la otra. Usa la misma imagen de disco en todas partes.
 - **Los estados son otra cosa.** Los estados (ficheros `.p2s` en `sstates`) son fotos del emulador y a menudo no cargan en otra versión de PCSX2. Hoard sincroniza las tarjetas de memoria; si quieres que también viajen los estados, añade la carpeta `sstates` como elemento propio y ten PCSX2 en la misma versión en todas las máquinas.
 - **Una versión es la tarjeta entera.** Restaurar una versión anterior devuelve la tarjeta entera tal como estaba, con todos sus juegos. Hoard te enseña qué va a cambiar antes de confirmar, y tu tarjeta actual se guarda primero, así que una restauración siempre se puede deshacer.

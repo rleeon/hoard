@@ -2,7 +2,7 @@
 title: "エミュレーターのセーブをバックアップ・同期（RetroArch・Dolphin・PCSX2）"
 description: "RetroArch、Dolphin、PCSX2、DuckStationなどのエミュレーターのセーブをPCとSteam Deck間でバックアップ・同期。履歴付き、保存場所の一覧も。"
 order: 6
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 エミュレーターのセーブは失われやすいものです。セーブファイルとセーブステートはあちこちのフォルダーに散らばり、再インストールや新しい PC で何年分もの進行が消えることがあります。Hoard はそれらを自動でバックアップし、Steam Deck を含むすべてのマシン間で同期し続けます。
@@ -25,6 +25,8 @@ Hoard は PCGamingWiki のコミュニティマニフェスト（20,000 本以�
 2. **ライブラリ** を開いてエミュレーターを追加します。既定の場所を変更している場合は、セーブ／ステートのフォルダーを手動で追加します。
 3. **自動モード** をオンのままにします。Hoard はエミュレーターがセーブするたびと終了時にバックアップし、世代履歴を保持します。
 4. 他の PC にも同じアカウントで Hoard をインストールすれば、それらのセーブがどこでも同期されます。[複数の PC 間でセーブを同期する方法](/guides/sync-game-saves-across-pcs)も参照してください。
+
+ゲームの終了時だけ、最大で 10 分に 1 回、または自分で押したときだけバックアップしたい場合は、[バックアップのタイミングを選ぶ](/guides/back-up-game-saves#ハ-ックアッフ-のタイミンク-を選ふ)をご覧ください。
 
 ## エミュレーターに Ludusavi？
 
@@ -72,11 +74,11 @@ RetroArch は `saves/`（ゲーム内セーブ）と `states/`（セーブステ
 
 - Windows: `%APPDATA%\RetroArch`、ポータブル版なら `retroarch.exe` の隣
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`、EmuDeck で導入した場合は `~/Emulation/saves/retroarch` EmuDeck と Hoard の Decky プラグインの詳しい手順は[EmuDeck クラウドセーブ](/guides/emudeck-cloud-saves)をご覧ください。
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`、EmuDeck で導入した場合は `~/Emulation/saves/retroarch`。EmuDeck と Hoard の Decky プラグインの詳しい手順は[EmuDeck クラウドセーブ](/guides/emudeck-cloud-saves)をご覧ください。
 
 RetroArch には、自分で用意した WebDAV サーバーとやり取りする Cloud Sync も組み込まれています。RetroArch だけを使い、すでに WebDAV があるなら妥当な選択です。Hoard は WebDAV が不要で、巻き戻せるバージョン履歴を保持し、単体エミュレーターもカバーします。
 
-### PPSSPP（PSP）
+### PPSSPP のクラウドセーブ（PSP）
 
 セーブは `PSP/SAVEDATA`、ステートは `PSP/PPSSPP_STATE` に入ります。
 
@@ -84,9 +86,17 @@ RetroArch には、自分で用意した WebDAV サーバーとやり取りす�
 - Linux: `~/.config/ppsspp/PSP/SAVEDATA`
 - Steam Deck: `~/.var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SAVEDATA`
 
-### RPCS3（PS3）
+Windows でそこに見つからない場合は、**Settings → System → PSP Memory Stick → Show Memory Stick folder** で PPSSPP が使っているフォルダーを開けます。セーブはどれも `SAVEDATA` の中の独立したフォルダーなので、Hoard ではそれぞれに履歴があり、あるゲームを前の状態に戻してもほかには影響しません。
 
-セーブは `dev_hdd0/home/00000001/savedata` にあります。Windows では RPCS3 のフォルダー内、Linux と Steam Deck では `~/.config/rpcs3/` の下です。
+### RPCS3 のクラウドセーブ（PS3）
+
+セーブは `dev_hdd0/home/00000001/savedata` にあります。
+
+- Windows: RPCS3 のフォルダー内、`rpcs3.exe` の隣
+- Linux: `~/.config/rpcs3/` の下
+- Steam Deck: `~/.var/app/net.rpcs3.RPCS3/config/rpcs3/`、AppImage 版なら `~/.config/rpcs3/`
+
+`00000001` は RPCS3 の最初のユーザーです。2 人目を作った場合、そのセーブはそのユーザーの番号の下にあります。セーブはどれも `BLUS30443` のようなゲーム ID で始まるフォルダーで、Hoard はそれぞれに別々の履歴を残します。
 
 ### Switch エミュレーター: Ryujinx、yuzu、Eden、Suyu、Citron、Sudachi
 
@@ -107,7 +117,7 @@ Ryujinx はセーブを `bis/user/save`（`%APPDATA%\Ryujinx` または `~/.conf
 
 ## Steam Deck でのエミュレーターのセーブ
 
-Steam Deck ではエミュレーターは通常 Flatpak で入るため、フォルダーはいつもの `~/.config` や `~/.local/share` ではなく `~/.var/app/<id>/` の下にあります。EmuDeck はすべてを `~/Emulation/saves/` にエミュレーターごとのフォルダーでまとめます。いずれの場合も、フォルダーを一度追加すれば Hoard が監視します。
+Steam Deck ではエミュレーターは通常 Flatpak で入るため、フォルダーはいつもの `~/.config` や `~/.local/share` ではなく `~/.var/app/<id>/` の下にあります。EmuDeck はすべてを `~/Emulation/saves/` にエミュレーターごとのフォルダーでまとめますが、中身の多くはその Flatpak フォルダーへのリンクです。手動で追加するときは、`retroarch` ではなく `retroarch/saves` のように、セーブが入っているフォルダーを選んでください。Hoard はフォルダーの中で見つけたリンクをたどりません。
 
 携帯機で大事なのは次の点です。Hoard のエンジンはバックグラウンドサービスとして動くため、ゲームモードでも、プレイ中と終了時に、ウィンドウを開かずにバックアップされます。デスクトップで遊んだ後に Deck を手に取れば、セーブはもう届いています。
 
