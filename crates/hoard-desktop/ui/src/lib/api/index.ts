@@ -1148,6 +1148,13 @@ export type Prefs = {
   /** Back saves up once their game closes instead of each time it saves.
    *  Each save can override it from History. */
   backup_on_close: boolean;
+  /** "18 or over?", from the first steps or Settings; `null` until asked.
+   *  A statement, not a lock. An older service leaves it out. */
+  adult?: boolean | null;
+  /** Show art VNDB and SteamGridDB mark adult. Only counts with `adult`. */
+  adult_art?: boolean;
+  /** The person's own SteamGridDB API key. */
+  steamgriddb_key?: string | null;
 };
 
 /** The single user-facing operating mode. Mirrors `hoard_agent::prefs::SyncMode`.

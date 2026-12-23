@@ -223,6 +223,37 @@ function forget(key: string): void {
 export const artEdits = writable<{ key: string; n: number } | null>(null);
 let edits = 0;
 
+/** Every cover and background asked again, after the sources changed: a
+ *  SteamGridDB key, or adult art let in or taken out. `*` in {@link artEdits}
+ *  is every game. */
+export function refreshAllArt(): void {
+  // Not revoked: a frame still drawing one (the map, a card) keeps it until
+  // it loads its own again. Once per change of source, a few kB each.
+  cache.clear();
+  inflight.clear();
+  heroes.clear();
+  heroInflight.clear();
+  artEdits.set({ key: "*", n: ++edits });
+}
+
+/** Drop the adult art kept on this device (`forget_adult_art`) and show the
+ *  rest again. */
+export async function forgetAdultArt(): Promise<void> {
+  await invoke<number>("forget_adult_art");
+  refreshAllArt();
+}
+
+/** Ask again for every game that had no art (`retry_missing_art`). */
+export async function retryMissingArt(): Promise<void> {
+  await invoke<number>("retry_missing_art");
+  refreshAllArt();
+}
+
+/** Does SteamGridDB take this key? Throws when it could not be asked. */
+export function checkSteamGridDbKey(key: string): Promise<boolean> {
+  return invoke<boolean>("check_steamgriddb_key", { key });
+}
+
 /** Drop a game's wide art, so the next `heroUrl()` makes it again. */
 function forgetHero(key: string): void {
   heroes.delete(key);
@@ -310,12 +341,30 @@ export function steamIdForSlug(slug: string): Promise<number | null> {
  *  window draws them from Steam; only the one picked is downloaded. */
 export type ArtGame = {
   name: string;
-  appId: number;
+  /** Its key in the shop: `steam-<app id>`, or the store's name and its id. */
+  id: string;
+  /** Steam's app id, which its screenshots are asked by; null for a game only
+   *  the Microsoft Store or GOG sells. */
+  appId: number | null;
   /** Every word asked for is in the name; when none is, these are the series. */
   whole: boolean;
-  coverSmall: string;
-  cover: string;
-  hero: string;
+  /** Its covers and wide art from every store that has it, Steam's first,
+   *  and the other stores' screenshots. Steam's come from `artScreenshots`. */
+  pictures: ArtPic[];
+};
+
+/** The stores the shop's pictures come from. */
+export type ArtStore = "steam" | "microsoft" | "gog" | "vndb" | "steamgriddb";
+
+/** One picture in the shop: `thumb` for the shelf, `full` for the one picked.
+ *  The size is there when the store gives it; `artSize` reads the rest. */
+export type ArtPic = {
+  thumb: string;
+  full: string;
+  kind: "cover" | "hero" | "shot";
+  store: ArtStore;
+  width?: number;
+  height?: number;
 };
 
 /** One screenshot, small for the shelf and full size for the one picked. */
@@ -355,8 +404,33 @@ export async function setCustomCoverFromUrl(
  *  `Hoard` (a desktop background, say), screenshots at the size they were
  *  uploaded. `name` is the file's name without its extension. Resolves to
  *  where it went; the game itself is left as it is. */
+const sizes = new Map<string, Promise<[number, number] | null>>();
+
+/** A shop picture's size in pixels, as Download and Use get it, read from
+ *  its first bytes; asked once a session. Null when it cannot be had. */
+export function artSize(url: string): Promise<[number, number] | null> {
+  let p = sizes.get(url);
+  if (!p) {
+    p = invoke<[number, number] | null>("art_size", { url }).catch(() => null);
+    sizes.set(url, p);
+  }
+  return p;
+}
+
 export function saveArtCopy(url: string, name: string): Promise<string> {
   return invoke<string>("save_art_copy", { url, name });
+}
+
+/** A copy of what a game wears now, saved where `saveArtCopy` saves: its
+ *  cover, or with `background`, its wide art as it came from Steam (or one of
+ *  the person's own), never the darkened background the page shows. */
+export function saveCurrentArt(
+  key: string,
+  appId: number | null,
+  background: boolean,
+  name: string,
+): Promise<string> {
+  return invoke<string>("save_current_art", { key, appId, background, name });
 }
 
 /** Backgrounds the shop has tried on, made as the window will show them, by

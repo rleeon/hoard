@@ -95,6 +95,9 @@ async function hydrateNow(): Promise<void> {
       data_saving: 0.3,
       backup_wait_secs: 5,
       backup_on_close: false,
+      adult: null,
+      adult_art: false,
+      steamgriddb_key: null,
     });
   }
 }

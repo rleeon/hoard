@@ -8,7 +8,7 @@
    *
    * The steps fork at `choose` and both ends meet at `done`: until a branch is
    * taken the shorter track (Hoard One) is shown, and the self-hosted one
-   * grows to five inside its own steps, so the dots never jump.
+   * grows to six inside its own steps, so the dots never jump.
    */
   import type { Snippet } from "svelte";
   import { _ } from "svelte-i18n";
@@ -40,8 +40,8 @@
     children: Snippet;
   } = $props();
 
-  const CLOUD: OnboardingStep[] = ["language", "choose", "terms", "done"];
-  const SELF: OnboardingStep[] = ["language", "choose", "server", "token", "done"];
+  const CLOUD: OnboardingStep[] = ["language", "age", "choose", "terms", "done"];
+  const SELF: OnboardingStep[] = ["language", "age", "choose", "server", "token", "done"];
   const order = $derived(
     step === "server" || step === "token" || (step === "done" && !!$auth.user && !$auth.user.is_cloud_server)
       ? SELF

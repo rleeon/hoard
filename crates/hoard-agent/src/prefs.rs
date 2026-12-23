@@ -293,6 +293,25 @@ pub struct Prefs {
     /// Each save can say otherwise (`SaveState::backup_on_close`).
     #[serde(default)]
     pub backup_on_close: bool,
+
+    /// What the person answered to "are you 18 or over?" in the first steps,
+    /// or in Settings later. `None` until asked: nobody who set Hoard up
+    /// before the question existed is asked again, they find it in Settings.
+    /// It is a statement, not a lock: whoever runs Hoard owns it.
+    #[serde(default)]
+    pub adult: Option<bool>,
+
+    /// Show the covers and backgrounds VNDB and SteamGridDB mark as adult
+    /// content. Only with [`Self::adult`] at `Some(true)`, which [`Self::adult_art_shown`]
+    /// checks, so a file edited by hand cannot turn it on alone.
+    #[serde(default)]
+    pub adult_art: bool,
+
+    /// The person's own SteamGridDB API key. Each one brings their own: one
+    /// key of ours shipped in an open repo would be everyone's, and its
+    /// limits too.
+    #[serde(default)]
+    pub steamgriddb_key: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -404,6 +423,9 @@ impl Default for Prefs {
             backup_wait_secs: default_backup_wait_secs(),
             backup_on_close: false,
             manual_only: false,
+            adult: None,
+            adult_art: false,
+            steamgriddb_key: None,
         }
     }
 }
@@ -436,6 +458,19 @@ impl Prefs {
     /// `global_sync` alone because that's the flag that opens the
     /// download/version-gate path (`auto_restore` is the older, narrower
     /// "restore on add" knob that `global_sync` subsumes).
+    /// Whether art marked as adult content may be shown.
+    pub fn adult_art_shown(&self) -> bool {
+        self.adult == Some(true) && self.adult_art
+    }
+
+    /// The SteamGridDB key, when there is one worth sending.
+    pub fn steamgriddb_key(&self) -> Option<&str> {
+        self.steamgriddb_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
+    }
+
     pub fn sync_mode(&self) -> SyncMode {
         if self.manual_only {
             SyncMode::Manual
@@ -1035,6 +1070,27 @@ mod tests {
         assert!(p.live_activity_visible);
         // Storage-efficiency: "ahorro de datos" defaults to 0.3 (ADR 0018).
         assert_eq!(p.data_saving, 0.3);
+        // Dec 2026: nobody has answered the age question yet, so no adult art.
+        assert_eq!(p.adult, None);
+        assert!(!p.adult_art_shown());
+        assert_eq!(p.steamgriddb_key(), None);
+    }
+
+    #[test]
+    fn adult_art_needs_both_the_age_and_the_switch() {
+        let mut p = Prefs {
+            adult_art: true,
+            ..Prefs::default()
+        };
+        assert!(!p.adult_art_shown());
+        p.adult = Some(false);
+        assert!(!p.adult_art_shown());
+        p.adult = Some(true);
+        assert!(p.adult_art_shown());
+        p.steamgriddb_key = Some("  ".into());
+        assert_eq!(p.steamgriddb_key(), None);
+        p.steamgriddb_key = Some(" abc ".into());
+        assert_eq!(p.steamgriddb_key(), Some("abc"));
     }
 
     /// A prefs file that predates the `autostart` field must not read as "the

@@ -12,6 +12,7 @@ export type SectionId =
   | "notifications"
   | "controls"
   | "proton"
+  | "art"
   | "sync"
   | "detection"
   | "versions"
@@ -34,6 +35,7 @@ export const GROUPS: Group[] = [
       { id: "notifications", key: "settings.section_notifications" },
       { id: "controls", key: "console.sec_controls" },
       { id: "proton", key: "console.sec_proton" },
+      { id: "art", key: "console.sec_art" },
     ],
   },
   {

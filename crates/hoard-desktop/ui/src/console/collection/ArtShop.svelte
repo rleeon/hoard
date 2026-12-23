@@ -9,10 +9,13 @@
    * The search starts from the game's name. The service compares it with the
    * catalogue, initials and roman numerals included, and a name it lacks
    * brings the series (`GTA 6` brings every Grand Theft Auto); the store
-   * fills in a game too new for it (`covers.rs`, `art_search`). The pictures
-   * are drawn straight from Steam. Only the one used is downloaded, into the
-   * slot a file of your own goes in: nothing is hosted by us, and it changes
-   * this device only.
+   * fills in a game too new for it (`covers.rs`, `art_search`). The Microsoft
+   * Store and GOG are asked too (chosen on 19-12-2026): their pictures of a
+   * game go with Steam's, and each picture says which store it is from and
+   * its size in pixels, the size Download and Use get (`art_size` reads it
+   * when the store does not say). The pictures are drawn straight from the
+   * stores. Only the one used is downloaded, into the slot a file of your own
+   * goes in: nothing is hosted by us, and it changes this device only.
    *
    * What is picked is tried on at once behind the window, on the page and on
    * every cover of the game (`artPreview`), and «Full screen» puts the shop
@@ -22,9 +25,15 @@
    * «Download» keeps a copy of what is picked in the pictures folder, for a
    * desktop background, say (asked for on 14-12-2026); the game is left as it
    * is. Screenshots go at the size they were uploaded (`save_art_copy`).
+   *
+   * With nothing picked, the little page is the game as it is now («Así
+   * está», asked for on 19-12-2026): «Full screen» shows its page, «Download»
+   * keeps the original of what it wears on the tab in sight, as it came from
+   * Steam and not the darkened background the page is made of
+   * (`save_current_art`), and there is nothing to use.
    */
   import { onDestroy, untrack } from "svelte";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { _ } from "svelte-i18n";
   import { Check, Download, ImageUp, Maximize2, Search, Undo2, X } from "@lucide/svelte";
   import { navPopup } from "../../lib/actions/spatialNav";
@@ -32,17 +41,23 @@
   import {
     artPreview,
     artScreenshots,
+    artSize,
     artStagePreview,
     artSearch,
     coverUrl,
     heroUrl,
     saveArtCopy,
+    saveCurrentArt,
     setCustomCoverFromUrl,
     type ArtGame,
+    type ArtPic,
     type ArtShot,
+    type ArtStore,
   } from "../../lib/stores/covers";
+  import { prefs } from "../../lib/stores/prefs";
   import { toastError } from "../../lib/stores/toasts";
   import { portal } from "../portal";
+  import { openSettings } from "../settings/open";
   import StagePicture from "../StagePicture.svelte";
   import { stageShape } from "../stageShape";
 
@@ -68,8 +83,24 @@
     onClose: () => void;
   } = $props();
 
-  type Kind = "cover" | "hero" | "shot";
-  type Item = { thumb: string; full: string; game: ArtGame; kind: Kind };
+  type Item = ArtPic & { game: ArtGame };
+
+  /** The stores by their own names, the same in every language; shorter on
+   *  the pictures, where room is short. */
+  const STORE_NAMES: Record<ArtStore, string> = {
+    steam: "Steam",
+    microsoft: "Microsoft Store",
+    gog: "GOG",
+    vndb: "VNDB",
+    steamgriddb: "SteamGridDB",
+  };
+  const STORE_SHORT: Record<ArtStore, string> = {
+    steam: "Steam",
+    microsoft: "Microsoft",
+    gog: "GOG",
+    vndb: "VNDB",
+    steamgriddb: "SteamGridDB",
+  };
 
   let query = $state(untrack(() => name));
   let asked = $state("");
@@ -77,7 +108,7 @@
   let searching = $state(true);
   let failed = $state(false);
   let tab = $state<"cover" | "background">(untrack(() => start));
-  let only = $state<number | null>(null);
+  let only = $state<string | null>(null);
   let shotsOf = $state<Record<number, ArtShot[]>>({});
   const broken = new SvelteSet<string>();
   let cover = $state<Item | null>(null);
@@ -87,6 +118,15 @@
   let peek = $state(false);
   let copying = $state(false);
   let copied = $state<string[]>([]);
+  /** What `copied` is a copy of (`target`): Download is spent for that only. */
+  let copiedFor = $state("");
+
+  /** Without a key, the end of the shelf says what one adds. */
+  const hasKey = $derived(!!$prefs?.steamgriddb_key?.trim());
+  function toKey() {
+    onClose();
+    openSettings("art");
+  }
 
   // ---- the search, once the typing rests
 
@@ -109,7 +149,7 @@
     }
     if (mine !== seq) return;
     // The game's own art first, when the name finds it.
-    const own = found.findIndex((g) => g.appId === appId);
+    const own = found.findIndex((g) => g.appId != null && g.appId === appId);
     if (own > 0) found = [found[own], ...found.slice(0, own), ...found.slice(own + 1)];
     games = found;
     asked = q;
@@ -118,15 +158,16 @@
     void countShots(found, mine);
   }
 
-  /** Every game's screenshots, four asks at a time, so the backgrounds are
-   *  counted before they are looked at. */
+  /** Every game's screenshots on Steam, four asks at a time, so the
+   *  backgrounds are counted before they are looked at. The other stores'
+   *  come with the search. */
   async function countShots(list: ArtGame[], mine: number) {
-    const queue = [...list];
+    const queue = list.flatMap((g) => (g.appId == null ? [] : [g.appId]));
     const worker = async () => {
-      for (let g = queue.shift(); g; g = queue.shift()) {
-        const shots = await artScreenshots(g.appId);
+      for (let id = queue.shift(); id != null; id = queue.shift()) {
+        const shots = await artScreenshots(id);
         if (mine !== seq) return;
-        shotsOf[g.appId] = shots;
+        shotsOf[id] = shots;
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
@@ -134,31 +175,52 @@
 
   // ---- what the shelves hold
 
-  const shown = $derived(only == null ? games : games.filter((g) => g.appId === only));
-  const covers = $derived(
-    shown
-      .map((g): Item => ({ thumb: g.coverSmall, full: g.cover, game: g, kind: "cover" }))
-      .filter((i) => !broken.has(i.thumb)),
-  );
-  const backgrounds = $derived(
-    shown
-      .flatMap((g): Item[] => [
-        { thumb: g.hero, full: g.hero, game: g, kind: "hero" },
-        ...(shotsOf[g.appId] ?? []).map((s): Item => ({ ...s, game: g, kind: "shot" })),
-      ])
-      .filter((i) => !broken.has(i.thumb)),
-  );
+  /** A game's covers, or its backgrounds: the wide art first, then the
+   *  screenshots, Steam's before the other stores' each time. */
+  function picturesOf(g: ArtGame, covers: boolean): Item[] {
+    const own = (kind: ArtPic["kind"]) => g.pictures.filter((p) => p.kind === kind).map((p) => ({ ...p, game: g }));
+    if (covers) return own("cover");
+    const steamShots = g.appId == null ? [] : (shotsOf[g.appId] ?? []);
+    return [
+      ...own("hero"),
+      ...steamShots.map((s): Item => ({ ...s, kind: "shot", store: "steam", game: g })),
+      ...own("shot"),
+    ];
+  }
+  const whole = (list: Item[]) => list.filter((i) => !broken.has(i.thumb));
+
+  const shown = $derived(only == null ? games : games.filter((g) => g.id === only));
+  const covers = $derived(whole(shown.flatMap((g) => picturesOf(g, true))));
+  const backgrounds = $derived(whole(shown.flatMap((g) => picturesOf(g, false))));
   // Counted over every game, whichever one is picked out.
-  const coverCount = $derived(games.filter((g) => !broken.has(g.coverSmall)).length);
-  const backgroundCount = $derived(
-    games.reduce(
-      (n, g) =>
-        n +
-        (broken.has(g.hero) ? 0 : 1) +
-        (shotsOf[g.appId] ?? []).filter((s) => !broken.has(s.thumb)).length,
-      0,
-    ),
-  );
+  const coverCount = $derived(whole(games.flatMap((g) => picturesOf(g, true))).length);
+  const backgroundCount = $derived(whole(games.flatMap((g) => picturesOf(g, false))).length);
+
+  // ---- each picture's size, read when it comes into sight
+
+  const sizes = new SvelteMap<string, [number, number]>();
+  const sizeOf = (i: Item): [number, number] | null =>
+    i.width && i.height ? [i.width, i.height] : (sizes.get(i.full) ?? null);
+  const px = (i: Item) => {
+    const size = sizeOf(i);
+    return size ? `${size[0]} × ${size[1]}` : null;
+  };
+
+  /** Ask for a picture's size once it is near the shelf's view: a long
+   *  shelf of screenshots would otherwise ask for them all at once. */
+  function measure(node: HTMLElement, item: Item) {
+    if (item.width && item.height) return;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        seen.disconnect();
+        void artSize(item.full).then((size) => size && sizes.set(item.full, size));
+      },
+      { rootMargin: "300px" },
+    );
+    seen.observe(node);
+    return { destroy: () => seen.disconnect() };
+  }
 
   /** The words every name starts with, when there are two names or more:
    *  the series. `Grand Theft Auto` for the saga, null for a mixed bag. */
@@ -254,8 +316,18 @@
       $_(i.kind === "cover" ? "console.art_cover_of" : i.kind === "hero" ? "console.art_hero_of" : "console.art_shot_of", {
         values: { game: i.game.name },
       });
-    return [cover, background].filter((i): i is Item => i != null).map(said);
+    const from = (i: Item) => [STORE_NAMES[i.store], px(i)].filter(Boolean).join(" · ");
+    return [cover, background].filter((i): i is Item => i != null).map((i) => ({ text: said(i), from: from(i) }));
   });
+
+  const picked = $derived(cover != null || background != null);
+  /** What Download would save: the picks, or what the game wears now on the
+   *  tab in sight. */
+  const target = $derived(picked ? `pick ${cover?.full ?? ""} ${background?.full ?? ""}` : `now ${tab}`);
+  const spent = $derived(copied.length > 0 && copiedFor === target);
+  /** Something to download with nothing picked: a game with no art has none. */
+  const hasNow = $derived(tab === "background" ? nowBackground != null : nowCover != null);
+  const canDownload = $derived(!copying && !spent && (picked || hasNow));
 
   const useLabel = $derived(
     cover && background
@@ -289,13 +361,20 @@
     `${i.game.name} - ${$_(i.kind === "cover" ? "console.art_cover" : i.kind === "hero" ? "console.art_hero" : "console.art_shot")}`;
 
   async function download() {
-    const picked = [cover, background].filter((i): i is Item => i != null);
-    if (copying || picked.length === 0) return;
+    if (!canDownload) return;
+    const what = target;
     copying = true;
     try {
       const saved: string[] = [];
-      for (const item of picked) saved.push(await saveArtCopy(item.full, fileName(item)));
+      if (picked) {
+        for (const item of [cover, background]) if (item) saved.push(await saveArtCopy(item.full, fileName(item)));
+      } else {
+        const wide = tab === "background";
+        const label = $_(wide ? "console.art_background" : "console.art_cover");
+        saved.push(await saveCurrentArt(artKey, appId, wide, `${name} - ${label}`));
+      }
       copied = saved;
+      copiedFor = what;
     } catch (e) {
       toastError(typeof e === "string" ? e : (e as Error).message);
     } finally {
@@ -357,13 +436,13 @@
             <button type="button" class="cx-chip" aria-pressed={only == null} onclick={() => (only = null)}
               >{$_("console.art_all")}</button
             >
-            {#each games as g (g.appId)}
+            {#each games as g (g.id)}
               <button
                 type="button"
                 class="cx-chip"
-                aria-pressed={only === g.appId}
+                aria-pressed={only === g.id}
                 title={g.name}
-                onclick={() => (only = only === g.appId ? null : g.appId)}>{short(g.name)}</button
+                onclick={() => (only = only === g.id ? null : g.id)}>{short(g.name)}</button
               >
             {/each}
           </div>
@@ -377,29 +456,44 @@
           {/if}
           {#each tab === "cover" ? covers : backgrounds as item (item.thumb)}
             {@const on = (tab === "cover" ? cover : background)?.full === item.full}
+            {@const size = px(item)}
             <div class="item">
               <button
                 type="button"
                 class="pic"
                 class:on
                 aria-pressed={on}
-                aria-label={item.game.name}
+                aria-label={`${item.game.name} · ${STORE_NAMES[item.store]}${size ? ` · ${size}` : ""}`}
                 title={item.game.name}
+                data-store={item.store}
+                data-kind={item.kind}
+                data-px={size ?? ""}
                 onclick={() => pick(item)}
+                use:measure={item}
               >
                 <img src={item.thumb} alt="" loading="lazy" draggable="false" onerror={() => broken.add(item.thumb)} />
                 {#if item.kind !== "cover"}
                   <span class="kind">{$_(item.kind === "hero" ? "console.art_hero" : "console.art_shot")}</span>
                 {/if}
+                <span class="tags">
+                  <span class="store">{STORE_SHORT[item.store]}</span>
+                  {#if size}<span class="px">{size}</span>{/if}
+                </span>
                 {#if on}<span class="tick" aria-hidden="true"><Check size="1em" strokeWidth={3} /></span>{/if}
               </button>
               <div class="cap">{short(item.game.name)}</div>
             </div>
           {/each}
+          {#if !searching && !failed && asked !== "" && !hasKey}
+            <div class="ask">
+              <span>{$_("console.art_key_hint")}</span>
+              <button type="button" class="cx-btn muted" onclick={toKey}>{$_("console.art_key_add")}</button>
+            </div>
+          {/if}
         </div>
 
         <aside class="room">
-          <h3>{$_("console.art_preview")}</h3>
+          <h3>{picked ? $_("console.art_preview") : $_("console.art_now")}</h3>
           <div class="mini">
             {#if miniBackground}
               <StagePicture url={miniBackground} />
@@ -413,30 +507,31 @@
             {#if done}
               {$_("console.art_done")}
             {:else if caption.length}
-              {#each caption as line (line)}<div>{line}</div>{/each}
+              {#each caption as line (line.text)}<div>{line.text}<span class="from">{line.from}</span></div>{/each}
             {:else}
               {$_("console.art_pick_hint")}
             {/if}
           </div>
-          <button type="button" class="cx-btn use" disabled={saving || (!cover && !background)} onclick={use}>
-            {saving ? $_("console.art_saving") : useLabel}
-          </button>
+          {#if picked}
+            <button type="button" class="cx-btn use" disabled={saving} onclick={use}>
+              {saving ? $_("console.art_saving") : useLabel}
+            </button>
+          {/if}
           <button
             type="button"
             class="cx-btn muted"
-            disabled={!cover && !background}
             data-tip={$_("tip.art_fullscreen")}
             onclick={() => (peek = true)}><Maximize2 size="1.05em" />{$_("console.art_fullscreen")}</button
           >
           <button
             type="button"
             class="cx-btn muted"
-            disabled={copying || copied.length > 0 || (!cover && !background)}
+            disabled={!canDownload}
             data-tip={$_("tip.art_download")}
             onclick={download}
             ><Download size="1.05em" />{copying ? $_("console.art_saving") : $_("console.art_download")}</button
           >
-          {#if copied.length}
+          {#if spent}
             <div class="copied" role="status">
               {$_("console.art_copied")}
               {#each copied as path (path)}<div><PathLink {path} label={baseName(path)} /></div>{/each}
@@ -462,10 +557,12 @@
       <div class="cx-shop-bar">
         <span>{$_("console.art_peek_hint")}</span>
         <button type="button" class="cx-btn muted" onclick={() => (peek = false)}>{$_("console.art_back")}</button>
-        <button type="button" class="cx-btn muted" disabled={copying || copied.length > 0} data-tip={$_("tip.art_download")} onclick={download}
-          ><Download size="1.05em" />{copied.length ? $_("console.art_copied_short") : copying ? $_("console.art_saving") : $_("console.art_download")}</button
+        <button type="button" class="cx-btn muted" disabled={!canDownload} data-tip={$_("tip.art_download")} onclick={download}
+          ><Download size="1.05em" />{spent ? $_("console.art_copied_short") : copying ? $_("console.art_saving") : $_("console.art_download")}</button
         >
-        <button type="button" class="cx-btn" disabled={saving} onclick={use}>{saving ? $_("console.art_saving") : useLabel}</button>
+        {#if picked}
+          <button type="button" class="cx-btn" disabled={saving} onclick={use}>{saving ? $_("console.art_saving") : useLabel}</button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -493,7 +590,7 @@
     padding: calc(var(--u) * 26) calc(var(--u) * 30) calc(var(--u) * 24);
     border-radius: calc(var(--u) * 32);
     border: 1px solid var(--line);
-    background: color-mix(in oklab, var(--l1) 94%, transparent);
+    background: var(--l1);
     box-shadow: 0 calc(var(--u) * 30) calc(var(--u) * 80) rgb(0 0 0 / 0.6);
     overflow: hidden;
     animation: cx-dlg-in 0.2s var(--spring);
@@ -591,6 +688,15 @@
     color: var(--ink3);
     font-weight: 650;
   }
+  .ask {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--u) * 14);
+    color: var(--ink3);
+    font-weight: 650;
+  }
   .item {
     min-width: 0;
   }
@@ -642,15 +748,45 @@
     place-items: center;
     font-size: calc(var(--u) * 16);
   }
-  .kind {
-    position: absolute;
-    left: calc(var(--u) * 8);
-    bottom: calc(var(--u) * 8);
+  /* What a picture is goes at the top; where it comes from and its size sit
+     together at the bottom, one over the other, so both fit on a narrow
+     cover and read at one glance. */
+  .kind,
+  .tags > span {
     padding: calc(var(--u) * 2) calc(var(--u) * 9);
     border-radius: 999px;
     background: rgb(0 0 0 / 0.62);
     font-weight: 800;
     font-size: calc(var(--u) * 12);
+    white-space: nowrap;
+  }
+  .kind {
+    position: absolute;
+    left: calc(var(--u) * 8);
+    top: calc(var(--u) * 8);
+    padding: calc(var(--u) * 1) calc(var(--u) * 8);
+    font-size: calc(var(--u) * 11);
+  }
+  .tags {
+    position: absolute;
+    left: calc(var(--u) * 8);
+    bottom: calc(var(--u) * 8);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: calc(var(--u) * 4);
+  }
+  .tags .store {
+    padding: calc(var(--u) * 1) calc(var(--u) * 8);
+    font-size: calc(var(--u) * 11);
+  }
+  .tags .px {
+    font-variant-numeric: tabular-nums;
+  }
+  .said .from {
+    display: block;
+    color: var(--ink3);
+    font-size: calc(var(--u) * 13);
   }
   .cap {
     margin-top: calc(var(--u) * 7);

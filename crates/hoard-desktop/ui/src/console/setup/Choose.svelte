@@ -22,7 +22,7 @@
   step="choose"
   title={$_("choose.title")}
   lead={$_("choose.subtitle")}
-  onBack={() => push("/onboarding/language")}
+  onBack={() => push("/onboarding/age")}
 >
   <div class="cx-picks">
     <button type="button" class="cx-pick" onclick={selfHost}>

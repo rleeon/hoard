@@ -39,7 +39,7 @@
   const key = $derived($stageGame?.key ?? null);
   // Bumped when the game on stage gets a background or cover of its own, or
   // loses it: the picture is asked for again, in place.
-  const edited = $derived($artEdits?.key === key ? $artEdits?.n : 0);
+  const edited = $derived($artEdits?.key === key || $artEdits?.key === "*" ? $artEdits?.n : 0);
   // The debug panel's picture settings, when they are not the defaults: then
   // the picture is made live with them instead of read from disk.
   const tuned = $derived(

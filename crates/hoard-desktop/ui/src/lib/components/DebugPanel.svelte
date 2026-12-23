@@ -420,7 +420,7 @@
   });
 
   // Cloud branch first, then the self-hosted one, in the order a user meets them.
-  const WIZARD_STEPS: OnboardingStep[] = ["language", "choose", "terms", "server", "token", "done"];
+  const WIZARD_STEPS: OnboardingStep[] = ["language", "age", "choose", "terms", "server", "token", "done"];
 
   function previewStep(step: OnboardingStep) {
     wizardPreview.set(true);

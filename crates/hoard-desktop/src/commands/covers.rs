@@ -49,6 +49,8 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
 
 mod box_art;
+mod steamgriddb;
+mod vndb;
 
 const CUSTOM_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp", "tiff", "tif"];
 
@@ -411,7 +413,8 @@ async fn look_up(
     //   2. the Ludusavi catalog's exact slug -> app id mapping;
     //   3. our own curated index, for games Steam doesn't have at all;
     //   4. a store result named exactly like the game: Steam's, else the
-    //      Microsoft Store's or GOG's art for it ([`other_store_cover`]);
+    //      Microsoft Store's, GOG's, VNDB's or SteamGridDB's art for it
+    //      ([`other_store_cover`]);
     //   5. Steam's fuzzy store search on the de-slugified name.
     //
     // (5) is last because it is a guess and it guesses confidently: searching
@@ -509,9 +512,10 @@ async fn look_up(
                     exact = Some(id);
                     break;
                 }
-                match other_store_cover(&name).await {
-                    Fetch::Bytes(bytes) => {
+                match other_store_cover(&name, &art_prefs()).await {
+                    Fetch::Bytes((bytes, adult)) => {
                         keep_portrait(dir, &portrait, &marker, &bytes).await;
+                        stamp_adult(&portrait, adult).await;
                         return Ok(bytes);
                     }
                     Fetch::Unavailable => {
@@ -567,12 +571,13 @@ async fn look_up(
                     (None, None) => None,
                 };
                 let elsewhere = match name {
-                    Some(name) => other_store_cover(&name).await,
+                    Some(name) => other_store_cover(&name, &art_prefs()).await,
                     None => Fetch::Missing,
                 };
                 match elsewhere {
-                    Fetch::Bytes(bytes) => {
+                    Fetch::Bytes((bytes, adult)) => {
                         keep_portrait(dir, &portrait, &marker, &bytes).await;
+                        stamp_adult(&portrait, adult).await;
                         let _ = tokio::fs::remove_file(&landscape).await;
                         return Ok(bytes);
                     }
@@ -1072,16 +1077,18 @@ async fn wide_source(
                 if let Fetch::Bytes(bytes) = fetch(&url).await {
                     let _ = tokio::fs::write(&source, &bytes).await;
                     let _ = tokio::fs::remove_file(&marker).await;
+                    stamp_adult(&source, false).await;
                     return Ok((bytes, false));
                 }
             }
         }
     } else {
         match find_wide_art(app, &cover, &dir, detected).await {
-            Fetch::Bytes((bytes, found)) => {
+            Fetch::Bytes((bytes, found, adult)) => {
                 let _ = tokio::fs::create_dir_all(&dir).await;
                 let _ = tokio::fs::write(&source, &bytes).await;
                 let _ = tokio::fs::remove_file(&marker).await;
+                stamp_adult(&source, adult).await;
                 if found == "screenshot" {
                     hoard_agent::telemetry::no_hero(&report, found);
                 }
@@ -1112,14 +1119,15 @@ async fn wide_source(
     }
 }
 
-/// [`wide_source`]'s search, without the cache: the art and which source it
-/// came from, `Missing` only when every source answered without it.
+/// [`wide_source`]'s search, without the cache: the art, which source it came
+/// from and whether it is marked adult, `Missing` only when every source
+/// answered without it.
 async fn find_wide_art(
     app: &tauri::AppHandle,
     cover: &CoverKey,
     dir: &std::path::Path,
     detected: Option<u32>,
-) -> Fetch<(Vec<u8>, &'static str)> {
+) -> Fetch<(Vec<u8>, &'static str, bool)> {
     let slug = match cover {
         CoverKey::Steam(_) => None,
         CoverKey::Slug(slug) => Some(slug.as_str()),
@@ -1128,7 +1136,7 @@ async fn find_wide_art(
         if let Some(index) = load_index(dir).await {
             if let Some(url) = hero_url_in(&index, slug) {
                 match fetch(&url).await {
-                    Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "index")),
+                    Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "index", false)),
                     // A dead link in our list is ours to fix, not a verdict.
                     Fetch::Missing | Fetch::Unavailable => return Fetch::Unavailable,
                 }
@@ -1155,12 +1163,12 @@ async fn find_wide_art(
     };
     if let Some(app_id) = app_id {
         match fetch_hero(app_id).await {
-            Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "steam")),
+            Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "steam", false)),
             Fetch::Unavailable => return Fetch::Unavailable,
             Fetch::Missing => {}
         }
         match steam_screenshot(app_id).await {
-            Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "screenshot")),
+            Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "screenshot", false)),
             Fetch::Unavailable => return Fetch::Unavailable,
             Fetch::Missing => {}
         }
@@ -1177,10 +1185,32 @@ async fn find_wide_art(
     let Some(name) = name else {
         return Fetch::Missing;
     };
-    match ms_store_image(&name, "SuperHeroArt", "w=1920&q=90").await {
-        Fetch::Bytes(bytes) => Fetch::Bytes((bytes, "microsoft")),
-        Fetch::Missing => Fetch::Missing,
-        Fetch::Unavailable => Fetch::Unavailable,
+    let prefs = art_prefs();
+    let mut unanswered = false;
+    for source in 0..3 {
+        let (got, from) = match source {
+            0 => (
+                plain(ms_store_image(&name, "SuperHeroArt", "w=1920&q=90").await),
+                "microsoft",
+            ),
+            1 => match prefs.steamgriddb_key.as_deref() {
+                Some(key) => (steamgriddb::hero(&name, key, prefs.adult).await, "steamgriddb"),
+                None => continue,
+            },
+            // A visual novel's screenshot: what is on screen when it is
+            // played, the closest it has to wide art.
+            _ => (vndb::screenshot(&name, prefs.adult).await, "vndb"),
+        };
+        match got {
+            Fetch::Bytes((bytes, adult)) => return Fetch::Bytes((bytes, from, adult)),
+            Fetch::Unavailable => unanswered = true,
+            Fetch::Missing => {}
+        }
+    }
+    if unanswered {
+        Fetch::Unavailable
+    } else {
+        Fetch::Missing
     }
 }
 
@@ -1537,7 +1567,9 @@ const PORTRAIT_SUFFIX: &str = "_600x900";
 /// does not sell and for Steam games with only a header; and a store that
 /// turned us away (429, offline) is no longer taken for "no art", which had
 /// left Rust, Counter-Strike 2 and Dota 2 on the letter tile.
-const LOOKUP_STRATEGY: u32 = 5;
+///
+/// 6: VNDB, and SteamGridDB with the person's own key (discussion #140).
+const LOOKUP_STRATEGY: u32 = 6;
 
 /// Steam publishes vertical art for older games later on, so a negative
 /// verdict also expires with time, not just with a better search.
@@ -1971,10 +2003,13 @@ async fn fresh_custom_slot(
 
 // ---- art picked by hand: the «Covers and backgrounds» shop
 //
-// The shop lists Steam's pictures for the games a name looks like, and the
-// window draws them straight from Steam's CDN. Only the one picked is
-// downloaded, here, into the slot a picture of your own goes in: nothing is
-// hosted by us, and it stays on this device.
+// The shop lists the pictures of the games a name looks like from three
+// stores: Steam's, and the Microsoft Store's and GOG's (chosen on 19-12-2026),
+// which need no key and often have larger art (Hades: a 1440×2160 cover at
+// Microsoft, 600×900 at Steam). The window draws them straight from each
+// store's CDN, with its store and its size in pixels on it. Only the one
+// picked is downloaded, here, into the slot a picture of your own goes in:
+// nothing is hosted by us, and it stays on this device.
 
 /// How many games the shop lists for one name.
 const ART_GAMES: usize = hoard_agent::catalog::ART_SEARCH_LIMIT;
@@ -1996,20 +2031,81 @@ const STORE_ASSETS: &str = "https://shared.cloudflare.steamstatic.com/store_item
 /// The biggest picture the shop downloads: Steam's widest art is a few MB.
 const ART_MAX_BYTES: usize = 32 * 1024 * 1024;
 
-/// One game the shop offers pictures of. `cover` or `hero` may still not
-/// load (an old game the store dropped): the window leaves out what does not.
+/// One game the shop offers pictures of. A picture may still not load (an
+/// old game the store dropped): the window leaves out what does not.
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ArtGame {
     pub name: String,
-    pub app_id: u32,
+    /// The game's key in the window: `steam-<app id>`, or the store's name
+    /// and its own id for a game only another store sells.
+    pub id: String,
+    /// Steam's app id, which its screenshots are asked by
+    /// ([`art_screenshots`]); none for a game Steam does not sell.
+    pub app_id: Option<u32>,
     /// Every word asked for is in the name: see `hoard_core::ipc::ArtMatch`.
     pub whole: bool,
-    /// The cover at 600×900, for the shelf; `cover` is twice that, for the
-    /// one picked.
-    pub cover_small: String,
-    pub cover: String,
-    pub hero: String,
+    /// Its covers and wide art from every store that has the game, Steam's
+    /// first; the other stores' screenshots too, which come with the rest.
+    pub pictures: Vec<ArtPic>,
+}
+
+/// Which store a picture in the shop comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArtStore {
+    Steam,
+    Microsoft,
+    Gog,
+    Vndb,
+    SteamGridDb,
+}
+
+/// What a picture is: a cover, a game's wide art, or a screenshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PicKind {
+    Cover,
+    Hero,
+    Shot,
+}
+
+/// One picture the shop offers: `thumb` for the shelf, `full` for the one
+/// picked, downloaded and used.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ArtPic {
+    pub thumb: String,
+    pub full: String,
+    pub kind: PicKind,
+    pub store: ArtStore,
+    /// Its size in pixels when the store says (the Microsoft Store does); the
+    /// window asks [`art_size`] for the rest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+}
+
+impl ArtPic {
+    fn new(kind: PicKind, store: ArtStore, thumb: String, full: String) -> Self {
+        ArtPic {
+            thumb,
+            full,
+            kind,
+            store,
+            width: None,
+            height: None,
+        }
+    }
+}
+
+/// A game another store sells, with its pictures, before it is matched with
+/// the games Steam has.
+#[derive(Debug)]
+struct StoreGame {
+    name: String,
+    id: String,
+    pictures: Vec<ArtPic>,
 }
 
 /// One screenshot: small for the shelf, full size for the one picked.
@@ -2034,7 +2130,9 @@ struct ArtUrls {
 /// (`hoard_agent::catalog::art_matches`), so a name that only shares a word
 /// stays out. When some game has every word, only those are kept; otherwise
 /// what comes back is the series. Then one ask to Steam for where all of
-/// their covers and wide art are.
+/// their covers and wide art are. The Microsoft Store and GOG are asked at
+/// the same time ([`other_store_games`]): their pictures of a game Steam has
+/// go with it, and a game only they sell is added ([`add_other_stores`]).
 #[tauri::command]
 pub async fn art_search(app: AppHandle, query: String) -> Result<Vec<ArtGame>, String> {
     let query = query.trim().to_string();
@@ -2042,9 +2140,11 @@ pub async fn art_search(app: AppHandle, query: String) -> Result<Vec<ArtGame>, S
         return Ok(Vec::new());
     }
     let state = app.state::<crate::state::AppState>();
-    let (catalogue, store) = tokio::join!(
+    let prefs = art_prefs();
+    let (catalogue, store, others) = tokio::join!(
         crate::commands::catalog::art_matches(&state, &query),
-        steam_store_search(&query)
+        steam_store_search(&query),
+        other_store_games(&query, &prefs)
     );
     let store = store.unwrap_or_default();
     // The store ranks by how much a game is played; the catalogue cannot.
@@ -2065,21 +2165,341 @@ pub async fn art_search(app: AppHandle, query: String) -> Result<Vec<ArtGame>, S
         .filter_map(|g| u32::try_from(g.steam_app_id).ok())
         .collect();
     let mut urls = art_urls(&ids).await;
-    Ok(games
+    let mut games: Vec<ArtGame> = games
         .into_iter()
         .filter_map(|g| {
             let app_id = u32::try_from(g.steam_app_id).ok()?;
             let art = urls.remove(&app_id).unwrap_or_else(|| flat_art(app_id));
             Some(ArtGame {
                 name: g.name,
-                app_id,
+                id: format!("steam-{app_id}"),
+                app_id: Some(app_id),
                 whole: g.whole,
-                cover_small: art.cover_small,
-                cover: art.cover,
-                hero: art.hero,
+                pictures: vec![
+                    ArtPic::new(PicKind::Cover, ArtStore::Steam, art.cover_small, art.cover),
+                    ArtPic::new(PicKind::Hero, ArtStore::Steam, art.hero.clone(), art.hero),
+                ],
             })
         })
-        .collect())
+        .collect();
+    add_other_stores(&query, &mut games, others, ART_GAMES);
+    Ok(games)
+}
+
+/// Whether two stores' names are the same game: the same letters and digits,
+/// or one an edition of the other (`Cyberpunk 2077: Ultimate Edition`).
+fn same_game(a: &str, b: &str) -> bool {
+    let (bare_a, bare_b) = (bare_name(a), bare_name(b));
+    same_name(a, &bare_b) || edition_of(a, &bare_b) || edition_of(b, &bare_a)
+}
+
+/// `others` into `games`. The pictures of a game the list has go with it,
+/// after Steam's. A game it lacks is added when its name answers `query` the
+/// way the list's do: only the ones with every word when any game has them
+/// all, the series otherwise; up to `limit` games in all.
+fn add_other_stores(query: &str, games: &mut Vec<ArtGame>, others: Vec<StoreGame>, limit: usize) {
+    let mut left: Vec<Option<StoreGame>> = Vec::new();
+    for other in others {
+        match games.iter_mut().find(|g| same_game(&g.name, &other.name)) {
+            Some(game) => game.pictures.extend(other.pictures),
+            None => left.push(Some(other)),
+        }
+    }
+    let names: Vec<(String, u64)> = left
+        .iter()
+        .enumerate()
+        .filter_map(|(at, g)| Some((g.as_ref()?.name.clone(), at as u64)))
+        .collect();
+    let hits = hoard_agent::catalog::art_matches(
+        query,
+        names.iter().map(|(name, at)| (name.as_str(), Some(*at))),
+        limit,
+    );
+    let had_whole = games.iter().any(|g| g.whole);
+    let any_whole = had_whole || hits.iter().any(|h| h.whole);
+    if any_whole && !had_whole {
+        games.retain(|g| g.whole);
+    }
+    for hit in hits.into_iter().filter(|h| h.whole == any_whole) {
+        let Some(other) = usize::try_from(hit.steam_app_id)
+            .ok()
+            .and_then(|at| left.get_mut(at)?.take())
+        else {
+            continue;
+        };
+        // Two of theirs can be one game (an edition of the other).
+        if let Some(game) = games.iter_mut().find(|g| same_game(&g.name, &other.name)) {
+            game.pictures.extend(other.pictures);
+            continue;
+        }
+        if games.len() >= limit {
+            break;
+        }
+        games.push(ArtGame {
+            name: other.name,
+            id: other.id,
+            app_id: None,
+            whole: hit.whole,
+            pictures: other.pictures,
+        });
+    }
+}
+
+/// The games the Microsoft Store, GOG, VNDB and (with the person's key)
+/// SteamGridDB have for `query`, with their pictures, in that order. Empty for
+/// a store that cannot be asked: Steam's are still there.
+async fn other_store_games(query: &str, prefs: &ArtPrefs) -> Vec<StoreGame> {
+    let grid = async {
+        match prefs.steamgriddb_key.as_deref() {
+            Some(key) => steamgriddb::games(query, key, prefs.adult).await,
+            None => Vec::new(),
+        }
+    };
+    let (microsoft, gog, novels, grid) = tokio::join!(
+        ms_store_games(query),
+        gog_store_games(query),
+        vndb::games(query, prefs.adult),
+        grid
+    );
+    microsoft
+        .into_iter()
+        .chain(gog)
+        .chain(novels)
+        .chain(grid)
+        .collect()
+}
+
+/// How many products of each other store the shop looks at for one name.
+const OTHER_STORE_GAMES: usize = 10;
+
+/// The Microsoft Store's games for `query`: one search, then one ask for all
+/// of their pictures.
+async fn ms_store_games(query: &str) -> Vec<StoreGame> {
+    let client = reqwest::Client::new();
+    let search = client
+        .get(MS_SEARCH_URL)
+        .query(&[
+            ("query", query),
+            ("market", "US"),
+            ("languages", "en-US"),
+            ("productFamilyNames", "Games"),
+        ])
+        .timeout(STORE_TIMEOUT)
+        .send()
+        .await;
+    let Some(found) = store_json(search).await else {
+        return Vec::new();
+    };
+    let ids = ms_product_ids(&found);
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let products = client
+        .get(MS_PRODUCT_URL)
+        .query(&[
+            ("bigIds", ids.join(",").as_str()),
+            ("market", "US"),
+            ("languages", "en-US"),
+        ])
+        .timeout(STORE_TIMEOUT)
+        .send()
+        .await;
+    let Some(products) = store_json(products).await else {
+        return Vec::new();
+    };
+    let mut games = ms_games(&products);
+    games.sort_by_key(|g| ids.iter().position(|id| g.id.ends_with(id.as_str())));
+    games
+}
+
+/// Every product id in a Microsoft Store search answer, in its order, once.
+fn ms_product_ids(found: &serde_json::Value) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    let products = found
+        .get("Results")
+        .and_then(|r| r.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.get("Products")?.as_array())
+        .flatten();
+    for p in products {
+        let id = text_at(p, "ProductId");
+        if !id.is_empty() && !ids.iter().any(|known| known == id) {
+            ids.push(id.to_string());
+        }
+    }
+    ids.truncate(OTHER_STORE_GAMES);
+    ids
+}
+
+/// The games in a Microsoft Store products answer (add-ons left out), each
+/// with its poster as the cover, its wide art and its screenshots, sized as
+/// the store says. Thumbnails are the store's own copies at a width asked for.
+fn ms_games(products: &serde_json::Value) -> Vec<StoreGame> {
+    let https = |uri: &str| match uri.strip_prefix("//") {
+        Some(rest) => format!("https://{rest}"),
+        None => uri.to_string(),
+    };
+    let mut games = Vec::new();
+    for p in products
+        .get("Products")
+        .and_then(|p| p.as_array())
+        .into_iter()
+        .flatten()
+    {
+        if text_at(p, "ProductKind") != "Game" {
+            continue;
+        }
+        let Some(props) = p.get("LocalizedProperties").and_then(|l| l.get(0)) else {
+            continue;
+        };
+        let name = text_at(props, "ProductTitle").trim().to_string();
+        let id = text_at(p, "ProductId");
+        if name.is_empty() || id.is_empty() {
+            continue;
+        }
+        let mut pictures: Vec<ArtPic> = Vec::new();
+        for (purpose, kind, thumb_width) in [
+            ("Poster", PicKind::Cover, 300),
+            ("SuperHeroArt", PicKind::Hero, 640),
+            ("Screenshot", PicKind::Shot, 640),
+        ] {
+            let images = props
+                .get("Images")
+                .and_then(|i| i.as_array())
+                .into_iter()
+                .flatten()
+                .filter(|i| text_at(i, "ImagePurpose") == purpose);
+            for image in images {
+                let full = https(text_at(image, "Uri"));
+                if !full.starts_with("https://") || pictures.iter().any(|p| p.full == full) {
+                    continue;
+                }
+                let size = |key: &str| {
+                    image
+                        .get(key)
+                        .and_then(|v| v.as_u64())
+                        .and_then(|v| u32::try_from(v).ok())
+                        .filter(|v| *v > 0)
+                };
+                pictures.push(ArtPic {
+                    thumb: format!("{full}?w={thumb_width}&q=80"),
+                    full,
+                    kind,
+                    store: ArtStore::Microsoft,
+                    width: size("Width"),
+                    height: size("Height"),
+                });
+            }
+        }
+        if !pictures.is_empty() {
+            games.push(StoreGame {
+                name,
+                id: format!("microsoft-{id}"),
+                pictures,
+            });
+        }
+    }
+    games
+}
+
+/// GOG's games for `query`, from its public catalogue search, which carries
+/// every picture already.
+async fn gog_store_games(query: &str) -> Vec<StoreGame> {
+    let like = format!("like:{query}");
+    let limit = OTHER_STORE_GAMES.to_string();
+    let search = reqwest::Client::new()
+        .get(GOG_SEARCH_URL)
+        .query(&[
+            ("limit", limit.as_str()),
+            ("query", like.as_str()),
+            ("productType", "in:game,pack"),
+            ("locale", "en-US"),
+        ])
+        .timeout(STORE_TIMEOUT)
+        .send()
+        .await;
+    match store_json(search).await {
+        Some(found) => gog_games(&found),
+        None => Vec::new(),
+    }
+}
+
+/// The games in a GOG catalogue answer: the vertical cover (342×482, small,
+/// drawn as it is), the wide art behind its Galaxy page (without the logo
+/// its store banner has) and the screenshots. A screenshot's address holds a
+/// `{formatter}` for the size: none is the one uploaded, `ggvgm` a 510 px copy.
+fn gog_games(found: &serde_json::Value) -> Vec<StoreGame> {
+    let https = |v: &serde_json::Value, key: &str| {
+        v.get(key)?
+            .as_str()
+            .filter(|u| u.starts_with("https://"))
+            .map(str::to_string)
+    };
+    let mut games = Vec::new();
+    for p in found
+        .get("products")
+        .and_then(|p| p.as_array())
+        .into_iter()
+        .flatten()
+    {
+        let name = text_at(p, "title").trim().to_string();
+        let id = match p.get("id") {
+            Some(serde_json::Value::String(id)) => id.clone(),
+            Some(serde_json::Value::Number(id)) => id.to_string(),
+            _ => continue,
+        };
+        if name.is_empty() {
+            continue;
+        }
+        let mut pictures = Vec::new();
+        if let Some(cover) = https(p, "coverVertical") {
+            pictures.push(ArtPic::new(
+                PicKind::Cover,
+                ArtStore::Gog,
+                cover.clone(),
+                cover,
+            ));
+        }
+        if let Some(hero) = https(p, "galaxyBackgroundImage") {
+            let thumb = gog_sized(&hero, "product_card_v2_mobile_slider_639");
+            pictures.push(ArtPic::new(PicKind::Hero, ArtStore::Gog, thumb, hero));
+        }
+        let shots = p
+            .get("screenshots")
+            .and_then(|s| s.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.as_str())
+            .filter(|s| s.starts_with("https://") && s.contains("_{formatter}"));
+        for shot in shots {
+            pictures.push(ArtPic::new(
+                PicKind::Shot,
+                ArtStore::Gog,
+                shot.replace("{formatter}", "ggvgm"),
+                shot.replace("_{formatter}", ""),
+            ));
+        }
+        if !pictures.is_empty() {
+            games.push(StoreGame {
+                name,
+                id: format!("gog-{id}"),
+                pictures,
+            });
+        }
+    }
+    games
+}
+
+/// A GOG picture's address at one of its sizes: `<hash>.jpg` becomes
+/// `<hash>_<formatter>.jpg`. As it is when it has no extension to put it before.
+fn gog_sized(url: &str, formatter: &str) -> String {
+    match url.rsplit_once('.') {
+        Some((stem, ext)) if !stem.ends_with('/') && !ext.contains('/') => {
+            format!("{stem}_{formatter}.{ext}")
+        }
+        _ => url.to_string(),
+    }
 }
 
 /// The catalogue's matches, then the store's it lacks, once each: only the
@@ -2227,22 +2647,36 @@ fn screenshot_urls(json: &serde_json::Value, id: &str) -> Vec<Shot> {
         .collect()
 }
 
-/// A picture the shop listed: on Steam's CDN, over HTTPS. Nothing else is
-/// downloaded by [`set_custom_cover_from_url`].
-fn is_steam_picture(url: &str) -> bool {
+/// A picture the shop listed: over HTTPS, on Steam's, the Microsoft Store's,
+/// GOG's, VNDB's or SteamGridDB's CDN. Nothing else is downloaded or sized by
+/// the shop.
+fn is_shop_picture(url: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(url) else {
         return false;
     };
+    let gog = |h: &str| {
+        h == "images.gog-statics.com"
+            || h.strip_prefix("images-")
+                .and_then(|rest| rest.strip_suffix(".gog-statics.com"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    };
     url.scheme() == "https"
-        && url
-            .host_str()
-            .is_some_and(|h| h.ends_with(".steamstatic.com") || h == "steamcdn-a.akamaihd.net")
+        && url.host_str().is_some_and(|h| {
+            h.ends_with(".steamstatic.com")
+                || h == "steamcdn-a.akamaihd.net"
+                || h == "store-images.s-microsoft.com"
+                || gog(h)
+                || h == "t.vndb.org"
+                || h == "cdn.steamgriddb.com"
+                || h == "cdn2.steamgriddb.com"
+        })
 }
 
 /// Download a picture picked in the shop into the slot [`set_custom_cover`]
 /// fills from a file: the game's own cover, or with `background`, the picture
-/// behind its page. Only Steam's pictures, and only what is a picture; any
-/// earlier one of the game's own is replaced. It stays on this device.
+/// behind its page. Only the shop's pictures, at their largest
+/// ([`largest_picture`]), and only what is a picture; any earlier one of the
+/// game's own is replaced. It stays on this device.
 #[tauri::command]
 pub async fn set_custom_cover_from_url(
     app: tauri::AppHandle,
@@ -2250,24 +2684,36 @@ pub async fn set_custom_cover_from_url(
     url: String,
     background: Option<bool>,
 ) -> Result<(), String> {
-    let (bytes, ext) = steam_picture(&url).await?;
+    let (bytes, ext) = largest_picture(&url).await?;
     let dest = fresh_custom_slot(&app, &key, background, ext).await?;
     tokio::fs::write(&dest, &bytes)
         .await
         .map_err(|e| e.to_string())
 }
 
-/// A picture the shop listed, downloaded and checked: on Steam's CDN, not
-/// past [`ART_MAX_BYTES`], and a picture by its own first bytes. With the
-/// extension its format goes by.
-async fn steam_picture(url: &str) -> Result<(Vec<u8>, &'static str), String> {
-    if !is_steam_picture(url) {
-        return Err(format!("cover: not one of Steam's pictures: {url}"));
+/// A picture the shop listed at its largest: a screenshot as it was uploaded
+/// when Steam still has that size ([`as_uploaded`]), else as listed. The size
+/// the shop shows on it ([`art_size`]) is this one's.
+async fn largest_picture(url: &str) -> Result<(Vec<u8>, &'static str), String> {
+    if let Some(big) = as_uploaded(url) {
+        if let Ok(picture) = shop_picture(&big).await {
+            return Ok(picture);
+        }
+    }
+    shop_picture(url).await
+}
+
+/// A picture the shop listed, downloaded and checked: one of the stores'
+/// ([`is_shop_picture`]), not past [`ART_MAX_BYTES`], and a picture by its
+/// own first bytes. With the extension its format goes by.
+async fn shop_picture(url: &str) -> Result<(Vec<u8>, &'static str), String> {
+    if !is_shop_picture(url) {
+        return Err(format!("cover: not one of the shop's pictures: {url}"));
     }
     let bytes = match fetch(url).await {
         Fetch::Bytes(b) => b,
-        Fetch::Missing => return Err("cover: Steam has no such picture".to_string()),
-        Fetch::Unavailable => return Err("cover: Steam could not be reached".to_string()),
+        Fetch::Missing => return Err("cover: the store has no such picture".to_string()),
+        Fetch::Unavailable => return Err("cover: the store could not be reached".to_string()),
     };
     if bytes.len() > ART_MAX_BYTES {
         return Err(format!(
@@ -2275,14 +2721,22 @@ async fn steam_picture(url: &str) -> Result<(Vec<u8>, &'static str), String> {
             bytes.len()
         ));
     }
-    let ext = match image::guess_format(&bytes) {
-        Ok(image::ImageFormat::Jpeg) => "jpg",
-        Ok(image::ImageFormat::Png) => "png",
-        Ok(image::ImageFormat::WebP) => "webp",
-        Ok(image::ImageFormat::Gif) => "gif",
-        _ => return Err("cover: the download is not a picture".to_string()),
-    };
+    let ext = picture_ext(&bytes).ok_or("cover: the download is not a picture")?;
     Ok((bytes, ext))
+}
+
+/// The extension a picture goes by, read from its own first bytes; None for
+/// what is not one. Only formats a custom picture may be ([`CUSTOM_EXTENSIONS`]).
+fn picture_ext(bytes: &[u8]) -> Option<&'static str> {
+    match image::guess_format(bytes).ok()? {
+        image::ImageFormat::Jpeg => Some("jpg"),
+        image::ImageFormat::Png => Some("png"),
+        image::ImageFormat::WebP => Some("webp"),
+        image::ImageFormat::Gif => Some("gif"),
+        image::ImageFormat::Bmp => Some("bmp"),
+        image::ImageFormat::Tiff => Some("tif"),
+        _ => None,
+    }
 }
 
 /// The screenshot as it was uploaded, before the store cut it down to the
@@ -2347,14 +2801,111 @@ pub async fn save_art_copy(
     url: String,
     name: String,
 ) -> Result<String, String> {
-    let picture = match as_uploaded(&url) {
-        Some(big) => match steam_picture(&big).await {
-            Ok(p) => p,
-            Err(_) => steam_picture(&url).await?,
-        },
-        None => steam_picture(&url).await?,
+    let (bytes, ext) = largest_picture(&url).await?;
+    keep_picture_copy(&app, &bytes, ext, &name).await
+}
+
+/// How much of a picture is read for its size: the header is in the first
+/// few KB, unless a large colour profile or thumbnail comes first.
+const HEAD_BYTES: [usize; 2] = [64 * 1024, 512 * 1024];
+
+/// How many pictures are sized at once: a shelf asks for every one it shows.
+static SIZE_SLOTS: LazyLock<tokio::sync::Semaphore> =
+    LazyLock::new(|| tokio::sync::Semaphore::new(6));
+
+/// A picture's size in pixels, as the shop shows it on each one a store gives
+/// none for: the size Download and Use get ([`largest_picture`]). Read from
+/// the picture's first bytes, one ranged ask, without downloading the rest.
+/// None when it cannot be had.
+#[tauri::command]
+pub async fn art_size(url: String) -> Option<(u32, u32)> {
+    if !is_shop_picture(&url) {
+        return None;
+    }
+    let _slot = SIZE_SLOTS.acquire().await.ok()?;
+    if let Some(big) = as_uploaded(&url) {
+        if let Some(size) = picture_size(&big).await {
+            return Some(size);
+        }
+    }
+    picture_size(&url).await
+}
+
+/// The size in the header of the picture at `url`, from as few of its first
+/// bytes as do ([`HEAD_BYTES`]).
+async fn picture_size(url: &str) -> Option<(u32, u32)> {
+    for want in HEAD_BYTES {
+        let mut resp = reqwest::Client::new()
+            .get(url)
+            .header(reqwest::header::RANGE, format!("bytes=0-{}", want - 1))
+            .timeout(STORE_TIMEOUT)
+            .send()
+            .await
+            .ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        // A server that ignores the range sends it all: stop reading early.
+        let mut head = Vec::new();
+        while head.len() < want {
+            match resp.chunk().await.ok()? {
+                Some(chunk) => head.extend_from_slice(&chunk),
+                None => break,
+            }
+        }
+        let whole = head.len() < want;
+        if let Some(size) = size_in(&head) {
+            return Some(size);
+        }
+        if whole {
+            return None;
+        }
+    }
+    None
+}
+
+/// The width and height a picture's header gives, from its first bytes.
+fn size_in(head: &[u8]) -> Option<(u32, u32)> {
+    image::ImageReader::new(std::io::Cursor::new(head))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()
+        .filter(|(w, h)| *w > 0 && *h > 0)
+}
+
+/// Save a copy of what a game wears now, as it was before the window made it
+/// into a page: its cover, or with `background`, its wide art. That is one of
+/// the person's own when there is one, else the picture as it came from Steam
+/// (or the store that had it), never the darkened background the page shows;
+/// for a game with no wide art anywhere, its cover, which the page is made
+/// from. Where it goes and how it is named, as [`save_art_copy`].
+#[tauri::command]
+pub async fn save_current_art(
+    app: tauri::AppHandle,
+    key: String,
+    app_id: Option<u32>,
+    background: Option<bool>,
+    name: String,
+) -> Result<String, String> {
+    let bytes = if background == Some(true) {
+        wide_source(&app, &key, app_id).await?.0
+    } else {
+        let cover = CoverKey::parse(&key).ok_or_else(|| format!("cover: bad key {key:?}"))?;
+        source_bytes(&app, &cover, &covers_dir(&app)?).await?
     };
-    let (bytes, ext) = picture;
+    let ext = picture_ext(&bytes).ok_or("cover: the art on disk is not a picture")?;
+    keep_picture_copy(&app, &bytes, ext, &name).await
+}
+
+/// Write `bytes` as `name.ext` in the user's pictures folder, under `Hoard`,
+/// numbered when that name is taken. Returns where it went.
+async fn keep_picture_copy(
+    app: &tauri::AppHandle,
+    bytes: &[u8],
+    ext: &str,
+    name: &str,
+) -> Result<String, String> {
     let paths = app.path();
     let dir = paths
         .picture_dir()
@@ -2365,7 +2916,7 @@ pub async fn save_art_copy(
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| format!("couldn't create {}: {e}", dir.display()))?;
-    let stem = picture_file_stem(&name);
+    let stem = picture_file_stem(name);
     // `create_new`, so a file of the same name is never written over, even
     // one that appeared between looking and writing.
     for n in 1..1000 {
@@ -2383,7 +2934,7 @@ pub async fn save_art_copy(
         {
             Ok(mut out) => {
                 use tokio::io::AsyncWriteExt;
-                if let Err(e) = out.write_all(&bytes).await {
+                if let Err(e) = out.write_all(bytes).await {
                     drop(out);
                     let _ = tokio::fs::remove_file(&dest).await;
                     return Err(format!("couldn't save the picture: {e}"));
@@ -2402,16 +2953,94 @@ pub async fn save_art_copy(
 
 /// A background the shop is trying on, made the way it will be once used
 /// ([`make_stage`]: black bands off, toned as every background is), so what
-/// the window shows while it is picked is what it gets. Only Steam's
+/// the window shows while it is picked is what it gets. Only the shop's
 /// pictures; kept nowhere.
 #[tauri::command]
 pub async fn art_stage_preview(url: String) -> Result<Response, String> {
-    let (bytes, _) = steam_picture(&url).await?;
+    let (bytes, _) = shop_picture(&url).await?;
     tokio::task::spawn_blocking(move || make_stage(&bytes, &StageTune::default()))
         .await
         .map_err(|e| e.to_string())?
         .map(|(made, _)| Response::new(made))
         .ok_or_else(|| "cover: the picture could not be read".to_string())
+}
+
+/// Drop the art marked adult this device kept, and every copy made of it:
+/// called when it may no longer be shown. The next ask finds what may.
+#[tauri::command]
+pub async fn forget_adult_art(app: tauri::AppHandle) -> Result<u32, String> {
+    let dir = covers_dir(&app)?;
+    tokio::task::spawn_blocking(move || drop_adult_art(&dir))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn drop_adult_art(dir: &Path) -> u32 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut dropped = 0;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some(ADULT_STAMP) {
+            continue;
+        }
+        let Some(base) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(stem) = base
+            .strip_suffix(PORTRAIT_SUFFIX)
+            .or_else(|| base.strip_suffix(HERO_SUFFIX))
+        else {
+            continue;
+        };
+        for ext in ["jpg", "gen", ADULT_STAMP] {
+            let _ = std::fs::remove_file(dir.join(format!("{base}.{ext}")));
+        }
+        let variants = SIZES
+            .map(Variant::Sized)
+            .into_iter()
+            .chain([Variant::Backdrop, Variant::Stage, Variant::CoverStage]);
+        for variant in variants {
+            drop_stale_copies(dir, &format!("{stem}_{}_", variant.tag()));
+        }
+        dropped += 1;
+    }
+    dropped
+}
+
+/// Forget every "no art anywhere" verdict on this device, covers' and
+/// backgrounds': a source was added (a SteamGridDB key) or let more through
+/// (adult art), so what was not found may be now.
+#[tauri::command]
+pub async fn retry_missing_art(app: tauri::AppHandle) -> Result<u32, String> {
+    let dir = covers_dir(&app)?;
+    tokio::task::spawn_blocking(move || {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return 0;
+        };
+        let mut dropped = 0;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("none")
+                && std::fs::remove_file(&path).is_ok()
+            {
+                dropped += 1;
+            }
+        }
+        dropped
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Asked before a key is saved, so a wrong one is said and not kept. `Err`
+/// when SteamGridDB could not be asked.
+#[tauri::command]
+pub async fn check_steamgriddb_key(key: String) -> Result<bool, String> {
+    steamgriddb::takes(key.trim())
+        .await
+        .map_err(|()| "steamgriddb: no answer".to_string())
 }
 
 /// Delete a user's custom cover (or with `background`, background),
@@ -2800,6 +3429,7 @@ async fn keep_portrait(
     )
     .await;
     let _ = tokio::fs::remove_file(marker).await;
+    let _ = tokio::fs::remove_file(portrait.with_extension(ADULT_STAMP)).await;
 }
 
 /// The vertical art our list has for `cover`, for a Steam game with none of
@@ -2869,17 +3499,83 @@ const GOG_SEARCH_URL: &str = "https://catalog.gog.com/v1/catalog";
 /// them, else another release of the same game ([`edition_of`]: GOG sells SWAT
 /// 4 as SWAT 4: Gold Edition). Any other near miss is someone else's game.
 ///
-/// [`Fetch::Missing`] only when both stores answered and neither has it.
-async fn other_store_cover(name: &str) -> Fetch {
-    let microsoft = ms_store_image(name, "Poster", "w=600&h=900&q=90").await;
-    if let Fetch::Bytes(_) = microsoft {
-        return microsoft;
+/// Then VNDB's, for the visual novels no store sells, and SteamGridDB's when
+/// the person gave a key; with whether the art is marked adult, which only
+/// those two can say and only `prefs` lets through.
+///
+/// [`Fetch::Missing`] only when every source answered and none has it.
+async fn other_store_cover(name: &str, prefs: &ArtPrefs) -> Fetch<(Vec<u8>, bool)> {
+    let mut unanswered = false;
+    for source in 0..4 {
+        let got = match source {
+            0 => plain(ms_store_image(name, "Poster", "w=600&h=900&q=90").await),
+            1 => plain(gog_cover(name).await),
+            2 => vndb::cover(name, prefs.adult).await,
+            _ => match prefs.steamgriddb_key.as_deref() {
+                Some(key) => steamgriddb::cover(name, key, prefs.adult).await,
+                None => Fetch::Missing,
+            },
+        };
+        match got {
+            Fetch::Bytes(found) => return Fetch::Bytes(found),
+            Fetch::Unavailable => unanswered = true,
+            Fetch::Missing => {}
+        }
     }
-    let gog = gog_cover(name).await;
-    match (microsoft, gog) {
-        (_, Fetch::Bytes(bytes)) => Fetch::Bytes(bytes),
-        (Fetch::Missing, Fetch::Missing) => Fetch::Missing,
-        _ => Fetch::Unavailable,
+    if unanswered {
+        Fetch::Unavailable
+    } else {
+        Fetch::Missing
+    }
+}
+
+#[cfg(test)]
+fn plain_of(got: Fetch<(Vec<u8>, bool)>) -> Fetch {
+    match got {
+        Fetch::Bytes((bytes, _)) => Fetch::Bytes(bytes),
+        Fetch::Missing => Fetch::Missing,
+        Fetch::Unavailable => Fetch::Unavailable,
+    }
+}
+
+/// Art from a store that marks nothing as adult.
+fn plain(got: Fetch) -> Fetch<(Vec<u8>, bool)> {
+    match got {
+        Fetch::Bytes(bytes) => Fetch::Bytes((bytes, false)),
+        Fetch::Missing => Fetch::Missing,
+        Fetch::Unavailable => Fetch::Unavailable,
+    }
+}
+
+/// What the person's settings say about art, read once per search.
+#[derive(Debug, Default, Clone)]
+struct ArtPrefs {
+    /// Art marked adult may be shown (`Prefs::adult_art_shown`).
+    adult: bool,
+    steamgriddb_key: Option<String>,
+}
+
+fn art_prefs() -> ArtPrefs {
+    match hoard_agent::prefs::Prefs::load_default() {
+        Ok((p, _)) => ArtPrefs {
+            adult: p.adult_art_shown(),
+            steamgriddb_key: p.steamgriddb_key().map(str::to_string),
+        },
+        Err(_) => ArtPrefs::default(),
+    }
+}
+
+/// Beside a kept picture, `<picture>.adult` says it was marked adult, so it
+/// can be found and dropped when that is no longer wanted
+/// ([`forget_adult_art`]).
+const ADULT_STAMP: &str = "adult";
+
+async fn stamp_adult(picture: &std::path::Path, adult: bool) {
+    let stamp = picture.with_extension(ADULT_STAMP);
+    if adult {
+        let _ = tokio::fs::write(&stamp, b"").await;
+    } else {
+        let _ = tokio::fs::remove_file(&stamp).await;
     }
 }
 
@@ -3030,6 +3726,38 @@ fn gog_cover_url(found: &serde_json::Value, want: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn dropping_adult_art_takes_its_copies_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let touch = |name: &str| std::fs::write(d.join(name), b"x").unwrap();
+        for name in [
+            "slug-a_600x900.jpg",
+            "slug-a_600x900.gen",
+            "slug-a_600x900.adult",
+            "slug-a_s96_0123456789abcdef.jpg",
+            "slug-a_cstage2_0123456789abcdef.jpg",
+            "slug-a_hero.jpg",
+            "slug-b_600x900.jpg",
+            "slug-b_s96_0123456789abcdef.jpg",
+            "slug-c_hero.jpg",
+            "slug-c_hero.adult",
+            "slug-c_stage3_fedcba9876543210.jpg",
+        ] {
+            touch(name);
+        }
+        assert_eq!(super::drop_adult_art(d), 2);
+        let mut left: Vec<String> = std::fs::read_dir(d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            ["slug-a_hero.jpg", "slug-b_600x900.jpg", "slug-b_s96_0123456789abcdef.jpg"]
+        );
+    }
+
     use super::{
         assets_of, bare_name, capsule_paths, deslugify, marker_still_stands, CoverKey, Variant,
         LOOKUP_STRATEGY,
@@ -3047,14 +3775,19 @@ mod tests {
             Fetch::Unavailable => usize::MAX,
         };
         for name in ["Microsoft Solitaire Collection", "VALORANT", "Rune Classic"] {
-            let got = super::other_store_cover(name).await;
+            let got = super::plain_of(super::other_store_cover(name, &Default::default()).await);
             assert!(
                 (10_000..usize::MAX).contains(&size(&got)),
                 "{name}: {}",
                 size(&got)
             );
         }
-        assert_eq!(size(&super::other_store_cover("win64").await), 0);
+        assert_eq!(
+            size(&super::plain_of(
+                super::other_store_cover("win64", &Default::default()).await
+            )),
+            0
+        );
         let found = super::steam_store_search("rust").await.unwrap();
         assert_eq!(super::exact_in(&found, "rust"), Some(252490));
         assert_eq!(
@@ -3942,8 +4675,10 @@ mod tests {
 #[cfg(test)]
 mod shop_tests {
     use super::{
-        as_uploaded, is_steam_picture, merge_art_matches, names_not_a_game, picture_file_stem,
-        screenshot_urls, without_bands, Shot,
+        add_other_stores, as_uploaded, gog_games, gog_sized, is_shop_picture, merge_art_matches,
+        ms_games, ms_product_ids, names_not_a_game, picture_ext, picture_file_stem,
+        screenshot_urls, size_in, without_bands, ArtGame, ArtPic, ArtStore, PicKind, Shot,
+        StoreGame,
     };
     use hoard_core::ipc::ArtMatch;
 
@@ -4034,6 +4769,15 @@ mod shop_tests {
         assert_eq!(picture_file_stem(&"ñ".repeat(300)).chars().count(), 120);
     }
 
+    #[test]
+    fn a_picture_goes_by_its_own_first_bytes() {
+        assert_eq!(picture_ext(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0x10]), Some("jpg"));
+        assert_eq!(picture_ext(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR"), Some("png"));
+        assert_eq!(picture_ext(b"BM\0\0\0\0\0\0\0\0"), Some("bmp"));
+        assert_eq!(picture_ext(b"<!doctype html>"), None);
+        assert_eq!(picture_ext(&[]), None);
+    }
+
     fn m(name: &str, id: u64, whole: bool) -> ArtMatch {
         ArtMatch {
             name: name.into(),
@@ -4122,21 +4866,216 @@ mod shop_tests {
     }
 
     #[test]
-    fn only_steam_pictures_are_downloaded() {
-        assert!(is_steam_picture(
+    fn only_the_stores_pictures_are_downloaded() {
+        assert!(is_shop_picture(
             "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/1/x.jpg"
         ));
-        assert!(is_steam_picture(
+        assert!(is_shop_picture(
             "https://cdn.cloudflare.steamstatic.com/steam/apps/1/library_hero.jpg"
         ));
-        assert!(!is_steam_picture(
+        assert!(is_shop_picture(
+            "https://store-images.s-microsoft.com/image/apps.48496.1.e8c4"
+        ));
+        assert!(is_shop_picture("https://images.gog-statics.com/abc.jpg"));
+        assert!(is_shop_picture("https://images-4.gog-statics.com/abc.jpg"));
+        assert!(!is_shop_picture(
             "http://cdn.cloudflare.steamstatic.com/steam/apps/1/a.jpg"
         ));
-        assert!(!is_steam_picture(
+        assert!(!is_shop_picture(
             "https://steamstatic.com.example.org/a.jpg"
         ));
-        assert!(!is_steam_picture("https://example.org/?.steamstatic.com"));
-        assert!(!is_steam_picture("file:///etc/passwd"));
+        assert!(!is_shop_picture("https://example.org/?.steamstatic.com"));
+        assert!(!is_shop_picture("https://images-x.gog-statics.com/a.jpg"));
+        assert!(!is_shop_picture("https://evil.s-microsoft.com/a.jpg"));
+        assert!(!is_shop_picture("file:///etc/passwd"));
+    }
+
+    #[test]
+    fn a_size_is_read_from_the_first_bytes() {
+        let mut png = Vec::new();
+        image::RgbImage::new(37, 21)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        // Up to the first picture data, without the end.
+        assert_eq!(size_in(&png[..png.len() - 12]), Some((37, 21)));
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_pixel(640, 360, image::Rgb([200, 30, 30]))
+            .write_to(
+                &mut std::io::Cursor::new(&mut jpeg),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        assert_eq!(size_in(&jpeg[..jpeg.len() / 2]), Some((640, 360)));
+        assert_eq!(size_in(b"<!doctype html>"), None);
+    }
+
+    fn pic(kind: PicKind, store: ArtStore, url: &str) -> ArtPic {
+        ArtPic::new(kind, store, url.into(), url.into())
+    }
+
+    fn steam_game(name: &str, id: u32, whole: bool) -> ArtGame {
+        ArtGame {
+            name: name.into(),
+            id: format!("steam-{id}"),
+            app_id: Some(id),
+            whole,
+            pictures: vec![pic(PicKind::Cover, ArtStore::Steam, "s")],
+        }
+    }
+
+    fn store_game(name: &str, store: ArtStore) -> StoreGame {
+        StoreGame {
+            name: name.into(),
+            id: format!("{store:?}-{name}"),
+            pictures: vec![pic(PicKind::Cover, store, name)],
+        }
+    }
+
+    #[test]
+    fn other_stores_join_the_game_steam_has_or_add_their_own() {
+        let mut games = vec![
+            steam_game("Hades", 1145360, true),
+            steam_game("Hades II", 1145350, true),
+        ];
+        add_other_stores(
+            "hades",
+            &mut games,
+            vec![
+                store_game("Hades", ArtStore::Microsoft),
+                store_game("Hades II", ArtStore::Microsoft),
+                store_game("Hades' Star", ArtStore::Gog),
+                store_game("The Pedestrian", ArtStore::Gog),
+            ],
+            12,
+        );
+        let names: Vec<&str> = games.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["Hades", "Hades II", "Hades' Star"]);
+        let stores = |g: &ArtGame| g.pictures.iter().map(|p| p.store).collect::<Vec<_>>();
+        assert_eq!(stores(&games[0]), [ArtStore::Steam, ArtStore::Microsoft]);
+        assert_eq!(stores(&games[1]), [ArtStore::Steam, ArtStore::Microsoft]);
+        assert_eq!(games[2].app_id, None);
+
+        // A gold edition is the same game; an ultimate one is a game of its
+        // own, as Steam lists them. Only GOG sells these.
+        let mut games = Vec::new();
+        add_other_stores(
+            "cyberpunk",
+            &mut games,
+            vec![
+                store_game("Cyberpunk 2077", ArtStore::Gog),
+                store_game("Cyberpunk 2077 Gold Edition", ArtStore::Gog),
+                store_game("Cyberpunk 2077: Ultimate Edition", ArtStore::Gog),
+            ],
+            12,
+        );
+        let names: Vec<&str> = games.iter().map(|g| g.name.as_str()).collect();
+        assert!(
+            names.contains(&"Cyberpunk 2077: Ultimate Edition"),
+            "{names:?}"
+        );
+        let plain = games.iter().find(|g| g.name == "Cyberpunk 2077").unwrap();
+        assert_eq!((games.len(), plain.pictures.len()), (2, 2));
+    }
+
+    /// The two other stores themselves, and the size of a picture of each.
+    /// `cargo test -p hoard-desktop -- --ignored the_other_stores_answer --nocapture`.
+    #[tokio::test]
+    #[ignore = "asks the Microsoft Store and GOG over the network"]
+    async fn the_other_stores_answer() {
+        for query in ["hades", "cyberpunk 2077"] {
+            let games = super::other_store_games(query, &Default::default()).await;
+            for g in &games {
+                let count = |s, k| {
+                    g.pictures
+                        .iter()
+                        .filter(|p| p.store == s && p.kind == k)
+                        .count()
+                };
+                println!(
+                    "{query}: {} ({}) covers {} wide {} shots {}",
+                    g.name,
+                    g.id,
+                    count(ArtStore::Microsoft, PicKind::Cover)
+                        + count(ArtStore::Gog, PicKind::Cover),
+                    count(ArtStore::Microsoft, PicKind::Hero) + count(ArtStore::Gog, PicKind::Hero),
+                    count(ArtStore::Microsoft, PicKind::Shot) + count(ArtStore::Gog, PicKind::Shot),
+                );
+            }
+            assert!(!games.is_empty(), "nothing for {query}");
+            let first = &games[0].pictures[0];
+            let size = super::art_size(first.full.clone()).await;
+            println!(
+                "{query}: {} is {size:?}, the store says {:?}x{:?}",
+                first.full, first.width, first.height
+            );
+            assert!(size.is_some());
+        }
+    }
+
+    #[test]
+    fn the_microsoft_store_gives_games_with_their_sizes() {
+        let search = serde_json::json!({"Results": [{"Products": [
+            {"ProductId": "9P8DL6W0JBB8", "Title": "Hades"},
+            {"ProductId": "9P2B9G6PC4LG", "Title": "Tarnished Pack"},
+            {"ProductId": "9P8DL6W0JBB8", "Title": "Hades"},
+        ]}]});
+        assert_eq!(ms_product_ids(&search), ["9P8DL6W0JBB8", "9P2B9G6PC4LG"]);
+        let image = |purpose: &str, uri: &str, w: u32, h: u32| serde_json::json!({"ImagePurpose": purpose, "Uri": uri, "Width": w, "Height": h});
+        let products = serde_json::json!({"Products": [
+            {"ProductId": "9P8DL6W0JBB8", "ProductKind": "Game", "LocalizedProperties": [{
+                "ProductTitle": "Hades",
+                "Images": [
+                    image("Screenshot", "//store-images.s-microsoft.com/s1", 3840, 2160),
+                    image("Poster", "//store-images.s-microsoft.com/p", 1440, 2160),
+                    image("BoxArt", "//store-images.s-microsoft.com/b", 1080, 1080),
+                    image("Screenshot", "//store-images.s-microsoft.com/s1", 3840, 2160),
+                    image("SuperHeroArt", "//store-images.s-microsoft.com/h", 3840, 2160),
+                ],
+            }]},
+            {"ProductId": "9P2B9G6PC4LG", "ProductKind": "Durable", "LocalizedProperties": [{
+                "ProductTitle": "Tarnished Pack",
+                "Images": [image("Poster", "//store-images.s-microsoft.com/t", 1, 1)],
+            }]},
+        ]});
+        let games = ms_games(&products);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].id, "microsoft-9P8DL6W0JBB8");
+        let pics = &games[0].pictures;
+        let kinds: Vec<PicKind> = pics.iter().map(|p| p.kind).collect();
+        assert_eq!(kinds, [PicKind::Cover, PicKind::Hero, PicKind::Shot]);
+        assert_eq!(pics[0].full, "https://store-images.s-microsoft.com/p");
+        assert_eq!(
+            pics[0].thumb,
+            "https://store-images.s-microsoft.com/p?w=300&q=80"
+        );
+        assert_eq!((pics[0].width, pics[0].height), (Some(1440), Some(2160)));
+    }
+
+    #[test]
+    fn gog_gives_covers_wide_art_and_screenshots() {
+        let found = serde_json::json!({"products": [{
+            "id": "2093619782",
+            "title": "Cyberpunk 2077",
+            "coverVertical": "https://images.gog-statics.com/v.jpg",
+            "coverHorizontal": "https://images.gog-statics.com/banner.png",
+            "galaxyBackgroundImage": "https://images.gog-statics.com/bg.jpg",
+            "screenshots": ["https://images.gog-statics.com/s1_{formatter}.jpg", "http://x/s2_{formatter}.jpg"],
+        }, {"id": 1, "title": ""}]});
+        let games = gog_games(&found);
+        assert_eq!(games.len(), 1);
+        assert_eq!(games[0].id, "gog-2093619782");
+        let pics = &games[0].pictures;
+        assert_eq!(pics.len(), 3);
+        assert_eq!(
+            pics[1].thumb,
+            "https://images.gog-statics.com/bg_product_card_v2_mobile_slider_639.jpg"
+        );
+        assert_eq!(pics[2].full, "https://images.gog-statics.com/s1.jpg");
+        assert_eq!(pics[2].thumb, "https://images.gog-statics.com/s1_ggvgm.jpg");
+        assert_eq!(
+            gog_sized("https://images.gog-statics.com/noext", "x"),
+            "https://images.gog-statics.com/noext"
+        );
     }
 
     #[test]

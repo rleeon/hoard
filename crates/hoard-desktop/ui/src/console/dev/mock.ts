@@ -14,7 +14,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type * as api from "../../lib/api";
 import { STAGE_DEFAULTS, type StagePicture } from "../../lib/stores/debug";
-import { mockArtScreenshots, mockArtSearch } from "./mockArt";
+import { mockArtScreenshots, mockArtSearch, mockArtSize } from "./mockArt";
 
 const wanted =
   import.meta.env.DEV &&
@@ -615,17 +615,25 @@ const STORES: Record<string, api.StoreGame> = {
         return mockArtSearch(String(args.query));
       case "art_screenshots":
         return mockArtScreenshots(Number(args.appId));
+      case "art_size":
+        return mockArtSize(String(args.url));
       case "set_custom_cover_from_url":
         ownArt.set(ownKey(args), String(args.url));
         return null;
       // Where the real one would save it (`save_art_copy`); nothing is written.
       case "save_art_copy":
+      case "save_current_art":
         return `/home/demo/Imágenes/Hoard/${String(args.name)}.jpg`;
       case "has_custom_cover":
         return ownArt.has(ownKey(args));
       case "remove_custom_cover":
         ownArt.delete(ownKey(args));
         return null;
+      case "check_steamgriddb_key":
+        return String(args.key) !== "bad";
+      case "forget_adult_art":
+      case "retry_missing_art":
+        return 0;
       // The art behind the app, from `_hero/` under the same covers folder,
       // made the way Rust makes it; the cover in its place for a game with
       // none, as in the app.

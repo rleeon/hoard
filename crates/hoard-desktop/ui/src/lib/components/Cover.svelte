@@ -191,7 +191,7 @@
     const key = untrack(() => resolvedKey);
     if (edit == null || edit.n <= seenEdit) return;
     seenEdit = edit.n;
-    if (key == null || edit.key !== key) return;
+    if (key == null || (edit.key !== key && edit.key !== "*")) return;
     void reload(key);
   });
 </script>

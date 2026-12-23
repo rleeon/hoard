@@ -24,8 +24,8 @@
   }
 
   async function next() {
-    await saveStep("choose");
-    push("/onboarding/choose");
+    await saveStep("age");
+    push("/onboarding/age");
   }
 </script>
 

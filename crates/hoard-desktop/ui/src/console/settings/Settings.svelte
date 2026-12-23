@@ -13,6 +13,7 @@
   import { auth } from "../../lib/stores/auth";
   import { hydratePrefs } from "../../lib/stores/prefs";
   import AppSections from "./AppSections.svelte";
+  import ArtSection from "./ArtSection.svelte";
   import CloudSections from "./CloudSections.svelte";
   import ControlsSection from "./ControlsSection.svelte";
   import SpaceSection from "./SpaceSection.svelte";
@@ -151,6 +152,8 @@
           <SpaceSection />
         {:else if section.id === "proton"}
           <ProtonSection />
+        {:else if section.id === "art"}
+          <ArtSection />
         {:else if section.id === "help"}
           <HelpSection />
           <LogsSection />
