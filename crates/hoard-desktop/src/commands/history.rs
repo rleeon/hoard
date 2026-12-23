@@ -459,12 +459,12 @@ pub async fn restore_snapshot(
         if p.exists() && !p.is_dir() {
             return Err(format!("{} isn't a folder.", p.display()));
         }
-        home = Some(
-            hoard_agent::library::plan_home_for_restore(&client, &save_id, &p)
-                .await
-                .map_err(pretty_error)?,
-        );
-        p
+        let plan = hoard_agent::library::plan_home_for_restore(&client, &save_id, &p)
+            .await
+            .map_err(pretty_error)?;
+        let place = plan.local_path().to_path_buf();
+        home = Some(plan);
+        place
     } else {
         cli_state
             .saves
@@ -494,11 +494,12 @@ pub async fn restore_snapshot(
     // 1) Optional pre-restore backup. Done synchronously so the user can be
     //    sure the safety net exists before we start overwriting files.
     let mut safety_version = None;
-    if backup_first && local_path.exists() {
+    if backup_first && hoard_agent::filegroup::exists(&local_path) {
         // Walk the directory; if it's empty, skip the pre-backup, since there's
         // nothing to preserve and `upload_directory` would fail with a
         // "no files found" error which would confuse the user.
-        let any_files = std::fs::read_dir(&local_path)
+        let folder = hoard_agent::filegroup::folder_of(&local_path);
+        let any_files = std::fs::read_dir(&folder)
             .map(|mut it| it.any(|e| e.is_ok()))
             .unwrap_or(false);
         if any_files {
@@ -1019,6 +1020,7 @@ pub async fn save_file_types(
 pub fn save_file_rules(local_path: String) -> hoard_core::kernel::fileclass::FileRules {
     hoard_agent::filerules::for_folder(std::path::Path::new(&local_path))
 }
+
 /// The files of one type in a tracked folder, for leaving one out on its own.
 #[tauri::command]
 pub async fn save_files_of_type(

@@ -1684,5 +1684,14 @@
   "filetypes.hide_files": "Nascondi i file",
   "filetypes.files_out": "{n} fuori",
   "filetypes.file_off": "Fuori dal backup. Il ripristino non lo tocca.",
-  "filetypes.more_files": "{n, plural, one {E un altro, più piccolo.} other {E altri #, tutti più piccoli.}}"
+  "filetypes.more_files": "{n, plural, one {E un altro, più piccolo.} other {E altri #, tutti più piccoli.}}",
+  "shared.title": "Qui ci sono i salvataggi di {n} giochi",
+  "shared.states": "{n, plural, one {# stato} other {# stati}}",
+  "shared.in_cloud": "Nel cloud, da un altro dispositivo",
+  "shared.note": "Ogni gioco salva e ripristina solo i propri file. Gli altri nella cartella non vengono toccati.",
+  "shared.add": "{n, plural, one {Aggiungi # gioco} other {Aggiungi # giochi}}",
+  "shared.added": "{n, plural, one {# gioco aggiunto.} other {# giochi aggiunti.}}",
+  "shared.whole": "Backup di tutta la cartella",
+  "shared.not_here_title": "{name} non è in quella cartella",
+  "shared.not_here_body": "Qui sotto c’è il nome che ha sull’altro dispositivo. Se qui la ROM si chiama in un altro modo, cambialo e collega."
 }

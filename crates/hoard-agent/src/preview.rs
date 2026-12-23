@@ -22,7 +22,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
-use hoard_core::kernel::fileclass::RestoreGate;
+use hoard_core::kernel::fileclass::{self, RestoreGate};
+use hoard_core::kernel::filegroup;
 use serde::Serialize;
 
 /// A file in the remote version, in the least it takes to compare. It is built
@@ -177,6 +178,32 @@ pub async fn against_disk(
     // appear in the preview as though it were. The same decision the restore
     // makes, the single-file save exception included, rather than a copy of it
     // that drifts away.
+    //
+    // A game in a shared folder may be called something else on this machine: the
+    // version is read under the name it will be written with.
+    let group = crate::filegroup::FileGroup::of(dest);
+    let here: Vec<RemoteFile>;
+    let remote = match &group {
+        Some(group) => {
+            let files = || {
+                remote
+                    .iter()
+                    .filter(|f| !fileclass::is_shared_mark(&f.relative_path))
+            };
+            let whose = filegroup::only_stem(files().map(|f| f.relative_path.as_str()));
+            here = files()
+                .filter_map(|f| {
+                    Some(RemoteFile {
+                        relative_path: group.place(&f.relative_path, whose)?,
+                        ..f.clone()
+                    })
+                })
+                .collect();
+            &here[..]
+        }
+        None => remote,
+    };
+    let folder = group.as_ref().map_or(dest, |g| g.dir.as_path());
     let names: Vec<&str> = remote.iter().map(|f| f.relative_path.as_str()).collect();
     let gate = &gate.settle(names.iter().copied());
     let filtered: Vec<RemoteFile>;
@@ -202,7 +229,7 @@ pub async fn against_disk(
     let local: Vec<LocalFile> = match crate::backup::walk_source(dest, &local_filter) {
         Ok(files) => files
             .into_iter()
-            .filter(|f| !hoard_core::kernel::fileclass::is_shared_mark(&f.relative_path))
+            .filter(|f| !fileclass::is_shared_mark(&f.relative_path))
             .map(|f| LocalFile {
                 relative_path: f.relative_path,
                 size_bytes: f.size_bytes,
@@ -226,7 +253,7 @@ pub async fn against_disk(
         if local_sizes.get(r.relative_path.as_str()) != Some(&r.size_bytes) {
             continue;
         }
-        let path = dest.join(&r.relative_path);
+        let path = folder.join(&r.relative_path);
         // A file that cannot be read (an open game's lock, permissions) counts as
         // different: the preview would rather be over-cautious than promise
         // something will not be touched.

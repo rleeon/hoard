@@ -24,6 +24,7 @@
   import Button from "./Button.svelte";
   import Input from "./Input.svelte";
   import Select from "./Select.svelte";
+  import SharedGames from "./SharedGames.svelte";
   import { glide } from "../../console/glide";
   import {
     listEmulatorPresets,
@@ -31,6 +32,8 @@
     listRunningProcesses,
     addGameToTracking,
     adviseTrackFolder,
+    sharedFolderGames,
+    type LooseGame,
     type EmulatorPreset,
     type FolderAdvice,
     type EmulatorTitle,
@@ -257,6 +260,32 @@
     return () => clearTimeout(timer);
   });
 
+  // A folder where several games keep their saves loose: each is offered as a
+  // save of its own, since kept as one, restoring a game undoes the others.
+  let shared = $state<LooseGame[]>([]);
+  let sharedList = $state<SharedGames | null>(null);
+  let chosenShared = $state(0);
+  $effect(() => {
+    const path = folder.trim();
+    shared = [];
+    if (!path || splitsPerTitle) return;
+    const timer = setTimeout(async () => {
+      const got = await sharedFolderGames(path).catch(() => []);
+      if (folder.trim() === path) shared = got;
+    }, 400);
+    return () => clearTimeout(timer);
+  });
+
+  async function addShared() {
+    if (submitting) return;
+    submitting = true;
+    const added = await sharedList?.add();
+    submitting = false;
+    if (!added) return;
+    for (const save of added) onAdded(save);
+    close();
+  }
+
   function slugify(s: string): string {
     return s
       .trim()
@@ -425,6 +454,9 @@
         <span class="hint">
           {isEmulator ? $_("emulators.folder_hint") : $_("manual.game_folder_hint")}
         </span>
+        {#if shared.length > 0}
+          <SharedGames bind:this={sharedList} bind:chosen={chosenShared} games={shared} disabled={submitting} />
+        {/if}
         {#if advice && (advice.kind || advice.suggestions.length > 0)}
           <div class="cx-row warn cx-notice mt-[calc(var(--u)*4)]">
             <div class="min-w-0 flex-1">
@@ -505,6 +537,8 @@
         </div>
       {/if}
 
+      <!-- What is asked from here on is about the folder as one save. -->
+      {#if shared.length === 0}
       <div class="cx-inp">
         <label for="manual-proc">
           {isEmulator ? $_("emulators.processes_label") : $_("manual.processes_label_game")}
@@ -599,6 +633,7 @@
           ></button>
         </div>
       </div>
+      {/if}
     {/if}
   </div>
 
@@ -606,9 +641,17 @@
     <Button variant="muted" onclick={close}>
       {$_("common.cancel")}
     </Button>
-    <Button onclick={submit} loading={submitting} disabled={!canSubmit}>
-      {#if !submitting}<Plus size="1.05em" />{/if}
-      {submitting ? $_("emulators.submitting") : $_("manual.submit")}
-    </Button>
+    {#if shared.length > 0}
+      <Button variant="muted" onclick={submit} disabled={submitting || !canSubmit}>{$_("shared.whole")}</Button>
+      <Button onclick={addShared} loading={submitting} disabled={chosenShared === 0}>
+        {#if !submitting}<Plus size="1.05em" />{/if}
+        {$_("shared.add", { values: { n: chosenShared } })}
+      </Button>
+    {:else}
+      <Button onclick={submit} loading={submitting} disabled={!canSubmit}>
+        {#if !submitting}<Plus size="1.05em" />{/if}
+        {submitting ? $_("emulators.submitting") : $_("manual.submit")}
+      </Button>
+    {/if}
   {/snippet}
 </Modal>

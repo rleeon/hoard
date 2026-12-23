@@ -289,6 +289,86 @@ pub async fn adopt_save(
     Ok(outcome.tracked)
 }
 
+/// Where a cloud save goes in the folder picked for it, when it is one game of a
+/// folder several share: its own files, under the name this machine gives it.
+/// `None` for a save with a folder of its own.
+#[tauri::command]
+pub async fn home_of_shared_save(
+    app: AppHandle,
+    save_id: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<Option<hoard_agent::filegroup::GroupHome>, String> {
+    let client = current_client(&app, &state).await?;
+    Ok(library::home_of_group(&client, &save_id, std::path::Path::new(&path)).await)
+}
+
+/// The games that keep their saves loose in one folder, as emulators do. Empty
+/// for any other folder. Logic in `hoard_agent::library::games_to_offer`.
+#[tauri::command]
+pub async fn shared_folder_games(
+    app: AppHandle,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<hoard_agent::filegroup::LooseGame>, String> {
+    use hoard_agent::filegroup::{games_with_rom, loose_games};
+    let dir = std::path::PathBuf::from(path);
+    let looked = dir.clone();
+    // The listing asks the server: only for a folder that has something to offer.
+    let worth = tokio::task::spawn_blocking(move || {
+        !loose_games(&looked).is_empty() || !games_with_rom(&looked).is_empty()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if !worth {
+        return Ok(Vec::new());
+    }
+    let tracked = listing(&app, &state).await?.saves;
+    tokio::task::spawn_blocking(move || library::games_to_offer(&dir, &tracked))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// One game of [`add_shared_games`] that could not be added.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct GameNotAdded {
+    pub name: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct SharedGamesAdded {
+    pub saves: Vec<TrackedSave>,
+    pub failed: Vec<GameNotAdded>,
+}
+
+/// Tracks the games picked in a shared folder, each as a save of its own.
+#[tauri::command]
+pub async fn add_shared_games(
+    app: AppHandle,
+    games: Vec<hoard_agent::filegroup::LooseGame>,
+    state: State<'_, AppState>,
+) -> Result<SharedGamesAdded, String> {
+    let client = current_client(&app, &state).await?;
+    let mut out = SharedGamesAdded {
+        saves: Vec::new(),
+        failed: Vec::new(),
+    };
+    for (name, added) in library::add_loose_games(&client, games).await {
+        match added {
+            Ok(outcome) => {
+                attach_save_if_running(&state, outcome.watched).await;
+                out.saves.push(outcome.tracked);
+            }
+            Err(e) => out.failed.push(GameNotAdded {
+                name,
+                error: pretty_error(e),
+            }),
+        }
+    }
+    Ok(out)
+}
+
 /// What a folder picked by hand really is, before it is tracked: an install, an
 /// installer or a Wine prefix, and better folders when there are any. Logic in
 /// `hoard_agent::library::advise_folder`.

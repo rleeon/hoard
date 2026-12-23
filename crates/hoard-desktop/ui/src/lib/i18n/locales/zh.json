@@ -1684,5 +1684,14 @@
   "filetypes.hide_files": "隐藏文件",
   "filetypes.files_out": "{n} 个除外",
   "filetypes.file_off": "不备份。恢复时也不会改动它。",
-  "filetypes.more_files": "{n, plural, other {另有 # 个更小的文件。}}"
+  "filetypes.more_files": "{n, plural, other {另有 # 个更小的文件。}}",
+  "shared.title": "这里有 {n} 个游戏的存档",
+  "shared.states": "{n, plural, other {# 个即时存档}}",
+  "shared.in_cloud": "在云端，来自其他设备",
+  "shared.note": "每个游戏只备份和恢复自己的文件，文件夹里的其他文件不会被改动。",
+  "shared.add": "{n, plural, other {添加 # 个游戏}}",
+  "shared.added": "{n, plural, other {已添加 # 个游戏。}}",
+  "shared.whole": "备份整个文件夹",
+  "shared.not_here_title": "该文件夹中没有 {name}",
+  "shared.not_here_body": "下方是它在另一台设备上的名称。如果这里的 ROM 名称不同，请修改后再关联。"
 }

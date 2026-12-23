@@ -1684,5 +1684,14 @@
   "filetypes.hide_files": "Ocultar arquivos",
   "filetypes.files_out": "{n} de fora",
   "filetypes.file_off": "Fica sem backup. Restaurar não mexe nele.",
-  "filetypes.more_files": "{n, plural, one {E mais #, menor.} other {E mais #, todos menores.}}"
+  "filetypes.more_files": "{n, plural, one {E mais #, menor.} other {E mais #, todos menores.}}",
+  "shared.title": "Aqui há saves de {n} jogos",
+  "shared.states": "{n, plural, one {# save state} other {# save states}}",
+  "shared.in_cloud": "Na nuvem, de outro dispositivo",
+  "shared.note": "Cada jogo faz backup e restaura só os próprios arquivos. Os outros da pasta não são tocados.",
+  "shared.add": "{n, plural, one {Adicionar # jogo} other {Adicionar # jogos}}",
+  "shared.added": "{n, plural, one {# jogo adicionado.} other {# jogos adicionados.}}",
+  "shared.whole": "Fazer backup da pasta inteira",
+  "shared.not_here_title": "{name} não está nessa pasta",
+  "shared.not_here_body": "Abaixo está o nome que ele tem no outro dispositivo. Se aqui a ROM tem outro nome, mude e vincule."
 }

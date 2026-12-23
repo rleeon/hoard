@@ -317,8 +317,8 @@ fn check_new_folder(state: &CliState, store: &Store, save_id: &str, folder: &Pat
         .saves
         .get(save_id)
         .context("This save isn't tracked on this machine; link a local folder first.")?;
-    if save.local_path.is_file() {
-        anyhow::bail!("A save that is a single file can't have a second folder.");
+    if save.local_path.is_file() || crate::filegroup::FileGroup::of(&save.local_path).is_some() {
+        anyhow::bail!("Only a save with a folder of its own can have a second one.");
     }
     if !folder.is_dir() {
         anyhow::bail!("{} isn't a folder.", folder.display());

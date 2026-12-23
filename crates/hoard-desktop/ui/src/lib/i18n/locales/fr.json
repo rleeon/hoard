@@ -1684,5 +1684,14 @@
   "filetypes.hide_files": "Masquer les fichiers",
   "filetypes.files_out": "{n} hors de la sauvegarde",
   "filetypes.file_off": "Pas sauvegardé. Une restauration n'y touche pas.",
-  "filetypes.more_files": "{n, plural, one {Et # autre, plus petit.} other {Et # autres, tous plus petits.}}"
+  "filetypes.more_files": "{n, plural, one {Et # autre, plus petit.} other {Et # autres, tous plus petits.}}",
+  "shared.title": "{n} jeux ont leurs sauvegardes ici",
+  "shared.states": "{n, plural, one {# état} other {# états}}",
+  "shared.in_cloud": "Dans le cloud, depuis un autre appareil",
+  "shared.note": "Chaque jeu sauvegarde et restaure uniquement ses fichiers. Les autres du dossier ne sont pas touchés.",
+  "shared.add": "{n, plural, one {Ajouter # jeu} other {Ajouter # jeux}}",
+  "shared.added": "{n, plural, one {# jeu ajouté.} other {# jeux ajoutés.}}",
+  "shared.whole": "Sauvegarder tout le dossier",
+  "shared.not_here_title": "{name} n'est pas dans ce dossier",
+  "shared.not_here_body": "Ci-dessous, son nom sur l'autre appareil. Si sa ROM s'appelle autrement ici, changez-le et associez."
 }

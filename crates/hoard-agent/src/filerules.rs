@@ -19,6 +19,8 @@ use anyhow::Result;
 use hoard_core::kernel::fileclass::{self, FileClass, FileRules};
 use serde::{Deserialize, Serialize};
 
+use crate::filegroup::FileGroup;
+
 /// Files a folder is listed with at most. Only the panel walks this way.
 const MAX_FILES: usize = 200_000;
 
@@ -29,7 +31,7 @@ struct Record {
 }
 
 fn key(root: &Path) -> String {
-    std::fs::canonicalize(root)
+    crate::filegroup::canonicalize(root)
         .unwrap_or_else(|_| root.to_path_buf())
         .to_string_lossy()
         .into_owned()
@@ -288,10 +290,13 @@ pub fn files_of_type(root: &Path, ext: &str) -> Result<TypeFiles> {
     Ok(TypeFiles { files, more })
 }
 
-/// Every file the panel counts.
+/// Every file the panel counts: what is under `root`, or only the game's own
+/// when the save is a name inside a shared folder.
 fn each_file(root: &Path, prunes: impl Fn(&str) -> bool, mut on_file: impl FnMut(&str, u64)) {
+    let group = FileGroup::of(root);
+    let base = group.as_ref().map_or(root, |g| g.dir.as_path());
     let mut seen = 0usize;
-    let mut stack = vec![root.to_path_buf()];
+    let mut stack = vec![base.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(read) = std::fs::read_dir(&dir) else {
             continue;
@@ -299,7 +304,7 @@ fn each_file(root: &Path, prunes: impl Fn(&str) -> bool, mut on_file: impl FnMut
         for entry in read.flatten() {
             let path = entry.path();
             let Ok(ft) = entry.file_type() else { continue };
-            let Ok(rel) = path.strip_prefix(root) else {
+            let Ok(rel) = path.strip_prefix(base) else {
                 continue;
             };
             let rel = rel.to_string_lossy().replace('\\', "/");
@@ -309,7 +314,10 @@ fn each_file(root: &Path, prunes: impl Fn(&str) -> bool, mut on_file: impl FnMut
                 }
                 continue;
             }
-            if !ft.is_file() || fileclass::in_junk_location(&rel) {
+            if !ft.is_file()
+                || fileclass::in_junk_location(&rel)
+                || group.as_ref().is_some_and(|g| !g.owns(&rel))
+            {
                 continue;
             }
             seen += 1;

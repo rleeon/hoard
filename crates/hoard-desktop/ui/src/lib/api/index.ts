@@ -279,6 +279,39 @@ export type FolderAdvice = {
   suggestions: string[];
 };
 
+/** One game of a folder where several keep their saves loose, as emulators do
+ *  (`hoard_agent::filegroup`). With no files, it is a cloud save whose ROM is
+ *  on this machine. */
+export type LooseGame = {
+  name: string;
+  stem: string;
+  path: string;
+  slug: string;
+  files: number;
+  states: number;
+  bytes: number;
+};
+
+/** The games of a shared folder; empty for any other folder. */
+export function sharedFolderGames(path: string): Promise<LooseGame[]> {
+  return invoke<LooseGame[]>("shared_folder_games", { path });
+}
+
+export function addSharedGames(
+  games: LooseGame[],
+): Promise<{ saves: TrackedSave[]; failed: { name: string; error: string }[] }> {
+  return invoke("add_shared_games", { games });
+}
+
+/** Where a cloud save goes in the folder picked for it when it is one game of a
+ *  shared folder. `null` for a save with a folder of its own. */
+export function homeOfSharedSave(
+  saveId: string,
+  path: string,
+): Promise<{ path: string; found: boolean } | null> {
+  return invoke("home_of_shared_save", { saveId, path });
+}
+
 export function adviseTrackFolder(
   path: string,
   gameSlug?: string,

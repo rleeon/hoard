@@ -37,6 +37,12 @@ const MAX_DEPTH: usize = 3;
 /// original version of this idea.
 pub fn any_file_locked(path: &Path) -> bool {
     let mut budget = MAX_PROBED_FILES;
+    if let Some(group) = crate::filegroup::FileGroup::of(path) {
+        return group
+            .files()
+            .iter()
+            .any(|(_, file)| probe(file, 0, &mut budget));
+    }
     probe(path, MAX_DEPTH, &mut budget)
 }
 

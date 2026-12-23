@@ -16,6 +16,7 @@
 
 pub mod correlation;
 pub mod fileclass;
+pub mod filegroup;
 pub mod insight;
 pub mod mirror;
 pub mod reconcile;

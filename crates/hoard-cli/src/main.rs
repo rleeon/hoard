@@ -93,6 +93,13 @@ enum Commands {
         /// Deep scan (slower, wider coverage)
         #[arg(long)]
         deep: bool,
+        /// A folder where several games keep their saves loose, as emulators do:
+        /// track each one apart. With a name, only the games that match it
+        #[arg(long, value_name = "FOLDER", conflicts_with_all = ["slug", "path", "label", "deep"])]
+        games_in: Option<PathBuf>,
+        /// With --games-in: only list them, and track nothing
+        #[arg(long, requires = "games_in")]
+        list: bool,
     },
     /// List the saves this machine tracks (local, no network)
     Saves,
@@ -484,6 +491,19 @@ async fn dispatch(cli: Cli, path: &str) -> Result<()> {
             path,
             label,
             deep,
+            games_in: Some(folder),
+            list,
+        } => {
+            let _ = (slug, path, label, deep);
+            commands::track::games_in(&folder, query.as_deref(), list).await
+        }
+        Commands::Track {
+            query,
+            slug,
+            path,
+            label,
+            deep,
+            ..
         } => {
             commands::track::run(commands::track::Args {
                 query,

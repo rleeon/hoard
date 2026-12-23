@@ -15,6 +15,7 @@ import type {
   TrackedSave,
 } from "../../lib/api";
 import type { SaveActivity } from "../../lib/stores/agent";
+import { titleFromSharedPath } from "../../lib/utils/format";
 
 export type Kind = "tracked" | "cloud" | "detected" | "played";
 
@@ -161,7 +162,7 @@ export function buildGames(src: Sources): ConsoleGame[] {
     out.set(slug, g);
   }
   for (const g of out.values()) {
-    g.catalogName ??= g.detected?.display_name ?? null;
+    g.catalogName ??= g.detected?.display_name ?? titleFromSharedPath(g.saves[0]?.local_path ?? "");
   }
   return [...out.values()];
 }

@@ -1684,5 +1684,14 @@
   "filetypes.hide_files": "Hide files",
   "filetypes.files_out": "{n} left out",
   "filetypes.file_off": "Not backed up. A restore leaves it alone.",
-  "filetypes.more_files": "{n, plural, one {And # more, all smaller.} other {And # more, all smaller.}}"
+  "filetypes.more_files": "{n, plural, one {And # more, all smaller.} other {And # more, all smaller.}}",
+  "shared.title": "{n} games keep their saves here",
+  "shared.states": "{n, plural, one {# state} other {# states}}",
+  "shared.in_cloud": "In the cloud, from another device",
+  "shared.note": "Each game backs up and restores only its own files. The others in the folder are not touched.",
+  "shared.add": "{n, plural, one {Add # game} other {Add # games}}",
+  "shared.added": "{n, plural, one {# game added.} other {# games added.}}",
+  "shared.whole": "Back up the whole folder",
+  "shared.not_here_title": "{name} isn't in that folder",
+  "shared.not_here_body": "Below is the name it has on the other device. If its ROM is called something else here, change it and link."
 }

@@ -1502,7 +1502,8 @@ fn observe_slot(
 ) -> kernel::Observation {
     let folder_mtime = folder_own_mtime(&slot.save.local_path);
     let local_empty = is_path_empty_or_missing(&slot.save.local_path);
-    let volume_offline = local_empty && crate::roots::volume_offline(&slot.save.local_path);
+    let volume_offline = local_empty
+        && crate::roots::volume_offline(&crate::filegroup::folder_of(&slot.save.local_path));
     if volume_offline != slot.drive_offline {
         slot.drive_offline = volume_offline;
         if volume_offline {
@@ -2761,7 +2762,9 @@ async fn run_agent(
                     if !due {
                         continue;
                     }
-                    if slot.watcher.is_none() && slot.save.local_path.is_dir() {
+                    if slot.watcher.is_none()
+                        && crate::filegroup::folder_of(&slot.save.local_path).is_dir()
+                    {
                         tracing::info!(
                             save_id = %slot.save.save_id,
                             path = %slot.save.local_path.display(),
@@ -3170,6 +3173,9 @@ const MAX_BACKUP_WAIT_SECS: i64 = 30;
 /// conservatively as "not empty" so we never wipe a user's save folder
 /// just because we couldn't enumerate it (NFS hiccup, etc).
 fn is_path_empty_or_missing(path: &Path) -> bool {
+    if let Some(group) = crate::filegroup::FileGroup::of(path) {
+        return group.is_empty();
+    }
     if !path.exists() {
         return true;
     }
@@ -3509,6 +3515,16 @@ fn spawn_auto_restore(
 /// same source as [`is_path_recently_touched`], but the recency comparison
 /// now lives in the kernel against an injected `now`.
 fn folder_own_mtime(path: &Path) -> Option<OffsetDateTime> {
+    // The shared folder's own moves with its neighbours, so a group goes by its
+    // files. A deleted one still shows: the newest of the rest is another.
+    if let Some(group) = crate::filegroup::FileGroup::of(path) {
+        return group
+            .files()
+            .into_iter()
+            .filter_map(|(_, file)| std::fs::metadata(file).and_then(|m| m.modified()).ok())
+            .max()
+            .map(OffsetDateTime::from);
+    }
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
@@ -4078,6 +4094,13 @@ pub(crate) async fn restore_files_into_with(
     local_in_cloud: bool,
 ) -> Result<RestoreStats> {
     let narrowing = crate::backup::Narrowing::of(target, filter);
+    let group = crate::filegroup::FileGroup::of(target);
+    let target = group.as_ref().map_or(target, |g| g.dir.as_path());
+    // The name the other machine gave the game, which is not always this one's.
+    let whose = match &group {
+        Some(_) => staged_stem(source).await?,
+        None => None,
+    };
     let in_prefix = crate::restore::in_wine_prefix(target);
     let mut stats = RestoreStats::default();
     let mut stack: Vec<PathBuf> = vec![source.to_path_buf()];
@@ -4104,6 +4127,18 @@ pub(crate) async fn restore_files_into_with(
             let rel = path
                 .strip_prefix(source)
                 .with_context(|| format!("path {} not under source", path.display()))?;
+            let placed = match &group {
+                Some(g) => {
+                    let Some(here) =
+                        g.place(&rel.to_string_lossy().replace('\\', "/"), whose.as_deref())
+                    else {
+                        continue;
+                    };
+                    PathBuf::from(here)
+                }
+                None => rel.to_path_buf(),
+            };
+            let rel = placed.as_path();
             let dest = crate::restore::dest_in(target, rel, in_prefix);
             // By the name it has on disk, so a file matched under other capitals
             // does not count as local-only below.
@@ -4265,6 +4300,16 @@ pub(crate) async fn restore_files_into_with(
     }
 
     Ok(stats)
+}
+
+/// The one name the files staged under `source` carry, if they carry one.
+async fn staged_stem(source: &Path) -> Result<Option<String>> {
+    let source = source.to_path_buf();
+    Ok(tokio::task::spawn_blocking(move || {
+        let files = crate::filegroup::relative_files(&source);
+        kernel::filegroup::only_stem(files.iter().map(String::as_str)).map(str::to_string)
+    })
+    .await?)
 }
 
 /// Re-stamp `dest` with `src`'s mtime after a copy. `fs::copy` writes the
@@ -4519,7 +4564,8 @@ fn mirror_owner_of(slots: &HashMap<String, SaveSlot>, path: &Path) -> Option<Str
 /// overwrite the field.
 fn arm_watcher(slot: &mut SaveSlot, fs_tx: &mpsc::Sender<PathBuf>) {
     let path = slot.save.local_path.clone();
-    if !path.is_dir() && !path.is_file() {
+    let on_disk = crate::filegroup::folder_of(&path);
+    if !on_disk.is_dir() && !on_disk.is_file() {
         tracing::info!(
             save_id = %slot.save.save_id,
             path = %path.display(),
@@ -4672,7 +4718,9 @@ fn build_watcher(
     // loop uses to match the event to its slot.
     let watch_root = path.to_path_buf();
     let single_file = path.is_file();
-    let (watch_target, want_name) = if single_file {
+    let (watch_target, want_name) = if let Some(group) = crate::filegroup::FileGroup::of(path) {
+        (group.dir, None)
+    } else if single_file {
         (
             path.parent().unwrap_or(path).to_path_buf(),
             path.file_name().map(|s| s.to_os_string()),
@@ -4747,10 +4795,19 @@ fn build_watcher(
 /// walk keeps would leave that change waiting for the hourly sweep. Anything it
 /// cannot place wakes the engine.
 fn wakes_engine(root: &Path, path: &Path, shields: &[String]) -> bool {
-    let Ok(rel) = path.strip_prefix(root) else {
+    let group = crate::filegroup::FileGroup::of(root);
+    let base = group.as_ref().map_or(root, |g| g.dir.as_path());
+    let Ok(rel) = path.strip_prefix(base) else {
         return true;
     };
     let rel = rel.to_string_lossy().replace('\\', "/");
+    // In a shared folder a neighbour's write is not this game's, nor is the
+    // folder's own event, which comes with every one of them.
+    if let Some(group) = &group {
+        if path.is_dir() || rel.is_empty() || !group.owns(&rel) {
+            return false;
+        }
+    }
     if rel.is_empty() {
         return true;
     }
@@ -4797,6 +4854,14 @@ fn match_save_for_path(slots: &HashMap<String, SaveSlot>, path: &Path) -> Option
 /// entries are skipped rather than erroring; a best-effort estimate is all the
 /// scheduler needs.
 pub fn dir_size_bytes(root: &Path) -> u64 {
+    if let Some(group) = crate::filegroup::FileGroup::of(root) {
+        return group
+            .files()
+            .iter()
+            .filter_map(|(_, file)| std::fs::metadata(file).ok())
+            .map(|m| m.len())
+            .sum();
+    }
     // A single-file save occupies whatever that file occupies.
     if root.is_file() {
         return std::fs::metadata(root).map(|m| m.len()).unwrap_or(0);
@@ -8632,6 +8697,35 @@ mod tests {
         let (tx, _rx) = mpsc::channel(4);
         let (_watcher, per_dir) = build_watcher(tmp.path(), Vec::new(), tx).unwrap();
         assert!(!per_dir);
+    }
+
+    /// In a shared folder only the game's own files wake its save (issue #125).
+    #[test]
+    fn a_neighbours_write_does_not_wake_the_engine() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mario = tmp.path().join("Mario.*");
+        let none: Vec<String> = Vec::new();
+        for (file, wakes) in [
+            ("Mario.srm", true),
+            ("states/Mario.state1", true),
+            ("Mario Kart.srm", false),
+            ("states", false),
+            ("", false),
+        ] {
+            std::fs::create_dir_all(tmp.path().join("states")).unwrap();
+            assert_eq!(
+                wakes_engine(&mario, &tmp.path().join(file), &none),
+                wakes,
+                "{file}"
+            );
+        }
+        assert!(is_path_empty_or_missing(&mario));
+        assert!(folder_own_mtime(&mario).is_none());
+        std::fs::write(tmp.path().join("Mario Kart.srm"), b"x").unwrap();
+        assert!(is_path_empty_or_missing(&mario));
+        std::fs::write(tmp.path().join("Mario.srm"), b"x").unwrap();
+        assert!(!is_path_empty_or_missing(&mario));
+        assert!(folder_own_mtime(&mario).is_some());
     }
 
     /// Issue #68's folder: the game's log and its folder say nothing a backup

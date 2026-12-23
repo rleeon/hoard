@@ -1684,5 +1684,14 @@
   "filetypes.hide_files": "Ocultar archivos",
   "filetypes.files_out": "{n} fuera",
   "filetypes.file_off": "No se copia. Restaurar no lo toca.",
-  "filetypes.more_files": "{n, plural, one {Y # más, más pequeño.} other {Y # más, todos más pequeños.}}"
+  "filetypes.more_files": "{n, plural, one {Y # más, más pequeño.} other {Y # más, todos más pequeños.}}",
+  "shared.title": "Aquí hay partidas de {n} juegos",
+  "shared.states": "{n, plural, one {# estado} other {# estados}}",
+  "shared.in_cloud": "En la nube, de otro equipo",
+  "shared.note": "Cada juego copia y restaura solo sus archivos. Los demás de la carpeta no se tocan.",
+  "shared.add": "{n, plural, one {Añadir # juego} other {Añadir # juegos}}",
+  "shared.added": "{n, plural, one {# juego añadido.} other {# juegos añadidos.}}",
+  "shared.whole": "Copiar la carpeta entera",
+  "shared.not_here_title": "{name} no está en esa carpeta",
+  "shared.not_here_body": "Abajo está el nombre que tiene en el otro equipo. Si aquí su ROM se llama distinto, cámbialo y vincula."
 }

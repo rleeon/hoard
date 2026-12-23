@@ -135,7 +135,7 @@ pub fn diagnose_with(
             continue;
         }
 
-        if !path.exists() {
+        if !crate::filegroup::folder_of(path).exists() {
             out.push(base(
                 FindingCode::MissingFolder,
                 Severity::Error,

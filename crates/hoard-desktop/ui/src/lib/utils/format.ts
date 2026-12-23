@@ -53,12 +53,38 @@ export function formatBytes(bytes: number, decimals = 1): string {
  * store). The slug itself, the sync key, is never touched.
  */
 export function prettifySlug(slug: string): string {
-  const pretty = slug
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
-  return pretty || slug;
+  return titleFromSlug(slug) || slug;
+}
+
+/** The consoles an emulator's saves are filed under, `SYSTEM_DIRS` in
+ *  `hoard_agent::filegroup` (a test keeps the two equal). */
+export const CONSOLES = new Set(
+  (
+    "nes fds snes sfc satellaview gb gbc gba gb2players nds n64 n64dd virtualboy pokemini sg1000 sg-1000 " +
+    "mastersystem megadrive genesis gamegear sega32x segacd megacd saturn dreamcast psx psp pcengine pcenginecd " +
+    "tg16 supergrafx pcfx ngp ngpc neogeo neogeocd wswan wonderswan wswanc wonderswancolor lynx jaguar atari2600 " +
+    "atari5200 atari7800 atarist colecovision intellivision msx msx1 msx2 amiga500 amiga1200 amigacd32 c64 " +
+    "zxspectrum amstradcpc x68000 x1 pc88 pc98 3do arcade mame fbneo vectrex channelf odyssey2"
+  ).split(" "),
+);
+
+/** "emu-snes-chrono-trigger" is Chrono Trigger: the front is where the engine
+ *  files it, not its name. */
+function withoutConsole(slug: string): string {
+  if (!slug.startsWith("emu-")) return slug;
+  const rest = slug.slice(4);
+  for (const console of [rest.split("-", 1)[0], rest.split("-", 2).join("-")]) {
+    if (CONSOLES.has(console) && rest.length > console.length + 1) return rest.slice(console.length + 1);
+  }
+  return rest;
+}
+
+/** The title in the path of a game that shares its folder
+ *  (`saves/snes/Chrono Trigger (USA).*`), or `null` for any other path. */
+export function titleFromSharedPath(path: string): string | null {
+  if (!path.endsWith(".*")) return null;
+  const stem = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1, -2);
+  return stem.replace(/(\s*[([][^)\]]*[)\]])+$/, "").trim() || stem || null;
 }
 
 /**
@@ -166,7 +192,7 @@ export const fmtNumber = derived(
  *  "Terraforming Mars"). For settings lists, where the catalogue's own title is
  *  not at hand and the raw slug reads like an error code. */
 export function titleFromSlug(slug: string): string {
-  return slug
+  return withoutConsole(slug)
     .split(/[-_]+/)
     .filter(Boolean)
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))

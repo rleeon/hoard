@@ -25,6 +25,7 @@ pub mod device_slot;
 pub mod doctor;
 pub mod emulators;
 pub mod feedback;
+pub mod filegroup;
 pub mod filerules;
 mod hashcache;
 pub mod install;

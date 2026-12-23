@@ -24,6 +24,7 @@
    */
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { FolderOpen, Radar, Search, TriangleAlert } from "@lucide/svelte";
+  import { tick } from "svelte";
   import { _ } from "svelte-i18n";
   import PathLink from "./PathLink.svelte";
 
@@ -32,6 +33,7 @@
   import Input from "./Input.svelte";
   import {
     detectedPathsForGame,
+    homeOfSharedSave,
     scanLibrary,
     type Confidence,
     type DetectionReport,
@@ -71,6 +73,11 @@
   let scanning = $state(false);
   let search = $state("");
   let typed = $state("");
+  /** The game was not found in the folder picked for it: a save that shares its
+   *  folder, called something else here. The user has the last word on the name. */
+  let notThere = $state(false);
+  let linking = $state(false);
+  let typedForm = $state<HTMLFormElement | null>(null);
   // Windows' "Copy as path" puts quotes around it.
   const typedPath = $derived(typed.trim().replace(/^"(.*)"$/, "$1"));
 
@@ -101,8 +108,30 @@
       detection = null;
       search = "";
       typed = "";
+      notThere = false;
     }
   });
+
+  /** An emulator's game goes to its own files in the folder, never to the
+   *  whole of it. `emu-` is what those saves are filed under. */
+  async function choose(path: string) {
+    if (!orphan || linking) return;
+    if (!orphan.game_slug.startsWith("emu-")) {
+      onPick(path);
+      return;
+    }
+    linking = true;
+    const home = await homeOfSharedSave(orphan.save_id, path).catch(() => null);
+    linking = false;
+    if (home && !home.found) {
+      typed = home.path;
+      notThere = true;
+      await tick();
+      typedForm?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    onPick(home?.path ?? path);
+  }
 
   async function load(slug: string) {
     loading = true;
@@ -134,7 +163,7 @@
   /** Picking a game links its strongest save folder, the same one automatic
    *  tracking would have chosen. */
   function pickGame(c: LinkCandidate) {
-    if (c.paths.length > 0) onPick(c.paths[0].path);
+    if (c.paths.length > 0) void choose(c.paths[0].path);
   }
 
   async function pickOther() {
@@ -150,7 +179,7 @@
           values: { name: gameName },
         }),
       });
-      if (typeof result === "string" && result.length > 0) onPick(result);
+      if (typeof result === "string" && result.length > 0) await choose(result);
     } catch (e) {
       toastError(typeof e === "string" ? e : (e as Error).message);
     }
@@ -181,7 +210,7 @@
       {#if paths.length > 0}
         <div class="cx-grp">{$_("library.link_detected_heading")}</div>
         {#each paths as p (p.path)}
-          <button type="button" class="cx-row cx-opt" onclick={() => onPick(p.path)}>
+          <button type="button" class="cx-row cx-opt" onclick={() => choose(p.path)}>
             <div class="min-w-0 flex-1">
               <div class="rd mono truncate"><PathLink path={p.path} nested /></div>
             </div>
@@ -265,11 +294,20 @@
         <p class="note">{$_("library.link_pick_game_hint")}</p>
       {/if}
 
+      {#if notThere}
+        <div class="cx-row warn cx-notice">
+          <div class="min-w-0 flex-1">
+            <div class="rt"><TriangleAlert size="1em" />{$_("shared.not_here_title", { values: { name: gameName } })}</div>
+            <div class="rd">{$_("shared.not_here_body")}</div>
+          </div>
+        </div>
+      {/if}
       <form
+        bind:this={typedForm}
         class="flex items-end gap-[calc(var(--u)*10)]"
         onsubmit={(e) => {
           e.preventDefault();
-          if (typedPath) onPick(typedPath);
+          if (typedPath) void choose(typedPath);
         }}
       >
         <div class="min-w-0 flex-1">

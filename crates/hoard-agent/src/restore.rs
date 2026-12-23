@@ -18,6 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio_util::io::StreamReader;
 
 use crate::api::{ApiClient, SnapshotDetail, SnapshotFile};
+use crate::filegroup::FileGroup;
 use hoard_core::ids::Sha256 as Sha256Hex;
 use hoard_core::kernel::fileclass::RestoreGate;
 
@@ -453,7 +454,7 @@ where
     )
     .await?;
 
-    if !fetched.single_file {
+    if !fetched.single_file && FileGroup::of(dest).is_none() {
         let (target, staged) = (dest.to_path_buf(), staging.path().to_path_buf());
         let misrooted = tokio::task::spawn_blocking(move || misrooted_snapshot(&target, &staged))
             .await
@@ -894,10 +895,11 @@ fn ensure_single_file_shape<S: AsRef<str>>(dest: &Path, names: &[S]) -> Result<(
 /// unless the caller said so. A single-file save that exists needs the same
 /// permission: it is exactly what gets replaced.
 fn ensure_may_write(dest: &Path, single_file: bool, force: bool) -> Result<()> {
-    if force || !dest.exists() {
+    // Its neighbours do not make a group's place taken, its own files do.
+    if force || !crate::filegroup::exists(dest) {
         return Ok(());
     }
-    if !single_file && std::fs::read_dir(dest)?.next().is_none() {
+    if !single_file && dest.is_dir() && std::fs::read_dir(dest)?.next().is_none() {
         return Ok(());
     }
     bail!(
@@ -1028,7 +1030,7 @@ async fn build_reuse_index(
     wanted_sizes: &HashSet<u64>,
     shields: &[String],
 ) -> ReuseIndex {
-    if wanted_sizes.is_empty() || !dir.exists() {
+    if wanted_sizes.is_empty() || !crate::filegroup::exists(dir) {
         // An empty or missing destination: no index, everything downloads, which is
         // the pre-dedup behaviour, bit for bit.
         return ReuseIndex::new();
@@ -2235,7 +2237,20 @@ fn place_staged(
     narrow: Option<&crate::backup::SourceFilter>,
 ) -> Result<Placed> {
     let mut staged = list_staged(staging)?;
-    if let (false, Some(filter)) = (single_file, narrow) {
+    // A group takes its own files and leaves the rest of the version in staging.
+    let group = FileGroup::of(dest);
+    if let Some(group) = &group {
+        let names: Vec<String> = staged.iter().map(|p| slashed(p)).collect();
+        let whose = hoard_core::kernel::filegroup::only_stem(names.iter().map(String::as_str));
+        let before = staged.len();
+        staged.retain(|rel| group.place(&slashed(rel), whose).is_some());
+        if staged.is_empty() && before > 0 {
+            bail!(
+                "this version has no file named {} in it, nothing was written",
+                group.stem
+            );
+        }
+    } else if let (false, Some(filter)) = (single_file, narrow) {
         let narrowing = crate::backup::Narrowing::of(dest, filter);
         let before = staged.len();
         staged.retain(|rel| {
@@ -2250,11 +2265,10 @@ fn place_staged(
             );
         }
     }
-    let names: Vec<String> = staged
-        .iter()
-        .map(|p| p.to_string_lossy().replace('\\', "/"))
-        .collect();
-    let root = if single_file {
+    let names: Vec<String> = staged.iter().map(|p| slashed(p)).collect();
+    let root = if let Some(group) = &group {
+        group.dir.clone()
+    } else if single_file {
         ensure_single_file_shape(dest, &names)?;
         match dest.parent() {
             Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
@@ -2266,10 +2280,28 @@ fn place_staged(
 
     // Planned in full before anything moves, so the cheap refusals cost nothing.
     let in_prefix = in_wine_prefix(&root);
+    let narrowing = match (&group, narrow) {
+        (Some(_), Some(filter)) => Some(crate::backup::Narrowing::of(dest, filter)),
+        _ => None,
+    };
     let mut plan = Vec::with_capacity(staged.len());
     for rel in &staged {
         let from = staging.join(rel);
-        let target = through_link(dest_in(&root, rel, in_prefix))?;
+        // Only this machine's name for the game changes, never the folder inside.
+        let here = match &group {
+            Some(g) => PathBuf::from(hoard_core::kernel::filegroup::renamed(
+                &slashed(rel),
+                &g.stem,
+            )),
+            None => rel.clone(),
+        };
+        if narrowing
+            .as_ref()
+            .is_some_and(|n| !n.keeps(&slashed(&here), 0))
+        {
+            continue;
+        }
+        let target = through_link(dest_in(&root, &here, in_prefix))?;
         if target.is_dir() {
             bail!(
                 "{} is a folder here, but a file in this version",
@@ -2384,6 +2416,10 @@ fn place_staged(
         t.parent()
     }));
     Ok(placed)
+}
+
+fn slashed(rel: &Path) -> String {
+    rel.to_string_lossy().replace('\\', "/")
 }
 
 /// One file of the version on its way into the destination.
@@ -3052,6 +3088,62 @@ mod tests {
         }
         assert_eq!(std::fs::read(dest.join("same.dat")).unwrap(), b"old same");
         assert_eq!(std::fs::read(dest.join("longer.dat")).unwrap(), b"old");
+    }
+
+    /// A game whose files share the folder with others (issue #125): the restore
+    /// touches its files and nobody else's, under the name this machine uses.
+    #[test]
+    fn a_game_in_a_shared_folder_restores_only_its_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (snes, staging, kept) = (
+            tmp.path().join("snes"),
+            tmp.path().join("staging"),
+            tmp.path().join("kept"),
+        );
+        for d in [&snes, &staging] {
+            std::fs::create_dir_all(d.join("states")).unwrap();
+        }
+        std::fs::write(snes.join("Mario (Europe).srm"), b"old").unwrap();
+        std::fs::write(snes.join("Mario Kart.srm"), b"kart").unwrap();
+        std::fs::write(staging.join("Mario (USA).srm"), b"new").unwrap();
+        std::fs::write(staging.join("states/Mario (USA).state1"), b"st").unwrap();
+        let mario = snes.join("Mario (Europe).*");
+
+        let placed = place_staged(&staging, &mario, false, &kept, None).unwrap();
+        assert_eq!((placed.replaced, placed.created), (1, 1));
+        assert_eq!(
+            std::fs::read(snes.join("Mario (Europe).srm")).unwrap(),
+            b"new"
+        );
+        assert_eq!(
+            std::fs::read(snes.join("states/Mario (Europe).state1")).unwrap(),
+            b"st"
+        );
+        assert_eq!(std::fs::read(snes.join("Mario Kart.srm")).unwrap(), b"kart");
+        assert!(!snes.join("Mario (USA).srm").exists());
+
+        // A version of the whole folder, from an app that knew nothing of names.
+        std::fs::remove_dir_all(&staging).unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("Mario (Europe).srm"), b"mine").unwrap();
+        std::fs::write(staging.join("Mario Kart.srm"), b"not mine").unwrap();
+        place_staged(&staging, &mario, false, &kept, None).unwrap();
+        assert_eq!(
+            std::fs::read(snes.join("Mario (Europe).srm")).unwrap(),
+            b"mine"
+        );
+        assert_eq!(std::fs::read(snes.join("Mario Kart.srm")).unwrap(), b"kart");
+
+        // And one with other games and not this one writes nothing.
+        std::fs::remove_dir_all(&staging).unwrap();
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("Zelda.srm"), b"z").unwrap();
+        std::fs::write(staging.join("Metroid.srm"), b"m").unwrap();
+        assert!(place_staged(&staging, &mario, false, &kept, None).is_err());
+        assert!(!snes.join("Zelda.srm").exists());
+
+        assert!(ensure_may_write(&mario, false, false).is_err());
+        assert!(ensure_may_write(&snes.join("Zelda.*"), false, false).is_ok());
     }
 
     /// A version uploaded when the whole install went up carries the game's

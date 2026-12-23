@@ -17,6 +17,7 @@ use crate::agent::{dir_size_bytes, WatchedSave};
 use crate::api::ApiClient;
 use crate::config::CliConfig;
 use crate::detection::{verdict, Confidence, DetectedGame, DetectionReport};
+use crate::filegroup::{self, FileGroup};
 use crate::junkdirs;
 use crate::manifest::Os;
 use crate::presets::{self, SavePolicy};
@@ -818,6 +819,11 @@ pub fn derive_playtime_saves(
 /// folders. Only normalised on Windows: a backslash is a legal character in a Unix
 /// filename, and folding it there would merge folders that really are different.
 fn folder_key(p: &Path) -> String {
+    // Two spellings of one game's name in a shared folder are one save, on any
+    // system.
+    if let Some(group) = FileGroup::of(p) {
+        return format!("{}/{}.*", folder_key(&group.dir), group.stem.to_lowercase());
+    }
     let raw = p.to_string_lossy();
     let s = if cfg!(windows) {
         raw.replace('\\', "/").to_lowercase()
@@ -1008,14 +1014,17 @@ pub fn validate_path_shape(local_path: &Path) -> Result<()> {
     if local_path.as_os_str().is_empty() {
         anyhow::bail!("Save folder path can't be empty.");
     }
-    if let Some(reason) = junkdirs::dangerous_sync_root(local_path) {
+    // A group is judged by the folder it sits in: that is what gets walked and
+    // written to.
+    let on_disk = filegroup::folder_of(local_path);
+    if let Some(reason) = junkdirs::dangerous_sync_root(&on_disk) {
         anyhow::bail!(
             "Refusing to use {}: {reason}. Pick the game's own save folder inside it.",
             local_path.display()
         );
     }
     if let Ok(state_dir) = CliConfig::state_dir() {
-        if local_path.starts_with(&state_dir) || state_dir.starts_with(local_path) {
+        if on_disk.starts_with(&state_dir) || state_dir.starts_with(&on_disk) {
             anyhow::bail!(
                 "Refusing to use {}: that's Hoard's own data folder.",
                 local_path.display()
@@ -1041,13 +1050,14 @@ fn validate_folder(local_path: &Path, except_save_ids: &[&str]) -> Result<()> {
             local_path.display()
         );
     }
-    if !local_path.exists() {
+    let on_disk = filegroup::folder_of(local_path);
+    if !on_disk.exists() {
         // It does not exist yet, so a folder is assumed. A single-file save is
         // always added over a file that is already there (detection proposes it on
         // finding it), so there is no ambiguity here.
-        std::fs::create_dir_all(local_path)
-            .with_context(|| format!("Couldn't create {}", local_path.display()))?;
-    } else if !local_path.is_dir() && !local_path.is_file() {
+        std::fs::create_dir_all(&on_disk)
+            .with_context(|| format!("Couldn't create {}", on_disk.display()))?;
+    } else if !on_disk.is_dir() && !on_disk.is_file() {
         anyhow::bail!("{} isn't a folder or a file.", local_path.display());
     }
     if let Ok((state, _)) = CliState::load_default() {
@@ -1330,7 +1340,8 @@ fn conflicting_save<'a>(
         .iter()
         .find(|(id, st)| {
             !except_save_ids.contains(&id.as_str())
-                && crate::detection::paths_overlap(&st.local_path, local_path)
+                && (crate::detection::paths_overlap(&st.local_path, local_path)
+                    || same_folder(&st.local_path, local_path))
         })
         .map(|(_, st)| st)
 }
@@ -1566,6 +1577,9 @@ pub struct FolderAdvice {
     /// Folders that look like the real saves: what detection found for the game
     /// here, the game's folders inside a prefix, an emulator's save folders.
     pub suggestions: Vec<String>,
+    /// The folder holds loose saves of several games, one of these each. Tracked
+    /// whole, they would be one save where any of them undoes the others.
+    pub games: Vec<filegroup::LooseGame>,
 }
 
 pub fn advise_folder(path: &Path, slug: Option<&str>) -> FolderAdvice {
@@ -1606,6 +1620,7 @@ pub fn advise_folder(path: &Path, slug: Option<&str>) -> FolderAdvice {
         keeps_catalog_saves: matches!(backup_kind, Some(junkdirs::FolderKind::Install))
             && slug.is_some_and(|s| !crate::savefilter::install_save_patterns(s).is_empty()),
         suggestions,
+        games: filegroup::loose_games(path),
     }
 }
 
@@ -1873,10 +1888,10 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
     // Same door, same guard: adopting a cloud row is still how a bad slug
     // enters this machine's state.
     reject_degenerate_slug(&args.game_slug)?;
-    // The session has to exist (the caller already built `client`); there is no
-    // server call here, since the cloud row already exists.
-    let _ = client;
-    let local_path = PathBuf::from(&args.local_path);
+    let local_path = home_of_group(client, &args.save_id, Path::new(&args.local_path))
+        .await
+        .map_or_else(|| PathBuf::from(&args.local_path), |home| home.path.into());
+    let players = filegroup::players(&local_path);
     // Adopting is repointing a save that already exists in the cloud: overlapping
     // with itself is not a "one folder, one game" conflict.
     //
@@ -1926,8 +1941,8 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
             paused: false,
             preset: preset.clone(),
             set_hash: None,
-            processes: Vec::new(),
-            shared_processes: false,
+            shared_processes: !players.is_empty(),
+            processes: players.clone(),
             allow_device_local: None,
             backup_on_close: None,
         },
@@ -1942,8 +1957,8 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
         args.label.clone(),
         local_path.clone(),
         preset.as_deref(),
-        Vec::new(),
-        false,
+        players.clone(),
+        !players.is_empty(),
         None,
         None,
     );
@@ -1969,6 +1984,106 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
         },
         watched,
     })
+}
+
+/// Where a save that is one game's files in a shared folder goes when the user
+/// points at `dir` on this machine. `None` when it is a folder of its own, when
+/// `dir` already names the game, or when the server cannot be asked.
+///
+/// Without this, pointing such a save at `saves/snes` would track every game of
+/// the console as this one.
+pub async fn home_of_group(
+    client: &ApiClient,
+    save_id: &str,
+    dir: &Path,
+) -> Option<filegroup::GroupHome> {
+    if FileGroup::of(dir).is_some() || dir.is_file() {
+        return None;
+    }
+    let version = crate::restore::resolve_version(client, save_id, None)
+        .await
+        .ok()?;
+    let files = if client.is_cloud().await {
+        client
+            .cloud_version_manifest(save_id, version, false)
+            .await
+            .ok()?
+            .files
+            .into_iter()
+            .map(|f| f.relative_path)
+            .collect::<Vec<_>>()
+    } else {
+        client
+            .snapshot_detail(save_id, version)
+            .await
+            .ok()?
+            .files
+            .into_iter()
+            .map(|f| f.relative_path)
+            .collect()
+    };
+    let stem = filegroup::version_stem(files.iter().map(String::as_str))?;
+    let dir = dir.to_path_buf();
+    tokio::task::spawn_blocking(move || filegroup::home_in(&dir, &stem))
+        .await
+        .ok()
+}
+
+/// The games of a shared folder worth offering: the ones with a save in it, plus
+/// the ones another machine keeps in the cloud whose ROM is here. Never a cloud
+/// game that is not on this machine, and none already tracked.
+pub fn games_to_offer(dir: &Path, tracked: &[TrackedSave]) -> Vec<filegroup::LooseGame> {
+    let mut games = filegroup::loose_games(dir);
+    let away: HashSet<&str> = tracked
+        .iter()
+        .filter(|t| t.orphan)
+        .map(|t| t.game_slug.as_str())
+        .collect();
+    if away.iter().any(|slug| slug.starts_with("emu-")) {
+        for game in filegroup::games_with_rom(dir) {
+            if away.contains(game.slug.as_str()) && !games.iter().any(|g| g.slug == game.slug) {
+                games.push(game);
+            }
+        }
+    }
+    games.retain(|g| {
+        !tracked
+            .iter()
+            .any(|t| !t.orphan && same_folder(Path::new(&t.local_path), Path::new(&g.path)))
+    });
+    games
+}
+
+/// Tracks games that keep their saves loose in one shared folder, each as a save
+/// of its own ([`filegroup::loose_games`]). A game that fails does not stop the
+/// rest: its error comes back with its name.
+pub async fn add_loose_games(
+    client: &ApiClient,
+    games: Vec<filegroup::LooseGame>,
+) -> Vec<(String, Result<TrackOutcome>)> {
+    let mut out = Vec::with_capacity(games.len());
+    for game in games {
+        let processes = filegroup::players(Path::new(&game.path));
+        let added = add_to_tracking(
+            client,
+            AddGameArgs {
+                game_slug: game.slug,
+                label: None,
+                slot: None,
+                local_path: game.path,
+                display_name: Some(game.name.clone()),
+                steam_app_id: None,
+                preset: None,
+                shared_processes: !processes.is_empty(),
+                processes: (!processes.is_empty()).then_some(processes),
+                name: None,
+                repoint: false,
+            },
+        )
+        .await;
+        out.push((game.name, added));
+    }
+    out
 }
 
 /// The row [`adopt`] relieves for `save_id`: its twin on this machine, found by
@@ -2058,6 +2173,10 @@ pub async fn plan_home_for_restore(
     local_path: &Path,
 ) -> Result<HomeForRestore> {
     validate_path_shape(local_path)?;
+    let home = home_of_group(client, save_id, local_path)
+        .await
+        .map(|home| PathBuf::from(home.path));
+    let local_path = home.as_deref().unwrap_or(local_path);
     let (state, _) = CliState::load_default()?;
     if let Some(row) = state.saves.get(save_id) {
         if let Some(other) = conflicting_save(&state, local_path, &[save_id]) {
@@ -2090,6 +2209,12 @@ pub async fn plan_home_for_restore(
 }
 
 impl HomeForRestore {
+    /// Where the version goes: the folder that was picked, or the game's own
+    /// files in it when the save is one of several there.
+    pub fn local_path(&self) -> &Path {
+        &self.local_path
+    }
+
     /// Records the folder, after the restore went through. The caller then owes the
     /// sync service a reload: the watched set changed, and the service only rereads
     /// it when told.
@@ -2168,7 +2293,7 @@ fn fill_local_sizes(out: &mut [TrackedSave]) {
             continue;
         }
         let p = Path::new(&t.local_path);
-        if p.is_dir() {
+        if filegroup::folder_of(p).is_dir() {
             t.local_size_bytes = Some(dir_size_bytes(p) as i64);
         }
     }
@@ -3807,9 +3932,24 @@ pub fn set_local_path(save_id: &str, new_path: &str) -> Result<LiveReseat> {
     if path_buf.as_os_str().is_empty() {
         anyhow::bail!("Path can't be empty.");
     }
+    let (mut cli_state, path) = CliState::load_default()?;
+    // Moving a game that shares its folder moves its files, not the folder: a
+    // plain folder here keeps the name, or the save would swallow its new
+    // neighbours.
+    let path_buf = match cli_state
+        .saves
+        .get(save_id)
+        .and_then(|s| FileGroup::of(&s.local_path))
+    {
+        Some(group) if FileGroup::of(&path_buf).is_none() && !path_buf.is_file() => FileGroup {
+            dir: path_buf,
+            ..group
+        }
+        .path(),
+        _ => path_buf,
+    };
     validate_folder(&path_buf, &[save_id])?;
 
-    let (mut cli_state, path) = CliState::load_default()?;
     let entry = cli_state
         .saves
         .get_mut(save_id)
@@ -3873,6 +4013,21 @@ mod tests {
             processes: Vec::new(),
             shared_processes: false,
         }
+    }
+
+    /// Two games of one shared folder are two saves; the folder whole, with one
+    /// of them tracked, is a clash (issue #125).
+    #[test]
+    fn games_of_one_folder_live_side_by_side() {
+        let mut state = CliState::default();
+        state
+            .saves
+            .insert("a".into(), save_state("emu-snes-mario", "/s/snes/Mario.*"));
+        let clash = |p: &str| conflicting_save(&state, Path::new(p), &[]).is_some();
+        assert!(!clash("/s/snes/Mario Kart.*"));
+        assert!(clash("/s/snes/mario.*"));
+        assert!(clash("/s/snes"));
+        assert!(!clash("/s/nes/Mario.*"));
     }
 
     /// A restore pointed at a folder another game tracks must be refused, not

@@ -28,11 +28,14 @@
   import Modal from "./Modal.svelte";
   import Button from "./Button.svelte";
   import Cover from "./Cover.svelte";
+  import SharedGames from "./SharedGames.svelte";
   import {
     scanFolder,
     addGameToTracking,
+    sharedFolderGames,
     type Confidence,
     type DetectedGame,
+    type LooseGame,
   } from "../api";
   import { toastError, toastSuccess } from "../stores/toasts";
 
@@ -66,6 +69,21 @@
   // button shows progress and can't be double-submitted.
   let trackingSlug = $state<string | null>(null);
   let addedSlugs = $state<string[]>([]);
+  // The games of a folder several share, each offered on its own. The scan sees
+  // that folder as one game, so its row gives way to them.
+  let shared = $state<LooseGame[]>([]);
+  let sharedList = $state<SharedGames | null>(null);
+  let chosenShared = $state(0);
+  let addingShared = $state(false);
+
+  async function addShared() {
+    addingShared = true;
+    const added = await sharedList?.add();
+    addingShared = false;
+    if (!added) return;
+    for (const save of added) onAdded(save);
+    close();
+  }
 
   // With no folder detected, it opens already scanning the install directory:
   // showing that path served exactly to make the user go and look whether the save
@@ -116,8 +134,16 @@
     scanned = false;
     results = [];
     addedSlugs = [];
+    shared = [];
     try {
-      results = await scanFolder(folder.trim());
+      const path = folder.trim();
+      const [found, games] = await Promise.all([
+        scanFolder(path),
+        target ? [] : sharedFolderGames(path).catch(() => []),
+      ]);
+      const dirs = new Set(games.map((g) => g.path.slice(0, -g.stem.length - 3)));
+      shared = games;
+      results = found.filter((g) => !dirs.has(g.found_paths[0]));
       scanned = true;
     } catch (e) {
       toastError(typeof e === "string" ? e : (e as Error).message);
@@ -210,6 +236,7 @@
     results = [];
     trackingSlug = null;
     addedSlugs = [];
+    shared = [];
   }
 
   function close() {
@@ -280,9 +307,13 @@
       </div>
     </div>
 
+    {#if shared.length > 0}
+      <SharedGames bind:this={sharedList} bind:chosen={chosenShared} games={shared} disabled={addingShared} />
+    {/if}
+
     {#if scanning}
       <p class="note">{$_("scan_folder.scanning")}</p>
-    {:else if scanned && results.length === 0}
+    {:else if scanned && results.length === 0 && shared.length === 0}
       <p class="note">{$_("scan_folder.empty")}</p>
     {:else if results.length > 0}
       <div class="cx-grp">
@@ -357,5 +388,11 @@
     <Button variant="muted" onclick={close}>
       {$_("common.close")}
     </Button>
+    {#if shared.length > 0}
+      <Button onclick={addShared} loading={addingShared} disabled={chosenShared === 0}>
+        {#if !addingShared}<Plus size="1.05em" />{/if}
+        {$_("shared.add", { values: { n: chosenShared } })}
+      </Button>
+    {/if}
   {/snippet}
 </Modal>

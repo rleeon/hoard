@@ -8,7 +8,8 @@
  * `/mock-covers` (`vite.config.ts`); without it every game shows its initial.
  *
  * Two more switches in the query: `&frame` draws the window's own frame, as on
- * Windows, and `&tour` plays the welcome tour.
+ * Windows, and `&tour` plays the welcome tour. The folder picker always answers
+ * an emulator's shared folder, or `&pick=<path>`.
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type * as api from "../../lib/api";
@@ -101,6 +102,23 @@ function install(): void {
   };
 
   let excluded = ["D:\\Copias de seguridad", "E:\\Emuladores viejos"];
+
+  const SHARED = "D:\\RetroBat\\saves\\snes";
+  const loose = (stem: string, files: number, states: number, bytes: number) => ({
+    name: stem.replace(/ \(.*$/, ""),
+    stem,
+    path: `${SHARED}\\${stem}.*`,
+    slug: `emu-snes-${stem.replace(/ \(.*$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    files,
+    states,
+    bytes,
+  });
+  let sharedGames = [
+    loose("Chrono Trigger (USA)", 3, 2, 412_000),
+    loose("EarthBound (USA)", 1, 0, 8_192),
+    loose("Super Metroid (Japan, USA)", 6, 5, 1_140_000),
+    loose("Zelda - A Link to the Past (Europe)", 0, 0, 0),
+  ];
 
   const fileRules = new Map<string, { include?: string[]; exclude?: string[]; skip?: string[] }>();
   const typeFiles: Record<string, [string, number][]> = {
@@ -459,7 +477,25 @@ const STORES: Record<string, api.StoreGame> = {
         excluded = excluded.filter((p) => p !== args.path);
         return null;
       case "plugin:dialog|open":
-        return query.get("pick") ?? "D:\\Copias de seguridad";
+        return query.get("pick") ?? SHARED;
+      case "scan_folder":
+        return [];
+      case "advise_track_folder":
+        return { kind: null, keeps_catalog_saves: false, suggestions: [] };
+      case "shared_folder_games":
+        return args.path === SHARED ? sharedGames : [];
+      case "add_shared_games": {
+        const games = args.games as typeof sharedGames;
+        const saves = games.map((g) => ({
+          ...save([g.slug, 0, 1, g.bytes / 1024 / 1024, 0], false),
+          local_path: g.path,
+        }));
+        tracked.push(...saves);
+        sharedGames = sharedGames.filter((g) => !games.some((n) => n.path === g.path));
+        return { saves, failed: [] };
+      }
+      case "home_of_shared_save":
+        return null;
       case "save_file_rules":
         return fileRules.get(String(args.localPath)) ?? {};
       case "set_save_file_rules": {

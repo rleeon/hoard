@@ -5,14 +5,17 @@
 //! 409, `CliState.saves.insert`), no GUI.
 
 use anyhow::{bail, Context, Result};
-use std::path::PathBuf;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
 
 use hoard_agent::detection::{self, DetectedGame};
+use hoard_agent::filegroup::LooseGame;
 use hoard_agent::library::{self, AddGameArgs};
 use hoard_agent::manifest::Os;
 use hoard_agent::state::CliState;
 
 use crate::commands::link;
+use crate::output;
 
 pub struct Args {
     /// Game name or slug to search for. Optional if `--slug` is given.
@@ -48,7 +51,7 @@ pub async fn run(args: Args) -> Result<()> {
         let target = resolve_target(&args, &state).await?;
         // `--path` rules; otherwise the best path the scan detected.
         let local_path = match args.path.clone().or_else(|| target.best_path.clone()) {
-            Some(p) => std::path::absolute(p)?,
+            Some(p) => p,
             None => bail!(
                 "detected \"{}\" ({}) but no save folder on disk. \
                  Pass it with --path <folder>.",
@@ -95,6 +98,14 @@ pub async fn run(args: Args) -> Result<()> {
     // has gone ahead all the same: it is a warning, never a refusal.
     if args.path.is_some() {
         let advice = library::advise_folder(&local_path, Some(&target.slug));
+        let games = advice.games.iter().filter(|g| g.files > 0).count();
+        if games > 0 {
+            eprintln!(
+                "warning: this folder holds the saves of {games} games, now kept as one; \
+                 `hoard track --games-in \"{}\"` keeps each apart",
+                local_path.display()
+            );
+        }
         if let Some(note) = &advice.kind {
             eprintln!(
                 "warning: {}",
@@ -106,6 +117,90 @@ pub async fn run(args: Args) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[derive(Serialize)]
+struct SharedFolderOut {
+    folder: String,
+    games: Vec<SharedGameOut>,
+}
+
+#[derive(Serialize)]
+struct SharedGameOut {
+    name: String,
+    slug: String,
+    path: String,
+    files: usize,
+    states: usize,
+    bytes: u64,
+    /// Kept in the cloud by another machine, with its ROM here and no save yet.
+    in_cloud: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    save_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// `--games-in`: each game of a shared folder, tracked as a save of its own.
+pub async fn games_in(folder: &Path, query: Option<&str>, list_only: bool) -> Result<()> {
+    if !folder.is_dir() {
+        bail!("{} isn't a folder", folder.display());
+    }
+    let folder = std::path::absolute(folder)?;
+    let active = link::resolve_session().await?;
+    let (saves, _) = library::list_tracked(&active.client).await?;
+    let q = query.map(str::to_lowercase);
+    let games: Vec<LooseGame> = library::games_to_offer(&folder, &saves)
+        .into_iter()
+        .filter(|g| {
+            q.as_ref()
+                .is_none_or(|q| g.name.to_lowercase().contains(q) || g.slug.contains(q.as_str()))
+        })
+        .collect();
+    if games.is_empty() {
+        bail!("no loose saves of several games in {}", folder.display());
+    }
+    let row = |g: &LooseGame| SharedGameOut {
+        name: g.name.clone(),
+        slug: g.slug.clone(),
+        path: g.path.clone(),
+        files: g.files,
+        states: g.states,
+        bytes: g.bytes,
+        in_cloud: g.files == 0,
+        save_id: None,
+        error: None,
+    };
+    let mut rows: Vec<SharedGameOut> = games.iter().map(row).collect();
+    if !list_only {
+        let added = library::add_loose_games(&active.client, games).await;
+        for (row, (_, outcome)) in rows.iter_mut().zip(added) {
+            match outcome {
+                Ok(o) => row.save_id = Some(o.tracked.save_id),
+                Err(e) => row.error = Some(format!("{e:#}")),
+            }
+        }
+        link::notify_reload().await;
+    }
+    let out = SharedFolderOut {
+        folder: folder.display().to_string(),
+        games: rows,
+    };
+    output::emit(&out, |out| {
+        for g in &out.games {
+            let what = match (&g.save_id, &g.error) {
+                (_, Some(e)) => format!("not tracked: {e}"),
+                (Some(_), _) => "tracked".to_string(),
+                _ if g.in_cloud => "in the cloud".to_string(),
+                _ => format!(
+                    "{} file(s), {}",
+                    g.files,
+                    crate::commands::restore::fmt_bytes(g.bytes)
+                ),
+            };
+            println!("{:<40} {what}", g.name);
+        }
+    })
 }
 
 fn folder_note_text(note: &library::FolderNote, keeps_catalog_saves: bool) -> &'static str {

@@ -2,7 +2,15 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { get } from "svelte/store";
 import { addMessages, init } from "svelte-i18n";
 
-import { fmtRelativeTime, formatBytes, intlLocale, prettifySlug, titleFromSlug } from "./format";
+import {
+  CONSOLES,
+  fmtRelativeTime,
+  formatBytes,
+  intlLocale,
+  prettifySlug,
+  titleFromSharedPath,
+  titleFromSlug,
+} from "./format";
 
 describe("formatBytes", () => {
   it("collapses empty and negative input to 0 B", () => {
@@ -105,5 +113,28 @@ describe("fmtRelativeTime", () => {
 
   it("treats a timestamp in the future (clock skew) as just now", () => {
     expect(ago(-300)).toBe("now");
+  });
+});
+
+describe("names of emulated games", () => {
+  it("drops where the engine files them", () => {
+    expect(prettifySlug("emu-snes-chrono-trigger")).toBe("Chrono Trigger");
+    expect(prettifySlug("emu-sg-1000-flicky")).toBe("Flicky");
+    expect(prettifySlug("emu-ryujinx")).toBe("Ryujinx");
+    expect(prettifySlug("emu-snes")).toBe("Snes");
+    expect(titleFromSlug("emu-tetris")).toBe("Tetris");
+  });
+
+  it("knows the same consoles as the engine", async () => {
+    const { default: rust } = await import("../../../../../hoard-agent/src/filegroup.rs?raw");
+    const list = rust.slice(rust.indexOf("const SYSTEM_DIRS"));
+    const dirs = [...list.slice(0, list.indexOf("];")).matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect([...CONSOLES].sort()).toEqual(dirs.sort());
+  });
+
+  it("reads the title in the path of a game that shares its folder", () => {
+    expect(titleFromSharedPath("/s/snes/Chrono Trigger (USA) [!].*")).toBe("Chrono Trigger");
+    expect(titleFromSharedPath("D:\\saves\\gba\\Metroid Fusion.*")).toBe("Metroid Fusion");
+    expect(titleFromSharedPath("/s/Hades")).toBeNull();
   });
 });

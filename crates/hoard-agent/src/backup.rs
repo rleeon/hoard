@@ -25,6 +25,7 @@ use crate::api::{
     ApiClient, ApiError, CasCommit, CasFile, CasInit, CloudCasFileEntry, CloudCasInit,
     CloudCasMissingBlob, PutOutcome, RateLimitKind, Snapshot,
 };
+use crate::filegroup::FileGroup;
 use crate::junkdirs;
 use crate::state::{CliState, SaveState};
 use hoard_core::ids::SaveId;
@@ -779,6 +780,8 @@ impl SourceFilter {
 /// the two disagreed, every restore into an install would count the whole game
 /// as local changes and ask for an upload that has nothing new in it.
 pub(crate) struct Narrowing<'a> {
+    /// The save is one game's files in a shared folder: nothing else is its.
+    group: Option<FileGroup>,
     kind: Option<junkdirs::FolderKind>,
     by_pattern: bool,
     patterns: &'a [String],
@@ -792,12 +795,14 @@ pub(crate) struct Narrowing<'a> {
 
 impl<'a> Narrowing<'a> {
     pub(crate) fn of(root: &Path, filter: &'a SourceFilter) -> Self {
-        let kind = if filter.narrow_non_saves {
+        let group = FileGroup::of(root);
+        // A name already says which files are the save, whatever the folder is.
+        let kind = if filter.narrow_non_saves && group.is_none() {
             junkdirs::folder_kind(root)
         } else {
             None
         };
-        let learned = if filter.narrow_non_saves && filter.learn {
+        let learned = if filter.narrow_non_saves && filter.learn && group.is_none() {
             // A walk during a session, or just after, learns first: the backup
             // taken mid-session then carries what the game just wrote.
             crate::learned::catch_up(root, &filter.shields);
@@ -821,6 +826,7 @@ impl<'a> Narrowing<'a> {
             fileclass::FileRules::default()
         };
         Self {
+            group,
             kind,
             by_pattern,
             patterns: &filter.install_saves,
@@ -842,6 +848,9 @@ impl<'a> Narrowing<'a> {
     /// the classifier backs up, or what the user ticked. A ticked type still
     /// never brings back a telemetry folder.
     pub(crate) fn backs_up(&self, rel: &str) -> bool {
+        if self.group.as_ref().is_some_and(|g| !g.owns(rel)) {
+            return false;
+        }
         match self.rules.verdict(rel) {
             Some(v) => v,
             None => fileclass::classify(rel, self.shields).is_backed_up(),
@@ -871,6 +880,9 @@ impl<'a> Narrowing<'a> {
     /// against a UE game whose saves were in `Saved/SaveGames`) or leave a
     /// sibling out (Inscryption's `SaveFile-Backup.gwsave`).
     pub(crate) fn keeps(&self, rel: &str, size: u64) -> bool {
+        if self.group.as_ref().is_some_and(|g| !g.owns(rel)) {
+            return false;
+        }
         // A file taken out by hand wins over everything, the catalogue and the
         // user's own type rule too; the type rule wins over the rest.
         if self
@@ -967,6 +979,8 @@ fn walk_narrowed(
     mark_source: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<Vec<UploadFile>> {
     let mut narrowed = 0usize;
+    let shared = narrowing.group.as_ref().map(|g| g.dir.clone());
+    let root = shared.as_deref().unwrap_or(root);
 
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -1055,11 +1069,20 @@ fn walk_narrowed(
     // One empty mark per ticked type tells the other machines this one shares
     // it (`RestoreGate::allows`). Never into an empty walk: a version of marks
     // alone would stand in for an empty folder, which is never uploaded.
-    if !out.is_empty() && !narrowing.rules.include.is_empty() {
+    // A group carries one more, for the machine that links it to know that it goes
+    // in a folder with others.
+    let mut marks: Vec<String> = narrowing
+        .rules
+        .include
+        .iter()
+        .map(|t| fileclass::shared_mark(t))
+        .collect();
+    marks.extend(shared.as_ref().map(|_| crate::filegroup::mark()));
+    if !out.is_empty() && !marks.is_empty() {
         if let Some(mark) = mark_source() {
-            for t in &narrowing.rules.include {
+            for relative_path in marks {
                 out.push(UploadFile {
-                    relative_path: fileclass::shared_mark(t),
+                    relative_path,
                     absolute_path: mark.clone(),
                     size_bytes: 0,
                     // Fixed, so the cheap signature does not move with the file.
@@ -1154,12 +1177,11 @@ async fn upload_directory_with<F>(
 where
     F: Fn(u64, u64) + Send + Sync,
 {
-    let source = source
-        .canonicalize()
+    let source = crate::filegroup::canonicalize(source)
         .with_context(|| format!("source path does not exist: {}", source.display()))?;
     // A folder or a single file; anything else (a socket, a device) is not a
     // save.
-    if !source.is_dir() && !source.is_file() {
+    if FileGroup::of(&source).is_none() && !source.is_dir() && !source.is_file() {
         bail!("source must be a folder or a file: {}", source.display());
     }
 
@@ -2933,22 +2955,23 @@ where
     // Before the disk is touched: an impossible root is not walked. Walking a whole
     // Proton prefix to discover it should not be uploaded costs exactly what we are
     // trying to avoid.
-    if let Some(reason) = crate::junkdirs::dangerous_sync_root(source) {
+    if let Some(reason) = crate::junkdirs::dangerous_sync_root(&crate::filegroup::folder_of(source))
+    {
         return Err(UnsafeSource {
             path: source.to_path_buf(),
             reason,
         }
         .into());
     }
-    let canonical = source
-        .canonicalize()
+    let canonical = crate::filegroup::canonicalize(source)
         .with_context(|| format!("source path does not exist: {}", source.display()))?;
-    if !canonical.is_dir() && !canonical.is_file() {
+    let folder = crate::filegroup::folder_of(&canonical);
+    if !folder.is_dir() && !folder.is_file() {
         bail!("source must be a folder or a file: {}", canonical.display());
     }
     // And again over the resolved path: an innocent symlink can point at the whole
     // profile, and what gets walked is the destination.
-    if let Some(reason) = crate::junkdirs::dangerous_sync_root(&canonical) {
+    if let Some(reason) = crate::junkdirs::dangerous_sync_root(&folder) {
         return Err(UnsafeSource {
             path: canonical,
             reason,

@@ -1684,5 +1684,14 @@
   "filetypes.hide_files": "Dateien ausblenden",
   "filetypes.files_out": "{n} ausgelassen",
   "filetypes.file_off": "Wird nicht gesichert. Eine Wiederherstellung lässt sie unberührt.",
-  "filetypes.more_files": "{n, plural, one {Und # weitere, kleiner.} other {Und # weitere, alle kleiner.}}"
+  "filetypes.more_files": "{n, plural, one {Und # weitere, kleiner.} other {Und # weitere, alle kleiner.}}",
+  "shared.title": "Hier liegen Spielstände von {n} Spielen",
+  "shared.states": "{n, plural, one {# Savestate} other {# Savestates}}",
+  "shared.in_cloud": "In der Cloud, von einem anderen Gerät",
+  "shared.note": "Jedes Spiel sichert und stellt nur seine eigenen Dateien wieder her. Die anderen im Ordner bleiben unberührt.",
+  "shared.add": "{n, plural, one {# Spiel hinzufügen} other {# Spiele hinzufügen}}",
+  "shared.added": "{n, plural, one {# Spiel hinzugefügt.} other {# Spiele hinzugefügt.}}",
+  "shared.whole": "Ganzen Ordner sichern",
+  "shared.not_here_title": "{name} ist nicht in diesem Ordner",
+  "shared.not_here_body": "Unten steht der Name vom anderen Gerät. Heißt die ROM hier anders, ändere ihn und verknüpfe."
 }

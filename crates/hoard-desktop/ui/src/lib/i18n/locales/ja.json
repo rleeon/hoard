@@ -1684,5 +1684,14 @@
   "filetypes.hide_files": "ファイルを隠す",
   "filetypes.files_out": "{n} 個を除外",
   "filetypes.file_off": "バックアップされません。復元しても変わりません。",
-  "filetypes.more_files": "{n, plural, other {ほか # 個（いずれも小さいもの）}}"
+  "filetypes.more_files": "{n, plural, other {ほか # 個（いずれも小さいもの）}}",
+  "shared.title": "{n} 本のゲームのセーブがあります",
+  "shared.states": "{n, plural, other {ステート # 個}}",
+  "shared.in_cloud": "クラウドにあります（別のデバイス）",
+  "shared.note": "どのゲームも自分のファイルだけをバックアップし、復元します。フォルダー内のほかのファイルには触れません。",
+  "shared.add": "{n, plural, other {# 本を追加}}",
+  "shared.added": "{n, plural, other {# 本のゲームを追加しました。}}",
+  "shared.whole": "フォルダー全体をバックアップ",
+  "shared.not_here_title": "{name} はそのフォルダーにありません",
+  "shared.not_here_body": "下は別のデバイスでの名前です。ここで ROM の名前が違う場合は、直してからリンクしてください。"
 }
