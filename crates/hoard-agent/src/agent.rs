@@ -4093,7 +4093,12 @@ pub(crate) async fn restore_files_into(
                 continue;
             }
             if dest.exists() {
-                if files_have_equal_bytes(&path, &dest).await? {
+                let (staged, live) = (path.clone(), dest.clone());
+                let same =
+                    tokio::task::spawn_blocking(move || crate::restore::same_bytes(&staged, &live))
+                        .await?
+                        .with_context(|| format!("comparing with {}", dest.display()))?;
+                if same {
                     stats.skipped += 1;
                     continue;
                 }
@@ -4281,22 +4286,6 @@ async fn local_mtime_wins(local: &Path, remote: &Path) -> bool {
         .and_then(|m| m.modified())
         .ok();
     kernel::restore_merge::local_wins_on_mtime(local_mtime, remote_mtime)
-}
-
-/// A cheap bytes-equal: size first (which saves the read in the common
-/// different-sized case), then one shot read of each file and a linear compare. Files
-/// in tracked saves are small enough that chunk-streaming would only matter for
-/// pathological archives, and the per-file allocation cost is much smaller than the
-/// network and zstd cost we already paid to land them in staging.
-async fn files_have_equal_bytes(a: &Path, b: &Path) -> Result<bool> {
-    let meta_a = tokio::fs::metadata(a).await?;
-    let meta_b = tokio::fs::metadata(b).await?;
-    if meta_a.len() != meta_b.len() {
-        return Ok(false);
-    }
-    let bytes_a = tokio::fs::read(a).await?;
-    let bytes_b = tokio::fs::read(b).await?;
-    Ok(bytes_a == bytes_b)
 }
 
 /// Whether this tick belongs to the save's second folders: a pass is running,
