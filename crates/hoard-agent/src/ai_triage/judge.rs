@@ -698,7 +698,7 @@ mod tests {
             seen: seen
                 .into_iter()
                 .map(|(path, decision, outcome)| SeenFolder {
-                    real: path,
+                    real: real(&path),
                     decision,
                     outcome,
                     p: 0.0,

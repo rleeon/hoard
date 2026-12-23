@@ -21,10 +21,10 @@ use std::time::Instant;
 use serde::Serialize;
 
 use super::features::{
-    canonicalize_path, enrich_disk_with_peek, is_dangerous_root_canon, scan_disk_features,
-    segment_is_save_named, CanonicalPath, CatalogContext, DiskFeatures, PeekIdentity, OS_LINUX,
-    OS_MACOS, OS_WINDOWS, ROOT_EMUCLOUD, ROOT_GAMEDIR, ROOT_LOCALAPPDATA, ROOT_MYGAMES,
-    ROOT_SAVEDGAMES, ROOT_STEAMCLOUD,
+    canonicalize_path, ends_with_backup_suffix, enrich_disk_with_peek, is_cache_or_neg_dir,
+    is_dangerous_root_canon, scan_disk_features, segment_is_save_named, CanonicalPath,
+    CatalogContext, DiskFeatures, PeekIdentity, OS_LINUX, OS_MACOS, OS_WINDOWS, ROOT_EMUCLOUD,
+    ROOT_GAMEDIR, ROOT_LOCALAPPDATA, ROOT_MYGAMES, ROOT_SAVEDGAMES, ROOT_STEAMCLOUD,
 };
 use super::model::{Decision, ExplorerAction, TriageModel, TriageOutput};
 use crate::retrobat::RetroBat;
@@ -869,19 +869,47 @@ fn is_profile_key(seg: &str) -> bool {
     guid || steam64
 }
 
+/// Nothing in here but folders named by a player's id: whatever there is to judge is one
+/// level down. `Saved Games/Surviving Mars Relaunched` scored 0.866 against a bar of
+/// 0.881, so the walk stopped at it, and the folder inside with 278 MB of saves, a clear
+/// TRACK, was never looked at (a Windows PC, Dec 2026).
+///
+/// A game's own backups are kept per player too: STALKER 2 has five dated copies in
+/// `Saved/Backups/<steam id>`, and each would be one more folder of the same game.
+fn holds_only_players(dir: &Path) -> bool {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    if ends_with_backup_suffix(&name) || is_cache_or_neg_dir(&name) {
+        return false;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let mut any = false;
+    for e in entries.flatten() {
+        let folder = e.file_type().is_ok_and(|t| t.is_dir());
+        if !folder || !is_profile_key(&e.file_name().to_string_lossy()) {
+            return false;
+        }
+        any = true;
+    }
+    any
+}
+
 /// The save folder a finding is kept one or more profile ids below, when everything
-/// between the two is an id and one of them is a profile key.
+/// between the two is an id and one of them is a profile key. A folder that holds nothing
+/// but players is that folder too, whatever its name: `Surviving Mars Relaunched`.
 fn profiles_root(f: &ExploreFinding) -> Option<PathBuf> {
     let mut chain: Vec<String> = Vec::new();
     for (up, dir) in f.path.ancestors().enumerate().take(4) {
         let name = dir.file_name()?.to_string_lossy().to_lowercase();
-        if up > 0 && segment_is_save_named(&name) {
+        let id = is_profile_key(&name) || is_id_word(&name.replace('-', ""));
+        if up > 0 && (segment_is_save_named(&name) || !id && holds_only_players(dir)) {
             return chain
                 .iter()
                 .any(|s| is_profile_key(s))
                 .then(|| dir.to_path_buf());
         }
-        if !(is_profile_key(&name) || is_id_word(&name.replace('-', ""))) {
+        if !id {
             return None;
         }
         chain.push(name);
@@ -921,7 +949,9 @@ fn lift_out_of_profiles(findings: &mut Vec<ExploreFinding>) {
     }
     let mut gone: HashSet<usize> = HashSet::new();
     let mut lifted: Vec<ExploreFinding> = Vec::new();
-    for (root, list) in groups {
+    for (root, mut list) in groups {
+        // The walk may have kept the save folder too: one folder, one finding.
+        list.extend((0..findings.len()).filter(|&i| findings[i].path == root));
         lifted.push(merge_pieces(findings, &list, root));
         gone.extend(list);
     }
@@ -2330,7 +2360,15 @@ impl<'a> Explorer<'a> {
             // save. A real PC tracked `550/remote/materials/vgui/logos` instead of `remote`.
             let cloud_unit = matches!(cp.root_kind, ROOT_STEAMCLOUD | ROOT_EMUCLOUD)
                 && cp.segments.last().is_some_and(|s| s == "remote");
-            let descend = !cloud_unit && decide_descend(depth, &out, &disk, is_anc, root.dangerous);
+            let players = !cloud_unit
+                && depth < SAFETY_MAX_DEPTH
+                && matches!(
+                    out.used_hard_guard,
+                    None | Some("container_dir_without_own_files")
+                )
+                && holds_only_players(&path);
+            let descend = players
+                || !cloud_unit && decide_descend(depth, &out, &disk, is_anc, root.dangerous);
             if depth == 1 {
                 if descend {
                     self.stats.depth1_descended += 1;
@@ -2376,12 +2414,26 @@ impl<'a> Explorer<'a> {
             // on an uncataloged non-save-named folder, do not spam REVIEW.
             let peek_vetoed_review =
                 !cat_match.is_exact && !disk.leaf_is_save_named && disk.values[18] < -0.5;
+            // Being inside a game's install is no reason to ask by itself: Once Human left
+            // its fonts, mouse cursors, a weapon video and patch caches in REVIEW, 13
+            // folders at up to 0.975 (a Windows PC, Dec 2026).
+            let save_sign = disk.leaf_is_save_named
+                || disk.values[6] > 0.0
+                || disk.values[7] > 0.5
+                || disk.values[18] > 0.5;
+            let install_data = !cat_match.is_exact
+                && !save_sign
+                && install_rel
+                    .as_deref()
+                    .is_some_and(|rel| !rel.split('/').any(segment_is_save_named));
             let review_plausible = cat_match.is_exact
                 || out.used_hard_guard == Some("empty_folder_wait")
                 || out.p_full.unwrap_or(out.p_route) >= EXPLORE_REVIEW_MIN_PROB;
             let keep_finding = match out.decision {
                 Decision::Track => proved,
-                Decision::Review => proved_for_review && !peek_vetoed_review && review_plausible,
+                Decision::Review => {
+                    proved_for_review && !peek_vetoed_review && !install_data && review_plausible
+                }
                 Decision::Reject => false,
             };
             let discard_reason = match out.decision {
@@ -2390,6 +2442,7 @@ impl<'a> Explorer<'a> {
                 Decision::Track => Some("no_game_proof"),
                 Decision::Review if !proved_for_review => Some("no_game_proof"),
                 Decision::Review if peek_vetoed_review => Some("peek_negative_content"),
+                Decision::Review if install_data => Some("install_data"),
                 Decision::Review => Some("low_probability"),
             };
             let is_container = out.explorer_action == ExplorerAction::Descend && descend;
@@ -2764,6 +2817,138 @@ mod tests {
         derive_slug_from_canon(&canonicalize_path(path))
     }
 
+    /// Walks a made-up Windows disk and returns what would be offered.
+    fn offered(disk: &Path, root: &str, installed: bool) -> Vec<(String, Decision)> {
+        let model = super::super::store::embedded_model();
+        static BOOK: std::sync::OnceLock<CatalogBook> = std::sync::OnceLock::new();
+        let mut explorer = Explorer {
+            model: &model,
+            book: BOOK.get_or_init(|| CatalogBook::from_catalog(OS_WINDOWS)),
+            os_kind: OS_WINDOWS,
+            sandbox_root: Some(disk.to_path_buf()),
+            visited_paths: HashSet::new(),
+            unreal_appids: HashMap::new(),
+            retrobats: Vec::new(),
+            findings: Vec::new(),
+            discarded: Vec::new(),
+            visited_log: Some(Vec::new()),
+            stats: ExploreStats::default(),
+        };
+        let path = disk.join(root);
+        explorer.walk_root(&ExploreRoot {
+            dangerous: installed,
+            context_appid: None,
+            context_game: None,
+            install_root: installed.then(|| path.clone()),
+            path: path.clone(),
+        });
+        settle_unlisted(&mut explorer.findings);
+        lift_out_of_profiles(&mut explorer.findings);
+        let _ = dedupe_nested_tracks(&mut explorer.findings);
+        let _ = prune_redundant_reviews(&mut explorer.findings);
+        let mut out: Vec<(String, Decision)> = explorer
+            .findings
+            .iter()
+            .map(|f| {
+                let rel = f.path.strip_prefix(&path).unwrap();
+                (rel.to_string_lossy().replace('\\', "/"), f.decision)
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    fn write(disk: &Path, file: &str, head: &[u8], len: usize) {
+        let path = disk.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut body = head.to_vec();
+        let mut x = 0x9e37_79b9_u32;
+        while body.len() < len {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            body.push(x as u8);
+        }
+        fs::write(path, body).unwrap();
+    }
+
+    #[test]
+    fn a_games_own_data_is_not_offered_from_its_install() {
+        // Not under the system temp folder: the walk never keeps a save from there.
+        let disk = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let game = "Program Files (x86)/Steam/steamapps/common/Once Human";
+        let put = |file: &str, head: &[u8], len: usize| {
+            write(disk.path(), &format!("{game}/{file}"), head, len)
+        };
+        put("ccmini/db/common/000009.log", b"", 80);
+        put("ccmini/res/res_db/CURRENT", b"MANIFEST-000004\n", 16);
+        put("Documents/baking_ppk/6b2984fbe74926201bb9d1c0", b"", 8828);
+        put(
+            "Documents/CloudGame/cloud_game_init_finish",
+            b"1797880207.3761349",
+            18,
+        );
+        put("Documents/db_py32/id_buck", b"", 42_000);
+        put("Documents/db_py32/user_data_stor", b"", 26_000);
+        for f in ["new_0", "new_pkg", "old_0", "old_pkg"] {
+            put(
+                &format!("Documents/patch_download/patch_data_v2/{f}"),
+                b"",
+                3230,
+            );
+        }
+        put(
+            "res/effect/weapon/gun/sg/a.mp4",
+            b"\0\0\0\x18ftypmp42",
+            90_000,
+        );
+        put(
+            "res/font/droidsansfallback.ttf",
+            b"\0\x01\0\0\0\x0f",
+            90_000,
+        );
+        put("res/ui/font/h73bold.ttf", b"\0\x01\0\0\0\x0f", 90_000);
+        put("res/ui/font/h73light.ttf", b"\0\x01\0\0\0\x0f", 90_000);
+        put(
+            "res/ui/cursor/hud_icon_mouse.cur",
+            b"\0\0\x02\0\x01\0",
+            4286,
+        );
+        assert_eq!(offered(disk.path(), game, true), []);
+
+        // A folder that says what it is still gets through.
+        put("SaveGames/slot_1.sav", b"", 60_000);
+        put("SaveGames/slot_2.sav", b"", 60_000);
+        let found = offered(disk.path(), game, true);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0].0, "SaveGames");
+    }
+
+    #[test]
+    fn a_save_kept_one_steam_id_down_is_kept_from_the_games_folder() {
+        // Not under the system temp folder: the walk never keeps a save from there.
+        let disk = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let root = "Users/u/Saved Games";
+        let game = "Surviving Mars Relaunched";
+        let play = |player: &str| {
+            for (f, len) in [("account.dat", 5782), ("6464.savegame.sav", 2_000_000)] {
+                let path = disk.path().join(root).join(game).join(player).join(f);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::File::create(path).unwrap().set_len(len).unwrap();
+            }
+        };
+        play("76561197960271872");
+        for day in ["2026.10.03-09.35.51.457", "2026.10.13-14.32.02.267"] {
+            let copy = format!("{root}/Stalker2/Backups/76561197960271872/{day}/a.sav");
+            write(disk.path(), &copy, b"", 60_000);
+        }
+        let kept = [(game.to_string(), Decision::Track)];
+        assert_eq!(offered(disk.path(), root, false), kept);
+        // A second account on the same PC is covered by the same folder.
+        play("76561197960287930");
+        assert_eq!(offered(disk.path(), root, false), kept);
+    }
+
     #[test]
     fn a_folder_is_named_by_its_title_never_by_a_version_an_id_or_a_place() {
         let larp = r"C:\Users\u\AppData\Local\larp\data\7952987A\saves\0009000000000001\00000000-0000-0000-0000-00007952987a";
@@ -2862,12 +3047,24 @@ mod tests {
         // every game, so it is never where one of them is kept from.
         let emu = tmp.path().join("Ryujinx/bis/user/save/0000000000000001/0");
         std::fs::create_dir_all(&emu).unwrap();
+        let mars = tmp.path().join("Saved Games/Surviving Mars Relaunched");
+        let player = mars.join("76561197960271872");
+        std::fs::create_dir_all(&player).unwrap();
         let mut findings = vec![
             finding(&user, "larp", false, Decision::Track, 0.916),
             finding(&emu, "ryujinx", false, Decision::Track, 0.9),
+            finding(&mars, "surviving mars", false, Decision::Review, 0.866),
+            finding(&player, "surviving mars", false, Decision::Track, 0.983),
         ];
 
         lift_out_of_profiles(&mut findings);
+
+        let kept: Vec<_> = findings
+            .iter()
+            .filter(|f| f.path.starts_with(&mars))
+            .map(|f| (f.path.clone(), f.decision))
+            .collect();
+        assert_eq!(kept, [(mars, Decision::Track)], "one folder, one finding");
 
         let larp = findings.iter().find(|f| f.slug == "larp").unwrap();
         assert_eq!(larp.path, saves, "the next profile lands beside the first");
