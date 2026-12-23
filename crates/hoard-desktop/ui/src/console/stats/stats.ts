@@ -1,8 +1,7 @@
 /**
  * The numbers on the Stats screen, worked out from the playtime summary (day
  * to seconds, and day to game to seconds). Kept apart from the screen so they
- * can be tested: streaks across a week boundary and the DST days have bitten
- * the recap before.
+ * can be tested: the DST days have bitten the recap before.
  */
 import type { PlaytimeSummary } from "../../lib/api";
 
@@ -21,49 +20,36 @@ export function yearsOf(days: Record<string, number>, today: Date): number[] {
   return [...years].sort((a, b) => b - a);
 }
 
+/** The year the page opens on: the latest with any time played. On 1 January
+ *  that is the one just over, not an empty one. */
+export function openingYear(days: Record<string, number>, today: Date): number {
+  const played = Object.keys(days).filter((k) => days[k] > 0);
+  return yearsOf(days, today).find((y) => played.some((k) => k.startsWith(`${y}-`))) ?? today.getFullYear();
+}
+
 export type YearStats = {
+  /** The year's played days, with their seconds. */
+  days: Record<string, number>;
   total: number;
   active: number;
-  /** Days in a row up to today (yesterday still counts while today is
-   *  unplayed: the day is not over). Only for the current year. */
-  current: number | null;
-  longest: number;
-  busiest: { key: string; secs: number } | null;
+  /** How many days the year has had so far: all of a past one's. */
+  outOf: number;
+  busiest: string | null;
 };
 
 export function yearStats(days: Record<string, number>, year: number, today: Date): YearStats {
+  const played = Object.fromEntries(Object.entries(days).filter(([k, secs]) => k.startsWith(`${year}-`) && secs > 0));
   let total = 0;
-  let active = 0;
-  let busiest: YearStats["busiest"] = null;
-  for (const [k, secs] of Object.entries(days)) {
-    if (!k.startsWith(`${year}-`) || secs <= 0) continue;
+  let busiest: string | null = null;
+  for (const [k, secs] of Object.entries(played)) {
     total += secs;
-    active += 1;
-    if (!busiest || secs > busiest.secs) busiest = { key: k, secs };
+    if (!busiest || secs > played[busiest]) busiest = k;
   }
-
-  // Calendar days, stepped with setDate: a 24 h step lands twice on the
-  // October change and skips the March one.
-  const thisYear = year === today.getFullYear();
-  const end = thisYear ? new Date(today.getFullYear(), today.getMonth(), today.getDate()) : new Date(year, 11, 31);
-  let longest = 0;
-  let run = 0;
-  for (const d = new Date(year, 0, 1); d <= end; d.setDate(d.getDate() + 1)) {
-    if ((days[dayKey(d)] ?? 0) > 0) longest = Math.max(longest, ++run);
-    else run = 0;
-  }
-
-  let current: number | null = null;
-  if (thisYear) {
-    current = 0;
-    const d = new Date(end);
-    if (!((days[dayKey(d)] ?? 0) > 0)) d.setDate(d.getDate() - 1);
-    while ((days[dayKey(d)] ?? 0) > 0) {
-      current += 1;
-      d.setDate(d.getDate() - 1);
-    }
-  }
-  return { total, active, current, longest, busiest };
+  // In UTC, where every day lasts 24 h.
+  const end =
+    year === today.getFullYear() ? Date.UTC(year, today.getMonth(), today.getDate()) : Date.UTC(year, 11, 31);
+  const outOf = (end - Date.UTC(year, 0, 1)) / 86_400_000 + 1;
+  return { days: played, total, active: Object.keys(played).length, outOf, busiest };
 }
 
 /** The year's games by time played, most first. Servers too old to send the

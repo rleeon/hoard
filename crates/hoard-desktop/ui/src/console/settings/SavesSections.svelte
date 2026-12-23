@@ -5,7 +5,6 @@
   import { _ } from "svelte-i18n";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import PathLink from "../../lib/components/PathLink.svelte";
-  import { push } from "svelte-spa-router";
   import { DownloadCloud, FolderMinus, FolderSearch, Hand, HardDrive, Plus, ScanSearch, Search } from "@lucide/svelte";
   import ScanFolderModal, { type ScanTarget } from "../../lib/components/ScanFolderModal.svelte";
   import ManualTrackModal from "../../lib/components/ManualTrackModal.svelte";
@@ -17,6 +16,7 @@
   import { toastError, toastInfo, toastSuccess } from "../../lib/stores/toasts";
   import { customNames, gameTitle } from "../../lib/stores/gameNames";
   import { fmtNumber } from "../../lib/utils/format";
+  import { openGame } from "../collection/open";
   import VersionCaps from "../VersionCaps.svelte";
   import Stepper from "./Stepper.svelte";
   import Toggle from "./Toggle.svelte";
@@ -251,12 +251,7 @@
     try {
       await api.setManualPath(target.slug, path);
       toastSuccess($_("library.manual_path_set", { values: { name: target.display_name } }));
-      try {
-        localStorage.setItem("hoard-console-selected", JSON.stringify(target.slug));
-      } catch {
-        /* best-effort */
-      }
-      void push("/collection");
+      openGame(target.slug);
     } catch (e) {
       toastError(errorText(e));
     }

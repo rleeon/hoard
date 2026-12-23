@@ -2397,22 +2397,85 @@ button.cx-where:hover {
   padding: calc(var(--u) * 12) calc(var(--u) * 4);
 }
 
-/* Sessions: fourteen days as bars. */
-.cx-bars {
+/* A game's stats: two charts side by side, four facts under them. */
+.cx-gs {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: calc(var(--u) * 12);
+  max-width: calc(var(--u) * 940);
+}
+.cx-gs .cx-row {
+  display: block;
+  min-width: 0;
+  margin-bottom: 0;
+}
+.cx-gsbars {
   display: flex;
   align-items: flex-end;
   gap: calc(var(--u) * 6);
   height: calc(var(--u) * 110);
   margin-top: calc(var(--u) * 12);
 }
-.cx-bars i {
+.cx-gsbars .col {
   flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+}
+.cx-gsbars i {
+  width: 100%;
   min-height: calc(var(--u) * 3);
   border-radius: calc(var(--u) * 6);
   background: var(--acc-line);
 }
-.cx-bars i.today {
+.cx-gsbars .top i {
   background: var(--acc);
+}
+.cx-gsbars em {
+  font-style: normal;
+  font-size: calc(var(--u) * 11);
+  font-weight: 700;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.cx-gsbars span {
+  font-size: calc(var(--u) * 12);
+  font-weight: 800;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+.cx-gsfacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(calc(var(--u) * 160), 1fr));
+  gap: calc(var(--u) * 12);
+  max-width: calc(var(--u) * 940);
+  margin-top: calc(var(--u) * 12);
+}
+.cx-gsfacts > div {
+  padding: calc(var(--u) * 16) calc(var(--u) * 20);
+  border-radius: var(--r-row);
+  background: var(--glass);
+  border: 1px solid var(--line);
+}
+.cx-gsfacts .k {
+  font-size: calc(var(--u) * 13);
+  font-weight: 800;
+  color: var(--ink2);
+}
+.cx-gsfacts .v {
+  margin-top: calc(var(--u) * 2);
+  font-size: calc(var(--u) * 20);
+  font-weight: 900;
+}
+.cx-gsfacts .s {
+  margin-top: calc(var(--u) * 2);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 650;
+  color: var(--ink3);
 }
 
 /* ---- Settings: the groups on the left, the open section on the right */
@@ -2695,59 +2758,253 @@ button.cx-where:hover {
   color: var(--ink3);
   font-size: calc(var(--u) * 13);
 }
-/* The year's hours as the page's headline, the other numbers in one line. */
-.cx-sthero {
-  display: flex;
-  align-items: flex-end;
-  gap: calc(var(--u) * 26);
-  margin: calc(var(--u) * 2) 0 calc(var(--u) * 18);
+/* The year as a poster (his pick C, 23-12-2026): its hours as large as they
+   fit, the three most played beside them, the calendar and the rest below. */
+.cx-poster {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: calc(var(--u) * 36);
+  padding: calc(var(--u) * 14) 0 calc(var(--u) * 16);
 }
-.cx-sthero .big {
+.cx-poster .year {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cx-poster .tools {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  margin-bottom: auto;
+}
+.cx-poster .cx-stempty {
+  margin: calc(var(--u) * 24) 0;
+}
+.cx-poster .big {
   display: flex;
   align-items: baseline;
-  gap: calc(var(--u) * 6);
-  line-height: 0.9;
+  gap: calc(var(--u) * 8);
+  margin-top: calc(var(--u) * 14);
+  line-height: 0.86;
   white-space: nowrap;
 }
-.cx-sthero .big b {
-  font-size: calc(var(--u) * 84);
+.cx-poster .big b {
+  font-size: calc(var(--u) * 150);
   font-weight: 900;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
-.cx-sthero .big span {
-  font-size: calc(var(--u) * 34);
+.cx-poster .big span {
+  font-size: calc(var(--u) * 56);
   font-weight: 900;
-  color: var(--ink2);
 }
-.cx-sthero .facts {
+.cx-poster .lead {
+  margin: calc(var(--u) * 14) 0 calc(var(--u) * 16);
+  font-size: calc(var(--u) * 18);
+  font-weight: 800;
+  text-shadow: var(--halo);
+}
+.cx-poster .lead span {
+  margin-left: calc(var(--u) * 14);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 14);
+}
+.cx-poster .cx-gsfacts {
+  max-width: none;
+  margin-top: 0;
+}
+/* First in the middle and largest, second on its left, third on its right.
+   The keys still go first, second, third. */
+.cx-poster .podium {
   display: flex;
   flex-direction: column;
   gap: calc(var(--u) * 10);
   min-width: 0;
   padding-bottom: calc(var(--u) * 6);
 }
-.cx-sthero .lead {
-  color: var(--ink2);
-  font-size: calc(var(--u) * 15);
+.cx-poster .podium .cx-stgame {
+  width: calc(var(--u) * 200);
+  order: 1;
 }
-.cx-sthero .chips {
+.cx-poster .podium .cx-stgame:nth-child(2) {
+  width: calc(var(--u) * 162);
+  order: 0;
+}
+.cx-poster .podium .cx-stgame:nth-child(3) {
+  width: calc(var(--u) * 138);
+  order: 2;
+}
+.cx-row.cx-stcard {
+  display: block;
+  max-width: none;
+  margin-bottom: calc(var(--u) * 12);
+  padding: calc(var(--u) * 18) calc(var(--u) * 24);
+}
+.cx-stcard h2 {
+  margin: 0;
+  font-size: inherit;
+}
+.cx-stcard > .cx-btn {
+  margin-top: calc(var(--u) * 10);
+}
+/* Twelve wall-calendar months in a row (his pick 1, 14-12-2026). Each
+   month's name and hours on top, picked like a day; today ringed, the days
+   still ahead outlined, the blanks before the 1st left out. */
+.cx-cal {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: calc(var(--u) * 16);
+  margin-top: calc(var(--u) * 12);
+}
+.cx-cal .mh {
   display: flex;
   flex-wrap: wrap;
   gap: calc(var(--u) * 8);
 }
-.cx-sthero .chips span {
-  padding: calc(var(--u) * 6) calc(var(--u) * 14);
-  border-radius: 999px;
-  background: var(--glass);
-  border: 1px solid var(--line);
+.cx-cal .mh:disabled {
+  cursor: default;
+}
+.cx-cal .mh .cap {
+  text-transform: capitalize;
+}
+.cx-cal .mh .h {
+  color: var(--ink3);
+  font-weight: 500;
+}
+.cx-cal .m.now .mh {
+  color: var(--acc);
+}
+.cx-cal .mh:not(:disabled):hover,
+.cx-cal .mh.picked {
+  background: var(--fill-hi);
+}
+.cx-cal .g {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: calc(var(--u) * 3);
+}
+.cx-cal .g > *,
+.cx-calfoot i {
+  display: block;
+  border-radius: calc(var(--u) * 3);
+  background: var(--l2);
+}
+.cx-cal .g > * {
+  aspect-ratio: 1;
+}
+.cx-cal .g > .out {
+  background: transparent;
+}
+.cx-cal .g > .ahead {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cx-cal .g button {
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.12s;
+}
+.cx-cal .g button.today {
+  box-shadow: 0 0 0 calc(var(--u) * 2) var(--ink2);
+}
+.cx-cal .g button:hover,
+.cx-cal .g button.picked {
+  box-shadow: 0 0 0 calc(var(--u) * 2) var(--ink);
+}
+.cx-cal .g button:hover {
+  transform: scale(1.3);
+}
+.cx-cal .l1,
+.cx-calfoot .l1 {
+  background: color-mix(in oklch, var(--acc) 34%, var(--l2));
+}
+.cx-cal .l2,
+.cx-calfoot .l2 {
+  background: color-mix(in oklch, var(--acc) 56%, var(--l2));
+}
+.cx-cal .l3,
+.cx-calfoot .l3 {
+  background: color-mix(in oklch, var(--acc) 78%, var(--l2));
+}
+.cx-cal .l4,
+.cx-calfoot .l4 {
+  background: var(--acc);
+}
+.cx-calfoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 16);
+  margin: calc(var(--u) * 12) 0 0;
   color: var(--ink2);
-  font-size: calc(var(--u) * 14);
+  font-size: calc(var(--u) * 13);
+}
+.cx-calfoot .said {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  min-width: 0;
+  /* Room for the ring of a chip reached with the keys. */
+  margin: calc(var(--u) * -4);
+  padding: calc(var(--u) * 4);
   white-space: nowrap;
 }
-.cx-sthero .chips b {
+.cx-calfoot .cap::first-letter {
+  text-transform: uppercase;
+}
+.cx-calfoot .chip {
+  padding: calc(var(--u) * 2) calc(var(--u) * 9);
+  border-radius: 999px;
+  background: var(--l2);
   color: var(--ink);
-  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-calfoot button.chip:not(:disabled):hover {
+  background: var(--fill-hi);
+}
+.cx-calfoot button.chip:disabled {
+  cursor: default;
+}
+.cx-calfoot .chip em {
+  font-style: normal;
+  color: var(--ink3);
+}
+.cx-calfoot .legend {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  color: var(--ink3);
+}
+.cx-calfoot .legend i {
+  width: calc(var(--u) * 13);
+  height: calc(var(--u) * 13);
+}
+/* A game of the year: a cover with its rank in the podium, a row under it. */
+.cx-stgame {
+  width: calc(var(--u) * 200);
+  order: 1;
+}
+.cx-poster .podium .cx-stgame:nth-child(2) {
+  width: calc(var(--u) * 162);
+  order: 0;
+}
+.cx-poster .podium .cx-stgame:nth-child(3) {
+  width: calc(var(--u) * 138);
+  order: 2;
+}
+.cx-row.cx-stcard {
+  display: block;
+  max-width: none;
+  margin-bottom: calc(var(--u) * 12);
+  padding: calc(var(--u) * 18) calc(var(--u) * 24);
+}
+.cx-stcard h2 {
+  margin: 0;
+  font-size: inherit;
+}
+.cx-stcard > .cx-btn {
+  margin-top: calc(var(--u) * 10);
 }
 /* Twelve wall-calendar months in a row (his pick 1, 14-12-2026). Each
    month's name and hours on top, picked like a day; today ringed, the days
@@ -2872,6 +3129,12 @@ button.cx-where:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cx-calfoot button.chip:not(:disabled):hover {
+  background: var(--fill-hi);
+}
+.cx-calfoot button.chip:disabled {
+  cursor: default;
+}
 .cx-calfoot .chip em {
   font-style: normal;
   color: var(--ink3);
@@ -2920,8 +3183,8 @@ button.cx-where:hover {
   background: var(--l2);
   transition: transform 0.16s var(--spring);
 }
-.cx-stgame:hover:not(:disabled) .cvbox,
-.cx-stgame[data-nav-focus] .cvbox {
+.cx-poster .cx-stgame:hover:not(:disabled) .cvbox,
+.cx-poster .cx-stgame[data-nav-focus] .cvbox {
   transform: translateY(calc(var(--u) * -4));
   box-shadow: 0 0 0 calc(var(--u) * 3) var(--ink);
 }
@@ -2943,7 +3206,7 @@ button.cx-where:hover {
   font-size: calc(var(--u) * 13);
   font-variant-numeric: tabular-nums;
 }
-.cx-stgame:first-child .rank {
+.cx-poster .cx-stgame:first-child .rank {
   background: var(--acc);
   color: #04140d;
 }
@@ -2955,21 +3218,69 @@ button.cx-where:hover {
   font-size: calc(var(--u) * 14);
 }
 .cx-stgame .h {
-  display: flex;
+  color: var(--ink);
+  font-size: calc(var(--u) * 14);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cx-poster .cx-stgame :is(.t, .h) {
+  text-shadow: var(--halo);
+}
+.cx-strest {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(var(--u) * 4) calc(var(--u) * 18);
+  margin: calc(var(--u) * 8) calc(var(--u) * -8) 0;
+}
+.cx-strest .cx-stgame {
+  width: 100%;
+  flex-direction: row;
   align-items: center;
-  gap: calc(var(--u) * 8);
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 7) calc(var(--u) * 10);
+  border-radius: calc(var(--u) * 16);
+}
+.cx-strest .cx-stgame:not(:disabled):hover {
+  background: var(--fill);
+}
+.cx-strest .cvbox {
+  order: 1;
+  flex-shrink: 0;
+  width: calc(var(--u) * 38);
+  border-radius: calc(var(--u) * 9);
+}
+.cx-strest .n {
+  min-width: calc(var(--u) * 20);
   color: var(--ink2);
   font-size: calc(var(--u) * 13);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.cx-stgame .bar {
+.cx-strest .x {
+  order: 2;
   flex: 1;
+  min-width: 0;
+}
+/* A long name takes a second line before it is cut. */
+.cx-strest .t {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  line-height: 1.2;
+}
+.cx-strest .h {
+  order: 3;
+}
+.cx-strest .bar {
+  display: block;
   height: calc(var(--u) * 4);
   border-radius: 999px;
   background: var(--l2);
 }
-.cx-stgame .bar i {
+.cx-strest .bar i {
   display: block;
   height: 100%;
   border-radius: inherit;
@@ -3039,6 +3350,15 @@ button.cx-where:hover {
 }
 .cx-carddots button.on {
   border-color: var(--ink);
+}
+.cx-carddots .cover {
+  overflow: hidden;
+}
+.cx-carddots .cover img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
 }
 .cx-carddots button[data-nav-focus] {
   outline: calc(var(--u) * 2) solid var(--ink);

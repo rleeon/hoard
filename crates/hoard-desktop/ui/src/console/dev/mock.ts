@@ -219,6 +219,8 @@ function install(): void {
       const slug = regulars[(i * 13) % regulars.length];
       (daily[day(i)] ??= {})[slug] = ((r * 37) % 240) * 60 + 20 * 60;
     }
+    // Two runs of days for a game's own stats: one in the summer, one still going.
+    for (const i of [0, 1, 2, 3, 130, 131, 132, 133, 134, 135, 136]) (daily[day(i)] ??= {})["cyberpunk-2077"] = (50 + ((i * 31) % 90)) * 60;
     const days: Record<string, number> = {};
     for (const [d, games] of Object.entries(daily)) days[d] = Object.values(games).reduce((a, b) => a + b, 0);
     return { days, by_game, daily_by_game: daily, total_secs: Object.values(by_game).reduce((a, b) => a + b, 0) };
@@ -617,8 +619,17 @@ const STORES: Record<string, api.StoreGame> = {
       case "list_playtime_games":
         return PLAYED.map(([slug, name]) => ({ slug, display_name: name, excluded: false }));
       case "list_playtime":
-      case "cloud_sync_playtime":
         return playtime;
+      // The other devices' hours too: a third more of each game.
+      case "cloud_sync_playtime": {
+        const more = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * 1.33)]));
+        return {
+          ...playtime,
+          days: more(playtime.days),
+          by_game: more(playtime.by_game),
+          daily_by_game: Object.fromEntries(Object.entries(playtime.daily_by_game).map(([d, g]) => [d, more(g)])),
+        };
+      }
       case "list_version_counts":
         return Object.fromEntries(tracked.map((t) => [t.save_id, t.cloud_version_num ?? 0]));
       case "get_max_versions":

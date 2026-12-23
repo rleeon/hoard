@@ -26,8 +26,9 @@ type Saved = {
   seed: number;
   /** Whether the card draws the phrase at all. */
   showQuote: boolean;
-  /** "app" follows the accent picked in Settings; "custom" uses `accentHue`,
-   *  where `null` is the stock emerald, same as Settings' first gem. */
+  /** "custom" paints the card with the gem in `accentHue` (`null` is the
+   *  emerald); "app", the name it was born with, with the colour of the
+   *  most-played game's cover. */
   accentMode: "app" | "custom";
   accentHue: number | null;
 };
@@ -99,9 +100,9 @@ export function setCardQuoteVisible(show: boolean): void {
   schedulePersist();
 }
 
-/** `"app"` to follow Settings again, or a hue (`null` = emerald) of its own. */
-export function setCardAccent(hue: number | null | "app"): void {
-  if (hue === "app") {
+/** `"cover"` for the most-played game's colour, or a gem's hue (`null` = emerald). */
+export function setCardColour(hue: number | null | "cover"): void {
+  if (hue === "cover") {
     saved.accentMode = "app";
   } else {
     saved.accentMode = "custom";

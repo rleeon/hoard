@@ -17,6 +17,7 @@
   import type { DetectionReport, PlaytimeGameInfo, PlaytimeSummary, TrackedSave } from "../../lib/api";
   import { AlertTriangle } from "@lucide/svelte";
   import { refreshArchivedSaves } from "../../lib/stores/cloud";
+  import { allHours, askAllHours, RECENT } from "../allHours";
   import { keep, lastSeen, session } from "../lastSeen";
   import ServiceNotice from "../ServiceNotice.svelte";
   import { hiddenForNow } from "./session";
@@ -94,7 +95,7 @@
   // Hidden for this session: detection still finds them, the grid leaves them out.
   const detected = $derived((report?.games ?? []).filter((d) => !$hiddenForNow.has(d.slug)));
   // Padded with doubles only when the debug panel's test library asks.
-  const games = $derived(padLibrary(buildGames({ tracked, detected, played, playtime }), $fakeLibrary));
+  const games = $derived(padLibrary(buildGames({ tracked, detected, played, playtime, allHours: $allHours }), $fakeLibrary));
   // A double stands for its real game: its art, name and page are that one's.
   const real = (g: ConsoleGame) => g.doubleOf ?? g;
   const warnings = $derived(warningsOf(report));
@@ -179,6 +180,8 @@
         () => {},
       );
     }
+    // Not waited for: this device's hours stand until the server answers.
+    void askAllHours(RECENT);
     await Promise.all([
       draw(n, "tracked", api.listLibrary(), (l) => {
         tracked = l.saves;

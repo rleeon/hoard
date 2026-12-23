@@ -1,37 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { months, topGames, yearStats, yearsOf } from "./stats";
+import { months, openingYear, topGames, yearStats, yearsOf } from "./stats";
 
 const H = 3600;
 
 describe("yearStats", () => {
-  it("counts a streak across a week boundary and the October DST change", () => {
-    const days = {
-      "2025-10-24": H,
-      "2025-10-25": H,
-      "2025-10-26": H, // 25 h day, a Sunday
-      "2025-10-27": H,
-      "2025-11-02": 2 * H,
-    };
+  const days = { "2025-10-26": H, "2025-11-02": 2 * H, "2025-11-03": 0, "2026-01-01": 9 * H };
+
+  it("adds up one year, leaving out the others and the days not played", () => {
     const s = yearStats(days, 2025, new Date(2026, 5, 1));
-    expect(s.longest).toBe(4);
-    expect(s.active).toBe(5);
-    expect(s.total).toBe(6 * H);
-    expect(s.busiest).toEqual({ key: "2025-11-02", secs: 2 * H });
-    expect(s.current).toBeNull();
+    expect(s.days).toEqual({ "2025-10-26": H, "2025-11-02": 2 * H });
+    expect([s.total, s.active, s.busiest]).toEqual([3 * H, 2, "2025-11-02"]);
+    expect(yearStats(days, 2024, new Date(2026, 5, 1)).busiest).toBeNull();
   });
 
-  it("keeps the current streak alive while today is still unplayed", () => {
-    const today = new Date(2026, 11, 3, 10);
-    const days = { "2026-11-30": H, "2026-12-01": H, "2026-12-02": H };
-    expect(yearStats(days, 2026, today).current).toBe(3);
-    expect(yearStats({ ...days, "2026-12-03": H }, 2026, today).current).toBe(4);
-    expect(yearStats({ "2026-12-01": H }, 2026, today).current).toBe(0);
+  it("counts the days a year has had, across both clock changes", () => {
+    expect(yearStats(days, 2025, new Date(2026, 5, 1)).outOf).toBe(365);
+    expect(yearStats(days, 2024, new Date(2026, 5, 1)).outOf).toBe(366);
+    expect(yearStats(days, 2026, new Date(2026, 0, 1, 23)).outOf).toBe(1);
+    expect(yearStats(days, 2026, new Date(2026, 11, 23, 1)).outOf).toBe(357);
   });
 });
 
 describe("yearsOf", () => {
   it("lists played years and this one, latest first", () => {
     expect(yearsOf({ "2024-03-01": H, "2025-01-01": 0 }, new Date(2026, 0, 5))).toEqual([2026, 2024]);
+  });
+});
+
+describe("openingYear", () => {
+  it("stays on the year just over until something is played in the new one", () => {
+    const days = { "2025-03-01": H, "2026-12-31": H, "2027-01-01": 0 };
+    expect(openingYear(days, new Date(2027, 0, 1))).toBe(2026);
+    expect(openingYear({ ...days, "2027-01-01": H }, new Date(2027, 0, 1))).toBe(2027);
+    expect(openingYear({}, new Date(2027, 0, 1))).toBe(2027);
   });
 });
 

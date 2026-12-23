@@ -2,8 +2,8 @@
   /**
    * The Hoard-Wrapped card: the same recap, but as an image you can show. A
    * picture, a name, the range's hours in large, a wry phrase based on the
-   * most-played game, four bits of trivia, and that game's cover as a poster
-   * (`cardCanvas`, his pick of three looks, 14-12-2026).
+   * most-played game, four bits of trivia, and that game's cover, which gives
+   * the whole card its colour (`cardCanvas`, his pick of four, 23-12-2026).
    *
    * Two decisions worth not undoing without thinking:
    *
@@ -22,7 +22,6 @@
   import { _, locale } from "svelte-i18n";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { Camera, ImagePlus, Trash2, Dices, Eye, EyeOff, X, Lock, Loader2 } from "@lucide/svelte";
-  import { fmtBytes } from "./lib";
   import { pickQuote } from "./phrases";
   import {
     cardPrefs,
@@ -31,7 +30,7 @@
     setCardName,
     setCardQuote,
     setCardRange,
-    setCardAccent,
+    setCardColour,
     setCardQuoteVisible,
     rerollQuote,
     setCardPhotoFromPath,
@@ -44,21 +43,27 @@
     renderToPng,
     loadImage,
     waitForFonts,
+    cssRgb,
     CARD_W,
     CARD_H,
-    cardPalette,
+    cardSize,
+    coverColour,
+    gemColour,
     type CardData,
   } from "./cardCanvas";
   import { coverKey, coverSize, coverUrl } from "../stores/covers";
-  import { ACCENT_STOPS, DEFAULT_GEM_HUE, accentHue, gemFor, gems } from "../stores/theme";
+  import { DEFAULT_GEM_HUE, gemFor, gems } from "../stores/theme";
   import { toastError } from "../stores/toasts";
   import { navPopup } from "../actions/spatialNav";
   import PathText from "../components/PathText.svelte";
   import { portal } from "../../console/portal";
   import { glide } from "../../console/glide";
   import { shortHours } from "../../console/collection/model";
+  import { dayKey, yearStats } from "../../console/stats/stats";
 
   let {
+    /** The year on the page the card was opened from. */
+    year,
     /** Seconds played per day, `YYYY-MM-DD` to seconds. */
     daysByKey = {},
     /** The per-day, per-game breakdown, so we know what was played in the range. */
@@ -76,6 +81,7 @@
     hoardedBytes = 0,
     onClose,
   }: {
+    year: number;
     daysByKey?: Record<string, number>;
     dailyByGame?: Record<string, Record<string, number>>;
     appIdBySlug?: Record<string, number>;
@@ -90,20 +96,18 @@
   let canvas = $state<HTMLCanvasElement | null>(null);
   let photoImg = $state<HTMLImageElement | null>(null);
   let coverImg = $state<HTMLImageElement | null>(null);
+  /** The cover is here, or known to be missing, or taking too long. */
+  let coverAsked = $state(false);
   let fontsReady = $state(false);
   let saving = $state(false);
   let busyPhoto = $state(false);
 
   const prefs = $derived(cardPrefs());
-  const range = $derived(prefs.range);
+  /** "Last 7 days" says nothing of a year already over: there, the year. */
+  const past = $derived(year < new Date().getFullYear());
+  const range = $derived<CardRange>(past ? "year" : prefs.range);
 
   // ---- range to days
-  function dayKey(d: Date): string {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-      d.getDate(),
-    ).padStart(2, "0")}`;
-  }
-
   function startOfToday(): Date {
     const d = new Date();
     d.setHours(0, 0, 0, 0);
@@ -113,11 +117,15 @@
   /** The days inside the range, oldest to today. */
   const rangeDays = $derived.by(() => {
     const today = startOfToday();
-    const span = range === "week" ? 7 : range === "month" ? 30 : 365;
+    // The year is the calendar's, as on the page behind: its hours and the
+    // card's are the same number.
+    const last = past ? new Date(year, 11, 31) : today;
+    const span =
+      range === "week" ? 7 : range === "month" ? 30 : yearStats(daysByKey, year, today).outOf;
     // By calendar date: 24 h steps land on 23:00 the day before once a DST
     // change is in between, and every winter tile showed the wrong day.
     return Array.from({ length: span }, (_, i) => {
-      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (span - 1 - i));
+      const d = new Date(last.getFullYear(), last.getMonth(), last.getDate() - (span - 1 - i));
       return { date: d, key: dayKey(d), secs: daysByKey[dayKey(d)] || 0 };
     });
   });
@@ -141,7 +149,8 @@
     const bySlug: Record<string, number> = {};
     for (const d of days) {
       for (const [slug, secs] of Object.entries(dailyByGame[d.key] ?? {})) {
-        bySlug[slug] = (bySlug[slug] ?? 0) + secs;
+        // What the server lumps together once there are too many games.
+        if (slug !== "__other__") bySlug[slug] = (bySlug[slug] ?? 0) + secs;
       }
     }
     let topSlug: string | null = null;
@@ -176,20 +185,24 @@
     facts.topSlug ? (nameBySlug[facts.topSlug] ?? prettySlug(facts.topSlug)) : null,
   );
 
-  // ---- accent
-  // "app" follows Settings, live; otherwise the hue picked here, where `null`
-  // is the stock emerald like Settings' first gem.
-  const cardHue = $derived(prefs.accentMode === "app" ? $accentHue : prefs.accentHue);
-  const palette = $derived(cardPalette(cardHue, ACCENT_STOPS));
-  /** The stone lit among the seven: none for a hue the old slider left. */
-  const pickedGem = $derived(gemFor(cardHue)?.id ?? null);
+  // ---- colour
+  // The most-played game's cover gives it, unless one of the gems was picked.
+  const gameColour = $derived((coverImg && coverColour(coverImg)) ?? gemColour(DEFAULT_GEM_HUE));
+  const colour = $derived(
+    prefs.accentMode === "app" ? gameColour : gemColour(prefs.accentHue ?? DEFAULT_GEM_HUE),
+  );
+  /** The gem lit among the seven: none for a hue the old slider left, and the
+   *  emerald while a game without a cover has nothing else to offer. */
+  const pickedGem = $derived(
+    prefs.accentMode === "app" ? (coverImg ? null : gemFor(null)?.id) : gemFor(prefs.accentHue)?.id,
+  );
 
   const rangeLabel = $derived(
     range === "week"
       ? $_("wrapped.card_last_7_days")
       : range === "month"
         ? $_("wrapped.card_last_30_days")
-        : $_("wrapped.card_last_365_days"),
+        : String(year),
   );
 
   /** The phrase: the one the user wrote, or the dice's, based on the game. */
@@ -211,21 +224,20 @@
       $_("wrapped.card_player"),
   );
 
-  function fmtHours(secs: number): string {
-    if (secs <= 0) return "0";
-    const h = secs / 3600;
-    if (h >= 10) return String(Math.round(h));
-    return h.toFixed(1).replace(/\.0$/, "");
-  }
+  /** The hours as the page behind writes them, with the unit in full: "688"
+   *  and "hours", "45" and "min". */
+  const played = $derived.by(() => {
+    if (facts.totalSecs <= 0) return { hours: "0", hoursUnit: $_("wrapped.hours") };
+    const [hours, unit] = shortHours(facts.totalSecs).split(" ");
+    return { hours, hoursUnit: unit === "h" ? $_("wrapped.hours") : unit };
+  });
 
   const cardData = $derived<CardData>({
     name: displayName,
     avatar: photoImg,
     quote: prefs.showQuote ? quote : null,
     rangeLabel,
-    year: new Date().getFullYear(),
-    hours: fmtHours(facts.totalSecs),
-    hoursUnit: $_("wrapped.hours"),
+    ...played,
     stats: [
       {
         label: $_("wrapped.card_active_days"),
@@ -241,12 +253,18 @@
       },
       {
         label: $_("wrapped.card_hoarded"),
-        value: fmtBytes(hoardedBytes),
+        value: cardSize(hoardedBytes),
       },
     ],
-    topGame: topGameName ? { label: topGameName, hours: shortHours(facts.topSecs), cover: coverImg } : null,
-    topGameLabel: $_("wrapped.card_most_played"),
-    palette,
+    topGame: topGameName
+      ? {
+          label: topGameName,
+          line: (game) =>
+            $_("wrapped.card_most_played", { values: { game, hours: shortHours(facts.topSecs) } }),
+          cover: coverImg,
+        }
+      : null,
+    colour,
   });
 
   // ---- images
@@ -274,24 +292,33 @@
     const slug = facts.topSlug;
     const key = coverKey(slug ? (appIdBySlug[slug] ?? null) : null, slug);
     let cancelled = false;
+    // Without the wait the card opens in one colour and turns to another as
+    // its cover arrives. A cover still on its way after that is not waited for.
+    const patience = setTimeout(() => (coverAsked = true), 600);
     void (async () => {
       if (key == null) {
-        if (!cancelled) coverImg = null;
+        if (!cancelled) {
+          coverImg = null;
+          coverAsked = true;
+        }
         return;
       }
-      // The card paints at 2x, and its poster is 300×450 (`cardCanvas.ts`).
-      const url = await coverUrl(key, coverSize(450 * 2));
+      // The card paints at 2x, and the cover stands as tall as it.
+      const url = await coverUrl(key, coverSize(CARD_H * 2));
       const img = url ? await loadImage(url) : null;
-      if (!cancelled) coverImg = img;
+      if (cancelled) return;
+      coverImg = img;
+      coverAsked = true;
     })();
     return () => {
       cancelled = true;
+      clearTimeout(patience);
     };
   });
 
   // Repintado: cualquier cambio en los datos vuelve a dibujar la tarjeta.
   $effect(() => {
-    if (!canvas || !fontsReady) return;
+    if (!canvas || !fontsReady || !coverAsked) return;
     paint(canvas, cardData, 2);
   });
 
@@ -383,7 +410,7 @@
           height={CARD_H * 2}
           class="cx-cardimg"
           style="aspect-ratio: {CARD_W} / {CARD_H}"
-          aria-label="{displayName} · {rangeLabel} · {fmtHours(facts.totalSecs)} h"
+          aria-label="{displayName} · {rangeLabel} · {shortHours(facts.totalSecs)}"
         ></canvas>
 
         <div class="cx-cardctl">
@@ -448,29 +475,44 @@
             >
           </div>
 
-          <div class="cx-row">
-            <div class="rt">{$_("wrapped.card_what_to_show")}</div>
-            <div class="cx-seg" role="group" use:glide>
-              {#each RANGES as r (r.key)}
-                <button type="button" aria-pressed={range === r.key} onclick={() => setCardRange(r.key)}
-                  >{r.label}</button
-                >
-              {/each}
+          {#if !past}
+            <div class="cx-row">
+              <div class="rt">{$_("wrapped.card_what_to_show")}</div>
+              <div class="cx-seg" role="group" use:glide>
+                {#each RANGES as r (r.key)}
+                  <button type="button" aria-pressed={range === r.key} onclick={() => setCardRange(r.key)}
+                    >{r.label}</button
+                  >
+                {/each}
+              </div>
             </div>
-          </div>
+          {/if}
 
           <div class="cx-row">
-            <div class="rt">{$_("settings.accent_label")}</div>
-            <div class="cx-carddots" role="group" aria-label={$_("settings.accent_label")}>
+            <div class="rt">{$_("wrapped.card_colour")}</div>
+            <div class="cx-carddots" role="group" aria-label={$_("wrapped.card_colour")}>
+              <!-- The cover itself, not a dot of its colour: that would look
+                   like one more gem. -->
+              {#if coverImg}
+                <button
+                  type="button"
+                  class="cover"
+                  class:on={prefs.accentMode === "app"}
+                  aria-pressed={prefs.accentMode === "app"}
+                  data-tip={$_("wrapped.card_colour_cover")}
+                  aria-label={$_("wrapped.card_colour_cover")}
+                  onclick={() => setCardColour("cover")}><img src={coverImg.src} alt="" /></button
+                >
+              {/if}
               {#each gems as g (g.id)}
                 <button
                   type="button"
                   class:on={pickedGem === g.id}
-                  style:--g="oklch(0.72 0.16 {g.hue ?? DEFAULT_GEM_HUE})"
+                  style:--g={cssRgb(gemColour(g.hue ?? DEFAULT_GEM_HUE))}
                   aria-pressed={pickedGem === g.id}
                   data-tip={$_(g.labelKey)}
                   aria-label={$_(g.labelKey)}
-                  onclick={() => setCardAccent(g.hue)}
+                  onclick={() => setCardColour(g.hue)}
                 ></button>
               {/each}
             </div>

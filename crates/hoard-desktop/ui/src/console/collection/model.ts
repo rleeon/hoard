@@ -36,8 +36,11 @@ export type ConsoleGame = {
   detected: DetectedGame | null;
   played: PlaytimeGameInfo | null;
   steamAppId: number | null;
-  /** Seconds played, every machine the summary knows about. */
+  /** Seconds played on every device. A server that knows less than this device
+   *  counted alone is behind, so the larger of the two. */
   seconds: number;
+  /** Seconds played on this one. */
+  secondsHere: number;
   /** Last day with a session, `YYYY-MM-DD`. */
   lastPlayed: string | null;
   /** Exact epoch-ms instant of the latest session tick, when recorded. */
@@ -52,7 +55,11 @@ export type Sources = {
   tracked: TrackedSave[];
   detected: DetectedGame[];
   played: PlaytimeGameInfo[];
+  /** This device's hours. */
   playtime: PlaytimeSummary | null;
+  /** Every device's (`allHours.ts`). They only add to a game's hours: a game
+   *  known by them alone is not on this list. */
+  allHours?: PlaytimeSummary | null;
 };
 
 const bySlot = (a: TrackedSave, b: TrackedSave) => (a.slot ?? 99) - (b.slot ?? 99);
@@ -110,7 +117,8 @@ export function buildGames(src: Sources): ConsoleGame[] {
     detected: detected.get(slug) ?? null,
     played: null,
     steamAppId: detected.get(slug)?.steam_app_id ?? null,
-    seconds: src.playtime?.by_game[slug] ?? 0,
+    seconds: Math.max(src.playtime?.by_game[slug] ?? 0, src.allHours?.by_game[slug] ?? 0),
+    secondsHere: src.playtime?.by_game[slug] ?? 0,
     lastPlayed: lastDayOf(slug, src.playtime),
     lastPlayedMs: src.playtime?.last_played_ms?.[slug] ?? null,
     lastBackup: null,
@@ -264,7 +272,7 @@ export function wantsAttention(s: GameState): boolean {
 
 // ---- order and filters
 
-/** `played`: the hours the game's page shows. */
+/** `played`: hours on every device, the same number the game's page shows. */
 export type Order = "recent" | "played" | "size" | "name";
 export type Filter = "all" | Kind;
 

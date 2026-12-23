@@ -51,6 +51,21 @@ describe("buildGames", () => {
     expect(games[0].steamAppId).toBe(42);
   });
 
+  it("counts every device's hours, and never fewer than this one's", () => {
+    const hours = (by_game: Record<string, number>) => ({ by_game, days: {}, daily_by_game: {} }) as never;
+    const games = buildGames({
+      ...none,
+      tracked: [save("hades"), save("celeste"), save("stray")],
+      playtime: hours({ hades: 100, celeste: 50 }),
+      allHours: hours({ hades: 300, celeste: 20, stray: 40, tunic: 90 }),
+    });
+    const of = (slug: string) => games.find((g) => g.slug === slug);
+    expect([of("hades")?.seconds, of("hades")?.secondsHere]).toEqual([300, 100]);
+    expect(of("celeste")?.seconds).toBe(50);
+    expect([of("stray")?.seconds, of("stray")?.secondsHere]).toEqual([40, 0]);
+    expect(of("tunic")).toBeUndefined();
+  });
+
   it("tells a game with a save whether its hours are counted", () => {
     const games = buildGames({
       tracked: [save("hades")],
@@ -163,14 +178,16 @@ describe("sortGames", () => {
     expect(sortGames(games, "name", name, unpinned).map((g) => g.slug)).toEqual(["mid", "new", "old"]);
   });
 
-  it("orders by the hours played", () => {
+  it("orders by the hours played on every device", () => {
+    const hours = (by_game: Record<string, number>) => ({ days: {}, by_game, daily_by_game: {}, total_secs: 0 });
     const played = buildGames({
       tracked: [save("a"), save("b"), save("c")],
       detected: [],
       played: [],
-      playtime: { days: {}, by_game: { a: 60, b: 600 }, daily_by_game: {}, total_secs: 660 },
+      playtime: hours({ a: 60, b: 600 }),
+      allHours: hours({ a: 6000, b: 600 }),
     });
-    expect(sortGames(played, "played", name, unpinned).map((g) => g.slug)).toEqual(["b", "a", "c"]);
+    expect(sortGames(played, "played", name, unpinned).map((g) => g.slug)).toEqual(["a", "b", "c"]);
   });
 
   it("keeps pinned games on top whatever the order", () => {

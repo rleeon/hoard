@@ -81,6 +81,7 @@
       played: null,
       steamAppId: null,
       seconds: 0,
+      secondsHere: 0,
       lastPlayed: null,
       lastPlayedMs: null,
       lastBackup: null,
