@@ -7,7 +7,7 @@
   import type { Filter, Order } from "./model";
   import { listCounts, listFilter, listOrder, listQuery } from "./view";
 
-  const ORDERS: Order[] = ["recent", "size", "name"];
+  const ORDERS: Order[] = ["recent", "played", "size", "name"];
   const FILTERS: { id: Filter; key: string; icon?: typeof Check }[] = [
     { id: "all", key: "console.filter_all" },
     { id: "tracked", key: "console.filter_tracked", icon: Check },

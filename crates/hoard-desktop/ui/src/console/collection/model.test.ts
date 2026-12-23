@@ -163,6 +163,16 @@ describe("sortGames", () => {
     expect(sortGames(games, "name", name, unpinned).map((g) => g.slug)).toEqual(["mid", "new", "old"]);
   });
 
+  it("orders by the hours played", () => {
+    const played = buildGames({
+      tracked: [save("a"), save("b"), save("c")],
+      detected: [],
+      played: [],
+      playtime: { days: {}, by_game: { a: 60, b: 600 }, daily_by_game: {}, total_secs: 660 },
+    });
+    expect(sortGames(played, "played", name, unpinned).map((g) => g.slug)).toEqual(["b", "a", "c"]);
+  });
+
   it("keeps pinned games on top whatever the order", () => {
     const pins = ["old"];
     const cmp = (a: string, b: string) => Number(pins.includes(b)) - Number(pins.includes(a));

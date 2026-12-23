@@ -263,7 +263,8 @@ export function wantsAttention(s: GameState): boolean {
 
 // ---- order and filters
 
-export type Order = "recent" | "size" | "name";
+/** `played`: the hours the game's page shows. */
+export type Order = "recent" | "played" | "size" | "name";
 export type Filter = "all" | Kind;
 
 /** The last thing that happened to a game, in epoch ms: a backup or a session.
@@ -288,10 +289,12 @@ export function sortGames(
   const key =
     order === "size"
       ? (a: ConsoleGame, b: ConsoleGame) => sizeOf(b) - sizeOf(a)
-      : order === "name"
-        ? (a: ConsoleGame, b: ConsoleGame) => nameOf(a).localeCompare(nameOf(b))
-        : (a: ConsoleGame, b: ConsoleGame) =>
-            Number(running?.(b) ?? false) - Number(running?.(a) ?? false) || recency(b) - recency(a);
+      : order === "played"
+        ? (a: ConsoleGame, b: ConsoleGame) => b.seconds - a.seconds
+        : order === "name"
+          ? (a: ConsoleGame, b: ConsoleGame) => nameOf(a).localeCompare(nameOf(b))
+          : (a: ConsoleGame, b: ConsoleGame) =>
+              Number(running?.(b) ?? false) - Number(running?.(a) ?? false) || recency(b) - recency(a);
   return [...games].sort(
     (a, b) => comparePinned(a.slug, b.slug) || key(a, b) || nameOf(a).localeCompare(nameOf(b)),
   );

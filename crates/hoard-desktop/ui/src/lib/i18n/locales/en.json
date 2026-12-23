@@ -1202,6 +1202,7 @@
   "console.filter_played": "Played",
   "console.order": "Order",
   "console.order_recent": "Recent",
+  "console.order_played": "Most played",
   "console.order_size": "Size",
   "console.order_name": "Name",
   "console.max_versions": "Max. versions",

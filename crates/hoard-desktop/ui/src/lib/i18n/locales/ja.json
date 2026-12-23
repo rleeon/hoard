@@ -1202,6 +1202,7 @@
   "console.filter_played": "プレイ済み",
   "console.order": "並び順",
   "console.order_recent": "最近",
+  "console.order_played": "プレイ時間",
   "console.order_size": "サイズ",
   "console.order_name": "名前",
   "console.max_versions": "最大バージョン数",
