@@ -31,6 +31,8 @@
   } from "../stores/cloud";
   import { toastError, toastSuccess } from "../stores/toasts";
   import { formatBytes, fmtDate } from "../utils/format";
+  import { get } from "svelte/store";
+  import { debugPlanPreview } from "../stores/debug";
 
   type Props = {
     open: boolean;
@@ -81,6 +83,9 @@
   let reloadKey = $state(0);
 
   async function archiveSelected() {
+    // Opened from the debug panel over an account that never left Pro: it
+    // must not archive anything for real.
+    if (get(debugPlanPreview)) return onClose();
     const ids = [...selected];
     if (ids.length === 0 || busy) return;
     busy = true;

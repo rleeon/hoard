@@ -12,7 +12,7 @@
   import { locale } from "svelte-i18n";
   import { push, router } from "svelte-spa-router";
 
-  import { cloud } from "../stores/cloud";
+  import { cloud, manualSignIn } from "../stores/cloud";
   import {
     applyType,
     typeIsDefault,
@@ -40,7 +40,12 @@
     cloudOverrides,
     debugDeviceLimit,
     debugPanelOpen,
+    debugPlanPreview,
     debugTourRequest,
+    debugTourStep,
+    debugUpdateGate,
+    type GatePreview,
+    previewDeletedAccount,
     fakeLibrary,
     LOOK_DIM,
     LOOK_FADE,
@@ -53,6 +58,9 @@
     wizardPreview,
   } from "../stores/debug";
   import { routeForStep, type OnboardingStep } from "../stores/onboarding";
+  import { planEvent, type PlanEvent } from "../stores/planEvents";
+  import { errorDialog } from "../stores/error_dialog";
+  import { TOUR_LENGTH } from "./TourOverlay.svelte";
   import {
     PERF_SWITCHES,
     perfCounts,
@@ -198,6 +206,25 @@
     server: "servidor",
     done: "hecho",
     "back to the app": "volver a la app",
+    // screens
+    screens: "pantallas",
+    "the tour, step": "el tour, paso",
+    "welcome to Pro": "bienvenido a Pro",
+    "leaving Pro": "te vas de Pro",
+    "update screen": "pantalla de actualizar",
+    required: "obligatoria",
+    restart: "reiniciar",
+    installing: "instalando",
+    "account and this computer": "cuenta y este equipo",
+    "account deleted": "cuenta borrada",
+    "computer not linked": "equipo no vinculado",
+    "an error": "un error",
+    "sign in by hand": "entrar a mano",
+    link: "enlace",
+    failed: "falló",
+    "Previews: their buttons only close them, nothing is changed for real. Esc closes them too.":
+      "Vistas previas: sus botones solo las cierran, no cambian nada de verdad. Esc también las cierra.",
+    "needs a signed-in account": "necesita una cuenta con sesión",
     "Preview: the wizard's buttons only move between steps. Picking a language is real.":
       "Vista previa: los botones del asistente solo pasan de un paso a otro. Elegir idioma sí es real.",
     // surfaces
@@ -428,8 +455,39 @@
   }
 
   function replayTour() {
+    tourStep(0);
+  }
+
+  // The previews below only make sense over the app's own screens: from the
+  // wizard, back to the collection first.
+  function toApp() {
     wizardPreview.set(false);
+    if (router.location.startsWith("/onboarding")) push("/collection");
+  }
+
+  function tourStep(k: number) {
+    toApp();
+    debugTourStep.set(k);
     debugTourRequest.update((n) => n + 1);
+  }
+
+  function showPlan(ev: PlanEvent) {
+    toApp();
+    debugPlanPreview.set(true);
+    planEvent.set(ev);
+  }
+  $effect(() => {
+    if ($planEvent === null) debugPlanPreview.set(false);
+  });
+
+  const GATE_FACES: GatePreview[] = ["required", "restart", "installing"];
+
+  function showSampleError() {
+    errorDialog.set({
+      title: "common.error_title",
+      body: "common.error_generic",
+      detail: "debug: a sample error, nothing failed",
+    });
   }
 
   $effect(() => {
@@ -575,7 +633,7 @@
 
 {#if $debugPanelOpen}
   <div
-    class="fixed bottom-4 right-4 z-[200] max-h-[80vh] w-80 overflow-y-auto rounded-lg border border-violet-500/40 bg-layer-3 p-3 font-mono text-xs text-zinc-300 shadow-2xl"
+    class="fixed bottom-4 right-4 z-[450] max-h-[80vh] w-80 overflow-y-auto rounded-lg border border-violet-500/40 bg-layer-3 p-3 font-mono text-xs text-zinc-300 shadow-2xl"
   >
     <header class="mb-3 flex items-center justify-between">
       <span class="flex items-center gap-1.5 font-semibold text-violet-300">
@@ -1098,14 +1156,26 @@
       {/if}
     {/if}
     <div class="mt-4 border-t border-white/[0.08] pt-3">
-      <span class="mb-2 block font-semibold text-violet-300">{tr("onboarding")}</span>
+      <span class="mb-2 block font-semibold text-violet-300">{tr("screens")}</span>
       <button
         type="button"
-        class="mb-2 w-full rounded border border-zinc-700 px-2 py-1 hover:border-violet-400 hover:text-violet-200"
+        class="mb-1 w-full rounded border border-zinc-700 px-2 py-1 hover:border-violet-400 hover:text-violet-200"
         onclick={replayTour}
       >
         {tr("replay the tour from the start")}
       </button>
+      <span class="mb-1 block text-zinc-500">{tr("the tour, step")}</span>
+      <div class="mb-2 flex gap-1">
+        {#each Array.from({ length: TOUR_LENGTH }, (_, k) => k) as k (k)}
+          <button
+            type="button"
+            class="flex-1 rounded border border-zinc-700 py-1 hover:border-violet-400 hover:text-violet-200"
+            onclick={() => tourStep(k)}
+          >
+            {k + 1}
+          </button>
+        {/each}
+      </div>
       <span class="mb-1 block text-zinc-500">{tr("welcome, step by step")}</span>
       <div class="mb-2 grid grid-cols-3 gap-1">
         {#each WIZARD_STEPS as step (step)}
@@ -1133,6 +1203,89 @@
           {tr("Preview: the wizard's buttons only move between steps. Picking a language is real.")}
         </p>
       {/if}
+      <span class="mb-1 mt-2 block text-zinc-500">Pro</span>
+      <div class="mb-2 grid grid-cols-2 gap-1">
+        <button
+          type="button"
+          class="rounded border border-zinc-700 px-1 py-1 hover:border-violet-400 hover:text-violet-200"
+          onclick={() => showPlan("thanks")}
+        >
+          {tr("welcome to Pro")}
+        </button>
+        <button
+          type="button"
+          class="rounded border border-zinc-700 px-1 py-1 hover:border-violet-400 hover:text-violet-200"
+          onclick={() => showPlan("farewell")}
+        >
+          {tr("leaving Pro")}
+        </button>
+      </div>
+      <span class="mb-1 block text-zinc-500">{tr("update screen")}</span>
+      <div class="mb-2 grid grid-cols-3 gap-1">
+        {#each GATE_FACES as face (face)}
+          <button
+            type="button"
+            class="rounded border px-1 py-1 {$debugUpdateGate === face
+              ? 'border-violet-400 text-violet-200'
+              : 'border-zinc-700 hover:border-violet-400 hover:text-violet-200'}"
+            onclick={() => {
+              toApp();
+              debugUpdateGate.set(face);
+            }}
+          >
+            {tr(face)}
+          </button>
+        {/each}
+      </div>
+      <span class="mb-1 block text-zinc-500">{tr("account and this computer")}</span>
+      <div class="mb-2 grid grid-cols-3 gap-1">
+        <button
+          type="button"
+          class="rounded border border-zinc-700 px-1 py-1 hover:border-violet-400 hover:text-violet-200 disabled:opacity-40"
+          disabled={!$cloud.account}
+          title={$cloud.account ? undefined : tr("needs a signed-in account")}
+          onclick={() => {
+            toApp();
+            previewDeletedAccount(23);
+          }}
+        >
+          {tr("account deleted")}
+        </button>
+        <button
+          type="button"
+          class="rounded border border-zinc-700 px-1 py-1 hover:border-violet-400 hover:text-violet-200"
+          onclick={() => debugDeviceLimit.set({ used: 4, limit: 3, plan: "free" })}
+        >
+          {tr("computer not linked")}
+        </button>
+        <button
+          type="button"
+          class="rounded border border-zinc-700 px-1 py-1 hover:border-violet-400 hover:text-violet-200"
+          onclick={showSampleError}
+        >
+          {tr("an error")}
+        </button>
+      </div>
+      <span class="mb-1 block text-zinc-500">{tr("sign in by hand")}</span>
+      <div class="mb-2 grid grid-cols-2 gap-1">
+        {#each [false, true] as failed (failed)}
+          <button
+            type="button"
+            class="rounded border border-zinc-700 px-1 py-1 hover:border-violet-400 hover:text-violet-200"
+            onclick={() =>
+              manualSignIn.set({
+                url: "https://hoard.services/auth/device?preview",
+                failed,
+                detail: failed ? "debug: the browser did not open" : null,
+              })}
+          >
+            {tr(failed ? "failed" : "link")}
+          </button>
+        {/each}
+      </div>
+      <p class="text-[10px] leading-tight text-amber-400/80">
+        {tr("Previews: their buttons only close them, nothing is changed for real. Esc closes them too.")}
+      </p>
     </div>
     <div class="mt-4 border-t border-white/[0.08] pt-3">
       <span class="mb-2 block font-semibold text-violet-300">{tr("surfaces")}</span>

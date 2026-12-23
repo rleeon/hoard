@@ -40,6 +40,7 @@
     type UpdateState,
   } from "../stores/updates";
   import { APP_VERSION } from "../version";
+  import { debugUpdateGate, type GatePreview } from "../stores/debug";
 
   /** How often it asks again while an update is moving or the gate is on screen.
    *  Short on purpose: the user is staring at a bar that does not move. */
@@ -51,7 +52,23 @@
   let working = $state(false);
   let failed = $state<string | null>(null);
 
-  const svc = $derived<UpdateState | null>($serviceUpdate);
+  // One of the screen's faces opened from the debug panel, with nothing
+  // behind it: every button and Escape only close it.
+  const preview = $derived($debugUpdateGate);
+  function previewState(face: GatePreview): UpdateState {
+    const next = "9.9.9";
+    return {
+      current: face === "restart" ? next : APP_VERSION,
+      latest: next,
+      staged: next,
+      phase: { phase: face === "installing" ? "applying" : face === "restart" ? "up_to_date" : "ready" },
+      deadline: null,
+      mandatory: face !== "restart",
+      unattended: false,
+      last_error: null,
+    };
+  }
+  const svc = $derived<UpdateState | null>(preview ? previewState(preview) : $serviceUpdate);
   const phase = $derived(svc?.phase.phase ?? "up_to_date");
 
   /** This window is running an older binary than the service's. */
@@ -124,6 +141,7 @@
   }
 
   async function install() {
+    if (preview) return debugUpdateGate.set(null);
     working = true;
     failed = null;
     try {
@@ -138,6 +156,7 @@
   }
 
   async function restartApp() {
+    if (preview) return debugUpdateGate.set(null);
     try {
       await invoke("restart_app");
     } catch (e) {
@@ -183,7 +202,7 @@
       aria-modal="true"
       aria-labelledby="update-gate-title"
       tabindex="-1"
-      use:navPopup={() => dismissible && (dismissed = true)}
+      use:navPopup={() => (preview ? debugUpdateGate.set(null) : dismissible && (dismissed = true))}
     >
       <div class="in">
         {#if version}<div class="brand">Hoard <em>{version}</em></div>{/if}
@@ -199,7 +218,7 @@
           <div class="acts">
             {#if behind}
               {#if dismissible}
-                <button type="button" class="cx-btn muted" onclick={() => (dismissed = true)}
+                <button type="button" class="cx-btn muted" onclick={() => (preview ? debugUpdateGate.set(null) : (dismissed = true))}
                   ><Glyph btn="b" />{$_("update_gate.later")}</button
                 >
               {/if}

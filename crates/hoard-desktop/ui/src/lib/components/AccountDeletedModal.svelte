@@ -18,8 +18,14 @@
   import Glyph from "../../console/Glyph.svelte";
   import { toastError } from "../stores/toasts";
   import { fmtDate } from "../utils/format";
+  import { cloudOverrides, endDeletedPreview } from "../stores/debug";
 
   let busy = $state(false);
+
+  // Painted from the debug panel over a live account: the buttons only end
+  // the preview. The real ones would sign out, or ask the server to
+  // reactivate an account that was never deleted.
+  const preview = $derived(!!$cloudOverrides?.deleted_at);
 
   const purgesAt = $derived($cloud.account?.purges_at ?? null);
   const purgeDate = $derived(
@@ -40,6 +46,7 @@
   });
 
   async function reactivate() {
+    if (preview) return endDeletedPreview();
     if (busy) return;
     busy = true;
     try {
@@ -52,6 +59,7 @@
   }
 
   async function signOut() {
+    if (preview) return endDeletedPreview();
     if (busy) return;
     busy = true;
     try {
@@ -71,7 +79,7 @@
     aria-modal="true"
     aria-label={$_("account_deleted.title")}
     tabindex="-1"
-    use:navPopup={() => {}}
+    use:navPopup={() => preview && endDeletedPreview()}
   >
     <div class="in">
       {#if daysLeft !== null}

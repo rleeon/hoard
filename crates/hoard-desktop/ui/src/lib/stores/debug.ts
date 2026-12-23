@@ -172,6 +172,40 @@ export const debugDeviceLimit = writable<{
 /** Bumped from the panel to start the guided tour again from its first step. */
 export const debugTourRequest = writable(0);
 
+/** Set from the panel to land the tour on one step, an index into its whole
+ *  list; `TourOverlay` reads it and clears it. */
+export const debugTourStep = writable<number | null>(null);
+
+/** The update screen opened from the panel, in one of its three faces, with no
+ *  update behind it: its buttons only close it (`UpdateGate.svelte`). */
+export type GatePreview = "required" | "restart" | "installing";
+
+/** The plan dialogs (thanks for Pro, the farewell) opened from the panel: the
+ *  farewell's "archive these" then only closes it (`ProFarewellModal`). */
+export const debugPlanPreview = writable(false);
+export const debugUpdateGate = writable<GatePreview | null>(null);
+
+/** Paints the account as scheduled for deletion, `days` from being purged. The
+ *  screen's two buttons then only end the preview (`AccountDeletedModal`): the
+ *  real ones would sign out, or ask the server to reactivate a live account. */
+export function previewDeletedAccount(days: number): void {
+  const now = Date.now();
+  setOverrides({
+    deleted_at: new Date(now).toISOString(),
+    purges_at: new Date(now + days * 86_400_000).toISOString(),
+  });
+}
+
+export function endDeletedPreview(): void {
+  cloudOverrides.update(($o) => {
+    if (!$o) return $o;
+    const rest = { ...$o };
+    delete rest.deleted_at;
+    delete rest.purges_at;
+    return Object.keys(rest).length ? rest : null;
+  });
+}
+
 /** The wizard opened from the panel, to look at it with a session already in
  *  place. Its own buttons then only move between steps: no OAuth, no sign-in,
  *  and the last step does not rewrite the sync mode or autostart. The panel
