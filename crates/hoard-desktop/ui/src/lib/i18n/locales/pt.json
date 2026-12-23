@@ -1675,5 +1675,14 @@
   "many.confirm_action": "{n, plural, one {Apagar # jogo para sempre} other {Apagar # jogos para sempre}}",
   "many.untracked_toast": "{n, plural, one {# jogo não tem mais backup neste dispositivo.} other {# jogos não têm mais backup neste dispositivo.}}",
   "many.deleted_toast": "{n, plural, one {# jogo apagado da nuvem.} other {# jogos apagados da nuvem.}}",
-  "many.failed": "{n, plural, one {{name} falhou: {why}} other {# falharam. {name}: {why}}}"
+  "many.failed": "{n, plural, one {{name} falhou: {why}} other {# falharam. {name}: {why}}}",
+  "excluded.group": "Pastas que o Hoard não olha",
+  "excluded.title": "Não olhar uma pasta",
+  "excluded.body": "O Hoard não procura saves dentro dela. O que já tem backup dali continua igual.",
+  "excluded.undo": "Voltar a olhar",
+  "filetypes.pick_files": "Escolher arquivos",
+  "filetypes.hide_files": "Ocultar arquivos",
+  "filetypes.files_out": "{n} de fora",
+  "filetypes.file_off": "Fica sem backup. Restaurar não mexe nele.",
+  "filetypes.more_files": "{n, plural, one {E mais #, menor.} other {E mais #, todos menores.}}"
 }

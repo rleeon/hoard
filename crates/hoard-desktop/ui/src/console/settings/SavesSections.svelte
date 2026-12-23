@@ -3,9 +3,10 @@
   import { onDestroy, onMount, untrack } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { _ } from "svelte-i18n";
+  import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import PathLink from "../../lib/components/PathLink.svelte";
   import { push } from "svelte-spa-router";
-  import { DownloadCloud, FolderSearch, Hand, HardDrive, Plus, ScanSearch, Search } from "@lucide/svelte";
+  import { DownloadCloud, FolderMinus, FolderSearch, Hand, HardDrive, Plus, ScanSearch, Search } from "@lucide/svelte";
   import ScanFolderModal, { type ScanTarget } from "../../lib/components/ScanFolderModal.svelte";
   import ManualTrackModal from "../../lib/components/ManualTrackModal.svelte";
   import { showHiddenAgain } from "../collection/session";
@@ -30,6 +31,8 @@
   let updatingCatalog = $state(false);
   let ignored = $state<string[]>([]);
   let unignoring = $state<string | null>(null);
+  let excluded = $state<string[]>([]);
+  let excluding = $state(false);
   let unlisten: UnlistenFn | null = null;
   let unlistenScan: UnlistenFn | null = null;
 
@@ -38,6 +41,7 @@
     api.serviceAutostartState().then((s) => (serviceAutostart = s)).catch(() => {});
     api.catalogStatus().then((c) => (catalog = c)).catch(() => {});
     api.listIgnoredSlugs().then((l) => (ignored = l)).catch(() => {});
+    api.listExcludedPaths().then((l) => (excluded = l)).catch(() => {});
     unlisten = await listen<string>("catalog://update-progress", (ev) => (catalogStage = ev.payload));
     unlistenScan = await listen<api.ScanProgress>("library://scan-progress", (ev) => (progress = ev.payload));
   });
@@ -244,6 +248,28 @@
     }
   }
 
+  async function changeExcluded(work: () => Promise<void>) {
+    excluding = true;
+    try {
+      await work();
+      excluded = await api.listExcludedPaths();
+      void loadFound();
+    } catch (e) {
+      toastError(errorText(e));
+    } finally {
+      excluding = false;
+    }
+  }
+
+  async function excludeFolder() {
+    const picked = await openDialog({
+      directory: true,
+      multiple: false,
+      title: $_("excluded.title"),
+    }).catch(() => null);
+    if (typeof picked === "string" && picked) await changeExcluded(() => api.excludePath(picked));
+  }
+
   async function unignore(slug: string) {
     unignoring = slug;
     try {
@@ -418,6 +444,31 @@
       </div>
     {/each}
   {/if}
+  <div class="cx-grp">{$_("excluded.group")}</div>
+  <div class="cx-row">
+    <div>
+      <div class="rt">{$_("excluded.title")}</div>
+      <div class="rd">{$_("excluded.body")}</div>
+    </div>
+    <div class="rc">
+      <button type="button" class="cx-btn muted" disabled={excluding} onclick={excludeFolder}
+        ><FolderMinus size="1.05em" />{$_("scan_folder.pick")}</button
+      >
+    </div>
+  </div>
+  {#each excluded as path (path)}
+    <div class="cx-row">
+      <div><div class="rd mono"><PathLink {path} /></div></div>
+      <div class="rc">
+        <button
+          type="button"
+          class="cx-btn muted"
+          disabled={excluding}
+          onclick={() => changeExcluded(() => api.unexcludePath(path))}>{$_("excluded.undo")}</button
+        >
+      </div>
+    </div>
+  {/each}
   <div class="cx-grp">{$_("settings.ignored_section_title")}</div>
   {#each ignored as slug (slug)}
     <div class="cx-row">

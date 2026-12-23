@@ -4383,6 +4383,41 @@ button.cx-chip:hover:not(:disabled) {
 .cx-ftrow .why.accent {
   color: var(--acc);
 }
+/* The type's files, under it and in line with its name. */
+.cx-ftmore {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  margin: calc(var(--u) * -6) 0 calc(var(--u) * 8) calc(var(--u) * 44);
+  padding: calc(var(--u) * 3) calc(var(--u) * 6);
+  border-radius: calc(var(--u) * 8);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 12.5);
+}
+.cx-ftmore:hover {
+  color: var(--ink);
+}
+.cx-ftmore .chev {
+  transition: transform 0.15s ease-out;
+}
+.cx-ftmore[aria-expanded="true"] .chev {
+  transform: rotate(180deg);
+}
+.cx-ftmore .out {
+  margin-left: calc(var(--u) * 8);
+  color: var(--warn);
+}
+.cx-ftfiles {
+  margin: 0 calc(var(--u) * 10) calc(var(--u) * 10) calc(var(--u) * 34);
+  border-left: 1px solid var(--line);
+}
+.cx-ftfiles .cx-ftrow {
+  padding-block: calc(var(--u) * 7);
+}
+.cx-ftfiles .cx-check {
+  width: calc(var(--u) * 19);
+  height: calc(var(--u) * 19);
+}
 .cx-ftfoot {
   display: flex;
   align-items: center;

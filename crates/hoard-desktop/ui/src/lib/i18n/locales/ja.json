@@ -1675,5 +1675,14 @@
   "many.confirm_action": "{n, plural, other {# 本を完全に削除}}",
   "many.untracked_toast": "{n, plural, other {# 本のゲームはこのデバイスでバックアップされなくなりました。}}",
   "many.deleted_toast": "{n, plural, other {# 本のゲームをクラウドから削除しました。}}",
-  "many.failed": "{n, plural, other {# 件失敗しました。{name}：{why}}}"
+  "many.failed": "{n, plural, other {# 件失敗しました。{name}：{why}}}",
+  "excluded.group": "調べないフォルダー",
+  "excluded.title": "フォルダーを調べない",
+  "excluded.body": "中のセーブを探しません。すでにバックアップしているものはそのまま続きます。",
+  "excluded.undo": "また調べる",
+  "filetypes.pick_files": "ファイルを選ぶ",
+  "filetypes.hide_files": "ファイルを隠す",
+  "filetypes.files_out": "{n} 個を除外",
+  "filetypes.file_off": "バックアップされません。復元しても変わりません。",
+  "filetypes.more_files": "{n, plural, other {ほか # 個（いずれも小さいもの）}}"
 }

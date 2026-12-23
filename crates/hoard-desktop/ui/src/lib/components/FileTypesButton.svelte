@@ -7,14 +7,17 @@
    * this machine's and does not travel. The boxes start from what the
    * automatic rules decide, so whoever never opens this notices nothing, and
    * only the differences are saved.
+   *
+   * A ticked type opens into its files, and one unticked there is left out on
+   * its own: not copied, and a restore does not touch it on this machine.
    */
-  import { FileType, Minus, Plus, RotateCcw, Search, X } from "@lucide/svelte";
+  import { ChevronDown, FileType, Minus, Plus, RotateCcw, Search, X } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
 
   import Button from "./Button.svelte";
   import Modal from "./Modal.svelte";
   import * as api from "../api";
-  import type { FileRules, FileTypeRow } from "../api";
+  import type { FileRules, FileTypeRow, TypeFiles } from "../api";
   import { toastError, toastSuccess } from "../stores/toasts";
   import { formatBytes } from "../utils/format";
 
@@ -51,9 +54,15 @@
   let newExt = $state("");
   let addInput = $state<HTMLInputElement | null>(null);
   let hasRules = $state(false);
+  /** Files left out one by one, by path. Windows does not tell capitals apart,
+   *  so they are compared without them. */
+  let skip = $state<string[]>([]);
+  let initialSkip = $state<string[]>([]);
+  /** The types opened into their files; `null` while the list is on its way. */
+  let filesOf = $state<Record<string, TypeFiles | null>>({});
 
   function ruleCount(r: FileRules): number {
-    return (r.include?.length ?? 0) + (r.exclude?.length ?? 0);
+    return (r.include?.length ?? 0) + (r.exclude?.length ?? 0) + (r.skip?.length ?? 0);
   }
 
   $effect(() => {
@@ -78,6 +87,7 @@
     loading = true;
     query = "";
     adding = false;
+    filesOf = {};
     try {
       const res = await api.saveFileTypes(localPath, gameSlug);
       singleFile = res.single_file;
@@ -91,6 +101,8 @@
         else if (legacyAllowConfig && r.auto === "copy") start[r.ext] = true;
         else start[r.ext] = autoMark(r);
       }
+      skip = [...(res.rules.skip ?? [])];
+      initialSkip = [...skip];
       initial = start;
       marks = { ...start };
     } catch (e) {
@@ -104,6 +116,35 @@
   function toggle(r: Row) {
     marks[r.ext] = marks[r.ext] !== true;
   }
+
+  const sameFile = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const isSkipped = (path: string) => skip.some((s) => sameFile(s, path));
+
+  function toggleFile(path: string) {
+    skip = isSkipped(path) ? skip.filter((s) => !sameFile(s, path)) : [...skip, path];
+  }
+
+  async function toggleFiles(r: Row) {
+    if (r.ext in filesOf) {
+      delete filesOf[r.ext];
+      return;
+    }
+    filesOf[r.ext] = null;
+    try {
+      const got = await api.saveFilesOfType(localPath, r.ext);
+      if (r.ext in filesOf) filesOf[r.ext] = got;
+    } catch (e) {
+      delete filesOf[r.ext];
+      toastError(typeof e === "string" ? e : (e as Error).message);
+    }
+  }
+
+  const extOf = (path: string) => {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const dot = name.lastIndexOf(".");
+    return dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+  };
+  const skippedOf = (r: Row) => skip.filter((s) => extOf(s) === r.ext).length;
 
   function label(r: Row): string {
     return r.ext === "" ? $_("filetypes.no_ext") : `.${r.ext}`;
@@ -143,7 +184,9 @@
   );
   const changes = $derived(
     rows.filter((r) => marks[r.ext] !== initial[r.ext]).length +
-      Object.keys(initial).filter((ext) => !rows.some((r) => r.ext === ext)).length,
+      Object.keys(initial).filter((ext) => !rows.some((r) => r.ext === ext)).length +
+      skip.filter((s) => !initialSkip.some((i) => sameFile(i, s))).length +
+      initialSkip.filter((i) => !skip.some((s) => sameFile(i, s))).length,
   );
 
   function startAdd() {
@@ -177,6 +220,7 @@
   function reset() {
     rows = rows.filter((r) => !r.added);
     marks = Object.fromEntries(rows.map((r) => [r.ext, autoMark(r)]));
+    skip = [];
   }
 
   async function submit() {
@@ -188,8 +232,8 @@
       const exclude = rows
         .filter((r) => marks[r.ext] === false && autoMark(r) !== false)
         .map((r) => r.ext);
-      await api.setSaveFileRules(saveId, include, exclude);
-      hasRules = include.length + exclude.length > 0;
+      await api.setSaveFileRules(saveId, include, exclude, skip);
+      hasRules = include.length + exclude.length + skip.length > 0;
       open = false;
       toastSuccess($_("filetypes.saved"));
       onSaved?.();
@@ -316,6 +360,44 @@
                 {#if n}<span class="why {n.tone}">{n.text}</span>{/if}
               </span>
             </button>
+            <!-- One file is the type: its own box says it. -->
+            {#if m !== false && (r.files > 1 || skippedOf(r) > 0)}
+              {@const listed = filesOf[r.ext]}
+              {@const out = skippedOf(r)}
+              <button type="button" class="cx-ftmore" aria-expanded={r.ext in filesOf} onclick={() => toggleFiles(r)}>
+                {r.ext in filesOf ? $_("filetypes.hide_files") : $_("filetypes.pick_files")}
+                <ChevronDown size="1em" class="chev" />
+                {#if out > 0}<span class="out">{$_("filetypes.files_out", { values: { n: out } })}</span>{/if}
+              </button>
+              {#if listed}
+                <ul class="cx-ftfiles">
+                  {#each listed.files as f (f.path)}
+                    {@const off = isSkipped(f.path)}
+                    <li>
+                      <button
+                        type="button"
+                        role="checkbox"
+                        class="cx-ftrow"
+                        aria-checked={!off}
+                        onclick={() => toggleFile(f.path)}
+                      >
+                        <span class="cx-check" aria-checked={!off} aria-hidden="true"></span>
+                        <span class="txt">
+                          <span class="top">
+                            <span class="ext mono">{f.path}</span>
+                            <span class="sz">{formatBytes(f.bytes)}</span>
+                          </span>
+                          {#if off}<span class="why muted">{$_("filetypes.file_off")}</span>{/if}
+                        </span>
+                      </button>
+                    </li>
+                  {/each}
+                  {#if listed.more > 0}
+                    <li class="none">{$_("filetypes.more_files", { values: { n: listed.more } })}</li>
+                  {/if}
+                </ul>
+              {/if}
+            {/if}
           </li>
         {/each}
       {/if}

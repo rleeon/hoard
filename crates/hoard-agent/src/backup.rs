@@ -4256,6 +4256,7 @@ mod compress_upload_tests {
         narrowing.rules = fileclass::FileRules {
             include: ["dmp".to_string()].into_iter().collect(),
             exclude: ["bak".to_string()].into_iter().collect(),
+            ..Default::default()
         };
         let elsewhere = tempfile::tempdir().unwrap();
         let mark = elsewhere.path().join("mark");

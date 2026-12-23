@@ -1675,5 +1675,14 @@
   "many.confirm_action": "{n, plural, other {永久删除 # 个游戏}}",
   "many.untracked_toast": "{n, plural, other {# 个游戏不再在本设备上备份。}}",
   "many.deleted_toast": "{n, plural, other {已从云端删除 # 个游戏。}}",
-  "many.failed": "{n, plural, other {# 个失败。{name}：{why}}}"
+  "many.failed": "{n, plural, other {# 个失败。{name}：{why}}}",
+  "excluded.group": "不查找的文件夹",
+  "excluded.title": "不查找某个文件夹",
+  "excluded.body": "Hoard 不会在其中查找存档。已在备份的内容照常继续。",
+  "excluded.undo": "恢复查找",
+  "filetypes.pick_files": "选择文件",
+  "filetypes.hide_files": "隐藏文件",
+  "filetypes.files_out": "{n} 个除外",
+  "filetypes.file_off": "不备份。恢复时也不会改动它。",
+  "filetypes.more_files": "{n, plural, other {另有 # 个更小的文件。}}"
 }

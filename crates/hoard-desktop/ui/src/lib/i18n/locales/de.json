@@ -1675,5 +1675,14 @@
   "many.confirm_action": "{n, plural, one {# Spiel endgültig löschen} other {# Spiele endgültig löschen}}",
   "many.untracked_toast": "{n, plural, one {# Spiel wird auf diesem Gerät nicht mehr gesichert.} other {# Spiele werden auf diesem Gerät nicht mehr gesichert.}}",
   "many.deleted_toast": "{n, plural, one {# Spiel aus der Cloud gelöscht.} other {# Spiele aus der Cloud gelöscht.}}",
-  "many.failed": "{n, plural, one {{name} fehlgeschlagen: {why}} other {# fehlgeschlagen. {name}: {why}}}"
+  "many.failed": "{n, plural, one {{name} fehlgeschlagen: {why}} other {# fehlgeschlagen. {name}: {why}}}",
+  "excluded.group": "Übergangene Ordner",
+  "excluded.title": "Einen Ordner übergehen",
+  "excluded.body": "Hoard sucht darin nicht nach Spielständen. Was du von dort schon sicherst, läuft weiter wie bisher.",
+  "excluded.undo": "Wieder durchsuchen",
+  "filetypes.pick_files": "Dateien wählen",
+  "filetypes.hide_files": "Dateien ausblenden",
+  "filetypes.files_out": "{n} ausgelassen",
+  "filetypes.file_off": "Wird nicht gesichert. Eine Wiederherstellung lässt sie unberührt.",
+  "filetypes.more_files": "{n, plural, one {Und # weitere, kleiner.} other {Und # weitere, alle kleiner.}}"
 }

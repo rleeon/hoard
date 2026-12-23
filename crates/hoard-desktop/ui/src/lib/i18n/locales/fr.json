@@ -1675,5 +1675,14 @@
   "many.confirm_action": "{n, plural, one {Supprimer # jeu pour toujours} other {Supprimer # jeux pour toujours}}",
   "many.untracked_toast": "{n, plural, one {# jeu n'est plus sauvegardé sur cet appareil.} other {# jeux ne sont plus sauvegardés sur cet appareil.}}",
   "many.deleted_toast": "{n, plural, one {# jeu supprimé du cloud.} other {# jeux supprimés du cloud.}}",
-  "many.failed": "{n, plural, one {Échec pour {name} : {why}} other {# échecs. {name} : {why}}}"
+  "many.failed": "{n, plural, one {Échec pour {name} : {why}} other {# échecs. {name} : {why}}}",
+  "excluded.group": "Dossiers ignorés",
+  "excluded.title": "Ignorer un dossier",
+  "excluded.body": "Hoard n'y cherche pas de sauvegardes. Ce que vous sauvegardez déjà depuis ce dossier continue comme avant.",
+  "excluded.undo": "Ne plus ignorer",
+  "filetypes.pick_files": "Choisir les fichiers",
+  "filetypes.hide_files": "Masquer les fichiers",
+  "filetypes.files_out": "{n} hors de la sauvegarde",
+  "filetypes.file_off": "Pas sauvegardé. Une restauration n'y touche pas.",
+  "filetypes.more_files": "{n, plural, one {Et # autre, plus petit.} other {Et # autres, tous plus petits.}}"
 }

@@ -78,7 +78,8 @@ pub fn for_folder(root: &Path) -> FileRules {
     record.folders.get(&key(root)).cloned().unwrap_or_default()
 }
 
-/// Lowercase, no leading dot, no blanks; a type in both lists stays unticked.
+/// Lowercase, no leading dot, no blanks; a type in both lists stays unticked. A
+/// single file is kept as it is on disk, and never one outside the folder.
 fn normalized(rules: FileRules) -> FileRules {
     let clean = |set: BTreeSet<String>| -> BTreeSet<String> {
         set.into_iter()
@@ -91,7 +92,17 @@ fn normalized(rules: FileRules) -> FileRules {
         .into_iter()
         .filter(|t| !exclude.contains(t))
         .collect();
-    FileRules { include, exclude }
+    let skip = rules
+        .skip
+        .into_iter()
+        .map(|f| f.trim().replace('\\', "/"))
+        .filter(|f| !f.is_empty() && !f.starts_with('/') && !f.split('/').any(|part| part == ".."))
+        .collect();
+    FileRules {
+        include,
+        exclude,
+        skip,
+    }
 }
 
 /// Replaces the folder's rule. An empty one removes the entry.
@@ -215,6 +226,101 @@ fn is_dump(rel: &str) -> bool {
     )
 }
 
+/// One file of a type, for the panel to leave out on its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TypeFile {
+    /// Relative to the folder, `/`-separated.
+    pub path: String,
+    pub bytes: u64,
+    pub skipped: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct TypeFiles {
+    pub files: Vec<TypeFile>,
+    /// How many more there are past the ones listed.
+    pub more: usize,
+}
+
+/// Files a type is listed with. The heaviest go first, which are the ones
+/// anybody wants out.
+const MAX_TYPE_FILES: usize = 300;
+
+/// The files of one type in `root`. The ones already left out are always there,
+/// on disk or not, so they can be put back.
+pub fn files_of_type(root: &Path, ext: &str) -> Result<TypeFiles> {
+    let ext = ext.trim().trim_start_matches('.').to_ascii_lowercase();
+    let rules = for_folder(root);
+    let mut files = Vec::new();
+    each_file(
+        root,
+        |_| false,
+        |rel, size| {
+            if fileclass::file_type(rel) == ext {
+                files.push(TypeFile {
+                    skipped: rules.skips(rel),
+                    path: rel.to_string(),
+                    bytes: size,
+                });
+            }
+        },
+    );
+    for gone in rules.skip.iter().filter(|f| fileclass::file_type(f) == ext) {
+        if !files
+            .iter()
+            .any(|f| f.path.to_lowercase() == gone.to_lowercase())
+        {
+            files.push(TypeFile {
+                path: gone.clone(),
+                bytes: 0,
+                skipped: true,
+            });
+        }
+    }
+    files.sort_by(|a, b| {
+        b.skipped
+            .cmp(&a.skipped)
+            .then(b.bytes.cmp(&a.bytes))
+            .then(a.path.cmp(&b.path))
+    });
+    let more = files.len().saturating_sub(MAX_TYPE_FILES);
+    files.truncate(MAX_TYPE_FILES);
+    Ok(TypeFiles { files, more })
+}
+
+/// Every file the panel counts.
+fn each_file(root: &Path, prunes: impl Fn(&str) -> bool, mut on_file: impl FnMut(&str, u64)) {
+    let mut seen = 0usize;
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in read.flatten() {
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else { continue };
+            let Ok(rel) = path.strip_prefix(root) else {
+                continue;
+            };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            if ft.is_dir() {
+                if !prunes(&rel) && !rel.eq_ignore_ascii_case(fileclass::SHARED_MARK_DIR) {
+                    stack.push(path);
+                }
+                continue;
+            }
+            if !ft.is_file() || fileclass::in_junk_location(&rel) {
+                continue;
+            }
+            seen += 1;
+            if seen > MAX_FILES {
+                return;
+            }
+            on_file(&rel, entry.metadata().map(|m| m.len()).unwrap_or(0));
+        }
+    }
+}
+
 /// The panel's rows for `root`: every type on disk with what the automatic
 /// rules make of it, plus the types the rule names that are not there yet.
 /// Walks the whole folder without reading a byte; for a page the user opened.
@@ -231,47 +337,23 @@ pub fn types(root: &Path, slug: &str) -> Result<FileTypes> {
     let narrowing = crate::backup::Narrowing::automatic(root, &filter);
 
     let mut tally: BTreeMap<String, Tally> = BTreeMap::new();
-    let mut seen = 0usize;
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(read) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in read.flatten() {
-            let path = entry.path();
-            let Ok(ft) = entry.file_type() else { continue };
-            let Ok(rel) = path.strip_prefix(root) else {
-                continue;
-            };
-            let rel = rel.to_string_lossy().replace('\\', "/");
-            if ft.is_dir() {
-                if !narrowing.prunes(&rel) && !rel.eq_ignore_ascii_case(fileclass::SHARED_MARK_DIR)
-                {
-                    stack.push(path);
-                }
-                continue;
-            }
-            if !ft.is_file() || fileclass::in_junk_location(&rel) {
-                continue;
-            }
-            seen += 1;
-            if seen > MAX_FILES {
-                break;
-            }
-            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-            let t = tally.entry(fileclass::file_type(&rel)).or_default();
+    each_file(
+        root,
+        |rel| narrowing.prunes(rel),
+        |rel, size| {
+            let t = tally.entry(fileclass::file_type(rel)).or_default();
             t.files += 1;
             t.bytes += size;
-            match fileclass::classify(&rel, &filter.shields) {
+            match fileclass::classify(rel, &filter.shields) {
                 FileClass::Junk => {
                     t.off += 1;
-                    t.reason.get_or_insert(if is_dump(&rel) {
+                    t.reason.get_or_insert(if is_dump(rel) {
                         Reason::Dump
                     } else {
                         Reason::Junk
                     });
                 }
-                class => match narrowing.left_out_because(&rel, size) {
+                class => match narrowing.left_out_because(rel, size) {
                     Some(reason) => {
                         t.off += 1;
                         t.reason.get_or_insert(reason);
@@ -280,8 +362,8 @@ pub fn types(root: &Path, slug: &str) -> Result<FileTypes> {
                     None => t.save += 1,
                 },
             }
-        }
-    }
+        },
+    );
 
     let mut rows: Vec<TypeRow> = tally
         .into_iter()
@@ -348,7 +430,15 @@ mod tests {
                 .map(|s| s.to_string())
                 .collect(),
             exclude: ["log"].iter().map(|s| s.to_string()).collect(),
+            skip: ["replays\\big.sav", "../out.sav", "/etc/passwd", " "]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
         });
+        assert_eq!(
+            r.skip.into_iter().collect::<Vec<_>>(),
+            vec!["replays/big.sav".to_string()]
+        );
         assert_eq!(
             r.include.into_iter().collect::<Vec<_>>(),
             vec!["cfg".to_string(), "ini".to_string()]

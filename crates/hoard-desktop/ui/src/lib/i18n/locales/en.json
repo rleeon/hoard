@@ -1675,5 +1675,14 @@
   "many.confirm_action": "{n, plural, one {Delete # game forever} other {Delete # games forever}}",
   "many.untracked_toast": "{n, plural, one {# game is no longer backed up on this device.} other {# games are no longer backed up on this device.}}",
   "many.deleted_toast": "{n, plural, one {Deleted # game from the cloud.} other {Deleted # games from the cloud.}}",
-  "many.failed": "{n, plural, one {{name} failed: {why}} other {# failed. {name}: {why}}}"
+  "many.failed": "{n, plural, one {{name} failed: {why}} other {# failed. {name}: {why}}}",
+  "excluded.group": "Folders Hoard skips",
+  "excluded.title": "Skip a folder",
+  "excluded.body": "Hoard doesn't look for saves inside. What you already back up from there goes on as before.",
+  "excluded.undo": "Look again",
+  "filetypes.pick_files": "Choose files",
+  "filetypes.hide_files": "Hide files",
+  "filetypes.files_out": "{n} left out",
+  "filetypes.file_off": "Not backed up. A restore leaves it alone.",
+  "filetypes.more_files": "{n, plural, one {And # more, all smaller.} other {And # more, all smaller.}}"
 }

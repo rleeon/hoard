@@ -211,7 +211,12 @@ export type FileTypeRow = {
 };
 
 /** This machine's ticks for one folder, as differences from the automatic rules. */
-export type FileRules = { include?: string[]; exclude?: string[] };
+export type FileRules = {
+  include?: string[];
+  exclude?: string[];
+  /** Single files left out, by their path inside the folder. */
+  skip?: string[];
+};
 
 export type FileTypes = {
   rows: FileTypeRow[];
@@ -232,8 +237,20 @@ export function setSaveFileRules(
   saveId: string,
   include: string[],
   exclude: string[],
+  skip: string[],
 ): Promise<void> {
-  return invoke<void>("set_save_file_rules", { saveId, include, exclude });
+  return invoke<void>("set_save_file_rules", { saveId, include, exclude, skip });
+}
+
+/** The files of one type in a folder, the heaviest first, and how many more
+ *  there are past the ones listed. */
+export type TypeFiles = {
+  files: { path: string; bytes: number; skipped: boolean }[];
+  more: number;
+};
+
+export function saveFilesOfType(localPath: string, ext: string): Promise<TypeFiles> {
+  return invoke<TypeFiles>("save_files_of_type", { localPath, ext });
 }
 
 /** What a folder is when it isn't a save folder. */
@@ -627,6 +644,19 @@ export async function unignoreDetectedGame(slug: string): Promise<void> {
  *  the Settings page renders a stable order. */
 export async function listIgnoredSlugs(): Promise<string[]> {
   return await invoke<string[]>("list_ignored_slugs");
+}
+
+/** Folders detection never looks into, on this machine. */
+export function listExcludedPaths(): Promise<string[]> {
+  return invoke<string[]>("list_excluded_scan_paths");
+}
+
+export function excludePath(path: string): Promise<void> {
+  return invoke<void>("exclude_scan_path", { path });
+}
+
+export function unexcludePath(path: string): Promise<void> {
+  return invoke<void>("unexclude_scan_path", { path });
 }
 
 export type DroppedPath = {

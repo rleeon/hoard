@@ -374,6 +374,7 @@ pub fn run() {
             commands::history::save_file_types,
             commands::history::save_file_rules,
             commands::history::set_save_file_rules,
+            commands::history::save_files_of_type,
             commands::history::learned_choose,
             commands::history::list_save_presets,
             commands::history::set_save_preset,

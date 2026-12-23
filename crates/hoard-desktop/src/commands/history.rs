@@ -1019,6 +1019,19 @@ pub async fn save_file_types(
 pub fn save_file_rules(local_path: String) -> hoard_core::kernel::fileclass::FileRules {
     hoard_agent::filerules::for_folder(std::path::Path::new(&local_path))
 }
+/// The files of one type in a tracked folder, for leaving one out on its own.
+#[tauri::command]
+pub async fn save_files_of_type(
+    local_path: String,
+    ext: String,
+) -> Result<hoard_agent::filerules::TypeFiles, String> {
+    tokio::task::spawn_blocking(move || {
+        hoard_agent::filerules::files_of_type(std::path::Path::new(&local_path), &ext)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
 
 /// Saves what the panel ticked for this folder on this machine.
 #[tauri::command]
@@ -1026,11 +1039,13 @@ pub async fn set_save_file_rules(
     save_id: String,
     include: Vec<String>,
     exclude: Vec<String>,
+    skip: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
     let rules = hoard_core::kernel::fileclass::FileRules {
         include: include.into_iter().collect(),
         exclude: exclude.into_iter().collect(),
+        skip: skip.into_iter().collect(),
     };
     let reseat =
         hoard_agent::library::set_file_rules(&save_id, rules).map_err(|e| e.to_string())?;

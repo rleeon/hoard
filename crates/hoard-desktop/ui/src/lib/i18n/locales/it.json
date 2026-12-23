@@ -1675,5 +1675,14 @@
   "many.confirm_action": "{n, plural, one {Elimina # gioco per sempre} other {Elimina # giochi per sempre}}",
   "many.untracked_toast": "{n, plural, one {# gioco non viene più salvato su questo dispositivo.} other {# giochi non vengono più salvati su questo dispositivo.}}",
   "many.deleted_toast": "{n, plural, one {# gioco eliminato dal cloud.} other {# giochi eliminati dal cloud.}}",
-  "many.failed": "{n, plural, one {{name} non riuscito: {why}} other {# non riusciti. {name}: {why}}}"
+  "many.failed": "{n, plural, one {{name} non riuscito: {why}} other {# non riusciti. {name}: {why}}}",
+  "excluded.group": "Cartelle che Hoard non guarda",
+  "excluded.title": "Non guardare una cartella",
+  "excluded.body": "Hoard non cerca salvataggi al suo interno. Ciò di cui fai già il backup da lì continua come prima.",
+  "excluded.undo": "Guarda di nuovo",
+  "filetypes.pick_files": "Scegli i file",
+  "filetypes.hide_files": "Nascondi i file",
+  "filetypes.files_out": "{n} fuori",
+  "filetypes.file_off": "Fuori dal backup. Il ripristino non lo tocca.",
+  "filetypes.more_files": "{n, plural, one {E un altro, più piccolo.} other {E altri #, tutti più piccoli.}}"
 }

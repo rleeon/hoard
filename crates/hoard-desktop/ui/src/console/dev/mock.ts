@@ -100,6 +100,18 @@ function install(): void {
     ],
   };
 
+  let excluded = ["D:\\Copias de seguridad", "E:\\Emuladores viejos"];
+
+  const fileRules = new Map<string, { include?: string[]; exclude?: string[]; skip?: string[] }>();
+  const typeFiles: Record<string, [string, number][]> = {
+    sl2: [["ER0000.sl2", 28_400_000]],
+    ini: [
+      ["replays/partida-larga.ini", 3_300],
+      ["GraphicsConfig.ini", 800],
+    ],
+    bak: [["ER0000.sl2.bak", 28_400_000]],
+  };
+
   // save id, copies, MB, minutes since the newest
   let conflicts: [string, number, number, number][] = [
     ["factorio-1", 498, 11240, 2],
@@ -428,11 +440,38 @@ const STORES: Record<string, api.StoreGame> = {
             { ext: "ini", files: 2, bytes: 4_100, auto: "save", copies: 0, left_out: 0, reason: "game" },
             { ext: "log", files: 6, bytes: 912_000, auto: "off", copies: 0, left_out: 0, reason: "junk" },
           ],
-          rules: {},
+          rules: fileRules.get(String(args.localPath)) ?? {},
           single_file: false,
         };
+      case "save_files_of_type": {
+        const skipped = fileRules.get(String(args.localPath))?.skip ?? [];
+        return {
+          files: (typeFiles[String(args.ext)] ?? []).map(([path, bytes]) => ({ path, bytes, skipped: skipped.includes(path) })),
+          more: 0,
+        };
+      }
+      case "list_excluded_scan_paths":
+        return excluded;
+      case "exclude_scan_path":
+        excluded = [...new Set([...excluded, String(args.path)])].sort();
+        return null;
+      case "unexclude_scan_path":
+        excluded = excluded.filter((p) => p !== args.path);
+        return null;
+      case "plugin:dialog|open":
+        return query.get("pick") ?? "D:\\Copias de seguridad";
       case "save_file_rules":
-        return {};
+        return fileRules.get(String(args.localPath)) ?? {};
+      case "set_save_file_rules": {
+        const t = tracked.find((s) => s.save_id === args.saveId);
+        if (t)
+          fileRules.set(t.local_path, {
+            include: args.include as string[],
+            exclude: args.exclude as string[],
+            skip: args.skip as string[],
+          });
+        return null;
+      }
       case "unignore_detected_game":
         ignored = ignored.filter((s) => s !== args.slug);
         return null;

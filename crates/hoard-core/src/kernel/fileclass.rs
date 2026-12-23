@@ -560,16 +560,33 @@ pub struct FileRules {
     pub include: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub exclude: BTreeSet<String>,
+    /// Single files left out, relative to the folder and `/`-separated.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub skip: BTreeSet<String>,
 }
 
 impl FileRules {
     pub fn is_empty(&self) -> bool {
-        self.include.is_empty() && self.exclude.is_empty()
+        self.include.is_empty() && self.exclude.is_empty() && self.skip.is_empty()
+    }
+
+    /// Whether the user took out this very file. Without case, as Windows reads
+    /// it: a game that rewrites `Replay.dat` as `replay.dat` still means it.
+    pub fn skips(&self, rel_path: &str) -> bool {
+        !self.skip.is_empty()
+            && (self.skip.contains(rel_path)
+                || self
+                    .skip
+                    .iter()
+                    .any(|f| f.to_lowercase() == rel_path.to_lowercase()))
     }
 
     /// `Some(true)` ticked, `Some(false)` unticked, `None` left to the automatic
     /// rules. Unticked wins a tie, and a telemetry folder is never ticked.
     pub fn verdict(&self, rel_path: &str) -> Option<bool> {
+        if self.skips(rel_path) {
+            return Some(false);
+        }
         let t = file_type(rel_path);
         if self.exclude.contains(&t) {
             return Some(false);
@@ -806,7 +823,7 @@ mod tests {
 
         let ticked = FileRules {
             include: ["log".to_string()].into(),
-            exclude: BTreeSet::new(),
+            ..FileRules::default()
         };
         assert_eq!(ticked.verdict("Saved/Logs/SMG029UE5.log"), Some(true));
     }
@@ -942,7 +959,29 @@ mod tests {
         FileRules {
             include: include.iter().map(|s| s.to_string()).collect(),
             exclude: exclude.iter().map(|s| s.to_string()).collect(),
+            skip: BTreeSet::new(),
         }
+    }
+
+    #[test]
+    fn a_skipped_file_is_out_and_its_type_stays() {
+        let r = FileRules {
+            skip: ["replays/Long.sav".to_string()].into(),
+            ..rules(&["sav"], &[])
+        };
+        assert_eq!(r.verdict("replays/long.sav"), Some(false));
+        assert_eq!(r.verdict("replays/short.sav"), Some(true));
+        assert_eq!(r.verdict("Long.sav"), Some(true));
+        assert!(!r.is_empty());
+        let gate = RestoreGate {
+            rules: r,
+            allow_device_local: true,
+            ..RestoreGate::default()
+        };
+        // Another machine's copy of it is never written over this one's.
+        let gate = gate.settle(["replays/Long.sav", "slot1.sav"]);
+        assert!(!gate.allows("replays/Long.sav"));
+        assert!(gate.allows("slot1.sav"));
     }
 
     #[test]

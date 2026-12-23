@@ -133,7 +133,17 @@ pub enum SaveCommand {
         /// Hand a type back to the automatic rules
         #[arg(long, value_name = "EXT")]
         auto: Vec<String>,
-        /// Hand every type back to the automatic rules
+        /// Leave one file out, by its path inside the folder
+        /// (`--skip replays/long.sav`). A restore never touches it here
+        #[arg(long, value_name = "FILE")]
+        skip: Vec<String>,
+        /// Take a skipped file back in
+        #[arg(long, value_name = "FILE")]
+        unskip: Vec<String>,
+        /// List the files of one type instead of the types
+        #[arg(long, value_name = "EXT")]
+        of: Option<String>,
+        /// Hand every type and file back to the automatic rules
         #[arg(long)]
         reset: bool,
     },
@@ -230,8 +240,21 @@ pub async fn run(cmd: SaveCommand) -> Result<()> {
             include,
             exclude,
             auto,
+            skip,
+            unskip,
+            of,
             reset,
-        } => return files(id, include, exclude, auto, *reset).await,
+        } => {
+            let edit = FilesEdit {
+                include,
+                exclude,
+                auto,
+                skip,
+                unskip,
+                reset: *reset,
+            };
+            return files(id, &edit, of.as_deref()).await;
+        }
         SaveCommand::Path { id, path } => {
             library::set_local_path(id, path)?;
             let applied = link::notify_reload().await;
@@ -499,13 +522,32 @@ fn folders(
     })
 }
 
-async fn files(
-    id: &str,
-    include: &[String],
-    exclude: &[String],
-    auto: &[String],
+/// What `hoard save files` was asked to change.
+struct FilesEdit<'a> {
+    include: &'a [String],
+    exclude: &'a [String],
+    auto: &'a [String],
+    skip: &'a [String],
+    unskip: &'a [String],
     reset: bool,
-) -> Result<()> {
+}
+
+impl FilesEdit<'_> {
+    fn is_empty(&self) -> bool {
+        !self.reset
+            && [
+                self.include,
+                self.exclude,
+                self.auto,
+                self.skip,
+                self.unskip,
+            ]
+            .iter()
+            .all(|l| l.is_empty())
+    }
+}
+
+async fn files(id: &str, edit: &FilesEdit<'_>, of: Option<&str>) -> Result<()> {
     let (state, _) = CliState::load_default()?;
     let Some(save) = state.saves.get(id) else {
         return Err(output::err(
@@ -514,27 +556,48 @@ async fn files(
         ));
     };
     let ext = |e: &String| e.trim().trim_start_matches('.').to_ascii_lowercase();
-    if reset || !include.is_empty() || !exclude.is_empty() || !auto.is_empty() {
-        let mut rules = if reset {
+    let file = |f: &String| f.trim().replace('\\', "/");
+    if !edit.is_empty() {
+        let mut rules = if edit.reset {
             Default::default()
         } else {
             hoard_agent::filerules::for_folder(&save.local_path)
         };
-        for e in include.iter().map(ext) {
+        for e in edit.include.iter().map(ext) {
             rules.exclude.remove(&e);
             rules.include.insert(e);
         }
-        for e in exclude.iter().map(ext) {
+        for e in edit.exclude.iter().map(ext) {
             rules.include.remove(&e);
             rules.exclude.insert(e);
         }
-        for e in auto.iter().map(ext) {
+        for e in edit.auto.iter().map(ext) {
             rules.include.remove(&e);
             rules.exclude.remove(&e);
+        }
+        rules.skip.extend(edit.skip.iter().map(file));
+        for f in edit.unskip.iter().map(file) {
+            rules.skip.retain(|s| s.to_lowercase() != f.to_lowercase());
         }
         library::set_file_rules(id, rules)?;
         let applied = link::notify_reload().await;
         println!("file types for {id} saved ({applied})");
+    }
+
+    if let Some(ext) = of {
+        let listed = hoard_agent::filerules::files_of_type(&save.local_path, ext)?;
+        for f in &listed.files {
+            println!(
+                "[{}] {:>12}  {}",
+                if f.skipped { " " } else { "x" },
+                crate::commands::restore::fmt_bytes(f.bytes),
+                f.path
+            );
+        }
+        if listed.more > 0 {
+            println!("and {} more", listed.more);
+        }
+        return Ok(());
     }
 
     let types = hoard_agent::filerules::types(&save.local_path, &save.game_slug)?;

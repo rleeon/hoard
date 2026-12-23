@@ -1675,5 +1675,14 @@
   "many.confirm_action": "{n, plural, one {Borrar # juego para siempre} other {Borrar # juegos para siempre}}",
   "many.untracked_toast": "{n, plural, one {# juego ya no se copia en este equipo.} other {# juegos ya no se copian en este equipo.}}",
   "many.deleted_toast": "{n, plural, one {Se ha borrado # juego de la nube.} other {Se han borrado # juegos de la nube.}}",
-  "many.failed": "{n, plural, one {{name} ha fallado: {why}} other {# han fallado. {name}: {why}}}"
+  "many.failed": "{n, plural, one {{name} ha fallado: {why}} other {# han fallado. {name}: {why}}}",
+  "excluded.group": "Carpetas que no se miran",
+  "excluded.title": "No mirar una carpeta",
+  "excluded.body": "Hoard no busca partidas dentro. Lo que ya copias de ahí sigue igual.",
+  "excluded.undo": "Volver a mirar",
+  "filetypes.pick_files": "Elegir archivos",
+  "filetypes.hide_files": "Ocultar archivos",
+  "filetypes.files_out": "{n} fuera",
+  "filetypes.file_off": "No se copia. Restaurar no lo toca.",
+  "filetypes.more_files": "{n, plural, one {Y # más, más pequeño.} other {Y # más, todos más pequeños.}}"
 }
