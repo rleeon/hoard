@@ -998,6 +998,8 @@ pub async fn create(
             total_size_bytes: total_size,
             file_count,
             is_pinned: false,
+            pin_order: None,
+            name: None,
             keeper: false,
             deleted_at: None,
             created_at: time::OffsetDateTime::now_utc(),
@@ -1058,6 +1060,8 @@ pub async fn list(
             total_size_bytes: r.get("total_size_bytes"),
             file_count: r.get("file_count"),
             is_pinned: r.get::<i64, _>("is_pinned") != 0,
+            pin_order: None,
+            name: None,
             keeper: false,
             deleted_at: r
                 .get::<Option<String>, _>("deleted_at")
@@ -1159,6 +1163,8 @@ pub async fn detail(
             total_size_bytes: snap.get("total_size_bytes"),
             file_count: snap.get("file_count"),
             is_pinned: snap.get::<i64, _>("is_pinned") != 0,
+            pin_order: None,
+            name: None,
             keeper: false,
             deleted_at: snap
                 .get::<Option<String>, _>("deleted_at")

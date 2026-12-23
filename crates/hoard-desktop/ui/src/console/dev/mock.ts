@@ -14,6 +14,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type * as api from "../../lib/api";
 import { STAGE_DEFAULTS, type StagePicture } from "../../lib/stores/debug";
+import { withMarks } from "../history/marks";
 import { mockArtScreenshots, mockArtSearch, mockArtSize } from "./mockArt";
 
 const wanted =
@@ -162,6 +163,37 @@ function install(): void {
     ...TRACKED.flatMap((s) => Array.from({ length: s[5]?.slots ?? 1 }, (_, i) => save(s, false, i + 1))),
     ...CLOUD.map((s) => save(s, true)),
   ];
+
+  // Each folder's versions, kept so what is pinned, secured or named stays so.
+  const versionLists = new Map<string, api.SnapshotEntry[]>();
+  function versionsOf(id: string): api.SnapshotEntry[] {
+    const t = tracked.find((s) => s.save_id === id);
+    const head = t?.cloud_version_num ?? 0;
+    let list = versionLists.get(id);
+    if (!list) {
+      // The second folder is the mods: other versions, further apart.
+      const every = t?.slot === 2 ? 3700 : 700;
+      list = Array.from({ length: Math.min(head, 15) }, (_, i) => ({
+        version_num: head - i,
+        file_count: 3,
+        total_size_bytes: Math.round((t?.local_size_bytes ?? 1_000_000) * (1 - i * 0.013)),
+        is_pinned: false,
+        pin_order: null,
+        name: null,
+        keeper: false,
+        device_name: i % 3 ? "Steam Deck" : "Windows",
+        created_at: ago(5 + i * every),
+        deleted_at: null,
+        // The oldest ones, from before the server worked this out, have none.
+        insight:
+          i > 11
+            ? null
+            : { v: 1, src: "generic", c: 1 + ((i * 5) % 7), r: i % 5 === 4 ? 2 : undefined, d: (i % 4 ? 1 : -1) * (i + 1) * 310_000 },
+      }));
+      versionLists.set(id, list);
+    }
+    return list;
+  }
 
   const playtime = (() => {
     const by_game: Record<string, number> = {};
@@ -597,20 +629,45 @@ const STORES: Record<string, api.StoreGame> = {
         if (args.manual) caps.manual = args.maxVersions as number | null;
         else caps.auto = args.maxVersions as number | null;
         return null;
-      case "list_save_snapshots": {
-        const t = tracked.find((s) => s.save_id === args.saveId);
-        const n = t?.cloud_version_num ?? 0;
-        return Array.from({ length: Math.min(n, 15) }, (_, i) => ({
-          version_num: n - i,
-          file_count: 3,
-          total_size_bytes: t?.local_size_bytes ?? 1_000_000,
-          is_pinned: false,
-          keeper: false,
-          device_name: i % 3 ? "Steam Deck" : "Windows",
-          created_at: ago(5 + i * 700),
-          deleted_at: null,
-          insight: null,
-        }));
+      case "list_save_snapshots":
+        return versionsOf(String(args.saveId)).filter((v) => args.includeDeleted || !v.deleted_at);
+      case "save_snapshot_detail":
+        return new Promise((ok) =>
+          setTimeout(
+            () =>
+              ok({
+                files: [
+                  { relative_path: "ManualSave-12/sav.dat", size_bytes: 8_400_000 },
+                  { relative_path: "ManualSave-12/metadata.9.json", size_bytes: 41_000 },
+                  { relative_path: "user.gls", size_bytes: 1_300 },
+                ],
+              }),
+            300,
+          ),
+        );
+      case "delete_snapshot": {
+        const id = String(args.saveId);
+        const others = (v: api.SnapshotEntry) => v.version_num !== args.version;
+        versionLists.set(
+          id,
+          query.has("selfhosted")
+            ? versionsOf(id).map((v) => (others(v) ? v : { ...v, deleted_at: ago(0) }))
+            : versionsOf(id).filter(others),
+        );
+        return null;
+      }
+      case "undelete_snapshot": {
+        const id = String(args.saveId);
+        versionLists.set(id, versionsOf(id).map((v) => (v.version_num === args.version ? { ...v, deleted_at: null } : v)));
+        return null;
+      }
+      case "has_version_marks":
+        return !location.search.includes("oldserver");
+      case "set_version_marks": {
+        const id = String(args.saveId);
+        const next = withMarks(versionsOf(id), Number(args.version), args.marks as api.VersionMarks);
+        versionLists.set(id, next);
+        return null;
       }
       // A restore that takes a second and a half, with a safety copy made
       // first: what the game page's Restore button shows while it waits.

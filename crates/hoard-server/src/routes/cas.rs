@@ -1475,6 +1475,8 @@ pub async fn commit(
             total_size_bytes: total_size,
             file_count,
             is_pinned: false,
+            pin_order: None,
+            name: None,
             keeper: false,
             deleted_at: None,
             created_at: time::OffsetDateTime::now_utc(),

@@ -32,7 +32,11 @@ pub struct SnapshotWire {
     pub version_num: i64,
     pub file_count: i64,
     pub total_size_bytes: i64,
+    /// Secured: no automatic cleanup deletes it.
     pub is_pinned: bool,
+    /// Its place at the top of the history, from 1.
+    pub pin_order: Option<i64>,
+    pub name: Option<String>,
     pub keeper: bool,
     /// Which machine this version came from. `None` for anything uploaded before it
     /// started being recorded: the label stays as it was rather than inventing a
@@ -72,6 +76,8 @@ fn snapshot_to_wire(s: hoard_agent::api::Snapshot) -> SnapshotWire {
         file_count: s.file_count,
         total_size_bytes: s.total_size_bytes,
         is_pinned: s.is_pinned,
+        pin_order: s.pin_order,
+        name: s.name,
         keeper: s.keeper,
         device_name: s.device_name,
         created_at: fmt_time(s.created_at),
@@ -282,6 +288,31 @@ pub async fn delete_snapshot(
     let client = current_client(&app, &state).await?;
     client
         .snapshot_delete(&save_id, version)
+        .await
+        .map_err(pretty_error)
+}
+
+/// Does this server keep the user's marks on versions? Without it the controls
+/// stay hidden.
+#[tauri::command]
+pub async fn has_version_marks(app: AppHandle, state: State<'_, AppState>) -> Result<bool, String> {
+    let client = current_client(&app, &state).await?;
+    Ok(client.has_version_marks().await)
+}
+
+/// Secure a version, move it at the top of the history or name it. What comes
+/// as `None` stays as it is.
+#[tauri::command]
+pub async fn set_version_marks(
+    app: AppHandle,
+    save_id: String,
+    version: i64,
+    marks: hoard_agent::api::VersionMarks,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let client = current_client(&app, &state).await?;
+    client
+        .set_version_marks(&save_id, version, &marks)
         .await
         .map_err(pretty_error)
 }

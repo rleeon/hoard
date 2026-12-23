@@ -1460,7 +1460,13 @@ export type SnapshotEntry = {
   version_num: number;
   file_count: number;
   total_size_bytes: number;
+  /** Secured by the user: no automatic cleanup deletes it. */
   is_pinned: boolean;
+  /** Its place among the ones pinned at the top, from 1. The numbers may skip
+   *  one a cleanup took: show the place in the list, not this. */
+  pin_order: number | null;
+  /** The name the user gave it. */
+  name: string | null;
   /** Hoard One keeps it as a backup past the game's cap on automatic versions. */
   keeper: boolean;
   /** Which machine this version came from. `null` for anything uploaded before
@@ -1519,6 +1525,21 @@ export function listSaveSnapshots(
     saveId,
     includeDeleted,
   });
+}
+
+/** What changes in {@link setVersionMarks}; what is left out stays. A
+ *  `pin_order` of 0 takes it down from the top, past the end is last, and a
+ *  blank `name` gives the version its own back. */
+export type VersionMarks = { is_pinned?: boolean; pin_order?: number; name?: string };
+
+/** Does this server keep marks on versions? An older one does not, and the
+ *  controls stay hidden. */
+export function hasVersionMarks(): Promise<boolean> {
+  return invoke<boolean>("has_version_marks");
+}
+
+export function setVersionMarks(saveId: string, version: number, marks: VersionMarks): Promise<void> {
+  return invoke<void>("set_version_marks", { saveId, version, marks });
 }
 
 /** Every save's version count in one request; `null` from a server that can't,

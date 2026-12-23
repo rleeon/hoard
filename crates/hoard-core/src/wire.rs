@@ -118,6 +118,10 @@ pub struct Health {
     /// `/v1/saves` listing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub version_counts: bool,
+    /// Versions take the user's marks ([`VersionMarks`]). Absent, the app hides
+    /// the controls instead of offering a protection nobody would keep.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub version_marks: bool,
     /// Each machine can say where it keeps every save, and ask where the others
     /// do (`/v1/device-saves`). Absent, nobody reports and nothing is shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -346,7 +350,16 @@ pub struct Snapshot {
     pub notes: Option<String>,
     pub total_size_bytes: i64,
     pub file_count: i64,
+    /// Secured by the user: no cap, retention rule or quota purge deletes it.
+    /// Deleting it by hand still works.
     pub is_pinned: bool,
+    /// Its place among the versions kept at the top of the history, from 1.
+    /// Says nothing about cleanups: that is `is_pinned`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_order: Option<i64>,
+    /// The name the user gave it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     #[serde(default, with = "ts::option")]
     pub deleted_at: Option<OffsetDateTime>,
     #[serde(with = "ts")]
@@ -361,6 +374,47 @@ pub struct Snapshot {
     /// server that doesn't know about it omits the field entirely.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub insight: Option<VersionInsight>,
+}
+
+/// Body of `PATCH` on a version. An absent field is left as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionMarks {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_pinned: Option<bool>,
+    /// The place it should take at the top, from 1; past the end means last,
+    /// and 0 takes it down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin_order: Option<i64>,
+    /// Blank gives the version its own name back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// Longest name a version takes, in characters.
+pub const VERSION_NAME_MAX: usize = 60;
+
+/// A name as it is stored: one line, trimmed and cut to [`VERSION_NAME_MAX`].
+/// `None` when nothing is left of it.
+pub fn clean_version_name(raw: &str) -> Option<String> {
+    let line: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let cut: String = line.trim().chars().take(VERSION_NAME_MAX).collect();
+    let cut = cut.trim_end();
+    (!cut.is_empty()).then(|| cut.to_string())
+}
+
+/// The versions kept at the top after moving `version` to `place`, in order.
+/// `top` is the current order. Rebuilding the whole list is what keeps the
+/// numbers from repeating, or from skipping one a cleanup took.
+pub fn reorder_top(top: &[i64], version: i64, place: i64) -> Vec<i64> {
+    let mut out: Vec<i64> = top.iter().copied().filter(|v| *v != version).collect();
+    if place > 0 {
+        let at = usize::try_from(place - 1).unwrap_or(usize::MAX);
+        out.insert(at.min(out.len()), version);
+    }
+    out
 }
 
 /// A snapshot plus its file listing (`GET /v1/saves/{id}/snapshots/{n}`).
@@ -1027,5 +1081,28 @@ mod tests {
         )
         .expect("the new body parses");
         assert!(new.blob_zstd);
+    }
+
+    #[test]
+    fn a_version_takes_its_place_and_the_rest_make_room() {
+        assert_eq!(reorder_top(&[7, 3], 9, 1), [9, 7, 3]);
+        assert_eq!(reorder_top(&[7, 3, 9], 9, 2), [7, 9, 3]);
+        assert_eq!(reorder_top(&[7, 3], 9, i64::MAX), [7, 3, 9], "last");
+        assert_eq!(reorder_top(&[7, 3, 9], 3, 0), [7, 9], "taken down");
+        assert_eq!(reorder_top(&[], 4, 5), [4]);
+    }
+
+    #[test]
+    fn a_version_name_is_one_short_line() {
+        assert_eq!(
+            clean_version_name("  Before the\nboss "),
+            Some("Before the boss".into())
+        );
+        assert_eq!(clean_version_name(" \t "), None);
+        let long = "ñ".repeat(VERSION_NAME_MAX + 5);
+        assert_eq!(
+            clean_version_name(&long).unwrap().chars().count(),
+            VERSION_NAME_MAX
+        );
     }
 }

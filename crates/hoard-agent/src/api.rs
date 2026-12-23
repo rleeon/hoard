@@ -654,6 +654,7 @@ pub struct ApiClient {
     save_version_cap: Arc<OnceCell<bool>>,
     version_counts: Arc<OnceCell<bool>>,
     save_places: Arc<OnceCell<bool>>,
+    version_marks: Arc<OnceCell<bool>>,
     /// The plan's per-save cap, learned from the last 413.
     ///
     /// It is not a probe like the ones above, which is why it is not a
@@ -759,6 +760,7 @@ impl ApiClient {
             save_version_cap: Arc::new(OnceCell::new()),
             version_counts: Arc::new(OnceCell::new()),
             save_places: Arc::new(OnceCell::new()),
+            version_marks: Arc::new(OnceCell::new()),
             plan_cap: Arc::new(RwLock::new(None)),
             sync_cache: Arc::new(std::sync::Mutex::new(None)),
             relay: storage_relay::Relay::default(),
@@ -853,6 +855,7 @@ impl ApiClient {
                 let _ = self.save_version_cap.set(h.save_version_cap);
                 let _ = self.version_counts.set(h.version_counts);
                 let _ = self.save_places.set(h.save_places);
+                let _ = self.version_marks.set(h.version_marks);
                 Ok::<_, anyhow::Error>(h.mode)
             })
             .await
@@ -936,6 +939,40 @@ impl ApiClient {
             .await?;
         let resp = Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
         Ok(resp.json().await?)
+    }
+
+    /// Can versions be secured, kept at the top and named here? Off on any
+    /// doubt: a control hidden for a while beats a protection nobody keeps.
+    pub async fn has_version_marks(&self) -> bool {
+        let _ = self.server_mode().await;
+        self.version_marks.get().copied().unwrap_or(false)
+    }
+
+    /// Change what the user says about one version. Fields left as `None` stay
+    /// as they are; see [`VersionMarks`].
+    pub async fn set_version_marks(
+        &self,
+        save_id: &str,
+        version: i64,
+        marks: &VersionMarks,
+    ) -> Result<()> {
+        if !self.has_version_marks().await {
+            bail!("this server can't secure, pin or name versions yet; update it");
+        }
+        let path = if self.is_cloud().await {
+            format!("/v1/cloud/saves/{save_id}/versions/{version}")
+        } else {
+            format!("/v1/saves/{save_id}/snapshots/{version}")
+        };
+        let resp = self
+            .http
+            .patch(self.url(&path))
+            .header("authorization", self.auth_header())
+            .json(marks)
+            .send()
+            .await?;
+        Self::ok_or_err(resp).await?;
+        Ok(())
     }
 
     /// Every save's version count, in one request, or `None` when this server
@@ -2007,6 +2044,7 @@ pub use hoard_core::wire::{
     MaxVersionsBody, MaxVersionsResponse, PatchSaveRequest, Save, Snapshot, SnapshotDetail,
     SnapshotFile,
 };
+pub use hoard_core::wire::VersionMarks;
 pub use hoard_core::wire::{LogBatch, LogEntry, LogIngestResponse, Whoami};
 
 // ---- Cloud (SaaS) protocol DTOs ----------------------------------------

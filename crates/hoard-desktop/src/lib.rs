@@ -368,6 +368,8 @@ pub fn run() {
             commands::history::save_snapshot_detail,
             commands::history::delete_snapshot,
             commands::history::undelete_snapshot,
+            commands::history::has_version_marks,
+            commands::history::set_version_marks,
             commands::history::get_max_versions,
             commands::history::preview_max_versions,
             commands::history::set_max_versions,

@@ -308,6 +308,29 @@ enum SnapshotCommand {
         #[arg(long)]
         yes: bool,
     },
+    /// Secure a version, pin it at the top of the history or name it. The three
+    /// are separate: only `--secure` keeps automatic cleanups away from it, and
+    /// even then you can still delete it yourself.
+    Mark {
+        save_id: String,
+        version: i64,
+        /// Never let a cap, a retention rule or a full quota delete it
+        #[arg(long, conflicts_with = "no_secure")]
+        secure: bool,
+        /// Let automatic cleanups have it again
+        #[arg(long)]
+        no_secure: bool,
+        /// Pin it at the top, at this place from 1 (last if you give none)
+        #[arg(long, num_args = 0..=1, default_missing_value = "9999",
+              value_parser = clap::value_parser!(i64).range(1..), conflicts_with = "unpin")]
+        pin: Option<i64>,
+        /// Take it down from the top
+        #[arg(long)]
+        unpin: bool,
+        /// The name to show for it; "" gives it back its own
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Bring a soft-deleted version back out of the trash (self-hosted only)
     Undelete { save_id: String, version: i64 },
     /// Show or set your cap on stored versions per save. No value shows it, a
@@ -426,6 +449,7 @@ const JSON_COMMANDS: &[&str] = &[
     "save show",
     "save untrack",
     "snapshots list",
+    "snapshots mark",
     "sync backup",
     "games diagnose",
     "games played",
@@ -595,6 +619,27 @@ async fn snapshots_dispatch(cmd: SnapshotCommand) -> Result<()> {
     let client = active.client;
     match cmd {
         SnapshotCommand::List { save_id, all } => list_snapshots(&client, save_id, all).await,
+        SnapshotCommand::Mark {
+            save_id,
+            version,
+            secure,
+            no_secure,
+            pin,
+            unpin,
+            name,
+        } => {
+            let marks = api::VersionMarks {
+                is_pinned: (secure || no_secure).then_some(secure),
+                pin_order: if unpin { Some(0) } else { pin },
+                name,
+            };
+            if marks == api::VersionMarks::default() {
+                anyhow::bail!("nothing to change: pass --secure, --pin, --name or their opposites");
+            }
+            client.set_version_marks(&save_id, version, &marks).await?;
+            let done = serde_json::json!({ "save_id": save_id, "version_num": version });
+            output::emit(&done, |_| println!("updated v{version} of save {save_id}"))
+        }
         SnapshotCommand::Delete {
             save_id,
             version,
@@ -709,11 +754,16 @@ struct SnapshotRow {
     /// Which machine made this copy. `None` on versions stored before the server
     /// kept it, which the table shows as a dash.
     device_name: Option<String>,
-    /// `active`, `pinned`, `backup` or `trash`. Tagged rather than left implicit:
+    /// `active`, `secured`, `backup` or `trash`. Tagged rather than left implicit:
     /// a trashed version still lists, and restoring one by accident is exactly
     /// the mistake worth making impossible to stumble into. `backup` is a
     /// version Hoard One keeps past the save's cap.
     state: &'static str,
+    /// The user's own name for it, and its place at the top of the history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pin_order: Option<i64>,
     /// The save this version is about, derived by the server from the manifest.
     /// `None` on versions stored before it did that, and on servers that don't.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -805,12 +855,14 @@ async fn list_snapshots(
             state: if s.deleted_at.is_some() {
                 "trash"
             } else if s.is_pinned {
-                "pinned"
+                "secured"
             } else if s.keeper {
                 "backup"
             } else {
                 "active"
             },
+            name: s.name,
+            pin_order: s.pin_order,
             save_name: s.insight.as_ref().and_then(|i| i.title.clone()),
             changed_files: s.insight.as_ref().map(|i| i.changed_files),
         })
@@ -835,7 +887,7 @@ async fn list_snapshots(
             println!(
                 "{:>5}  {:<20}  {:>5}  {:>10}  {:<25}  {:<16}  {}",
                 s.version_num,
-                s.save_name.as_deref().unwrap_or("—"),
+                s.name.as_deref().or(s.save_name.as_deref()).unwrap_or("—"),
                 s.file_count,
                 fmt_bytes(s.total_size_bytes as u64),
                 s.created_at,
@@ -1099,6 +1151,8 @@ mod tests {
             created_at: "2026-11-06T10:00:00Z".into(),
             device_name: None,
             state: "trash",
+            name: None,
+            pin_order: None,
             save_name: None,
             changed_files: None,
         };
@@ -1106,6 +1160,7 @@ mod tests {
         let obj = json.as_object().unwrap();
         assert_eq!(obj["device_name"], serde_json::Value::Null);
         assert_eq!(obj["state"], "trash");
+        assert!(!obj.contains_key("name"));
         assert!(!obj.contains_key("save_name"));
         assert!(!obj.contains_key("changed_files"));
 

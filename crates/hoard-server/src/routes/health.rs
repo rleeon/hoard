@@ -52,6 +52,7 @@ fn body(status: &str, uptime_secs: u64) -> Health {
         save_version_cap: false,
         save_places: false,
         version_counts: false,
+        version_marks: false,
     }
 }
 

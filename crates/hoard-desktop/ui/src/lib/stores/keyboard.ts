@@ -9,6 +9,7 @@
  */
 import { get, writable } from "svelte/store";
 import { navInput } from "../actions/gamepad";
+import { byKeys, navFocus } from "../actions/spatialNav";
 
 export type TypingInto = HTMLInputElement | HTMLTextAreaElement;
 
@@ -21,8 +22,28 @@ function isTextField(el: EventTarget | null): el is TypingInto {
   return el instanceof HTMLInputElement && TEXT.has(el.type) && !el.readOnly && !el.disabled;
 }
 
+/** What the keyboard's "Done" does for a field that has something to keep then
+ *  (a version's name). */
+const onDone = new WeakMap<TypingInto, () => void>();
+
+function padInHand(): boolean {
+  const hands = get(navInput).kind;
+  return hands === "pad" || hands === "steam";
+}
+
 export function openKeyboard(el: TypingInto): void {
   keyboardTarget.set(el);
+}
+
+/** Into a field a button just opened, with its text selected. With a
+ *  controller the keyboard comes up at once: there is nothing else to do in
+ *  that field, and a second press of A said nothing. */
+export function typeHere(el: TypingInto, done?: () => void): void {
+  if (done) onDone.set(el, done);
+  if (byKeys()) navFocus(el);
+  else el.focus();
+  el.select();
+  if (padInHand()) openKeyboard(el);
 }
 
 /** Closes it and gives the focus back to the field, where the system's
@@ -31,6 +52,13 @@ export function closeKeyboard(): void {
   const el = get(keyboardTarget);
   keyboardTarget.set(null);
   if (el?.isConnected) el.focus({ preventScroll: true });
+}
+
+/** Closes it from its "Done" key. */
+export function finishKeyboard(): void {
+  const el = get(keyboardTarget);
+  closeKeyboard();
+  if (el) onDone.get(el)?.();
 }
 
 /** Writes into the field the way typing would, at the caret, and tells Svelte's
@@ -65,11 +93,20 @@ export function installKeyboard(): void {
     (e) => {
       if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       if (!isTextField(e.target) || get(keyboardTarget)) return;
-      const hands = get(navInput).kind;
-      if (hands !== "pad" && hands !== "steam") return;
+      if (!padInHand()) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       openKeyboard(e.target);
+    },
+    { capture: true },
+  );
+  // The keys take the focus while they type, but the field has not been left:
+  // a version's name and the list's search close when the focus goes, and took
+  // the field away from under the keyboard.
+  window.addEventListener(
+    "blur",
+    (e) => {
+      if (e.target === get(keyboardTarget)) e.stopImmediatePropagation();
     },
     { capture: true },
   );

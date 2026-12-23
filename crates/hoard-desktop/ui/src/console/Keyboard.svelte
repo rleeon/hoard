@@ -15,7 +15,7 @@
   import { _ } from "svelte-i18n";
   import { ArrowBigUp, Delete, Keyboard as KeyboardIcon } from "@lucide/svelte";
   import { navFocus, navPopup } from "../lib/actions/spatialNav";
-  import { closeKeyboard, keyboardTarget, typeInto } from "../lib/stores/keyboard";
+  import { closeKeyboard, finishKeyboard, keyboardTarget, typeInto } from "../lib/stores/keyboard";
   import { toastError } from "../lib/stores/toasts";
   import { portal } from "./portal";
 
@@ -97,7 +97,7 @@
         {#each rows as row, r (r)}
           <div class="row">
             {#each row as k (k)}
-              <button type="button" class="k" data-k={k} onclick={() => put(shown(k))}>{shown(k)}</button>
+              <button type="button" class="k" data-k={k} data-nav-start={k === "a" ? "" : undefined} onclick={() => put(shown(k))}>{shown(k)}</button>
             {/each}
           </div>
         {/each}
@@ -122,7 +122,7 @@
           <button type="button" class="k wide" onclick={system}
             ><KeyboardIcon size="1.1em" />{$_("console.osk_system")}</button
           >
-          <button type="button" class="k wide done" onclick={closeKeyboard}>{$_("console.osk_done")}</button>
+          <button type="button" class="k wide done" onclick={finishKeyboard}>{$_("console.osk_done")}</button>
         </div>
       </div>
     </div>
