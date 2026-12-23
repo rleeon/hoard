@@ -5,6 +5,7 @@
   import { push, router } from "svelte-spa-router";
   import { ArrowRight } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
+  import Coded from "../../lib/components/Coded.svelte";
   import { signIn } from "../../lib/stores/auth";
   import { wizardPreview } from "../../lib/stores/debug";
   import { loadUrl, saveStep } from "../../lib/stores/onboarding";
@@ -73,7 +74,7 @@
         autocapitalize="off"
         data-nav-start
       />
-      <span class:bad={problem}>{problem ?? $_("token.access_key_hint")}</span>
+      <span class:bad={problem}><Coded text={problem ?? $_("token.access_key_hint")} /></span>
     </label>
     <div class="cx-stepacts">
       <button type="submit" class="cx-btn" disabled={loading || !token.trim()}

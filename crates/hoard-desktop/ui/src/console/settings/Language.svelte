@@ -1,30 +1,29 @@
 <script lang="ts">
-  /** The language, above every group of Settings: the one setting someone
-   *  who cannot read the rest has to find first. */
+  /** The language, the first row of Settings › General (his pick B,
+   *  21-12-2026): the eight in sight, one press each. The bar's language
+   *  button opens the same choice (`../language.ts`), so changing one changes
+   *  the other. The icon stays by the title: someone who cannot read the
+   *  language on screen looks for the drawing. */
   import { _, locale } from "svelte-i18n";
   import { Languages } from "@lucide/svelte";
-  import { supportedLocales, setLocale } from "../../lib/i18n";
-  import { hydratePrefs } from "../../lib/stores/prefs";
-  import { toastError } from "../../lib/stores/toasts";
-  import Stepper from "./Stepper.svelte";
-  import { errorText } from "./prefs";
-
-  async function pick(code: string) {
-    try {
-      await setLocale(code, "Settings");
-      await hydratePrefs();
-    } catch (e) {
-      toastError(errorText(e));
-    }
-  }
+  import { LANGUAGES, current, nameHere, pickLanguage } from "../language";
 </script>
 
-<div class="cx-setlang" role="group" aria-label={$_("settings.language_label")} data-tip={$_("settings.language_label")}>
-  <Languages size="1.15em" aria-hidden="true" />
-  <Stepper
-    value={$locale ?? "en"}
-    options={supportedLocales.map((l) => l.code)}
-    label={(c) => supportedLocales.find((l) => l.code === c)?.label ?? c}
-    onchange={pick}
-  />
+<div class="cx-row cx-langrow" data-tip={$_("tip.language_row")} data-tip-mouse>
+  <div class="rt"><Languages size="1.05em" aria-hidden="true" />{$_("settings.language_label")}</div>
+  <div class="rd">{$_("console.language_desc")}</div>
+  <div class="cx-langs" role="radiogroup" aria-label={$_("settings.language_label")}>
+    {#each LANGUAGES as l (l.code)}
+      {@const here = nameHere(l.code, $locale)}
+      <button
+        type="button"
+        class="cx-chip"
+        role="radio"
+        lang={l.code}
+        aria-checked={current($locale) === l.code}
+        aria-label={here ? `${l.label} · ${here}` : l.label}
+        onclick={() => pickLanguage(l.code, "Settings")}>{l.label}</button
+      >
+    {/each}
+  </div>
 </div>

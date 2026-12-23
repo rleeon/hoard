@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { get } from "svelte/store";
-import { addMessages, init } from "svelte-i18n";
+import { addMessages, init, locale } from "svelte-i18n";
 
 import {
   CONSOLES,
@@ -20,27 +20,38 @@ describe("formatBytes", () => {
 
   it("prints whole bytes without decimals and switches unit at 1024", () => {
     expect(formatBytes(1023)).toBe("1023 B");
-    expect(formatBytes(1024)).toBe("1.0 kB");
+    expect(formatBytes(1024)).toBe("1 kB");
+    expect(formatBytes(1536)).toBe("1.5 kB");
   });
 
   it("moves up a unit when rounding reaches it", () => {
-    expect(formatBytes(1048575)).toBe("1.0 MB");
-    expect(formatBytes(1023.6)).toBe("1.0 kB");
-    expect(formatBytes(1024 ** 3 - 1)).toBe("1.0 GB");
+    expect(formatBytes(1048575)).toBe("1 MB");
+    expect(formatBytes(1023.6)).toBe("1 kB");
+    expect(formatBytes(1024 ** 3 - 1)).toBe("1 GB");
     expect(formatBytes(1048575, 0)).toBe("1 MB");
-    expect(formatBytes(1048575, 2)).toBe("1.00 MB");
+    expect(formatBytes(1048575, 2)).toBe("1 MB");
   });
 
   it("leaves values that do not round up alone", () => {
-    expect(formatBytes(1024 * 1023.94)).toBe("1023.9 kB");
+    expect(formatBytes(1024 * 1023.44)).toBe("1023 kB");
+    expect(formatBytes(1024 * 99.94)).toBe("99.9 kB");
     expect(formatBytes(1023)).toBe("1023 B");
-    expect(formatBytes(1024 ** 2)).toBe("1.0 MB");
-    expect(formatBytes(1024 ** 6 - 1)).toBe("1024.0 PB");
+    expect(formatBytes(1024 ** 2)).toBe("1 MB");
+    expect(formatBytes(1024 ** 6 - 1)).toBe("1024 PB");
   });
 
 
+  it("counts in octets in French", async () => {
+    addMessages("fr", {});
+    await locale.set("fr");
+    expect(formatBytes(0)).toBe("0 o");
+    expect(formatBytes(1.1 * 1024 ** 3)).toBe("1,1 Go");
+    await locale.set("en");
+    expect(formatBytes(1.1 * 1024 ** 3)).toBe("1.1 GB");
+  });
+
   it("honors the decimals argument", () => {
-    expect(formatBytes(1.5 * 1024 ** 3, 2)).toBe("1.50 GB");
+    expect(formatBytes(1.5 * 1024 ** 3, 2)).toBe("1.5 GB");
   });
 
   it("stays in B below one byte", () => {
@@ -51,7 +62,7 @@ describe("formatBytes", () => {
 
 
   it("stays on PB past the last unit", () => {
-    expect(formatBytes(1024 ** 6)).toBe("1024.0 PB");
+    expect(formatBytes(1024 ** 6)).toBe("1024 PB");
   });
 });
 

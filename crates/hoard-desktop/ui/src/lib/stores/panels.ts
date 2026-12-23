@@ -1,6 +1,6 @@
 /**
- * Which of the two top-right panels is open: the bell's notifications or the
- * eye's live devices. At most one at a time.
+ * Which of the top-right panels is open: the bell's notifications, the eye's
+ * live devices or the language list. At most one at a time.
  *
  * A store rather than component state because the buttons and the panels no
  * longer live in the same Svelte root. On Windows the buttons sit in the custom
@@ -17,17 +17,36 @@ import { prefs, writePrefs } from "./prefs";
 
 export const eyeOpen = writable(false);
 export const notifOpen = writable(false);
+/** The language list under the bar's language button (21-12-2026), the same
+ *  choice as the row on top of Settings › General. */
+export const langOpen = writable(false);
 
 export function toggleEye(): void {
   eyeOpen.update((open) => {
-    if (!open) notifOpen.set(false);
+    if (!open) {
+      notifOpen.set(false);
+      langOpen.set(false);
+    }
     return !open;
   });
 }
 
 export function toggleNotif(): void {
   notifOpen.update((open) => {
-    if (!open) eyeOpen.set(false);
+    if (!open) {
+      eyeOpen.set(false);
+      langOpen.set(false);
+    }
+    return !open;
+  });
+}
+
+export function toggleLang(): void {
+  langOpen.update((open) => {
+    if (!open) {
+      eyeOpen.set(false);
+      notifOpen.set(false);
+    }
     return !open;
   });
 }

@@ -23,6 +23,7 @@
  */
 import { get } from "svelte/store";
 import { _ } from "svelte-i18n";
+import { formatBytes } from "./format";
 
 /** Shape produced by `crates/hoard-server/src/cloud/*.rs` error types. */
 type StructuredCloudError = {
@@ -52,18 +53,6 @@ function parse(err: unknown): StructuredCloudError | null {
     /* fall through */
   }
   return null;
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let i = -1;
-  let v = n;
-  do {
-    v /= 1024;
-    i += 1;
-  } while (v >= 1024 && i < units.length - 1);
-  return `${v.toFixed(v >= 10 ? 0 : 1)} ${units[i]}`;
 }
 
 function formatRetry(secs: number): string {

@@ -56,6 +56,7 @@ import * as api from "../api";
 import { hydratePrefs } from "./prefs";
 import { seedWatcher } from "./live";
 import { toastSuccess } from "./toasts";
+import { formatBytes } from "../utils/format";
 
 export type SaveActivity = {
   state:
@@ -509,13 +510,6 @@ function applyEvent(ev: AgentEvent, at: number = Date.now()) {
       break;
     }
   }
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(0)} MB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
 /** The service's journal, replayed. `resync` means we can't claim continuity

@@ -13,6 +13,7 @@
    */
   import { _ } from "svelte-i18n";
   import PathLink from "../../lib/components/PathLink.svelte";
+  import Coded from "../../lib/components/Coded.svelte";
   import { AlertTriangle } from "@lucide/svelte";
   import * as api from "../../lib/api";
   import { backupBlocked, filesUnreadable, wrongPathSuspected } from "../../lib/stores/agent";
@@ -73,7 +74,7 @@
   <div class="cx-row warn">
     <div>
       <div class="rt"><AlertTriangle size="1em" />{$_("mirror.title", { values: { game } })}</div>
-      <div class="rd">{$_("mirror.body", { values: { tracked: leaf(m.tracked_path), suggested: leaf(m.suggested_path) } })}</div>
+      <div class="rd"><Coded text={$_("mirror.body", { values: { tracked: leaf(m.tracked_path), suggested: leaf(m.suggested_path) } })} /></div>
       <div class="rd mono"><PathLink path={m.tracked_path} /> → <PathLink path={m.suggested_path} /></div>
     </div>
     <div class="rc">

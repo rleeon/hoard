@@ -183,14 +183,14 @@ const EN: Strings = Strings {
     too_large_body: "{name}: {size} is over your {limit} per-save limit.",
     too_large_body_generic: "{name} is over your per-save limit.",
     too_large_server_title: "That save is over your server's limit",
-    too_large_server_body: "{name}: over the {limit} per-snapshot limit on your own server.",
-    too_large_server_body_sized: "{name}: {size} is over the {limit} per-snapshot limit on your own server.",
+    too_large_server_body: "{name}: over the {limit} per-save limit on your own server.",
+    too_large_server_body_sized: "{name}: {size} is over the {limit} per-save limit on your own server.",
     too_large_proxy_title: "Something refused that upload",
-    too_large_proxy_body: "{name} was refused as too large — not by Hoard, but by something in front of your server.",
+    too_large_proxy_body: "{name} was refused as too large, not by Hoard but by something in front of your server.",
     stuck_title: "Cloud restore is failing",
-    stuck_body: "{name} — failures in a row: {count}. Hoard keeps retrying, less and less often.",
+    stuck_body: "{name}, failures in a row: {count}. Hoard keeps retrying, less and less often.",
     update_ready_title: "An update is waiting",
-    update_ready_body: "Hoard {version} is downloaded. Open Hoard to install it — your system will ask for permission.",
+    update_ready_body: "Hoard {version} is downloaded. Open Hoard to install it; your system will ask for permission.",
     backup_all_title: "Backing up everything",
     backup_all_body_one: "Checking 1 game. If it changed, it gets a new version.",
     backup_all_body: "Checking {count} games. The ones that changed get a new version.",
@@ -229,15 +229,18 @@ const ES: Strings = Strings {
     too_large_body: "{name}: {size} supera tu límite de {limit} por partida.",
     too_large_body_generic: "{name} supera tu límite por partida.",
     too_large_server_title: "La partida supera el límite de tu servidor",
-    too_large_server_body: "{name}: supera el límite de {limit} por copia de tu propio servidor.",
-    too_large_server_body_sized: "{name}: {size} supera el límite de {limit} por copia de tu propio servidor.",
+    too_large_server_body: "{name}: supera el límite de {limit} por partida de tu propio servidor.",
+    too_large_server_body_sized:
+        "{name}: {size} supera el límite de {limit} por partida de tu propio servidor.",
     too_large_proxy_title: "Algo rechazó esa subida",
-    too_large_proxy_body: "{name} se rechazó por grande, y no fue Hoard: fue algo que hay delante de tu servidor.",
+    too_large_proxy_body:
+        "{name} se rechazó por grande, y no fue Hoard: fue algo que hay delante de tu servidor.",
     stuck_title: "La restauración desde la nube está fallando",
     stuck_body:
-        "{name} — fallos seguidos: {count}. Hoard sigue reintentando, cada vez con menos frecuencia.",
+        "{name}, fallos seguidos: {count}. Hoard sigue reintentando, cada vez con menos frecuencia.",
     update_ready_title: "Hay una actualización esperando",
-    update_ready_body: "Hoard {version} está descargada. Abre Hoard para instalarla; tu sistema te pedirá permiso.",
+    update_ready_body:
+        "Hoard {version} está descargada. Abre Hoard para instalarla; tu sistema te pedirá permiso.",
     backup_all_title: "Copiando todo",
     backup_all_body_one: "Revisando 1 juego. Si ha cambiado, tendrá una versión nueva.",
     backup_all_body: "Revisando {count} juegos. Los que hayan cambiado tendrán una versión nueva.",
@@ -250,11 +253,13 @@ const ES: Strings = Strings {
     unreadable_none_title: "No se ha copiado nada",
     unreadable_none_body: "{name}: Hoard no ha podido leer ninguno de sus {count} archivos.",
     blocked_title: "Una copia necesita tu atención",
-    blocked_body: "{name}: Hoard dejó de reintentar tras {count} conflictos. Abre Hoard para resolverlo.",
+    blocked_body:
+        "{name}: Hoard dejó de reintentar tras {count} conflictos. Abre Hoard para resolverlo.",
     wrong_folder_title: "Nada que copiar",
     wrong_folder_body: "{name}: la carpeta de partidas está vacía y puede que no sea la correcta.",
     conflicts_title: "Archivos en conflicto guardados aparte",
-    conflicts_body: "{name}: {count} archivos locales se apartaron antes de aplicar la versión de la nube.",
+    conflicts_body:
+        "{name}: {count} archivos locales se apartaron antes de aplicar la versión de la nube.",
     game_started_title: "Juego iniciado",
     game_stopped_title: "Juego cerrado",
     error_unreachable: "no se puede conectar con el servidor",
@@ -276,14 +281,14 @@ const DE: Strings = Strings {
     too_large_body: "{name}: {size} überschreitet das Limit von {limit} pro Spielstand.",
     too_large_body_generic: "{name} überschreitet dein Limit pro Spielstand.",
     too_large_server_title: "Der Spielstand sprengt das Limit deines Servers",
-    too_large_server_body: "{name}: über dem Limit von {limit} pro Sicherung auf deinem eigenen Server.",
-    too_large_server_body_sized: "{name}: {size} über dem Limit von {limit} pro Sicherung auf deinem eigenen Server.",
+    too_large_server_body: "{name}: über dem Limit von {limit} pro Spielstand auf deinem eigenen Server.",
+    too_large_server_body_sized: "{name}: {size} ist über dem Limit von {limit} pro Spielstand auf deinem eigenen Server.",
     too_large_proxy_title: "Etwas hat den Upload abgelehnt",
-    too_large_proxy_body: "{name} wurde als zu groß abgelehnt — nicht von Hoard, sondern von etwas vor deinem Server.",
+    too_large_proxy_body: "{name} wurde als zu groß abgelehnt, nicht von Hoard, sondern von etwas vor deinem Server.",
     stuck_title: "Die Wiederherstellung aus der Cloud schlägt fehl",
-    stuck_body: "{name} — Fehler in Folge: {count}. Hoard versucht es weiter, immer seltener.",
+    stuck_body: "{name}, Fehler in Folge: {count}. Hoard versucht es weiter, immer seltener.",
     update_ready_title: "Ein Update wartet",
-    update_ready_body: "Hoard {version} ist heruntergeladen. Öffne Hoard, um es zu installieren — dein System fragt nach der Berechtigung.",
+    update_ready_body: "Hoard {version} ist heruntergeladen. Öffne Hoard, um es zu installieren; dein System fragt nach der Berechtigung.",
     backup_all_title: "Alles wird gesichert",
     backup_all_body_one: "1 Spiel wird geprüft. Hat es sich geändert, bekommt es eine neue Version.",
     backup_all_body: "{count} Spiele werden geprüft. Geänderte bekommen eine neue Version.",
@@ -293,12 +298,12 @@ const DE: Strings = Strings {
     trimmed_body: "{name}: {count} ältere Dateien passen nicht in deinen Tarif und wurden ausgelassen.",
     unreadable_title: "Einige Dateien konnten nicht gelesen werden",
     unreadable_body: "{name}: {count} Dateien fehlen in dieser Sicherung.",
-    unreadable_none_title: "Nichts wurde gesichert",
+    unreadable_none_title: "Nichts gesichert",
     unreadable_none_body: "{name}: Hoard konnte keine der {count} Dateien lesen.",
     blocked_title: "Eine Sicherung braucht deine Aufmerksamkeit",
     blocked_body: "{name}: Hoard hat nach {count} Konflikten aufgehört, es weiter zu versuchen. Öffne Hoard, um das zu beheben.",
     wrong_folder_title: "Nichts zu sichern",
-    wrong_folder_body: "{name}: Der Spielstandordner ist leer und vielleicht der falsche.",
+    wrong_folder_body: "{name}: Der Spielstand-Ordner ist leer und vielleicht der falsche.",
     conflicts_title: "Konfliktdateien beiseitegelegt",
     conflicts_body: "{name}: {count} lokale Dateien wurden vor dem Anwenden der Cloud-Version beiseitegelegt.",
     game_started_title: "Spiel gestartet",
@@ -313,40 +318,40 @@ const DE: Strings = Strings {
 const FR: Strings = Strings {
     saved_title: "Sauvegarde enregistrée",
     saved_body: "{name} · v{version} ({size})",
-    restored_title: "Partie téléchargée depuis le cloud",
+    restored_title: "Sauvegarde téléchargée depuis le cloud",
     restored_body: "{name} · v{version} ({size})",
     failed_title: "Échec de la sauvegarde",
     failed_retrying_title: "Échec de la sauvegarde (nouvelle tentative)",
-    failed_body: "{name} : {error}",
-    too_large_title: "Cette partie dépasse votre offre",
-    too_large_body: "{name} : {size} dépasse votre limite de {limit} par partie.",
-    too_large_body_generic: "{name} dépasse votre limite par partie.",
-    too_large_server_title: "Cette partie dépasse la limite de votre serveur",
-    too_large_server_body: "{name} : au-delà de la limite de {limit} par sauvegarde de votre propre serveur.",
-    too_large_server_body_sized: "{name} : {size} au-delà de la limite de {limit} par sauvegarde de votre propre serveur.",
+    failed_body: "{name} : {error}",
+    too_large_title: "Cette sauvegarde dépasse votre offre",
+    too_large_body: "{name} : {size} dépasse votre limite de {limit} par sauvegarde.",
+    too_large_body_generic: "{name} dépasse votre limite par sauvegarde.",
+    too_large_server_title: "Cette sauvegarde dépasse la limite de votre serveur",
+    too_large_server_body: "{name} : au-delà de la limite de {limit} par sauvegarde de votre propre serveur.",
+    too_large_server_body_sized: "{name} : {size}, au-delà de la limite de {limit} par sauvegarde de votre propre serveur.",
     too_large_proxy_title: "Quelque chose a refusé cet envoi",
-    too_large_proxy_body: "{name} a été refusé comme trop volumineux — pas par Hoard, mais par quelque chose devant votre serveur.",
+    too_large_proxy_body: "{name} a été refusé car trop volumineux, non par Hoard, mais par quelque chose devant votre serveur.",
     stuck_title: "La restauration depuis le cloud échoue",
-    stuck_body: "{name} — échecs consécutifs : {count}. Hoard réessaie, de moins en moins souvent.",
+    stuck_body: "{name}, échecs consécutifs : {count}. Hoard réessaie, de moins en moins souvent.",
     update_ready_title: "Une mise à jour attend",
-    update_ready_body: "Hoard {version} est téléchargée. Ouvre Hoard pour l'installer — ton système demandera l'autorisation.",
+    update_ready_body: "Hoard {version} est téléchargé. Ouvrez Hoard pour l'installer ; votre système demandera l'autorisation.",
     backup_all_title: "Sauvegarde de tout",
     backup_all_body_one: "1 jeu à vérifier. S'il a changé, il aura une nouvelle version.",
     backup_all_body: "{count} jeux à vérifier. Ceux qui ont changé auront une nouvelle version.",
     quota_full_title: "Votre stockage est plein",
     quota_full_body: "{name} n'a pas été envoyé. Libérez de l'espace pour continuer les sauvegardes.",
     trimmed_title: "Sauvegarde partielle",
-    trimmed_body: "{name} : {count} fichiers anciens ne tiennent pas dans votre offre et ont été laissés de côté.",
+    trimmed_body: "{name} : {count} fichiers anciens ne tiennent pas dans votre offre et ont été laissés de côté.",
     unreadable_title: "Certains fichiers n'ont pas pu être lus",
-    unreadable_body: "{name} : {count} fichiers manquent dans cette sauvegarde.",
+    unreadable_body: "{name} : {count} fichiers manquent dans cette sauvegarde.",
     unreadable_none_title: "Rien n'a été sauvegardé",
-    unreadable_none_body: "{name} : Hoard n'a pu lire aucun de ses {count} fichiers.",
+    unreadable_none_body: "{name} : Hoard n'a pu lire aucun de ses {count} fichiers.",
     blocked_title: "Une sauvegarde demande votre attention",
-    blocked_body: "{name} : Hoard a cessé de réessayer après {count} conflits. Ouvrez Hoard pour le résoudre.",
+    blocked_body: "{name} : Hoard a cessé de réessayer après {count} conflits. Ouvrez Hoard pour le résoudre.",
     wrong_folder_title: "Rien à sauvegarder",
-    wrong_folder_body: "{name} : le dossier de sauvegarde est vide et n'est peut-être pas le bon.",
+    wrong_folder_body: "{name} : le dossier de sauvegardes est vide et n'est peut-être pas le bon.",
     conflicts_title: "Fichiers en conflit mis de côté",
-    conflicts_body: "{name} : {count} fichiers locaux ont été mis de côté avant d'appliquer la version du cloud.",
+    conflicts_body: "{name} : {count} fichiers locaux ont été mis de côté avant d'appliquer la version du cloud.",
     game_started_title: "Jeu lancé",
     game_stopped_title: "Jeu fermé",
     error_unreachable: "impossible de joindre le serveur",
@@ -368,12 +373,12 @@ const IT: Strings = Strings {
     too_large_body: "{name}: {size} supera il tuo limite di {limit} per salvataggio.",
     too_large_body_generic: "{name} supera il tuo limite per salvataggio.",
     too_large_server_title: "Questo salvataggio supera il limite del tuo server",
-    too_large_server_body: "{name}: oltre il limite di {limit} per copia del tuo server.",
-    too_large_server_body_sized: "{name}: {size} oltre il limite di {limit} per copia del tuo server.",
+    too_large_server_body: "{name}: oltre il limite di {limit} per salvataggio del tuo server.",
+    too_large_server_body_sized: "{name}: {size}, oltre il limite di {limit} per salvataggio del tuo server.",
     too_large_proxy_title: "Qualcosa ha rifiutato il caricamento",
-    too_large_proxy_body: "{name} è stato rifiutato perché troppo grande — non da Hoard, ma da qualcosa davanti al tuo server.",
-    stuck_title: "Il ripristino dal cloud sta fallendo",
-    stuck_body: "{name} — errori di fila: {count}. Hoard continua a riprovare, sempre più di rado.",
+    too_large_proxy_body: "{name} è stato rifiutato perché troppo grande, non da Hoard ma da qualcosa davanti al tuo server.",
+    stuck_title: "Il ripristino dal cloud non riesce",
+    stuck_body: "{name}, errori di fila: {count}. Hoard continua a riprovare, sempre più di rado.",
     update_ready_title: "C'è un aggiornamento in attesa",
     update_ready_body: "Hoard {version} è scaricato. Apri Hoard per installarlo: il sistema ti chiederà il permesso.",
     backup_all_title: "Backup di tutto",
@@ -385,11 +390,11 @@ const IT: Strings = Strings {
     trimmed_body: "{name}: {count} file più vecchi non rientrano nel tuo piano e sono stati esclusi.",
     unreadable_title: "Alcuni file non si possono leggere",
     unreadable_body: "{name}: {count} file sono rimasti fuori da questo backup.",
-    unreadable_none_title: "Non è stato salvato nulla",
+    unreadable_none_title: "Nessun backup fatto",
     unreadable_none_body: "{name}: Hoard non è riuscito a leggere nessuno dei suoi {count} file.",
     blocked_title: "Un backup richiede la tua attenzione",
     blocked_body: "{name}: Hoard ha smesso di riprovare dopo {count} conflitti. Apri Hoard per risolverlo.",
-    wrong_folder_title: "Niente da salvare",
+    wrong_folder_title: "Niente di cui fare il backup",
     wrong_folder_body: "{name}: la cartella dei salvataggi è vuota e forse non è quella giusta.",
     conflicts_title: "File in conflitto messi da parte",
     conflicts_body: "{name}: {count} file locali sono stati messi da parte prima di applicare la versione del cloud.",
@@ -397,7 +402,7 @@ const IT: Strings = Strings {
     game_stopped_title: "Gioco chiuso",
     error_unreachable: "impossibile raggiungere il server",
     error_timeout: "il server ha impiegato troppo a rispondere",
-    error_signed_out: "sessione chiusa, apri Hoard per accedere di nuovo",
+    error_signed_out: "sessione scaduta, apri Hoard per accedere di nuovo",
     error_disk_full: "il disco è pieno",
     error_permission: "impossibile leggere un file (permesso negato)",
 };
@@ -409,17 +414,17 @@ const JA: Strings = Strings {
     restored_body: "{name} · v{version}（{size}）",
     failed_title: "バックアップに失敗しました",
     failed_retrying_title: "バックアップに失敗しました（再試行中）",
-    failed_body: "{name}: {error}",
+    failed_body: "{name}：{error}",
     too_large_title: "このセーブはプランの上限を超えています",
-    too_large_body: "{name}: {size} はセーブごとの上限 {limit} を超えています。",
-    too_large_body_generic: "{name} はセーブごとの上限を超えています。",
+    too_large_body: "{name}：{size} は 1 セーブあたりの上限 {limit} を超えています。",
+    too_large_body_generic: "{name} は 1 セーブあたりの上限を超えています。",
     too_large_server_title: "このセーブはサーバーの上限を超えています",
-    too_large_server_body: "{name}: 自分のサーバーのバックアップごとの上限 {limit} を超えています。",
-    too_large_server_body_sized: "{name}: {size} は自分のサーバーのバックアップごとの上限 {limit} を超えています。",
+    too_large_server_body: "{name}：自分のサーバーの 1 セーブあたりの上限 {limit} を超えています。",
+    too_large_server_body_sized: "{name}：{size} は自分のサーバーの 1 セーブあたりの上限 {limit} を超えています。",
     too_large_proxy_title: "アップロードが拒否されました",
     too_large_proxy_body: "{name} はサイズ超過で拒否されました。Hoard ではなく、サーバーの手前にある何かが拒否しています。",
     stuck_title: "クラウドからの復元に失敗しています",
-    stuck_body: "{name} — 連続失敗: {count} 回。Hoard は間隔を空けながら再試行を続けます。",
+    stuck_body: "{name}、連続失敗：{count} 回。Hoard は間隔を空けながら再試行を続けます。",
     update_ready_title: "アップデートが待機中です",
     update_ready_body: "Hoard {version} をダウンロード済みです。Hoard を開いてインストールしてください。システムが許可を求めます。",
     backup_all_title: "すべてをバックアップ中",
@@ -428,71 +433,70 @@ const JA: Strings = Strings {
     quota_full_title: "ストレージがいっぱいです",
     quota_full_body: "{name} はアップロードされませんでした。バックアップを続けるには空き容量を確保してください。",
     trimmed_title: "一部のみバックアップしました",
-    trimmed_body: "{name}: 古いファイル {count} 個はプランの上限に収まらず、除外されました。",
+    trimmed_body: "{name}：古いファイル {count} 個はプランの上限に収まらず、除外されました。",
     unreadable_title: "読み取れないファイルがあります",
-    unreadable_body: "{name}: {count} 個のファイルはこのバックアップに含まれていません。",
+    unreadable_body: "{name}：{count} 個のファイルはこのバックアップに含まれていません。",
     unreadable_none_title: "バックアップされませんでした",
-    unreadable_none_body: "{name}: {count} 個のファイルをどれも読み取れませんでした。",
+    unreadable_none_body: "{name}：{count} 個のファイルをどれも読み取れませんでした。",
     blocked_title: "バックアップの確認が必要です",
-    blocked_body: "{name}: 競合が {count} 回続いたため再試行を停止しました。Hoard を開いて解決してください。",
+    blocked_body: "{name}：競合が {count} 回続いたため再試行を停止しました。Hoard を開いて解決してください。",
     wrong_folder_title: "バックアップするものがありません",
-    wrong_folder_body: "{name}: セーブフォルダーが空です。フォルダーが間違っている可能性があります。",
-    conflicts_title: "競合したファイルを退避しました",
-    conflicts_body: "{name}: クラウドのバージョンを適用する前に、ローカルのファイル {count} 個を退避しました。",
-    game_started_title: "ゲームを開始しました",
-    game_stopped_title: "ゲームを終了しました",
+    wrong_folder_body: "{name}：セーブフォルダーが空です。フォルダーが間違っている可能性があります。",
+    conflicts_title: "競合したファイルを別に保管しました",
+    conflicts_body: "{name}：クラウドのバージョンを適用する前に、ローカルのファイル {count} 個を別に保管しました。",
+    game_started_title: "ゲームが起動しました",
+    game_stopped_title: "ゲームが終了しました",
     error_unreachable: "サーバーに接続できません",
     error_timeout: "サーバーの応答に時間がかかりすぎました",
-    error_signed_out: "サインアウトしました。Hoard を開いて再度サインインしてください",
+    error_signed_out: "サインアウトしています。Hoard を開いてもう一度サインインしてください",
     error_disk_full: "ディスクがいっぱいです",
     error_permission: "ファイルを読み取れませんでした（アクセス拒否）",
 };
 
 const PT: Strings = Strings {
-    saved_title: "Cópia guardada",
+    saved_title: "Backup salvo",
     saved_body: "{name} · v{version} ({size})",
-    restored_title: "Save descarregado da nuvem",
+    restored_title: "Save baixado da nuvem",
     restored_body: "{name} · v{version} ({size})",
-    failed_title: "A cópia falhou",
-    failed_retrying_title: "A cópia falhou (a tentar de novo)",
+    failed_title: "O backup falhou",
+    failed_retrying_title: "O backup falhou (tentando de novo)",
     failed_body: "{name}: {error}",
-    too_large_title: "Este save excede o teu plano",
-    too_large_body: "{name}: {size} excede o teu limite de {limit} por save.",
-    too_large_body_generic: "{name} excede o teu limite por save.",
-    too_large_server_title: "Este save excede o limite do teu servidor",
-    too_large_server_body: "{name}: acima do limite de {limit} por cópia do teu próprio servidor.",
-    too_large_server_body_sized: "{name}: {size} acima do limite de {limit} por cópia do teu próprio servidor.",
+    too_large_title: "Este save passa do limite do seu plano",
+    too_large_body: "{name}: {size} passa do seu limite de {limit} por save.",
+    too_large_body_generic: "{name} passa do seu limite por save.",
+    too_large_server_title: "Este save passa do limite do seu servidor",
+    too_large_server_body: "{name}: acima do limite de {limit} por save do seu próprio servidor.",
+    too_large_server_body_sized: "{name}: {size}, acima do limite de {limit} por save do seu próprio servidor.",
     too_large_proxy_title: "Algo recusou este envio",
-    too_large_proxy_body: "{name} foi recusado por ser grande demais — não pelo Hoard, mas por algo à frente do teu servidor.",
-    stuck_title: "O restauro a partir da nuvem está a falhar",
-    stuck_body:
-        "{name} — falhas seguidas: {count}. O Hoard continua a tentar, cada vez menos vezes.",
-    update_ready_title: "Há uma atualização à espera",
-    update_ready_body: "O Hoard {version} está descarregado. Abre o Hoard para o instalar — o teu sistema vai pedir permissão.",
-    backup_all_title: "A copiar tudo",
-    backup_all_body_one: "A verificar 1 jogo. Se mudou, fica com uma versão nova.",
-    backup_all_body: "A verificar {count} jogos. Os que mudaram ficam com uma versão nova.",
-    quota_full_title: "O teu armazenamento está cheio",
-    quota_full_body: "{name} não foi enviado. Liberta espaço para continuares a fazer cópias.",
-    trimmed_title: "Cópia parcial",
-    trimmed_body: "{name}: {count} ficheiros antigos não cabem no teu plano e ficaram de fora.",
-    unreadable_title: "Alguns ficheiros não puderam ser lidos",
-    unreadable_body: "{name}: {count} ficheiros ficaram de fora desta cópia.",
-    unreadable_none_title: "Não foi copiado nada",
-    unreadable_none_body: "{name}: o Hoard não conseguiu ler nenhum dos seus {count} ficheiros.",
-    blocked_title: "Uma cópia precisa da tua atenção",
-    blocked_body: "{name}: o Hoard deixou de tentar após {count} conflitos. Abre o Hoard para resolver.",
-    wrong_folder_title: "Nada para copiar",
-    wrong_folder_body: "{name}: a pasta de saves está vazia e pode não ser a correta.",
-    conflicts_title: "Ficheiros em conflito postos de lado",
-    conflicts_body: "{name}: {count} ficheiros locais foram postos de lado antes de aplicar a versão da nuvem.",
+    too_large_proxy_body: "{name} foi recusado por ser grande demais, não pelo Hoard, mas por algo na frente do seu servidor.",
+    stuck_title: "A restauração a partir da nuvem está falhando",
+    stuck_body: "{name}, falhas seguidas: {count}. O Hoard continua tentando, cada vez com menos frequência.",
+    update_ready_title: "Há uma atualização esperando",
+    update_ready_body: "O Hoard {version} já foi baixado. Abra o Hoard para instalar; o sistema vai pedir permissão.",
+    backup_all_title: "Fazendo backup de tudo",
+    backup_all_body_one: "Verificando 1 jogo. Se mudou, ganha uma versão nova.",
+    backup_all_body: "Verificando {count} jogos. Os que mudaram ganham uma versão nova.",
+    quota_full_title: "Seu armazenamento está cheio",
+    quota_full_body: "{name} não foi enviado. Libere espaço para continuar fazendo backups.",
+    trimmed_title: "Backup parcial",
+    trimmed_body: "{name}: {count} arquivos antigos não cabem no seu plano e ficaram de fora.",
+    unreadable_title: "Alguns arquivos não puderam ser lidos",
+    unreadable_body: "{name}: {count} arquivos ficaram de fora deste backup.",
+    unreadable_none_title: "Nenhum backup foi feito",
+    unreadable_none_body: "{name}: o Hoard não conseguiu ler nenhum dos {count} arquivos.",
+    blocked_title: "Um backup precisa da sua atenção",
+    blocked_body: "{name}: o Hoard parou de tentar depois de {count} conflitos. Abra o Hoard para resolver.",
+    wrong_folder_title: "Nada para fazer backup",
+    wrong_folder_body: "{name}: a pasta de saves está vazia e pode não ser a certa.",
+    conflicts_title: "Arquivos em conflito guardados à parte",
+    conflicts_body: "{name}: {count} arquivos locais foram separados antes de aplicar a versão da nuvem.",
     game_started_title: "Jogo iniciado",
     game_stopped_title: "Jogo fechado",
-    error_unreachable: "não é possível contactar o servidor",
-    error_timeout: "o servidor demorou demasiado a responder",
-    error_signed_out: "sessão terminada, abre o Hoard para voltares a entrar",
+    error_unreachable: "não foi possível conectar ao servidor",
+    error_timeout: "o servidor demorou demais para responder",
+    error_signed_out: "sessão encerrada, abra o Hoard para entrar de novo",
     error_disk_full: "o disco está cheio",
-    error_permission: "não foi possível ler um ficheiro (permissão recusada)",
+    error_permission: "não foi possível ler um arquivo (permissão negada)",
 };
 
 const ZH: Strings = Strings {
@@ -507,14 +511,14 @@ const ZH: Strings = Strings {
     too_large_body: "{name}：{size} 超过每个存档 {limit} 的上限。",
     too_large_body_generic: "{name} 超过每个存档的上限。",
     too_large_server_title: "该存档超出你的服务器上限",
-    too_large_server_body: "{name}：超过你自己服务器每次备份 {limit} 的上限。",
-    too_large_server_body_sized: "{name}：{size} 超过你自己服务器每次备份 {limit} 的上限。",
+    too_large_server_body: "{name}：超过你自己服务器每个存档 {limit} 的上限。",
+    too_large_server_body_sized: "{name}：{size} 超过你自己服务器每个存档 {limit} 的上限。",
     too_large_proxy_title: "有东西拒绝了这次上传",
-    too_large_proxy_body: "{name} 因过大被拒绝——不是 Hoard，而是你服务器前面的某个环节。",
+    too_large_proxy_body: "{name} 因过大被拒绝，拒绝的不是 Hoard，而是你服务器前面的某个环节。",
     stuck_title: "云端恢复持续失败",
-    stuck_body: "{name} — 连续失败：{count} 次。Hoard 会继续重试，频率逐渐降低。",
+    stuck_body: "{name}，连续失败：{count} 次。Hoard 会继续重试，频率逐渐降低。",
     update_ready_title: "有一个更新在等待",
-    update_ready_body: "Hoard {version} 已下载。打开 Hoard 安装它——系统会请求权限。",
+    update_ready_body: "Hoard {version} 已下载。打开 Hoard 即可安装，系统会请求权限。",
     backup_all_title: "正在备份全部",
     backup_all_body_one: "正在检查 1 个游戏。如有改动，会生成新版本。",
     backup_all_body: "正在检查 {count} 个游戏。有改动的游戏会生成新版本。",
@@ -531,7 +535,7 @@ const ZH: Strings = Strings {
     wrong_folder_title: "没有可备份的内容",
     wrong_folder_body: "{name}：存档文件夹为空，可能选错了文件夹。",
     conflicts_title: "冲突文件已另存",
-    conflicts_body: "{name}：应用云端版本前，已将 {count} 个本地文件移到一旁。",
+    conflicts_body: "{name}：应用云端版本前，已将 {count} 个本地文件另外保存。",
     game_started_title: "游戏已启动",
     game_stopped_title: "游戏已关闭",
     error_unreachable: "无法连接服务器",
@@ -552,7 +556,7 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
                 &[
                     ("name", name),
                     ("version", &version.to_string()),
-                    ("size", &bytes_human(*bytes)),
+                    ("size", &bytes_human(*bytes, lang)),
                 ],
             ),
         },
@@ -563,7 +567,7 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
                 &[
                     ("name", name),
                     ("version", &version.to_string()),
-                    ("size", &bytes_human(*bytes)),
+                    ("size", &bytes_human(*bytes, lang)),
                 ],
             ),
         },
@@ -602,14 +606,14 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
                         s.too_large_server_body_sized,
                         &[
                             ("name", name),
-                            ("size", &bytes_human(*actual_bytes)),
-                            ("limit", &bytes_human(*limit_bytes)),
+                            ("size", &bytes_human(*actual_bytes, lang)),
+                            ("limit", &bytes_human(*limit_bytes, lang)),
                         ],
                     )
                 } else {
                     fill(
                         s.too_large_server_body,
-                        &[("name", name), ("limit", &bytes_human(*limit_bytes))],
+                        &[("name", name), ("limit", &bytes_human(*limit_bytes, lang))],
                     )
                 },
             },
@@ -626,8 +630,8 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
                         s.too_large_body,
                         &[
                             ("name", name),
-                            ("size", &bytes_human(*actual_bytes)),
-                            ("limit", &bytes_human(*limit_bytes)),
+                            ("size", &bytes_human(*actual_bytes, lang)),
+                            ("limit", &bytes_human(*limit_bytes, lang)),
                         ],
                     )
                 },
@@ -750,23 +754,31 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
-/// A readable size, with the same cut-off points as the UI (`formatBytes` in
-/// `stores/agent.ts`) so the notification and the window do not quote different
-/// numbers for the same file.
-fn bytes_human(n: u64) -> String {
-    const KB: f64 = 1024.0;
-    const MB: f64 = 1024.0 * 1024.0;
-    const GB: f64 = 1024.0 * 1024.0 * 1024.0;
-    let n_f = n as f64;
-    if n_f < KB {
-        format!("{n} B")
-    } else if n_f < MB {
-        format!("{:.1} KB", n_f / KB)
-    } else if n_f < GB {
-        format!("{:.0} MB", n_f / MB)
-    } else {
-        format!("{:.1} GB", n_f / GB)
+/// A size written the way the window writes it (`formatBytes` in
+/// `ui/src/lib/utils/format.ts`): one decimal at most, none from 100 of a unit
+/// up, the language's own decimal mark, and octets in French.
+fn bytes_human(n: u64, lang: Lang) -> String {
+    let octet = if lang == Lang::Fr { "o" } else { "B" };
+    let mut value = n as f64;
+    let mut prefixes = ["", "k", "M", "G", "T"].into_iter().peekable();
+    let mut prefix = "";
+    while let Some(next) = prefixes.next() {
+        prefix = next;
+        let places = usize::from(!prefix.is_empty() && value < 100.0);
+        // 1048575 bytes round to "1024 kB", which is the next unit's 1.
+        let rounded = format!("{value:.places$}").parse().unwrap_or(value);
+        if rounded < 1024.0 || prefixes.peek().is_none() {
+            value = rounded;
+            break;
+        }
+        value /= 1024.0;
     }
+    // A whole number prints without its zero: "3 GB".
+    let mut digits = value.to_string();
+    if !matches!(lang, Lang::En | Lang::Ja | Lang::Zh) {
+        digits = digits.replace('.', ",");
+    }
+    format!("{digits} {prefix}{octet}")
 }
 
 #[cfg(test)]
@@ -973,7 +985,7 @@ mod tests {
             "Factorio",
             Lang::En,
         );
-        assert!(note.body.contains("1.0 GB"), "{}", note.body);
+        assert!(note.body.contains("1 GB"), "{}", note.body);
         assert!(!note.body.contains("0 B"), "{}", note.body);
         for lang in ALL {
             let note = render(
@@ -1023,10 +1035,14 @@ mod tests {
 
     #[test]
     fn sizes_read_like_the_ui() {
-        assert_eq!(bytes_human(512), "512 B");
-        assert_eq!(bytes_human(2048), "2.0 KB");
-        assert_eq!(bytes_human(5 * 1024 * 1024), "5 MB");
-        assert_eq!(bytes_human(3 * 1024 * 1024 * 1024), "3.0 GB");
+        assert_eq!(bytes_human(512, Lang::En), "512 B");
+        assert_eq!(bytes_human(2048, Lang::En), "2 kB");
+        assert_eq!(bytes_human(1_048_575, Lang::En), "1 MB");
+        assert_eq!(bytes_human(5 * 1024 * 1024, Lang::En), "5 MB");
+        assert_eq!(bytes_human(3 * 1024 * 1024 * 1024, Lang::En), "3 GB");
+        assert_eq!(bytes_human(3_827_416_709, Lang::En), "3.6 GB");
+        assert_eq!(bytes_human(3_827_416_709, Lang::Es), "3,6 GB");
+        assert_eq!(bytes_human(3_827_416_709, Lang::Fr), "3,6 Go");
     }
 
     #[test]

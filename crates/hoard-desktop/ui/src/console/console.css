@@ -1922,6 +1922,297 @@ button.cx-chip:hover:not(:disabled) {
 .cx-vtop {
   margin-bottom: calc(var(--u) * 12);
 }
+.cx-vtop .sp {
+  flex: 1;
+}
+.cx-vtop .n {
+  font-weight: 900;
+  text-shadow: var(--halo);
+}
+/* How the folder is backed up (`FolderBoxes`): what each thing is set to, and
+   the box is the button that changes it. Always in one line, each as wide as
+   its words ask and the room left shared out. */
+.cx-boxes {
+  display: flex;
+  gap: calc(var(--u) * 8);
+  max-width: calc(var(--u) * 940);
+  margin-bottom: calc(var(--u) * 8);
+}
+.cx-box {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: calc(var(--u) * 11) calc(var(--u) * 20);
+  border-radius: var(--r-row);
+  background: var(--glass);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  text-align: left;
+  transition:
+    background-color 0.12s,
+    border-color 0.15s,
+    transform 0.15s;
+}
+.cx-box:only-child {
+  flex-grow: 0;
+}
+.cx-box:hover {
+  background: color-mix(in oklab, var(--ink) 8%, var(--glass));
+  border-color: color-mix(in oklab, var(--ink) 30%, transparent);
+}
+.cx-box:active {
+  transform: scale(0.985);
+}
+.cx-box :is(small, b) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cx-box small {
+  color: var(--ink2);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 700;
+}
+.cx-box b {
+  margin-top: calc(var(--u) * 1);
+  font-size: calc(var(--u) * 14.5);
+  font-weight: 900;
+}
+.cx-caps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--u) * 8);
+}
+.cx-caps .cx-choice,
+.cx-langs .cx-choice {
+  justify-content: center;
+}
+/* A version's "⋯" (`VersionMenu`), over the whole window. */
+.cx-menuback {
+  position: fixed;
+  inset: 0;
+}
+.cx-menu {
+  position: fixed;
+  min-width: calc(var(--u) * 220);
+  margin: calc(var(--u) * 8) 0;
+  padding: calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 20);
+  background: var(--l2);
+  border: 1px solid var(--edge);
+  box-shadow: 0 calc(var(--u) * 14) calc(var(--u) * 40) rgb(0 0 0 / 0.6);
+  transform-origin: top right;
+  animation: cx-dlg-in 0.16s var(--spring);
+}
+.cx-menu.up {
+  transform-origin: bottom right;
+}
+.cx-menu button {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  width: 100%;
+  padding: calc(var(--u) * 11) calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 14);
+  color: var(--ink);
+  font-size: calc(var(--u) * 14.5);
+  font-weight: 800;
+  text-align: left;
+  white-space: nowrap;
+}
+.cx-menu button.danger {
+  color: var(--red);
+}
+.cx-menu button:is(:hover, [data-nav-focus]) {
+  background: var(--fill-hi);
+}
+/* A version's name is the button that renames it, and looks like plain text
+   until pointed at. */
+button.cx-vname {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 7);
+  min-width: 0;
+  text-align: left;
+  font-weight: 900;
+}
+button.cx-vname > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Always there, faint: a name alone does not say it can be changed. */
+button.cx-vname > svg {
+  flex-shrink: 0;
+  color: var(--ink3);
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+.cx-version:hover button.cx-vname > svg,
+button.cx-vname:focus-visible > svg {
+  opacity: 1;
+}
+button.cx-vname:hover > span {
+  text-decoration: underline;
+  text-decoration-color: var(--ink3);
+  text-underline-offset: calc(var(--u) * 4);
+}
+/* What a version says about itself: it breaks between two facts, never inside
+   one. */
+/* The dot goes before each fact, and the one that starts a line is cut off
+   with the strip it hangs in: a line used to end in a dot of its own. */
+.cx-facts {
+  --dot: 0.72em;
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: calc(var(--dot) * -1);
+  clip-path: inset(0 0 0 var(--dot));
+}
+.cx-facts > span {
+  position: relative;
+  padding-left: var(--dot);
+  white-space: nowrap;
+}
+.cx-facts > span::before {
+  content: "·";
+  position: absolute;
+  left: 0;
+  width: var(--dot);
+  text-align: center;
+}
+/* The versions hang from a line of time, day by day. */
+.cx-timeline {
+  position: relative;
+  max-width: calc(var(--u) * 940);
+  padding-left: calc(var(--u) * 34);
+}
+.cx-timeline::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--u) * 11);
+  top: calc(var(--u) * 22);
+  bottom: calc(var(--u) * 40);
+  width: calc(var(--u) * 2);
+  background: var(--ink3);
+}
+.cx-timeline .cx-grp::first-letter {
+  text-transform: uppercase;
+}
+.cx-grp small {
+  margin-left: calc(var(--u) * 12);
+  font-size: calc(var(--u) * 12.5);
+  font-weight: 700;
+}
+.cx-volder {
+  margin: calc(var(--u) * 8) 0 calc(var(--u) * 24) calc(var(--u) * 34);
+}
+/* A version's files, across the row under its line. */
+.cx-version:has(> .cx-vfiles) {
+  flex-wrap: wrap;
+}
+.cx-version > .cx-vfiles {
+  flex: 1 0 100%;
+  max-height: calc(var(--u) * 260);
+  overflow-y: auto;
+  padding: calc(var(--u) * 6) calc(var(--u) * 16);
+  border-radius: calc(var(--u) * 16);
+  background: rgb(0 0 0 / 0.35);
+  border: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: calc(var(--u) * 13);
+}
+.cx-vfiles .f {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(var(--u) * 16);
+  padding: calc(var(--u) * 6) 0;
+}
+.cx-vfiles .f + .f {
+  border-top: 1px solid var(--line);
+}
+.cx-vfiles .f span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx-vfiles .f span:last-child {
+  flex-shrink: 0;
+  color: var(--ink3);
+}
+.cx-vfiles .none {
+  padding: calc(var(--u) * 6) 0;
+}
+/* While picking, the row is the checkbox; on the line of time its box stands
+   where the dot was. */
+.cx-vpick {
+  width: 100%;
+  color: var(--ink);
+  text-align: left;
+}
+.cx-vpick:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--ink) 6%, var(--glass));
+}
+.cx-vpick[aria-checked="true"] {
+  border-color: color-mix(in oklab, var(--acc) 55%, transparent);
+}
+.cx-vpick > .cx-check {
+  width: calc(var(--u) * 26);
+  height: calc(var(--u) * 26);
+  border-color: var(--ink);
+  background: oklch(0.2 0.01 150);
+}
+.cx-timeline .cx-vpick > .cx-check {
+  position: absolute;
+  left: calc(var(--u) * -35);
+  top: calc(50% - var(--u) * 17);
+}
+.cx-timeline.picking .it::before {
+  display: none;
+}
+.cx-timeline .it {
+  position: relative;
+}
+.cx-timeline .it::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--u) * -28);
+  /* The row's own margin is below it. */
+  top: calc(50% - var(--u) * 10);
+  width: calc(var(--u) * 12);
+  height: calc(var(--u) * 12);
+  border-radius: 50%;
+  background: var(--ink3);
+  box-shadow: 0 0 0 calc(var(--u) * 4) oklch(0.2 0.01 150);
+}
+.cx-timeline .it.here::before {
+  left: calc(var(--u) * -30);
+  top: calc(50% - var(--u) * 12);
+  width: calc(var(--u) * 16);
+  height: calc(var(--u) * 16);
+  background: var(--ink);
+}
+/* Open, the row is as tall as its files: the dot stays by its first line. */
+.cx-timeline .it.open::before {
+  top: calc(var(--u) * 32);
+}
+.cx-timeline .it.here.open::before {
+  top: calc(var(--u) * 30);
+}
+.cx-tag.here {
+  flex-shrink: 0;
+  margin-left: 0;
+  color: var(--ink);
+  border: 1px solid var(--edge);
+}
+.cx-mark {
+  color: var(--ink3);
+}
+.cx-mark[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--fill-on);
+}
+.cx-mark[aria-pressed="true"] svg {
+  fill: color-mix(in oklab, currentColor 28%, transparent);
+}
 /* A group's title, in plain ink: green belongs to Play and to a switch that
    is on, and a green title over every group was colour for its own sake
    (Dec 2026). */
@@ -2133,17 +2424,6 @@ button.cx-where:hover {
   flex-direction: column;
   padding: calc(var(--u) * 16) calc(var(--u) * 16) calc(var(--u) * 24) calc(var(--u) * 24);
   min-height: 0;
-}
-/* The language, above the groups: its symbol, then the choice. */
-.cx-setlang {
-  display: flex;
-  align-items: center;
-  gap: calc(var(--u) * 10);
-  padding: calc(var(--u) * 4) calc(var(--u) * 14) calc(var(--u) * 6);
-  color: var(--ink2);
-}
-.cx-setlang > svg {
-  flex-shrink: 0;
 }
 .cx-setgrp {
   color: var(--ink3);
@@ -3072,6 +3352,90 @@ button.cx-where:hover {
   font-family: var(--font-mono);
   color: var(--ink);
 }
+/* The language (21-12-2026): General's first row with the eight in sight
+   (`settings/Language.svelte`), and the list under the bar's button
+   (`LanguageMenu.svelte`). Chips and list rows of the console's, so they
+   pour, swell and sink like every other control; only their shape is their
+   own. The one in use is marked as any pressed chip: solid ink is where the
+   focus stands. */
+.cx-row.cx-langrow {
+  display: block;
+}
+.cx-langrow .rt {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+}
+.cx-langs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: calc(var(--u) * 8);
+  margin-top: calc(var(--u) * 12);
+}
+.cx-langs .cx-chip {
+  padding: calc(var(--u) * 12) calc(var(--u) * 14);
+  justify-content: center;
+  text-align: center;
+  border-radius: calc(var(--u) * 16);
+  font-size: calc(var(--u) * 15);
+  font-weight: 800;
+}
+.cx-langs .cx-chip:not([aria-checked="true"], [data-nav-focus]) {
+  background: var(--glass);
+  border-color: var(--line);
+}
+/* Half a row wide: the swell every chip has would reach its neighbour. */
+.cx .cx-langs .cx-chip:is(:hover, [data-nav-focus][data-nav-focus]):not(:active) {
+  transform: scale(1.012);
+}
+.cx-ico.lang {
+  width: auto;
+  display: flex;
+  gap: calc(var(--u) * 5);
+  padding: 0 calc(var(--u) * 9);
+  border-radius: 999px;
+  font-size: calc(var(--u) * 13);
+  font-weight: 900;
+}
+/* As wide as its two letters: the drop takes the button's own shape. */
+.cx-ico.lang::before {
+  border-radius: inherit;
+}
+.cx-langmenu {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 8);
+  overflow-y: auto;
+}
+.cx-langmenu .cx-setitem {
+  padding: calc(var(--u) * 10) calc(var(--u) * 14);
+  border-radius: calc(var(--u) * 14);
+  color: var(--ink);
+}
+.cx-langmenu .cx-setitem.on {
+  --wash: transparent;
+  background: var(--fill-on);
+}
+.cx-langmenu b {
+  font-weight: 800;
+}
+.cx-langmenu small {
+  margin-left: auto;
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+  font-weight: 650;
+}
+.cx-langmenu [data-nav-focus] small {
+  color: inherit;
+}
+.cx-langmenu svg {
+  color: var(--acc);
+}
+.cx-langmenu button.on:not(:has(small)) svg {
+  margin-left: auto;
+}
+
 /* What hangs from the bar outside the console's root (`App.svelte`): the
    console's inks and pieces, its unit taken from the window (`--vu`). It
    stops above the bottom bar; what is inside scrolls. */
@@ -4561,9 +4925,6 @@ button.cx-where:hover {
   margin: 0 0 calc(var(--u) * 6);
   color: var(--ink2);
 }
-.cx-helpkind {
-  margin-bottom: calc(var(--u) * 10);
-}
 .cx-input.cx-textarea {
   display: block;
   width: 100%;
@@ -4575,12 +4936,22 @@ button.cx-where:hover {
   resize: vertical;
   line-height: 1.45;
 }
+/* The engine's grip sat outside the rounded corner. */
+.cx-input.cx-textarea::-webkit-resizer {
+  background: transparent;
+}
 .cx-row.drag {
   border-color: var(--acc);
 }
 .cx-row .rd.warn {
   color: var(--red);
 }
-.cx-helpsend {
+/* What it is on the left, sending it on the right, over the message. */
+.cx-helptop {
+  margin-bottom: calc(var(--u) * 10);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 12);
   max-width: calc(var(--u) * 940);
 }

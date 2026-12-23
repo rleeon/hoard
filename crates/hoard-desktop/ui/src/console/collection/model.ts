@@ -15,7 +15,7 @@ import type {
   TrackedSave,
 } from "../../lib/api";
 import type { SaveActivity } from "../../lib/stores/agent";
-import { titleFromSharedPath } from "../../lib/utils/format";
+import { decimalMark, titleFromSharedPath } from "../../lib/utils/format";
 
 export type Kind = "tracked" | "cloud" | "detected" | "played";
 
@@ -311,6 +311,6 @@ export function countByKind(games: ConsoleGame[]): Record<Filter, number> {
 export function shortHours(seconds: number): string {
   const h = seconds / 3600;
   if (h >= 10) return `${Math.round(h)} h`;
-  if (h >= 1) return `${h.toFixed(1).replace(/\.0$/, "")} h`;
+  if (h >= 1) return `${h.toFixed(1).replace(/\.0$/, "").replace(".", decimalMark())} h`;
   return `${Math.round(seconds / 60)} min`;
 }

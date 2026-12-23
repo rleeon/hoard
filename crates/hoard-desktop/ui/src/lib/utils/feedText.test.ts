@@ -31,7 +31,7 @@ describe("feedSummary", () => {
         summarise({ ...row, too_large_kind: "server_limit", bytes: 0, limit_bytes: 512 * 1024 ** 2 }),
       ).toEqual({
         key: "library.backup_too_large_server_toast",
-        values: { name: "elden-ring", limit: "512.0 MB" },
+        values: { name: "elden-ring", limit: "512 MB" },
       });
     });
 
@@ -45,7 +45,7 @@ describe("feedSummary", () => {
     it("reads a row without a kind as the plan cap, with both sizes", () => {
       expect(summarise({ ...row, bytes: 3 * 1024 ** 3, limit_bytes: 1024 ** 3 })).toEqual({
         key: "activity.backup_too_large",
-        values: { name: "elden-ring", size: "3.0 GB", limit: "1.0 GB" },
+        values: { name: "elden-ring", size: "3 GB", limit: "1 GB" },
       });
     });
 

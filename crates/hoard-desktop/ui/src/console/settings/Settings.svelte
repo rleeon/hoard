@@ -22,7 +22,6 @@
   import HelpSection from "./HelpSection.svelte";
   import AccountSection from "./AccountSection.svelte";
   import DiagnosticsSection from "./DiagnosticsSection.svelte";
-  import Language from "./Language.svelte";
   import MoreSections from "./MoreSections.svelte";
   import SavesSections from "./SavesSections.svelte";
   import { visibleGroups, type SectionId } from "./tree";
@@ -60,6 +59,12 @@
   let list = $state<HTMLElement | null>(null);
   let page = $state<HTMLElement | null>(null);
 
+  // A section opens at its top, not as far down as the last one was read.
+  $effect(() => {
+    void section.id;
+    page?.scrollTo(0, 0);
+  });
+
   function itemOf(id: string): HTMLElement | null {
     return list?.querySelector<HTMLElement>(`[data-section="${id}"]`) ?? null;
   }
@@ -84,7 +89,7 @@
     // A on a section goes into it, onto the first thing it offers.
     queueMicrotask(() => {
       const first = page?.querySelector<HTMLElement>(
-        ".cx-body button:not([disabled]), .cx-body input:not([disabled])",
+        '.cx-body :is(button, input):not([disabled], [tabindex="-1"])',
       );
       if (first) navFocus(first);
     });
@@ -115,7 +120,6 @@
     aria-label={$_("nav.settings")}
     onfocusin={onListFocusIn}
   >
-    <Language />
     {#each groups as g (g.id)}
       <div class="cx-setgrp">{$_(g.key)}</div>
       {#each g.sections as s (s.id)}

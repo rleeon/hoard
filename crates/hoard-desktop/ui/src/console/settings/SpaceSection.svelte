@@ -12,16 +12,15 @@
   import PathLink from "../../lib/components/PathLink.svelte";
   import * as api from "../../lib/api";
   import type { SpaceReport, TrackedSave } from "../../lib/api";
-  import { customNames } from "../../lib/stores/gameNames";
+  import { gameTitle, learnNames } from "../../lib/stores/gameNames";
   import { prefs, writePrefs } from "../../lib/stores/prefs";
   import { toastError, toastSuccess } from "../../lib/stores/toasts";
-  import { formatBytes, fmtRelativeTime, prettifySlug } from "../../lib/utils/format";
+  import { formatBytes, fmtRelativeTime } from "../../lib/utils/format";
   import Stepper from "./Stepper.svelte";
   import { errorText } from "./prefs";
 
   let report = $state<SpaceReport | null>(null);
   let saves = $state<TrackedSave[]>([]);
-  let names = $state<Record<string, string>>({});
 
   async function load() {
     const [r, t, d] = await Promise.allSettled([api.localSpace(), api.listTrackedSaves(), api.cachedDetection()]);
@@ -30,18 +29,17 @@
     if (d.status === "fulfilled") {
       const n: Record<string, string> = {};
       for (const g of d.value?.games ?? []) n[g.slug] = g.display_name;
-      names = n;
+      learnNames(n);
     }
   }
   onMount(() => void load());
 
   const bySave = $derived(new Map(saves.map((s) => [s.save_id, s])));
-  const gameName = (slug: string) => $customNames[slug] ?? names[slug] ?? prettifySlug(slug);
   function saveName(id: string): string {
     const s = bySave.get(id);
     if (!s) return $_("console.space_gone");
     const slots = saves.filter((x) => x.game_slug === s.game_slug).length;
-    return slots > 1 && s.name ? `${gameName(s.game_slug)} · ${s.name}` : gameName(s.game_slug);
+    return slots > 1 && s.name ? `${$gameTitle(s.game_slug)} · ${s.name}` : $gameTitle(s.game_slug);
   }
   /** `2026-12-03T19-26-56.4Z` back into a date. */
   function stamp(name: string | null): string | null {

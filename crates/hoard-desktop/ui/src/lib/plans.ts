@@ -2,6 +2,8 @@
 // that one it has to match `crates/hoard-server/src/cloud/plans.rs`: the server
 // enforces the limits, these only describe them. Change all three together.
 
+import { formatBytes } from "./utils/format";
+
 const GB = 1024 * 1024 * 1024;
 const MB = 1024 * 1024;
 
@@ -30,20 +32,18 @@ export const PLANS = {
   },
 } as const;
 
-const gb = (bytes: number) => `${(bytes / GB).toFixed(1).replace(/\.0$/, "")} GB`;
-
 export function formatStorage(plan: PlanId): string {
-  return gb(PLANS[plan].storageBytes);
+  return formatBytes(PLANS[plan].storageBytes);
 }
 
 /** The default per-save cap: "1 GB" on Free, "10 GB" on Pro. */
 export function formatSaveSize(plan: PlanId): string {
-  return gb(PLANS[plan].maxSaveSizeBytes);
+  return formatBytes(PLANS[plan].maxSaveSizeBytes);
 }
 
 /** "10 GB" on Pro, "1 GB – 1.5 GB" on Free, where the user can move the cap. */
 export function formatSaveSizeRange(plan: PlanId): string {
   const p = PLANS[plan];
-  if (p.maxSaveSizeCeilingBytes <= p.maxSaveSizeBytes) return gb(p.maxSaveSizeBytes);
-  return `${gb(p.maxSaveSizeBytes)} – ${gb(p.maxSaveSizeCeilingBytes)}`;
+  if (p.maxSaveSizeCeilingBytes <= p.maxSaveSizeBytes) return formatBytes(p.maxSaveSizeBytes);
+  return `${formatBytes(p.maxSaveSizeBytes)} – ${formatBytes(p.maxSaveSizeCeilingBytes)}`;
 }

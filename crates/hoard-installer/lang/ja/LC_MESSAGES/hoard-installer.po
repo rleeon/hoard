@@ -10,7 +10,7 @@ msgid "VERSION {}"
 msgstr "バージョン {}"
 
 msgid "By continuing you accept the"
-msgstr "続行すると次に同意したものとみなされます:"
+msgstr "続行すると次に同意したものとみなされます："
 
 msgid "AGPL-3.0 license"
 msgstr "AGPL-3.0 ライセンス"

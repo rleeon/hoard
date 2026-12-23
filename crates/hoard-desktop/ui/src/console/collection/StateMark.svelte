@@ -28,6 +28,8 @@
   };
 
   const look = $derived.by(() => {
+    // On a cover the short forms: "Solo en la nube", "Sin copia aún" and
+    // "Falló · reintentando" do not fit a Deck's tile.
     switch (status.kind) {
       case "running":
         return { icon: Play, cls: "st-ok", text: $_("overlay.save_playing") };
@@ -37,12 +39,12 @@
         return {
           icon: AlertTriangle,
           cls: "st-bad",
-          text: status.retrying ? $_("dashboard.pill_failed_retry") : $_("dashboard.pill_failed"),
+          text: status.retrying && !tile ? $_("dashboard.pill_failed_retry") : $_("dashboard.pill_failed"),
         };
       case "paused":
         return { icon: Pause, cls: "st-warn", text: $_("dashboard.paused") };
       case "none":
-        return { icon: Clock, cls: "st-warn", text: $_("dashboard.pill_no_backup") };
+        return { icon: Clock, cls: "st-warn", text: tile ? $_("console.state_no_backup") : $_("dashboard.pill_no_backup") };
       case "ok":
         return {
           icon: status.via === "played" ? Gamepad2 : Check,
@@ -50,7 +52,6 @@
           text: formatStamp(status.at, status.dayOnly),
         };
       case "cloud":
-        // On a cover the short form: "Solo en la nube" does not fit a Deck's tile.
         return { icon: Cloud, cls: "st-cloud", text: tile ? $_("console.filter_cloud") : $_("library.cloud_only_badge") };
       case "detected":
         return { icon: Plus, cls: "st-det", text: $_("console.state_detected") };

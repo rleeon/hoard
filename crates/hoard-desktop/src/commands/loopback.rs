@@ -36,10 +36,10 @@ fn return_sentence(lang: &str) -> Option<&'static str> {
         "en" => "Signed in! Head back to the Hoard app and close this tab.",
         "es" => "¡Sesión iniciada! Vuelve a la app de Hoard, ya puedes cerrar esta pestaña.",
         "de" => "Angemeldet! Geh zurück zur Hoard-App, diesen Tab kannst du schließen.",
-        "fr" => "Connecté ! Retourne dans l'app Hoard et ferme cet onglet.",
+        "fr" => "Connecté ! Retournez dans l'app Hoard et fermez cet onglet.",
         "it" => "Accesso effettuato! Torna all'app Hoard e chiudi questa scheda.",
         "ja" => "ログインしました！Hoardアプリに戻ってください。このタブは閉じて構いません。",
-        "pt" => "Sessão iniciada! Volta à app Hoard e fecha este separador.",
+        "pt" => "Login concluído! Volte para o app Hoard e feche esta aba.",
         "zh" => "已登录！请回到 Hoard 应用，这个标签页可以关闭了。",
         _ => return None,
     })

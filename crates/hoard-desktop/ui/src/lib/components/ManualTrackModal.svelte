@@ -444,7 +444,7 @@
             id="manual-folder"
             class="min-w-0 flex-1"
             bind:value={folder}
-            placeholder={$_("emulators.folder_placeholder")}
+            placeholder={$_(isEmulator ? "emulators.folder_placeholder" : "manual.folder_placeholder")}
           />
           <Button variant="muted" onclick={pickFolder}>
             <FolderOpen size="1.05em" />

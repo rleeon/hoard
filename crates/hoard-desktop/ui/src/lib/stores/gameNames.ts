@@ -12,9 +12,11 @@
  * (the previous behaviour). Setting an empty name deletes the override, which
  * reverts the card to the auto-detected name.
  */
-import { writable } from "svelte/store";
+import { derived, writable } from "svelte/store";
 
 import { LazyStore } from "@tauri-apps/plugin-store";
+
+import { prettifySlug } from "../utils/format";
 
 const STORE_FILE = "game_names.json";
 const KEY = "overrides";
@@ -28,6 +30,23 @@ export const customNames = writable<Record<string, string>>({}, () => {
   // The first screen that shows a name loads them all.
   void hydrateGameNames();
 });
+
+/** The catalogue's titles by slug, as the pages that read it hand them in. */
+const catalogNames = writable<Record<string, string>>({});
+
+export function learnNames(names: Record<string, string>): void {
+  catalogNames.update((m) => (Object.keys(names).every((s) => m[s] === names[s]) ? m : { ...m, ...names }));
+}
+
+/** What to call a game, everywhere: the user's own name for it, the
+ *  catalogue's title, or the slug in words. A panel with its own rule wrote
+ *  "R E P O" beside the grid's "R.E.P.O.". */
+export const gameTitle = derived(
+  [customNames, catalogNames],
+  ([$own, $catalog]) =>
+    (slug: string): string =>
+      $own[slug] ?? $catalog[slug] ?? prettifySlug(slug),
+);
 
 let hydrated: Promise<void> | null = null;
 

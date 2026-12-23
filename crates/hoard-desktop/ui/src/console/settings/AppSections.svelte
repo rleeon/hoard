@@ -1,5 +1,6 @@
 <script lang="ts">
   /** App: General and Notifications. */
+  import Language from "./Language.svelte";
   import { onMount } from "svelte";
   import { _ } from "svelte-i18n";
   import * as api from "../../lib/api";
@@ -29,7 +30,9 @@
 </script>
 
 {#if id === "general"}
-  <!-- The language is above every group, outside the sections (`Language.svelte`). -->
+  <!-- The language first (`Language.svelte`), and the same choice under the
+       bar's language button. -->
+  <Language />
   <Toggle
     field="close_to_tray"
     title={$_("settings.close_to_tray_label")}

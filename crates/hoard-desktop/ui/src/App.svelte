@@ -36,6 +36,7 @@
   import TourOverlay from "./lib/components/TourOverlay.svelte";
   import AccountDeletedModal from "./lib/components/AccountDeletedModal.svelte";
   import EyePanel from "./lib/components/EyePanel.svelte";
+  import LanguageMenu from "./console/LanguageMenu.svelte";
   import NotificationsPanel from "./lib/components/NotificationsPanel.svelte";
   import { initServerNotifications } from "./lib/stores/notifications";
   import { tagOs } from "./lib/os";
@@ -60,6 +61,7 @@
   import { signOutEverything } from "./lib/stores/session";
   import {
     eyeOpen,
+    langOpen,
     notifOpen,
     setLiveActivityShown,
     tourShown,
@@ -303,7 +305,7 @@
       // the user straight on "Connect to your server" instead of showing the
       // welcome / chooser. The wizard re-hydrates the saved URL anyway, so
       // restarting from welcome loses nothing.
-      landOn("/onboarding/language");
+      await landOn("/onboarding/language");
     }
     booted = true;
 
@@ -577,6 +579,15 @@
       use:navPopup={() => eyeOpen.set(false)}
     >
       <EyePanel {now} />
+    </div>
+  {/if}
+  {#if $langOpen}
+    <div
+      class="pinned-panel cx cx-hang fixed right-8 top-14 z-[61] w-[calc(var(--vu,1px)*300)]"
+      transition:fly={{ y: -8, duration: 180 }}
+      use:navPopup={() => langOpen.set(false)}
+    >
+      <LanguageMenu />
     </div>
   {/if}
   {#if $notifOpen}

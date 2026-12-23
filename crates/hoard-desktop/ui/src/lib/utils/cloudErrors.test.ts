@@ -39,7 +39,7 @@ describe("formatCloudError", () => {
       requested_bytes: 25 * GB,
       limit_bytes: 1 * GB,
     });
-    expect(formatCloudError(body)).toBe("25 GB over 1.0 GB");
+    expect(formatCloudError(body)).toBe("25 GB over 1 GB");
   });
 
   it("rounds the retry up to whole minutes from one minute on", () => {
@@ -47,7 +47,7 @@ describe("formatCloudError", () => {
       formatCloudError(JSON.stringify({ code: "bandwidth_limit_exceeded", ...extra }));
     expect(
       bandwidth({ retry_after_seconds: 30, limit_bytes: 5 * GB, window_secs: 3600 }),
-    ).toBe("5.0 GB per 60min, retry in 30s");
+    ).toBe("5 GB per 60min, retry in 30s");
     expect(bandwidth({ retry_after_seconds: 61 })).toContain("retry in 2min");
     // What the server leaves out falls back to a 15-minute window and a
     // one-minute retry, not to "NaN".

@@ -15,8 +15,8 @@
   import { showError } from "../../lib/stores/error_dialog";
   import { prefs, updatePrefs, writePrefs } from "../../lib/stores/prefs";
   import { toastError, toastInfo, toastSuccess } from "../../lib/stores/toasts";
-  import { customNames } from "../../lib/stores/gameNames";
-  import { fmtNumber, titleFromSlug } from "../../lib/utils/format";
+  import { customNames, gameTitle } from "../../lib/stores/gameNames";
+  import { fmtNumber } from "../../lib/utils/format";
   import VersionCaps from "../VersionCaps.svelte";
   import Stepper from "./Stepper.svelte";
   import Toggle from "./Toggle.svelte";
@@ -472,7 +472,7 @@
   <div class="cx-grp">{$_("settings.ignored_section_title")}</div>
   {#each ignored as slug (slug)}
     <div class="cx-row">
-      <div><div class="rt">{$customNames[slug] ?? titleFromSlug(slug)}</div></div>
+      <div><div class="rt">{$gameTitle(slug)}</div></div>
       <div class="rc">
         <button
           type="button"

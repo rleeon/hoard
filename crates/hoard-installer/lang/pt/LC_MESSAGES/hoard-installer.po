@@ -10,7 +10,7 @@ msgid "VERSION {}"
 msgstr "VERSÃO {}"
 
 msgid "By continuing you accept the"
-msgstr "Ao continuar aceitas a"
+msgstr "Ao continuar, você aceita a"
 
 msgid "AGPL-3.0 license"
 msgstr "licença AGPL-3.0"
@@ -22,13 +22,13 @@ msgid "Continue"
 msgstr "Continuar"
 
 msgid "Desktop app"
-msgstr "Aplicação de ambiente de trabalho"
+msgstr "App para desktop"
 
 msgid "Install the desktop app"
-msgstr "Instalar a aplicação"
+msgstr "Instalar o app para desktop"
 
 msgid "Turn this off on a server or a NAS."
-msgstr "Desliga isto num servidor ou num NAS."
+msgstr "Desative isto em um servidor ou NAS."
 
 msgid "Back"
 msgstr "Voltar"
@@ -55,13 +55,13 @@ msgid "An earlier version of Hoard is already installed"
 msgstr "Já está instalada uma versão anterior do Hoard"
 
 msgid "sync engine and desktop app"
-msgstr "motor de sincronização e aplicação"
+msgstr "motor de sincronização e app para desktop"
 
 msgid "sync engine only"
-msgstr "apenas o motor de sincronização"
+msgstr "só o motor de sincronização"
 
 msgid "Your settings and sync history are still in {}"
-msgstr "As tuas definições e o histórico continuam em {}"
+msgstr "Suas configurações e o histórico continuam em {}"
 
 msgid "The password prompt closed before you could answer it. Press Try again to bring it back."
-msgstr "O pedido da palavra-passe fechou antes de poderes responder. Carrega em Tentar de novo para o voltar a ver."
+msgstr "O pedido de senha fechou antes que você pudesse responder. Clique em Tentar de novo para vê-lo outra vez."

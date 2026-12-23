@@ -36,7 +36,7 @@
   import { openPricing } from "../../lib/stores/telemetry";
   import { toastError, toastInfo, toastSuccess } from "../../lib/stores/toasts";
   import { formatCloudError } from "../../lib/utils/cloudErrors";
-  import { fmtDate, formatBytes } from "../../lib/utils/format";
+  import { fmtDate, fmtNumber, formatBytes } from "../../lib/utils/format";
   import Dialog from "../Dialog.svelte";
   import Stepper from "./Stepper.svelte";
 
@@ -298,7 +298,7 @@
       <div>
         <div class="rt">{$_("account.storage")}</div>
         <div class="rd">
-          {formatBytes(account.storage_used_bytes)} / {storage.cap}{#if storage.cap !== "∞"}&nbsp;· {storage.pct}%{/if}
+          {formatBytes(account.storage_used_bytes)} / {storage.cap}{#if storage.cap !== "∞"}&nbsp;· {$fmtNumber(storage.pct / 100, { style: "percent" })}{/if}
         </div>
         <div class="cx-meter {storage.tone}"><i style:width="{storage.cap === '∞' ? 100 : storage.pct}%"></i></div>
         {#if downgrade}
@@ -335,12 +335,14 @@
       <div class="rd">{limit(account.saves_used, account.saves_limit)}</div>
     </div>
   </div>
-  <div class="cx-row">
-    <div>
-      <div class="rt">{$_("account.history")}</div>
-      <div class="rd">{account.version_history_forever ? $_("account.history_forever") : "—"}</div>
+  {#if account.version_history_forever}
+    <div class="cx-row">
+      <div>
+        <div class="rt">{$_("account.history")}</div>
+        <div class="rd">{$_("account.history_forever")}</div>
+      </div>
     </div>
-  </div>
+  {/if}
   {#if account.max_save_size_bytes > 0}
     <div class="cx-row">
       <div>
@@ -484,11 +486,11 @@
   <p>{$_("account.max_save_size_modal_body")}</p>
   {#if capSteps}
     <div class="cx-capline">
-      <span>{$_("account.max_save_size")}</span>
+      <span>{$_("account.max_save_size_limit")}</span>
       <Stepper
         value={capGb}
         options={capSteps}
-        label={(v) => `${v.toFixed(1)} GB`}
+        label={(v) => formatBytes(v * GB)}
         onchange={(v) => (capGb = v)}
         clamp
         disabled={capSaving}

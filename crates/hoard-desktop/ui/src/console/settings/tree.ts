@@ -3,8 +3,8 @@
  * something in them: a short one joins the section it belongs with (the
  * shortcut over a game goes with the controller and keys, the logs with the
  * help) instead of standing alone. Saves is a group of its own because it is
- * what Hoard does that nothing else does. The language sits above them all,
- * outside any section (`Language.svelte`).
+ * what Hoard does that nothing else does. The language is General's first
+ * row (`Language.svelte`), and the bar's language button opens the same choice.
  */
 
 export type SectionId =

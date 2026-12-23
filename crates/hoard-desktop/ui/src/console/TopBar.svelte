@@ -16,6 +16,7 @@
   import { _, locale } from "svelte-i18n";
   import { push, router } from "svelte-spa-router";
   import {
+    Languages,
     AlertCircle,
     Bell,
     CloudOff,
@@ -31,9 +32,11 @@
   import { notifications } from "../lib/stores/notifications";
   import {
     eyeOpen,
+    langOpen,
     notifOpen,
     openRepoPage,
     toggleEye,
+    toggleLang,
     toggleLiveActivity,
     toggleNotif,
     updatePromptOpen,
@@ -43,6 +46,7 @@
   import { cloudLoop } from "../lib/stores/live";
   import { activity } from "../lib/stores/agent";
   import { intlLocale } from "../lib/utils/format";
+  import { current } from "./language";
   import Glyph from "./Glyph.svelte";
   import AnimIcon from "../lib/components/AnimIcon.svelte";
   import MarioStar from "../lib/components/MarioStar.svelte";
@@ -166,6 +170,19 @@
       onclick={toggleEye}
     >
       <AnimIcon icon={Eye} iconOff={EyeOff} on={$eyeOpen} kind="pop" size="1.1em" />
+    </button>
+    <!-- The language, his pick D (21-12-2026): the same choice as the first
+         row of Settings › General, from any screen. -->
+    <button
+      type="button"
+      class="cx-ico lang"
+      class:on={$langOpen}
+      aria-label={$_("settings.language_label")}
+      data-tip={$_("tip.language_bar")}
+      aria-expanded={$langOpen}
+      onclick={toggleLang}
+    >
+      <AnimIcon icon={Languages} on={$langOpen} kind="pop" size="1.05em" />{current($locale).toUpperCase()}
     </button>
     <button
       type="button"

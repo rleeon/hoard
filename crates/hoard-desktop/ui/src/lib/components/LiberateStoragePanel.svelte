@@ -19,6 +19,7 @@
    * The selection belongs to the parent (`bind:selected`) because the button that
    * acts on it is in each dialog's footer, and each places it its own way.
    */
+  import { gameTitle } from "../stores/gameNames";
   import { _ } from "svelte-i18n";
   import { Link2, RotateCw } from "@lucide/svelte";
 
@@ -198,25 +199,9 @@
   }
 
   // The list is one row per save; `game_slug` is the game and `label` is the
-  // save slot (almost always the default "main"). Show the game name, turn the
-  // slug into a title, and only surface the label when it disambiguates.
-  const ROMAN = new Set([
-    "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix",
-    "x", "xi", "xii", "xiii", "xiv", "xv",
-  ]);
-  function prettifyGame(slug: string): string {
-    return slug
-      .split("-")
-      .map((w) =>
-        !w
-          ? w
-          : ROMAN.has(w)
-            ? w.toUpperCase()
-            : w[0].toUpperCase() + w.slice(1),
-      )
-      .join(" ");
-  }
-  const gameName = (g: StorageGame) => prettifyGame(g.game_slug);
+  // save slot (almost always the default "main"). Show the game name and only
+  // surface the label when it disambiguates.
+  const gameName = (g: StorageGame) => $gameTitle(g.game_slug);
   const saveLabel = (g: StorageGame) =>
     g.label && g.label.toLowerCase() !== "main" ? g.label : null;
 </script>

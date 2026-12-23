@@ -25,6 +25,7 @@
   import { toastError, toastSuccess } from "../../lib/stores/toasts";
   import { track } from "../../lib/stores/telemetry";
   import { progressLabel, progressPercent } from "./progress";
+  import { fmtNumber } from "../../lib/utils/format";
 
   let {
     save,
@@ -60,7 +61,7 @@
   let direct = $state(false);
   $effect(() => {
     const pct = progress ? progressPercent(progress) : null;
-    working = direct && restoring ? (pct === null ? $_("console.restoring") : `${$_("console.restoring")} ${pct}%`) : null;
+    working = direct && restoring ? (pct === null ? $_("console.restoring") : `${$_("console.restoring")} ${$fmtNumber(pct / 100, { style: "percent" })}`) : null;
   });
 
   export async function restoreNow(snap: SnapshotEntry): Promise<void> {

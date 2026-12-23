@@ -22,7 +22,7 @@
   import { hiddenForNow } from "./session";
   import { forSave, hasAny, warningsOf } from "./warnings";
   import { activity, backupBlocked, filesUnreadable, wrongPathSuspected } from "../../lib/stores/agent";
-  import { customNames } from "../../lib/stores/gameNames";
+  import { customNames, learnNames } from "../../lib/stores/gameNames";
   import { comparePinned, pinPosition } from "../../lib/stores/pins.svelte";
   import { byKeys, navFocus, navMarked } from "../../lib/actions/spatialNav";
   import { prettifySlug } from "../../lib/utils/format";
@@ -119,6 +119,7 @@
   $effect(() => listCounts.set(counts));
   const fold = (s: string) =>
     s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
+  $effect(() => learnNames(Object.fromEntries(games.flatMap((g) => (g.catalogName ? [[g.slug, g.catalogName]] : [])))));
   const query = $derived(fold($listQuery.trim()));
   const matchesQuery = (g: ConsoleGame) =>
     !query ||

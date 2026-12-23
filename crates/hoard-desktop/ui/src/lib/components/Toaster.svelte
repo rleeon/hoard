@@ -10,6 +10,7 @@
   import { Check, CircleAlert, Info, X } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
   import { toasts, dismissToast } from "../stores/toasts";
+  import Coded from "./Coded.svelte";
 
   const ICONS = {
     info: Info,
@@ -30,7 +31,7 @@
     <div class="toast pointer-events-auto {toast.kind}" transition:fly={{ y: 12, duration: 180 }}>
       <span class="ic" aria-hidden="true"><Icon size="1.15em" /></span>
       <p class="min-w-0 flex-1">
-        {toast.message}
+        <Coded text={toast.message} />
         {#if toast.count > 1}
           <span class="n">×{toast.count}</span>
         {/if}

@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { push } from "svelte-spa-router";
   import { _ } from "svelte-i18n";
+  import Coded from "../../lib/components/Coded.svelte";
   import { RefreshCw } from "@lucide/svelte";
   import { auth, refreshQuota, signOut } from "../../lib/stores/auth";
   import { refreshDevices, remoteDevices } from "../../lib/stores/devices";
@@ -13,7 +14,7 @@
   import { clearOnboarding, clearTourSeen } from "../../lib/stores/onboarding";
   import { toastError, toastInfo, toastSuccess } from "../../lib/stores/toasts";
   import { checkForUpdates, lastReport, triggerServerUpgrade } from "../../lib/stores/updates";
-  import { formatBytes } from "../../lib/utils/format";
+  import { fmtNumber, formatBytes } from "../../lib/utils/format";
   import Dialog from "../Dialog.svelte";
   import { errorText } from "./prefs";
 
@@ -157,7 +158,7 @@
       <div>
         <div class="rt">{$_("account.storage")}</div>
         <div class="rd">
-          {formatBytes($auth.user.storage_used_bytes)} / {formatBytes($auth.user.storage_quota_bytes)}&nbsp;· {used.pct}%
+          {formatBytes($auth.user.storage_used_bytes)} / {formatBytes($auth.user.storage_quota_bytes)}&nbsp;· {$fmtNumber(used.pct / 100, { style: "percent" })}
         </div>
         <div class="cx-meter {used.tone}"><i style:width="{used.pct}%"></i></div>
       </div>
@@ -170,7 +171,7 @@
       <div class="rt">{$_("account.selfhost_max_snapshot")}</div>
       <div class="rd">
         {#if $auth.user.max_snapshot_size_bytes && $auth.user.max_snapshot_size_bytes > 0}
-          {formatBytes($auth.user.max_snapshot_size_bytes)}&nbsp;· {$_("account.selfhost_max_snapshot_hint")}
+          {formatBytes($auth.user.max_snapshot_size_bytes)}&nbsp;· <Coded text={$_("account.selfhost_max_snapshot_hint")} />
         {:else}—{/if}
       </div>
     </div>

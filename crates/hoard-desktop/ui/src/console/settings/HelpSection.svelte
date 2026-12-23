@@ -35,7 +35,7 @@
     type FeedbackKind,
     type PickedFile,
   } from "../../lib/api";
-  import { fmtBytes } from "../../lib/pro/lib";
+  import { fmtNumber, formatBytes } from "../../lib/utils/format";
   import { cloud } from "../../lib/stores/cloud";
   import { auth } from "../../lib/stores/auth";
   import { toastError } from "../../lib/stores/toasts";
@@ -76,9 +76,6 @@
       : 0,
   );
 
-  // The limits are round numbers of MiB; `fmtBytes` would print "90.0 MB".
-  const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
-
   function setKind(k: FeedbackKind) {
     kind = k;
     // Logs help with a bug and are noise on an idea; the switch is still theirs.
@@ -103,7 +100,7 @@
       if (f.size > FEEDBACK_MAX_FILE_BYTES) {
         toastError(
           $_("help.file_too_big", {
-            values: { name: f.name, max: mb(FEEDBACK_MAX_FILE_BYTES) },
+            values: { name: f.name, max: formatBytes(FEEDBACK_MAX_FILE_BYTES) },
           }),
         );
         continue;
@@ -289,11 +286,22 @@
   </div>
 {:else}
   <div class="cx-grp">{$_("help.message_label")}</div>
-  <div class="cx-helpkind cx-seg" role="group" use:glide>
-    {#each [["bug", "help.kind_bug"], ["idea", "help.kind_idea"]] as const as [k, label] (k)}
-      <button type="button" aria-pressed={kind === k} onclick={() => setKind(k)}>{$_(label)}</button>
-    {/each}
+  <div class="cx-helptop">
+    <div class="cx-helpkind cx-seg" role="group" use:glide>
+      {#each [["bug", "help.kind_bug"], ["idea", "help.kind_idea"]] as const as [k, label] (k)}
+        <button type="button" aria-pressed={kind === k} onclick={() => setKind(k)}>{$_(label)}</button>
+      {/each}
+    </div>
+    <button type="button" class="cx-btn" disabled={sending} data-tip={$_("tip.send_feedback")} onclick={send}>
+      <Send size="1.05em" />
+      {#if sending}
+        {$_("help.sending")}{#if progress && progress.total > 0}&nbsp;{$fmtNumber(pct / 100, { style: "percent" })}{/if}
+      {:else}
+        {$_("help.send")}
+      {/if}
+    </button>
   </div>
+  {#if error}<div class="cx-row warn"><div><div class="rt">{error}</div></div></div>{/if}
   <textarea
     class="cx-input cx-textarea"
     bind:value={message}
@@ -320,14 +328,14 @@
   </div>
 
   <div class="cx-grp">
-    {$_("help.files_title")}{#if files.length > 0}&nbsp;· {fmtBytes(totalBytes)} / {mb(FEEDBACK_MAX_REPORT_BYTES)}{/if}
+    {$_("help.files_title")}{#if files.length > 0}&nbsp;· {formatBytes(totalBytes)} / {formatBytes(FEEDBACK_MAX_REPORT_BYTES)}{/if}
   </div>
   <div class="cx-row" class:drag={dragging}>
     <div>
       <div class="rt">{$_("help.files_hint")}</div>
       <div class="rd">
         {$_("help.files_limits", {
-          values: { files: FEEDBACK_MAX_FILES, per: mb(FEEDBACK_MAX_FILE_BYTES), total: mb(FEEDBACK_MAX_REPORT_BYTES) },
+          values: { files: FEEDBACK_MAX_FILES, per: formatBytes(FEEDBACK_MAX_FILE_BYTES), total: formatBytes(FEEDBACK_MAX_REPORT_BYTES) },
         })}
       </div>
     </div>
@@ -340,7 +348,7 @@
     <div class="cx-row">
       <div>
         <div class="rt" data-tip={f.path}><Icon size="1em" />{f.name}</div>
-        <div class="rd">{fmtBytes(f.size)}</div>
+        <div class="rd">{formatBytes(f.size)}</div>
       </div>
       <div class="rc">
         <button
@@ -406,16 +414,4 @@
     {/if}
   {/if}
 
-  {#if error}<div class="cx-row warn"><div><div class="rt">{error}</div></div></div>{/if}
-
-  <div class="cx-stepacts cx-helpsend">
-    <button type="button" class="cx-btn" disabled={sending} data-tip={$_("tip.send_feedback")} onclick={send}>
-      <Send size="1.05em" />
-      {#if sending}
-        {$_("help.sending")}{#if progress && progress.total > 0}&nbsp;{pct}%{/if}
-      {:else}
-        {$_("help.send")}
-      {/if}
-    </button>
-  </div>
 {/if}

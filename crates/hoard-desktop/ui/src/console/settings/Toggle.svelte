@@ -4,6 +4,7 @@
    *  `alarm` paints it red while off, for the one switch whose off is a
    *  feature lost rather than a choice (the playtime recap). `tip` is what
    *  the switch's tooltip adds to `desc` (`tooltip.ts`). */
+  import Coded from "../../lib/components/Coded.svelte";
   import type { Snippet } from "svelte";
   import type * as api from "../../lib/api";
   import { prefs } from "../../lib/stores/prefs";
@@ -48,7 +49,7 @@
 <div class="cx-row" data-tip={tip || undefined}>
   <div>
     <div class="rt">{title}</div>
-    {#if desc}<div class="rd">{desc}</div>{/if}
+    {#if desc}<div class="rd"><Coded text={desc} /></div>{/if}
     {@render children?.()}
   </div>
   <div class="rc">
