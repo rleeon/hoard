@@ -2735,7 +2735,14 @@ fn roll_back(done: Vec<Undo>, made_dirs: Vec<PathBuf>) -> Vec<String> {
     left
 }
 
-fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+/// Compared in pieces, never read whole. Reading whole looked harmless until a
+/// Factorio folder (119 files, 12 MB each) had been restored a thousand times:
+/// every read landed on another blocking thread, glibc keeps an arena per thread
+/// and `malloc_trim` can't shrink those, so the service sat on 2.7 GB with almost
+/// none of it in use (Dec 2026).
+///
+/// A file cut short or grown while it is read is a different file, not an error.
+pub(crate) fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
     use std::io::Read;
     if std::fs::metadata(a)?.len() != std::fs::metadata(b)?.len() {
         return Ok(false);
@@ -2747,9 +2754,12 @@ fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
     loop {
         let n = fa.read(&mut ba)?;
         if n == 0 {
-            return Ok(true);
+            return Ok(fb.read(&mut bb)? == 0);
         }
-        fb.read_exact(&mut bb[..n])?;
+        match fb.read_exact(&mut bb[..n]) {
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+            other => other?,
+        }
         if ba[..n] != bb[..n] {
             return Ok(false);
         }
@@ -2876,6 +2886,27 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, b"x").unwrap();
         }
+    }
+
+    #[test]
+    fn same_bytes_sees_past_the_first_piece() {
+        let tmp = tempfile::tempdir().unwrap();
+        let put = |name: &str, bytes: &[u8]| {
+            let p = tmp.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            p
+        };
+        // Three pieces and a bit, so a difference can sit in the last one.
+        let whole: Vec<u8> = (0..200_001u32).map(|i| (i % 251) as u8).collect();
+        let mut tail = whole.clone();
+        *tail.last_mut().unwrap() ^= 1;
+        let a = put("a", &whole);
+
+        assert!(same_bytes(&a, &put("b", &whole)).unwrap());
+        assert!(!same_bytes(&a, &put("c", &tail)).unwrap());
+        assert!(!same_bytes(&a, &put("d", &whole[..200_000])).unwrap());
+        assert!(same_bytes(&put("e", b""), &put("f", b"")).unwrap());
+        assert!(same_bytes(&a, &tmp.path().join("missing")).is_err());
     }
 
     /// ARK on the 02-11-2026 Windows: a version taken at `ShooterGame\Saved`
