@@ -95,7 +95,16 @@ On Linux, use Hoard's installer to install the AppImage and its menu icon.
 The AppImage opts out of AppImageLauncher integration, so another integration
 prompt cannot interrupt Hoard's own login startup or create a duplicate launcher.
 
-Hoard also builds as a Flatpak, and the sandbox costs it two things. It can't
+Hoard also comes as a Flatpak. From 1.4.0 on, every release carries one for
+x86_64 and one for ARM (`hoard-aarch64.flatpak`):
+
+```sh
+curl -LO https://github.com/rleeon/hoard/releases/latest/download/hoard-x86_64.flatpak
+flatpak install --user hoard-x86_64.flatpak
+```
+
+It doesn't update itself: for a new version, download the new file and install
+it the same way. The sandbox also costs it two things. It can't
 read what other Flatpak apps keep in `~/.var/app`, so the saves of a Steam,
 Heroic, Lutris or emulator installed as a Flatpak are out of its reach. And it
 can't see your processes: it knows a game is running only when Steam or Lutris
