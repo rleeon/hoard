@@ -176,8 +176,23 @@
   const showPrograms = $derived(
     gl.candidates.length > 0 && gl.opener.kind !== "steam" && gl.opener.kind !== "shortcut",
   );
+  /** Automatic has something to open it with. An older service does not say. */
+  const automaticOpens = $derived.by(() => {
+    const a = gl.automatic;
+    return !a || (a.kind === "steam" ? a.installed : a.kind !== "nothing");
+  });
+  // Clearing the pick with nothing to take its place left GTA VI with a grey Play
+  // button and no way back to its program (Dec 2026).
+  function goAutomatic() {
+    if (cfg.program && !automaticOpens) {
+      toastInfo($_("console.launch_auto_nothing", { values: { program: baseName(cfg.program) } }));
+      return;
+    }
+    void save({ program: null });
+  }
   const programOptions = $derived.by(() => {
-    const paths = ["", ...gl.candidates.map((c) => c.path)];
+    const found = gl.candidates.map((c) => c.path);
+    const paths = cfg.program && !automaticOpens ? found : ["", ...found];
     return cfg.program && !paths.includes(cfg.program) ? [...paths, cfg.program] : paths;
   });
   const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -617,7 +632,7 @@
         >
       {/if}
       {#if cfg.program}
-        <button type="button" class="cx-btn muted" disabled={busy} onclick={() => save({ program: null })}
+        <button type="button" class="cx-btn muted" disabled={busy} onclick={goAutomatic}
           >{$_("console.launch_auto")}</button
         >
       {/if}

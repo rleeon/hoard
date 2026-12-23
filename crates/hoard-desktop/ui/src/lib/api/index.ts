@@ -1748,6 +1748,8 @@ export type GameLaunch = {
   name: string;
   config: LaunchConfig;
   opener: Opener;
+  /** What would open it with no program picked; missing from an older service. */
+  automatic?: Opener | null;
   install_dir: string | null;
   prefixes: { kind: "proton" | "wine"; root: string; steam_id: number | null }[];
   steam: {
@@ -1810,6 +1812,10 @@ export type StopResult = {
 export function stopGame(slug: string, force = false): Promise<StopResult> {
   return invoke<StopResult>("stop_game", { slug, force });
 }
+
+/** `launch://failed`: a game that never got to open. `reason` is in the system's
+ *  language; `declined`, the user said no to Windows' administrator prompt. */
+export type LaunchFailed = { slug: string; reason: string; declined: boolean };
 
 /** Opens the game the way the service says. `cloud` is what happened with
  *  the cloud first: `checked`, `skipped`, `offline` or `by-runner`. */

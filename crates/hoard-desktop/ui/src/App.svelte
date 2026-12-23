@@ -101,7 +101,9 @@
   import ProThanksModal from "./lib/components/ProThanksModal.svelte";
   import ProFarewellModal from "./lib/components/ProFarewellModal.svelte";
   import { initAutomaticListener } from "./lib/stores/automatic";
-  import { toastInfo, toastSuccess } from "./lib/stores/toasts";
+  import { customNames } from "./lib/stores/gameNames";
+  import { prettifySlug } from "./lib/utils/format";
+  import { toastError, toastInfo, toastSuccess } from "./lib/stores/toasts";
   import { backUpEverything, followTrayBackup } from "./lib/stores/trayBackup";
   import type { BackupAllItem } from "./lib/api";
   import { track } from "./lib/stores/telemetry";
@@ -439,6 +441,11 @@
       // The tray backed everything up without opening this window; if it is open
       // anyway, it shows the failures.
       listen<BackupAllItem[]>("tray://backup-all-sent", (ev) => followTrayBackup(ev.payload)),
+      listen<api.LaunchFailed>("launch://failed", ({ payload: { slug, reason, declined } }) => {
+        const name = $customNames[slug] ?? prettifySlug(slug);
+        if (declined) toastInfo($_("console.launch_declined", { values: { name } }));
+        else toastError($_("console.launch_failed", { values: { name, reason } }));
+      }),
     ]);
     // Sent while this window was being rebuilt, before the listeners existed.
     const waiting = await api.takeWindowIntent().catch(() => null);

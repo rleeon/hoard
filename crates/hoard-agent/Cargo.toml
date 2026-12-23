@@ -123,6 +123,12 @@ windows-sys = { version = "0.59", features = [
     # `SHChangeNotify` in `install::icons`: Explorer keeps an updated app's old icon
     # on its shortcuts until it is told.
     "Win32_UI_Shell",
+    # `ShellExecuteExW` in `launch::elevate` (its struct holds a registry key), the COM
+    # apartment it wants and the wait on what it starts: the only way to open a game
+    # that asks for administrator.
+    "Win32_System_Registry",
+    "Win32_System_Com",
+    "Win32_System_Threading",
 ] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 

@@ -265,21 +265,24 @@ const STORES: Record<string, api.StoreGame> = {
     const appId = det ? Number(det[2]) : null;
     const store = STORES[slug] ?? null;
     const found = FOUND[slug] ?? [];
-    const opener: api.Opener = config.program
-      ? { kind: "program", program: config.program, wine: config.program.endsWith(".exe"), guessed: false }
-      : appId != null
+    const automatic: api.Opener =
+      appId != null
         ? { kind: "steam", app_id: appId, installed: true }
         : store
           ? { kind: "store", store: store.store, via: store.via, name: store.name, uri: store.uri, exe: store.exe }
           : found[0] && found[0].score >= 20
             ? { kind: "program", program: found[0].path, wine: found[0].path.endsWith(".exe"), guessed: true }
             : { kind: "nothing" };
+    const opener: api.Opener = config.program
+      ? { kind: "program", program: config.program, wine: config.program.endsWith(".exe"), guessed: false }
+      : automatic;
     const side = (steamSide[slug] ??= { line: appId === 377160 ? "-skipintro %command%" : "", wrapped: false, tool: null });
     return {
       slug,
       name: det?.[1] ?? store?.name ?? slug,
       config,
       opener,
+      automatic,
       install_dir: det
         ? `/home/player/.steam/steam/steamapps/common/${det[1]}`
         : (store?.install_dir ?? (found[0] ? found[0].path.replace(/\/[^/]+$/, "") : null)),

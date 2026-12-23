@@ -356,6 +356,9 @@ fn last_run(info: &GameLaunch, last: Option<&Launch>, out: &mut Out) {
     let Some(run) = last else {
         return;
     };
+    if run.declined {
+        return;
+    }
     if let Some(error) = &run.error {
         out.add("error", "did_not_start", error.clone(), None);
         return;

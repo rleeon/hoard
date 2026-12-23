@@ -32,9 +32,24 @@ pub struct Launch {
     pub code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The user said no to Windows' administrator prompt: nothing is wrong with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub declined: bool,
     pub program: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tail: Vec<String>,
+}
+
+impl Launch {
+    /// Why it never started, in the system's own words, without the program's path.
+    pub fn reason(&self) -> Option<&str> {
+        let error = self.error.as_deref()?;
+        let bare = error
+            .strip_prefix("could not start ")
+            .and_then(|e| e.strip_prefix(self.program.as_str()))
+            .and_then(|e| e.strip_prefix(": "));
+        Some(bare.unwrap_or(error))
+    }
 }
 
 fn file() -> Result<PathBuf> {
@@ -123,6 +138,15 @@ pub fn open_log(slug: &str) -> Result<(PathBuf, std::fs::File)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_start_says_why_without_the_path() {
+        let line = r#"{"slug":"larp","at":1797184710,"secs":0,"code":null,"error":"could not start C:\\G\\A.exe: needs permission (os error 740)","program":"C:\\G\\A.exe"}"#;
+        let run: Launch = serde_json::from_str(line).unwrap();
+        assert_eq!(run.reason(), Some("needs permission (os error 740)"));
+        assert!(!run.declined, "a line from before the field");
+        assert!(!serde_json::to_string(&run).unwrap().contains("declined"));
+    }
 
     #[test]
     fn tail_keeps_the_end() {

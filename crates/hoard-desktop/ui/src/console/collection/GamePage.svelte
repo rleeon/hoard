@@ -39,6 +39,7 @@
     Upload,
     X,
   } from "@lucide/svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import Cover from "../../lib/components/Cover.svelte";
   import { artEdits, coverKey, hasCustomCover, removeCustomCover, setCustomCover } from "../../lib/stores/covers";
@@ -407,6 +408,13 @@
   let startingSlug = $state<string | null>(null);
   const starting = $derived(startingSlug === slug);
   let startTimer: ReturnType<typeof setTimeout> | undefined;
+  // App.svelte says why, on any page; here the button stops saying it opens.
+  $effect(() => {
+    const off = listen<api.LaunchFailed>("launch://failed", ({ payload }) => {
+      if (startingSlug === payload.slug) startingSlug = null;
+    });
+    return () => void off.then((stop) => stop());
+  });
   let confirmExe = $state<{ program: string; source: api.GuessSource | null } | null>(null);
   let confirming = $state(false);
   let confirmStop = $state<string | null>(null);

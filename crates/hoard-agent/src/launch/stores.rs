@@ -1663,8 +1663,10 @@ mod tests {
         assert!(find(&all, "hades", "Hades", &[], None, &[]).is_none());
     }
 
+    // Its paths are absolute only where these files exist.
+    #[cfg(not(windows))]
     #[test]
-    fn parses_desktop_and_lnk_targets() {
+    fn parses_desktop_targets() {
         let desktop = "[Desktop Entry]\nType=Application\nName=Celeste\nExec=env FOO=1 \"/games/Celeste/Celeste\" %f\n";
         let (name, exe) = parse_desktop_entry(desktop).unwrap();
         assert_eq!(name, "Celeste");
@@ -1673,7 +1675,10 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName=Hades\nExec=steam steam://rungameid/1145360\n"
         )
         .is_none());
+    }
 
+    #[test]
+    fn parses_lnk_targets() {
         let mut lnk = vec![0u8; 0x4C];
         lnk[0..4].copy_from_slice(&0x4Cu32.to_le_bytes());
         lnk[4..20].copy_from_slice(&[

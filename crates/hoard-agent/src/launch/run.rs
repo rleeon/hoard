@@ -8,7 +8,7 @@
 //! the game: a missing service or a failing `before` still starts it.
 
 use std::collections::BTreeMap;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -16,7 +16,45 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 
 use super::history::{self, Launch};
-use super::{split_args, Wrapping};
+use super::{elevate, split_args, Wrapping};
+
+/// A started program. On Windows one that wants administrator goes through the shell,
+/// which can ask for it, and leaves a process handle instead of a child.
+enum Started {
+    Child(Child),
+    #[cfg(windows)]
+    Elevated(elevate::Elevated),
+}
+
+impl Started {
+    fn wait(&mut self) -> std::io::Result<Option<i32>> {
+        match self {
+            Started::Child(c) => c.wait().map(|s| s.code()),
+            #[cfg(windows)]
+            Started::Elevated(e) => e.wait(),
+        }
+    }
+}
+
+fn start(command: &mut Command) -> std::io::Result<Started> {
+    match command.spawn() {
+        #[cfg(windows)]
+        Err(e) if e.raw_os_error() == Some(elevate::ELEVATION_REQUIRED) => {
+            let vars = command.get_envs().count();
+            tracing::info!(
+                vars,
+                "run: it wants administrator; its variables stay behind"
+            );
+            let args: Vec<String> = command
+                .get_args()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            let program = command.get_program().to_string_lossy();
+            elevate::start(&program, &args, &std::env::current_dir()?).map(Started::Elevated)
+        }
+        other => other.map(Started::Child),
+    }
+}
 
 /// Starts `argv` inside `wrapping` and waits for it. The exit code is the
 /// game's; one that died to a signal reads as 1. With `slug`, the game's
@@ -46,14 +84,15 @@ pub fn run(
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let started = Instant::now();
-    let note = |code: Option<i32>, error: Option<String>| {
+    let note = |code: Option<i32>, error: Option<&std::io::Error>| {
         if let Some(slug) = slug {
             history::record(&Launch {
                 slug: slug.to_string(),
                 at,
                 secs: started.elapsed().as_secs(),
                 code,
-                error,
+                error: error.map(|e| format!("could not start {program}: {e}")),
+                declined: error.is_some_and(elevate::declined),
                 program: argv.first().cloned().unwrap_or_default(),
                 tail: log
                     .as_ref()
@@ -62,10 +101,10 @@ pub fn run(
             });
         }
     };
-    let mut child = match command.spawn() {
-        Ok(c) => c,
+    let mut game = match start(&mut command) {
+        Ok(g) => g,
         Err(e) => {
-            note(None, Some(format!("could not start {program}: {e}")));
+            note(None, Some(&e));
             return Err(e).with_context(|| format!("could not start {program}"));
         }
     };
@@ -82,15 +121,15 @@ pub fn run(
             }
         });
     }
-    let status = child.wait().with_context(|| format!("lost {program}"))?;
+    let code = game.wait().with_context(|| format!("lost {program}"))?;
     done.store(true, Ordering::Relaxed);
-    note(status.code().or(Some(1)), None);
+    note(code.or(Some(1)), None);
     if let Some(after) = &wrapping.after {
         if let Err(e) = side_program(after) {
             tracing::warn!(error = %format!("{e:#}"), "run: the program after the game failed");
         }
     }
-    Ok(status.code().unwrap_or(1))
+    Ok(code.unwrap_or(1))
 }
 
 /// A program the user put before or after the game, with its arguments as
@@ -98,12 +137,10 @@ pub fn run(
 fn side_program(line: &str) -> Result<()> {
     let parts = split_args(line);
     let (program, args) = parts.split_first().context("empty")?;
-    let status = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .status()
+    let code = start(Command::new(program).args(args).stdin(Stdio::null()))
+        .and_then(|mut p| p.wait())
         .with_context(|| format!("could not start {program}"))?;
-    anyhow::ensure!(status.success(), "{program} ended with {status}");
+    anyhow::ensure!(code == Some(0), "{program} ended with {code:?}");
     Ok(())
 }
 

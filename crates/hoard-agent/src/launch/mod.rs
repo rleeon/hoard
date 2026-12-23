@@ -15,9 +15,11 @@ pub mod binkv;
 pub mod compat;
 pub mod compat_tools;
 pub mod diagnose;
+mod elevate;
 pub mod history;
 pub mod kv;
 pub mod pick;
+pub mod picked;
 pub mod run;
 pub mod steam;
 pub mod stop;
@@ -320,6 +322,10 @@ pub struct GameLaunch {
     pub name: String,
     pub config: LaunchConfig,
     pub opener: Opener,
+    /// What would open it with no program picked, so whoever clears the pick knows
+    /// first that nothing else will. `None` from a service that does not say.
+    #[serde(default)]
+    pub automatic: Option<Opener>,
     pub install_dir: Option<String>,
     pub prefixes: Vec<Prefix>,
     pub steam: Option<SteamSide>,
@@ -558,9 +564,7 @@ pub fn info(slug: &str) -> Result<GameLaunch> {
         source: source.map(str::to_string),
     };
 
-    let opener = if let Some(p) = &config.program {
-        program(p, false, None)
-    } else if let Some(app) = &installed {
+    let automatic = if let Some(app) = &installed {
         Opener::Steam {
             app_id: app.app_id,
             installed: true,
@@ -612,6 +616,10 @@ pub fn info(slug: &str) -> Result<GameLaunch> {
     } else {
         Opener::Nothing
     };
+    let opener = match &config.program {
+        Some(p) => program(p, false, None),
+        None => automatic.clone(),
+    };
 
     let key = match &opener {
         Opener::Steam {
@@ -644,6 +652,7 @@ pub fn info(slug: &str) -> Result<GameLaunch> {
         name: display_name,
         config,
         opener,
+        automatic: Some(automatic),
         install_dir,
         prefixes,
         steam,

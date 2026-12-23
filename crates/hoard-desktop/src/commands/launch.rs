@@ -13,7 +13,7 @@ use std::time::Duration;
 use hoard_agent::launch::{self, GameLaunch, LaunchConfig, Start};
 use hoard_core::ipc::{IpcError, Payload, Request};
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 use crate::AppState;
 
@@ -447,7 +447,8 @@ pub async fn launch_game(
         }
         Start::Command { argv, cwd, env } => {
             here(move || {
-                start_with_runner(&slug, &argv, cwd.as_deref(), &env).map_err(anyhow::Error::msg)
+                start_with_runner(&app, &slug, &argv, cwd.as_deref(), &env)
+                    .map_err(anyhow::Error::msg)
             })
             .await?;
             Ok(Launched {
@@ -529,6 +530,7 @@ fn flatpak_host_command(
 /// take the game with it, and in its own folder, where games look for their
 /// files.
 fn start_with_runner(
+    app: &tauri::AppHandle,
     slug: &str,
     argv: &[String],
     cwd: Option<&str>,
@@ -555,7 +557,8 @@ fn start_with_runner(
         return Ok(());
     }
     let runner = runner();
-    let mut cmd = if runner_works(&runner) {
+    let through_runner = runner_works(&runner);
+    let mut cmd = if through_runner {
         let mut c = std::process::Command::new(&runner);
         c.args(["run", "--game", slug, "--"]).args(argv);
         c
@@ -590,7 +593,50 @@ fn start_with_runner(
         .spawn()
         .map_err(|e| format!("could not start {}: {e}", argv[0]))?;
     tracing::info!(pid = child.id(), slug, "game started from Hoard");
+    if through_runner {
+        tell_if_it_never_starts(app.clone(), slug.to_string(), child);
+    }
     Ok(())
+}
+
+/// Why a game did not open, for the window to say.
+#[derive(Clone, Serialize)]
+struct LaunchFailed {
+    slug: String,
+    reason: String,
+    /// The user said no to Windows' administrator prompt.
+    declined: bool,
+}
+
+/// `hoard run` works with its output closed, so what stopped the game stayed in its
+/// history and the Play button looked dead (GTA VI, Dec 2026). A thread of its own,
+/// since the runner lives as long as the game.
+fn tell_if_it_never_starts(app: tauri::AppHandle, slug: String, mut runner: std::process::Child) {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    std::thread::spawn(move || {
+        if runner.wait().is_ok_and(|s| s.success()) {
+            return;
+        }
+        let last = launch::history::recent(Some(&slug), 1).into_iter().next();
+        let Some(run) = last.filter(|r| r.at + 1 >= since) else {
+            return;
+        };
+        let Some(reason) = run.reason().map(str::to_string) else {
+            return;
+        };
+        tracing::warn!(slug, reason, "the game did not open");
+        let declined = run.declined;
+        let _ = app.emit(
+            "launch://failed",
+            LaunchFailed {
+                slug,
+                reason,
+                declined,
+            },
+        );
+    });
 }
 
 /// What `host_env` does for the opener, on a plain `Command`: a game started

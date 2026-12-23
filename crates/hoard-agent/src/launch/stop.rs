@@ -217,7 +217,7 @@ fn is_inside_dir(exe_norm: &str, dir_norm: &str) -> bool {
         && exe_norm.as_bytes().get(dir_norm.len()) == Some(&b'/')
 }
 
-fn norm_path(p: &Path) -> String {
+pub(super) fn norm_path(p: &Path) -> String {
     p.to_string_lossy()
         .replace('\\', "/")
         .trim_start_matches("//?/")

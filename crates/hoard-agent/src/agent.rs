@@ -6257,7 +6257,13 @@ fn process_poll(
     // separately so the ambiguous ones can be vetoed BEFORE they count hours (see
     // `accept_correlation_signals`).
     let mut corr_candidates: Vec<(String, &str, &str)> = Vec::new();
+    let picked = crate::launch::picked::Picked::load();
+    let mut saves_of: HashMap<&str, Vec<&str>> = HashMap::new();
     for slot in slots.values() {
+        saves_of
+            .entry(slot.save.game_slug.as_str())
+            .or_default()
+            .push(slot.save.save_id.as_str());
         // Generic identity: it counts for EVERY slot (with or without configured
         // processes, `track_only` included). It is additive over a HashSet, so
         // overlapping with `name_index` is harmless.
@@ -6471,6 +6477,16 @@ fn process_poll(
                         }
                     }
                 }
+            }
+        }
+        // The program the user picked for Play is the game by their own word.
+        if !defunct {
+            if let Some(ids) = picked
+                .game_of(image.name(), exe)
+                .and_then(|slug| saves_of.get(slug))
+            {
+                matched_tracked = true;
+                running.extend(ids.iter().map(|id| id.to_string()));
             }
         }
         // Legacy install-dir fallback for slots without process names.
