@@ -31,7 +31,7 @@ use async_compression::tokio::bufread::ZstdDecoder;
 use futures::{stream, StreamExt};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
-use tokio::io::{AsyncBufRead, AsyncReadExt};
+use tokio::io::{AsyncBufRead, AsyncRead, AsyncReadExt};
 
 use crate::config::Config;
 
@@ -106,31 +106,32 @@ pub struct Report {
 /// the original bytes, not of their packaging.
 ///
 /// Streaming, with a fixed buffer: there are blobs of hundreds of MB and this
-/// runs on a 512 MB machine.
-pub async fn digest_of<R: AsyncBufRead + Unpin>(reader: R, zstd: bool) -> Result<(String, u64)> {
+/// runs on a 512 MB machine. Never reads more than one byte past `limit`, which
+/// is all [`judge`] needs to call a blob that decodes past its size a mismatch.
+pub async fn digest_of<R: AsyncBufRead + Unpin>(
+    reader: R,
+    zstd: bool,
+    limit: u64,
+) -> Result<(String, u64)> {
+    if zstd {
+        hash_up_to(ZstdDecoder::new(reader), limit).await
+    } else {
+        hash_up_to(reader, limit).await
+    }
+}
+
+async fn hash_up_to<R: AsyncRead + Unpin>(reader: R, limit: u64) -> Result<(String, u64)> {
+    let mut r = reader.take(limit.saturating_add(1));
     let mut hasher = Sha256::new();
     let mut len = 0u64;
     let mut buf = vec![0u8; 256 * 1024];
-    if zstd {
-        let mut dec = ZstdDecoder::new(reader);
-        loop {
-            let n = dec.read(&mut buf).await?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buf[..n]);
-            len += n as u64;
+    loop {
+        let n = r.read(&mut buf).await?;
+        if n == 0 {
+            break;
         }
-    } else {
-        let mut r = reader;
-        loop {
-            let n = r.read(&mut buf).await?;
-            if n == 0 {
-                break;
-            }
-            hasher.update(&buf[..n]);
-            len += n as u64;
-        }
+        hasher.update(&buf[..n]);
+        len += n as u64;
     }
     Ok((hex::encode(hasher.finalize()), len))
 }
@@ -162,7 +163,7 @@ pub async fn run(cfg: &Config, opts: Options) -> Result<Report> {
     let pool = super::db::connect(&cfg.database.url, cfg.database.max_connections)
         .await
         .context("verify-blobs: connecting to Postgres")?;
-    let r2 = super::r2::R2Store::from_config(&cloud_cfg.r2)
+    let r2 = super::storage::Storage::from_config(cloud_cfg)
         .await
         .context("verify-blobs: building the R2 client")?;
 
@@ -186,16 +187,39 @@ pub async fn run(cfg: &Config, opts: Options) -> Result<Report> {
             let user_id: uuid::Uuid = row.get("user_id");
             let sha: String = row.get("sha256");
             let size: i64 = row.get("size_bytes");
-            let key = super::r2::key_for_blob(user_id, &sha);
             let encoding: Option<String> = row.get("encoding");
             let stored: Option<i64> = row.get("stored_bytes");
+            let key = super::r2::key_for_row(user_id, &sha, None, encoding.as_deref());
             // Decompression is only needed when the sweep *finished* writing the
             // compressed version; `encoding='zstd'` with a NULL `stored_bytes` is
             // a claim in progress and the object is still raw.
             let zstd = encoding.as_deref() == Some("zstd") && stored.is_some();
+            let is_lepton = encoding.as_deref() == Some(crate::patch::LEPTON_JPEG);
+            let is_v3 = encoding.as_deref() == Some(crate::patch::V3_STANDALONE);
 
             let actual = match r2.get_reader(&key).await {
-                Ok(reader) => Some(digest_of(reader, zstd).await?),
+                Ok(mut reader) if is_lepton || is_v3 => {
+                    use tokio::io::AsyncReadExt;
+                    let mut encoded = Vec::new();
+                    reader.read_to_end(&mut encoded).await?;
+                    let cap = size.max(0) as u64;
+                    let decoded = tokio::task::spawn_blocking(move || {
+                        if is_v3 {
+                            crate::patch::decode_v3_bytes(&encoded, cap)
+                        } else {
+                            crate::patch::decode_lepton_bytes(&encoded, cap)
+                        }
+                    })
+                    .await?;
+                    match decoded {
+                        Ok(raw) => Some((hex::encode(Sha256::digest(&raw)), raw.len() as u64)),
+                        Err(e) => {
+                            tracing::debug!(error = %e, key = %key, "verify-blobs: decode failed");
+                            None
+                        }
+                    }
+                }
+                Ok(reader) => Some(digest_of(reader, zstd, size.max(0) as u64).await?),
                 // Any read failure is treated as "not there": if the object
                 // cannot be downloaded, a restore will not manage either.
                 Err(e) => {
@@ -336,7 +360,7 @@ mod tests {
         let content = b"partida de ayer, con sus cosas dentro".repeat(500);
         let want = hex::encode(Sha256::digest(&content));
 
-        let (raw_sha, raw_len) = digest_of(&content[..], false).await.unwrap();
+        let (raw_sha, raw_len) = digest_of(&content[..], false, u64::MAX).await.unwrap();
         assert_eq!(raw_sha, want);
         assert_eq!(raw_len, content.len() as u64);
 
@@ -345,9 +369,19 @@ mod tests {
             packed.len() < content.len(),
             "el zstd tiene que comprimir algo"
         );
-        let (zstd_sha, zstd_len) = digest_of(&packed[..], true).await.unwrap();
+        let (zstd_sha, zstd_len) = digest_of(&packed[..], true, u64::MAX).await.unwrap();
         assert_eq!(zstd_sha, want, "descomprimido, es el mismo contenido");
         assert_eq!(zstd_len, content.len() as u64);
+    }
+
+    /// 32 MiB of zeros in a few KB of zstd, on a row that says 1 MiB: the pass
+    /// reads one byte past the MiB, calls it a mismatch, and decodes no further.
+    #[tokio::test]
+    async fn a_blob_that_decodes_past_its_size_stops_one_byte_over() {
+        let packed = zstd_of(&vec![0u8; 32 << 20]).await;
+        let (sha, len) = digest_of(&packed[..], true, 1 << 20).await.unwrap();
+        assert_eq!(len, (1 << 20) + 1);
+        assert_eq!(judge(&sha, 1 << 20, Some((&sha, len))), Verdict::Mismatch);
     }
 
     /// The verdict, which is what decides whether a user gets warned.

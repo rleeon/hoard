@@ -272,9 +272,12 @@ proxy_request_buffering off;   # stream uploads instead of spooling to disk
 
 Caddy needs neither (no body cap, and it streams by default). A Cloudflare
 proxied hostname caps request bodies at 100 MB on the free plan regardless of
-your own config — since 1.1.3 that cap applies per file rather than per save,
-so it only bites if a single save file is over 100 MB; if one is, use a tunnel
-to a hostname that isn't proxied, or connect over your LAN/VPN.
+your own config, and many WAFs buffer whole requests and slow down on large
+bodies. The server advertises `storage.upload_part_size_mb` (64 MB by default)
+during upload negotiation, so clients split individual blobs larger than that
+into fixed-size parts; lower it (for example `16`) if a WAF in front buffers
+tighter, or set `0` to disable splitting on a LAN. Older clients still send
+each file in one request.
 
 Whatever the proxy, **tell Hoard where it connects from.** The server only
 believes `X-Forwarded-For` from a peer listed in `server.trusted_proxies`, and
@@ -307,8 +310,10 @@ the version. In practice a second backup of the same game moves megabytes.
 What this changes for you:
 
 - **Upload time and bandwidth** drop to whatever actually changed.
-- **Request bodies** are now one file each, not the whole save, so proxy body
-  caps stop being the thing that breaks big saves.
+- **Request bodies** are one file each, and files larger than
+  `storage.upload_part_size_mb` (64 MB by default) are split into parts on the
+  wire, so proxy body caps, WAF buffers, and mid-transfer network drops stop
+  being the thing that breaks big saves.
 - **`max_snapshot_size_mb`** still limits how big a save may be, but the client
   now learns the number before uploading instead of failing mid-transfer.
 - **Nothing to configure**, and nothing to migrate: the server advertises the
@@ -790,7 +795,7 @@ database instead of every version of every save.
 The same `[storage.s3]` block points at anything that speaks S3. Hoard talks a
 deliberately plain dialect — no flexible checksums, no `aws-chunked` bodies, no
 presigned URLs, and one plain PUT per object (files above 128 MB are split into
-chunks before they reach the backend, so multipart never comes up in practice)
+chunks before they reach the storage backend, so multipart never comes up in practice)
 — which is why older MinIO builds, Backblaze B2, Ceph RGW, Garage, SeaweedFS
 and friends work without special-casing.
 

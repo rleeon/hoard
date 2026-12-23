@@ -651,6 +651,8 @@ pub struct ApiClient {
     blob_zstd: Arc<OnceCell<bool>>,
     /// Does this server take patch blobs? Same probe, same doubt rule.
     blob_patch: Arc<OnceCell<bool>>,
+    /// Encodings advertised by `/v1/health` (`zstd-patch-inflated-v2`, `lepton-jpeg`, etc.).
+    blob_encodings: Arc<OnceCell<Vec<String>>>,
     save_version_cap: Arc<OnceCell<bool>>,
     version_counts: Arc<OnceCell<bool>>,
     save_places: Arc<OnceCell<bool>>,
@@ -757,6 +759,7 @@ impl ApiClient {
             devices: Arc::new(OnceCell::new()),
             blob_zstd: Arc::new(OnceCell::new()),
             blob_patch: Arc::new(OnceCell::new()),
+            blob_encodings: Arc::new(OnceCell::new()),
             save_version_cap: Arc::new(OnceCell::new()),
             version_counts: Arc::new(OnceCell::new()),
             save_places: Arc::new(OnceCell::new()),
@@ -852,6 +855,7 @@ impl ApiClient {
                 let _ = self.devices.set(h.devices);
                 let _ = self.blob_zstd.set(h.blob_zstd);
                 let _ = self.blob_patch.set(h.blob_patch);
+                let _ = self.blob_encodings.set(h.blob_encodings);
                 let _ = self.save_version_cap.set(h.save_version_cap);
                 let _ = self.version_counts.set(h.version_counts);
                 let _ = self.save_places.set(h.save_places);
@@ -899,6 +903,14 @@ impl ApiClient {
     pub async fn accepts_patches(&self) -> bool {
         let _ = self.server_mode().await;
         self.blob_patch.get().copied().unwrap_or(false)
+    }
+
+    /// True when the server's `/v1/health` advertises `encoding`.
+    pub async fn accepts_encoding(&self, encoding: &str) -> bool {
+        let _ = self.server_mode().await;
+        self.blob_encodings
+            .get()
+            .is_some_and(|list| list.iter().any(|e| e == encoding))
     }
 
     /// Do this server's saves carry a cap of their own? Off on any doubt: the
@@ -1330,6 +1342,89 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Compact account summary for either Hoard One (`/v1/me`) or a self-hosted
+    /// server (`/v1/auth/whoami`).
+    pub async fn account_summary(&self) -> Result<AccountSummary> {
+        if self.is_cloud().await {
+            #[derive(Deserialize)]
+            struct MeSummary {
+                #[serde(default)]
+                email: String,
+                #[serde(default)]
+                display_name: Option<String>,
+                #[serde(default)]
+                plan: String,
+                #[serde(default)]
+                storage_used_bytes: i64,
+                #[serde(default)]
+                storage_limit_bytes: i64,
+                #[serde(default = "default_ok_status")]
+                storage_status: String,
+                #[serde(default)]
+                devices_used: i32,
+                #[serde(default)]
+                devices_limit: i32,
+                #[serde(default)]
+                saves_used: i32,
+                #[serde(default)]
+                saves_limit: i32,
+                #[serde(default)]
+                max_versions: Option<i64>,
+                #[serde(default)]
+                max_manual_versions: Option<i64>,
+            }
+            fn default_ok_status() -> String {
+                "ok".to_string()
+            }
+            let resp = self.http_get("/v1/me").await?;
+            let me: MeSummary = resp.json().await?;
+            return Ok(AccountSummary {
+                is_cloud: true,
+                server_url: self.base_url.clone(),
+                user_label: me
+                    .display_name
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(me.email),
+                plan: if me.plan.is_empty() {
+                    None
+                } else {
+                    Some(me.plan)
+                },
+                storage_used_bytes: me.storage_used_bytes,
+                storage_limit_bytes: me.storage_limit_bytes,
+                storage_status: me.storage_status,
+                devices_used: Some(me.devices_used),
+                devices_limit: Some(me.devices_limit),
+                saves_used: Some(me.saves_used),
+                saves_limit: Some(me.saves_limit),
+                max_versions: me.max_versions,
+                max_manual_versions: me.max_manual_versions,
+            });
+        }
+        let who = self.whoami().await?;
+        let storage_status =
+            if who.storage_quota_bytes > 0 && who.storage_used_bytes >= who.storage_quota_bytes {
+                "full".to_string()
+            } else {
+                "ok".to_string()
+            };
+        Ok(AccountSummary {
+            is_cloud: false,
+            server_url: self.base_url.clone(),
+            user_label: who.username.into_inner(),
+            plan: None,
+            storage_used_bytes: who.storage_used_bytes,
+            storage_limit_bytes: who.storage_quota_bytes,
+            storage_status,
+            devices_used: None,
+            devices_limit: None,
+            saves_used: None,
+            saves_limit: None,
+            max_versions: who.max_versions,
+            max_manual_versions: who.max_manual_versions,
+        })
+    }
+
     /// Current "max versions per save" cap for the logged-in user. `None` =
     /// unlimited. Self-hosted reads it off `whoami`; cloud reads it off
     /// `/v1/me` (other fields ignored).
@@ -1498,6 +1593,8 @@ impl ApiClient {
         zstd: &[String],
         raw: &[String],
         patches: &[(String, String, &str)],
+        lepton: &[String],
+        v3: &[String],
     ) -> Result<CloudUploadCommitOut> {
         let patches: Vec<serde_json::Value> = patches
             .iter()
@@ -1505,13 +1602,20 @@ impl ApiClient {
                 serde_json::json!({ "sha256": sha, "base": base, "encoding": encoding })
             })
             .collect();
+        let mut payload = serde_json::json!({ "zstd": zstd, "raw": raw, "patches": patches });
+        if !lepton.is_empty() {
+            payload["lepton"] = serde_json::json!(lepton);
+        }
+        if !v3.is_empty() {
+            payload["v3"] = serde_json::json!(v3);
+        }
         let resp = self
             .http
             .post(self.url(&format!(
                 "/v1/cloud/saves/{save_id}/versions/{version}/cas/commit"
             )))
             .header("authorization", self.auth_header())
-            .json(&serde_json::json!({ "zstd": zstd, "raw": raw, "patches": patches }))
+            .json(&payload)
             .send()
             .await?;
         let resp = Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
@@ -1539,7 +1643,12 @@ impl ApiClient {
             .get(self.url(&format!(
                 "/v1/cloud/saves/{save_id}/versions/{version}/manifest"
             )))
-            .query(&[("presign", presign), ("zstd", true), ("patch", true)])
+            .query(&[
+                ("presign", if presign { "true" } else { "false" }),
+                ("zstd", "true"),
+                ("patch", "true"),
+                ("encodings", CLIENT_CODECS),
+            ])
             .header("authorization", self.auth_header())
             // Which machine is restoring, so the server can tell the first time
             // a copy made on one reached another.
@@ -1567,7 +1676,8 @@ impl ApiClient {
             .header("authorization", self.auth_header())
             .header("x-hoard-device-fp", &dev.fingerprint)
             .header("x-hoard-device-os", &dev.os)
-            .header("x-hoard-app-version", env!("CARGO_PKG_VERSION"));
+            .header("x-hoard-app-version", env!("CARGO_PKG_VERSION"))
+            .header("x-hoard-codecs", CLIENT_CODECS);
         if let Some(name) = dev.name.as_deref() {
             req = req.header("x-hoard-device-name", name);
         }
@@ -1994,6 +2104,29 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Upload one encoded whole blob (e.g. `lepton-jpeg`) to a self-hosted CAS
+    /// staging slot; the server decodes and verifies its SHA-256 before storing.
+    pub async fn cas_upload_encoded_blob(
+        &self,
+        upload_id: &str,
+        sha256: &str,
+        body: Vec<u8>,
+        encoding: &str,
+    ) -> Result<()> {
+        let resp = self
+            .upload_http
+            .put(self.url(&format!("/v1/cas/blobs/{upload_id}/{sha256}")))
+            .header("authorization", self.auth_header())
+            .header(reqwest::header::CONTENT_LENGTH, body.len() as u64)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .header("x-hoard-blob-encoding", encoding)
+            .body(body)
+            .send()
+            .await?;
+        Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
+        Ok(())
+    }
+
     /// A blob as a patch against `base`, which the server rebuilds on arrival.
     pub async fn cas_upload_patch(
         &self,
@@ -2012,6 +2145,53 @@ impl ApiClient {
             .header("x-hoard-blob-encoding", encoding)
             .header("x-hoard-blob-base", base)
             .body(patch)
+            .send()
+            .await?;
+        Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
+        Ok(())
+    }
+
+    /// `PUT /v1/cas/blobs/{upload_id}/{sha}/parts/{index}`: one slice of a
+    /// large blob upload. Uses `upload_http` so slow uplinks are not cut off by
+    /// a fixed request timeout.
+    pub async fn cas_upload_blob_part(
+        &self,
+        upload_id: &str,
+        sha256: &str,
+        index: u32,
+        body: reqwest::Body,
+        content_length: u64,
+    ) -> Result<()> {
+        let resp = self
+            .upload_http
+            .put(self.url(&format!(
+                "/v1/cas/blobs/{upload_id}/{sha256}/parts/{index}"
+            )))
+            .header("authorization", self.auth_header())
+            .header(reqwest::header::CONTENT_LENGTH, content_length)
+            .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
+            .body(body)
+            .send()
+            .await?;
+        Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
+        Ok(())
+    }
+
+    /// `POST /v1/cas/blobs/{upload_id}/{sha}/complete`: assemble staged parts
+    /// into the final blob on the server. Uses `upload_http` because decoding
+    /// and hashing a large blob on a slow disk can outlast `self.http`'s 60 s
+    /// ceiling.
+    pub async fn cas_complete_blob_parts(
+        &self,
+        upload_id: &str,
+        sha256: &str,
+        req: &CasCompleteBlob,
+    ) -> Result<()> {
+        let resp = self
+            .upload_http
+            .post(self.url(&format!("/v1/cas/blobs/{upload_id}/{sha256}/complete")))
+            .header("authorization", self.auth_header())
+            .json(req)
             .send()
             .await?;
         Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
@@ -2040,8 +2220,8 @@ impl ApiClient {
 // and friends stay the public paths they have always been.
 
 pub use hoard_core::wire::{
-    CasCommit, CasFile, CasInit, CasInitOut, CasMissing, CreateSaveRequest, Game, Health,
-    MaxVersionsBody, MaxVersionsResponse, PatchSaveRequest, Save, Snapshot, SnapshotDetail,
+    CasCommit, CasCompleteBlob, CasFile, CasInit, CasInitOut, CasMissing, CreateSaveRequest, Game,
+    Health, MaxVersionsBody, MaxVersionsResponse, PatchSaveRequest, Save, Snapshot, SnapshotDetail,
     SnapshotFile,
 };
 pub use hoard_core::wire::VersionMarks;
@@ -2216,6 +2396,30 @@ pub struct CloudCasFileEntry {
     pub modified_at: Option<i64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AccountSummary {
+    pub is_cloud: bool,
+    pub server_url: String,
+    pub user_label: String,
+    #[serde(default)]
+    pub plan: Option<String>,
+    pub storage_used_bytes: i64,
+    pub storage_limit_bytes: i64,
+    pub storage_status: String,
+    #[serde(default)]
+    pub devices_used: Option<i32>,
+    #[serde(default)]
+    pub devices_limit: Option<i32>,
+    #[serde(default)]
+    pub saves_used: Option<i32>,
+    #[serde(default)]
+    pub saves_limit: Option<i32>,
+    #[serde(default)]
+    pub max_versions: Option<i64>,
+    #[serde(default)]
+    pub max_manual_versions: Option<i64>,
+}
+
 /// The cap on automatic versions a save starts with on Hoard One. Past it the
 /// oldest goes, except every tenth, which the server keeps as a backup.
 pub const DEFAULT_SAVE_VERSION_CAP: i64 = 10;
@@ -2231,6 +2435,11 @@ pub struct SaveVersionCap {
     #[serde(default)]
     pub pruned: usize,
 }
+
+/// Blob encodings this build can decode on restore. Advertised on `/v1/me`,
+/// `/v1/presence/heartbeat`, and `GET /manifest?encodings=...`.
+pub const CLIENT_CODECS: &str =
+    "zstd,zstd-patch,zstd-patch-inflated,zstd-patch-inflated-v2,lepton-jpeg,hoard-v3,hoard-patch-v3";
 
 /// Body for `POST /v1/cloud/cas/init`. The client declares the whole-file
 /// manifest; the server replies with the subset of blobs it doesn't have.
@@ -2249,6 +2458,12 @@ pub struct CloudCasInit {
     /// would be patched against.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub patch_from: Vec<CloudPatchFrom>,
+    /// JPEG files this upload can transcode bit-exactly via `lepton-jpeg`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lepton_shas: Vec<String>,
+    /// Files this upload can store standalone via `hoard-v3`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub v3_shas: Vec<String>,
     /// This client sends a link's signed headers and reads a 412 as already
     /// stored (see [`PutOutcome`]), so the server may give it conditional
     /// links, which nobody can use to overwrite a blob once it is committed.
@@ -2272,6 +2487,14 @@ pub struct CloudCasMissingBlob {
     /// Where it may go as a patch against `base` instead, by encoding.
     #[serde(default)]
     pub patch: Option<CloudPatchUpload>,
+    /// Where a qualifying JPEG may go as `lepton-jpeg` when every active
+    /// device on the account supports it.
+    #[serde(default)]
+    pub lepton_upload: Option<PresignedUrl>,
+    /// Where a qualifying blob may go as `hoard-v3` when every active device
+    /// on the account supports it.
+    #[serde(default)]
+    pub v3_upload: Option<PresignedUrl>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -2279,6 +2502,10 @@ pub struct CloudPatchUpload {
     pub base: String,
     pub upload: PresignedUrl,
     pub inflated_upload: PresignedUrl,
+    #[serde(default)]
+    pub inflated_v2_upload: Option<PresignedUrl>,
+    #[serde(default)]
+    pub v3_upload: Option<PresignedUrl>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

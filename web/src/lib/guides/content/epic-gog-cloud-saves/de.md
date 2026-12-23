@@ -2,7 +2,7 @@
 title: "Epic & GOG Cloud-Saves: Abdeckung und automatischer Sync"
 description: "Die Cloud von Epic und GOG gilt nur für manche Spiele, nur im Launcher, ohne Verlauf. Was sie abdeckt und wie du den Rest automatisch synchronisierst."
 order: 19.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 Epic und GOG haben beide Cloud-Spielstände, mit denselben Haken wie Steam: Der Entwickler muss sie Spiel für Spiel unterstützen, sie funktionieren nur über den Launcher des jeweiligen Stores, und sie behalten die neueste Kopie statt eines Verlaufs. Hier steht, was jeder abdeckt, wo die Lücken sind und wie du jedes Spiel zwischen deinen PCs und einem Steam Deck synchron hältst, egal wo du es gekauft hast.
@@ -35,7 +35,7 @@ Ubisoft Connect und die EA-App haben Cloud-Spielstände für viele ihrer eigenen
 
 ## Den Rest synchronisieren
 
-Hoard arbeitet pro Spiel, nicht pro Store. Es findet den Speicherordner jedes Spiels über eine Community-Datenbank mit Tausenden Titeln, egal woher das Spiel kommt, sichert ihn automatisch bei jedem Speichern und synchronisiert ihn mit deinen anderen PCs und deinem Steam Deck, mit jeder Version.
+Hoard arbeitet pro Spiel, nicht pro Store. Es findet den Speicherordner jedes Spiels über eine Community-Datenbank mit Tausenden Titeln, egal woher das Spiel kommt, sichert ihn automatisch bei jedem Speichern und synchronisiert ihn mit deinen anderen PCs und deinem Steam Deck, mit jeder Version. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 Das schließt die Lücken oben:
 

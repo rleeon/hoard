@@ -4,17 +4,17 @@
 use crate::cloud::{
     abandoned, account_purge, archive,
     auth::{require_active_account, require_cloud_auth, JwksCache},
-    auth_mirror, bandwidth, catalog_gc, compress, db, device_prune, discord, export, feedback,
-    incidents, integrity, maintenance, memwatch, notify, polar, pollguard, product_events, r2,
-    reconcile,
+    auth_mirror, bandwidth, catalog_gc, compress, db, device_prune, discord, dormant, export,
+    feedback, incidents, integrity, maintenance, memwatch, notify, polar, pollguard,
+    product_events, reconcile,
     routes::{
-        admin as admin_routes, blob_proxy, checkout, device as device_routes,
-        entitlements as ent_routes, events as event_routes, feedback as feedback_routes,
-        logs as log_routes, me, notifications as notification_routes, playtime as playtime_routes,
-        saves, sync as sync_routes,
+        admin as admin_routes, blob_dir as blob_dir_routes, blob_proxy, checkout,
+        device as device_routes, entitlements as ent_routes, events as event_routes,
+        feedback as feedback_routes, logs as log_routes, me, notifications as notification_routes,
+        playtime as playtime_routes, saves, sync as sync_routes,
     },
     state::CloudState,
-    sync_log_rollup,
+    storage, sync_log_rollup,
 };
 use crate::config::Config;
 use anyhow::Result;
@@ -72,15 +72,15 @@ pub async fn run(cfg: Config) -> Result<()> {
     jwks.clone()
         .spawn_refresh(Duration::from_secs(cloud_cfg.jwks_refresh_secs));
 
-    // 3. R2 client.
-    let r2_store = Arc::new(r2::R2Store::from_config(&cloud_cfg.r2).await?);
+    // 3. Blob storage: R2, and the Storage Box folder when one is configured.
+    let storage = Arc::new(storage::Storage::from_config(cloud_cfg).await?);
 
     // 4. Wire shared state.
     let state = CloudState {
         pool: pool.clone(),
         config: cfg.clone(),
         jwks,
-        r2: r2_store,
+        storage,
         start_time: Instant::now(),
         events: Arc::default(),
     };
@@ -214,7 +214,7 @@ pub async fn run(cfg: Config) -> Result<()> {
         )
         .route(
             "/v1/cloud/saves/:save_id/versions/:version",
-            axum::routing::delete(saves::delete_version),
+            axum::routing::delete(saves::delete_version).patch(saves::mark_version),
         )
         .route(
             "/v1/cloud/saves/:save_id/versions/:version/commit",
@@ -384,7 +384,24 @@ pub async fn run(cfg: Config) -> Result<()> {
         );
         app = app.layer(rl);
     }
-    let app = app.layer(cors);
+
+    // The Storage Box's side of the blob links, merged after the limiter so it
+    // never sees them: one sync PUTs a blob per changed file, hundreds from one
+    // address in a few seconds, which R2 took without blinking. Every link was
+    // minted behind the limiter and the bandwidth window already, and its token
+    // is the credential. Nor the 32 MB body cap, which the merge also skips:
+    // a blob can be gigabytes, and it streams to disk without being held.
+    let mut objects = Router::new()
+        .route(
+            "/v1/cloud/obj/:token",
+            get(blob_dir_routes::get).put(blob_dir_routes::put),
+        )
+        .with_state(state.clone())
+        .layer(middleware::from_fn(incidents::track));
+    if in_maintenance {
+        objects = objects.layer(middleware::from_fn(maintenance::guard));
+    }
+    let app = app.merge(objects).layer(cors);
 
     let addr: SocketAddr = format!("{}:{}", cfg.server.host, cfg.server.port).parse()?;
     info!(%addr, "cloud mode listening");
@@ -426,6 +443,26 @@ pub async fn run(cfg: Config) -> Result<()> {
 /// none of them.
 fn spawn_background_tasks(state: &CloudState) {
     let pool = &state.pool;
+
+    // Half-written blobs in the Storage Box's `.tmp`, left by PUTs that died
+    // midway. Nothing else ever looks in there.
+    if state.storage.dir().is_some() {
+        let state = state.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(6 * 3600));
+            loop {
+                tick.tick().await;
+                let Some(dir) = state.storage.dir() else {
+                    return;
+                };
+                match dir.sweep_tmp().await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(files = n, "blob dir: swept stale uploads"),
+                    Err(e) => tracing::warn!(error = %e, "blob dir: tmp sweep failed"),
+                }
+            }
+        });
+    }
 
     // Bandwidth bucket cleanup. 10-minute cadence is far below the
     //     1-hour cutoff, so a missed tick after a deploy can't let the
@@ -507,6 +544,10 @@ fn spawn_background_tasks(state: &CloudState) {
     //     cadence; deletes R2 objects then cascades the DB rows. Detached like
     //     the sweepers above.
     account_purge::spawn(state.clone());
+    // Free accounts nobody uses: warned at two months, deleted at three. Only
+    // counts until `cloud.dormant_mode` and `cloud.dormant_effective_on` say
+    // otherwise.
+    dormant::spawn(state.clone());
     // Picks up after uploads that started and never committed: their manifest
     // rows, and the blobs they left in the bucket with nothing referencing them.
     abandoned::spawn(state.clone());
@@ -557,6 +598,9 @@ fn spawn_background_tasks(state: &CloudState) {
 
     // sync_log rows past 60 days, folded into one per account, day and kind.
     sync_log_rollup::spawn(state.clone());
+
+    // The sync poll's change log, down to one row per account.
+    super::routes::sync::spawn_prune(pool.clone());
 
     // Device-pairing sweep. Approved/expired rows are deleted inline on
     //     poll, but a pairing that's started and never polled (or approved and
@@ -615,8 +659,10 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         mode: "cloud",
         blob_zstd: true,
         blob_patch: crate::cloud::patches::enabled(&state),
+        blob_encodings: crate::cloud::patches::advertised_encodings(&state),
         save_version_cap: true,
         version_counts: true,
+        version_marks: true,
         log_min_level: "warn",
     })
 }
@@ -643,6 +689,8 @@ struct HealthBody {
     /// This server stores patch blobs (see `cloud::patches`); whether an
     /// account may send them is up to `cas_init`.
     blob_patch: bool,
+    /// Client-side encodings this server accepts and stores verbatim.
+    blob_encodings: Vec<String>,
     /// Saves carry a cap of their own (`/v1/cloud/saves/:id/max-versions`),
     /// and one created by an app that sends `initial_version_cap` starts there
     /// once `cloud.save_version_cap_default` is on.
@@ -651,4 +699,6 @@ struct HealthBody {
     /// `/v1/cloud/version-counts` is here; without it the Panel asks
     /// `list_versions` once per save.
     version_counts: bool,
+    /// Versions can be secured, kept at the top and named (`saves::mark_version`).
+    version_marks: bool,
 }

@@ -2,7 +2,7 @@
 title: "Epic & GOG cloud saves: what's covered & how to sync"
 description: "Epic and GOG cloud saves work only for some games, only in their launchers, and keep no history. What they cover, and how to sync the rest automatically."
 order: 19.5
-updated: 2026-11-30
+updated: 2026-12-23
 related: steam-cloud-alternative, sync-game-saves-across-pcs, rog-ally-legion-go-save-sync, where-are-pc-game-saves-stored, non-steam-game-saves
 published: 2026-10-10
 ---
@@ -37,7 +37,7 @@ Ubisoft Connect and the EA app have cloud saves for many of their own games, and
 
 ## Syncing the rest
 
-Hoard works by game, not by store. It finds each game's save folder from a community database covering thousands of titles, wherever the game came from, backs it up automatically every time the game saves and syncs it to your other PCs and your Steam Deck, with every version kept.
+Hoard works by game, not by store. It finds each game's save folder from a community database covering thousands of titles, wherever the game came from, backs it up automatically every time the game saves and syncs it to your other PCs and your Steam Deck, with every version kept. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 That covers the gaps above:
 

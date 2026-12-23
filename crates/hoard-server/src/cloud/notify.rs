@@ -756,7 +756,7 @@ fn pass_reminder(
 
 /// "18 September". Long enough to be unambiguous in a message that crosses
 /// date formats, short enough to sit in a table cell.
-fn fmt_day(t: time::OffsetDateTime) -> String {
+pub(crate) fn fmt_day(t: time::OffsetDateTime) -> String {
     const MONTHS: [&str; 12] = [
         "January",
         "February",

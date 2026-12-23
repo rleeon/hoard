@@ -2,10 +2,10 @@
 title: "Sauvegardes cloud PCSX2 : cartes PS2 (PC et Steam Deck)"
 description: "PCSX2 n'a pas de sauvegardes cloud. Synchronisez vos cartes mémoire PS2 entre PC et Steam Deck, avec historique : chemins, cartes dossier, pièges."
 order: 16
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-PCSX2 ne synchronise pas les sauvegardes tout seul : votre progression PS2 vit dans des fichiers de carte mémoire sur une seule machine, et l'autre n'en sait jamais rien. Hoard les synchronise automatiquement. Quand vous fermez PCSX2, il sauvegarde vos cartes mémoire, les récupère sur vos autres PC et votre Steam Deck, et garde chaque version pour qu'une mauvaise sauvegarde ne vous coûte jamais une partie entière.
+PCSX2 ne synchronise pas les sauvegardes tout seul : votre progression PS2 vit dans des fichiers de carte mémoire sur une seule machine, et l'autre n'en sait jamais rien. Hoard les synchronise automatiquement. Chaque fois que PCSX2 écrit sur une carte, il sauvegarde vos cartes mémoire, les récupère sur vos autres PC et votre Steam Deck, et garde chaque version pour qu'une mauvaise sauvegarde ne vous coûte jamais une partie entière.
 
 ## Où PCSX2 range vos sauvegardes
 
@@ -29,13 +29,13 @@ Vous pouvez créer l'une ou l'autre depuis **Settings → Memory Cards**. Quel q
 
 ## La synchronisation au quotidien
 
-Vous jouez sur le PC fixe et fermez PCSX2. Hoard attend que PCSX2 soit fermé et que les cartes ne bougent plus, puis envoie la nouvelle version. Plus tard, vous prenez le Steam Deck. Dès qu'il est en ligne, Hoard récupère les cartes plus récentes, et quand vous lancez PCSX2 votre sauvegarde est là. Fermez-le sur le Deck et la même chose se produit dans l'autre sens.
+Vous jouez sur le PC fixe. À chaque sauvegarde, Hoard attend que les cartes ne bougent plus et envoie la nouvelle version, et quand vous fermez PCSX2 il envoie ce qui restait. Plus tard, vous prenez le Steam Deck. Dès qu'il est en ligne, Hoard récupère les cartes plus récentes, et quand vous lancez PCSX2 votre sauvegarde est là. Fermez-le sur le Deck et la même chose se produit dans l'autre sens. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 Aucune machine n'a besoin d'être allumée en même temps que l'autre. Les cartes attendent sur le serveur que l'autre machine les demande.
 
 ## Les pièges à connaître
 
-- **Fermez PCSX2, pas seulement le jeu.** Hoard sauvegarde une fois l'émulateur fermé, il ne copie donc jamais une carte en pleine écriture. Sur un Deck, la mise en veille ne compte pas comme une fermeture.
+- **Fermez PCSX2, pas seulement le jeu.** La dernière écriture peut se faire à la fermeture, et Hoard ne remplace jamais une carte tant que l'émulateur est ouvert. Sur un Deck, la mise en veille ne compte pas comme une fermeture.
 - **Même disque, même région.** Les versions PAL et NTSC d'un jeu ont des numéros de série différents (SLES et SLUS, par exemple) et ne voient pas les sauvegardes l'une de l'autre. Utilisez la même image disque partout.
 - **Les états sont autre chose.** Les états (fichiers `.p2s` dans `sstates`) sont des instantanés de l'émulateur et ne se chargent souvent pas dans une autre version de PCSX2. Hoard synchronise les cartes mémoire ; si vous voulez aussi faire voyager les états, ajoutez le dossier `sstates` comme élément à part et gardez PCSX2 à la même version partout.
 - **Une version, c'est toute la carte.** Restaurer une version antérieure remet toute la carte dans son état d'alors, avec tous ses jeux. Hoard montre ce qui va changer avant de confirmer, et votre carte actuelle est copiée d'abord, donc une restauration peut toujours être annulée.

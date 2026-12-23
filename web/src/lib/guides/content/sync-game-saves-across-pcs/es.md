@@ -2,7 +2,7 @@
 title: "Cómo sincronizar partidas guardadas entre varios PC"
 description: "Juega en tu sobremesa, tu portátil y tu Steam Deck sin perder progreso: sincroniza tus partidas entre PC automáticamente, con historial. Paso a paso."
 order: 2
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Si juegas en más de un ordenador —un sobremesa en casa y un portátil de viaje— Hoard mantiene tus partidas sincronizadas para que siempre retomes donde lo dejaste.
@@ -10,6 +10,17 @@ Si juegas en más de un ordenador —un sobremesa en casa y un portátil de viaj
 ## Cómo funciona la sincronización
 
 Hoard sube cada partida a tu nube y descarga la última versión en tus otros equipos. Cuando terminas de jugar en un PC, la partida más reciente te espera en el siguiente.
+
+Las partidas se sincronizan entre dispositivos de una de estas dos maneras. La nube de una tienda (Steam Cloud, Epic, GOG) sube al salir los ficheros que el juego declara y los baja antes de arrancar, pero solo en los juegos cuyo desarrollador la activó, solo dentro del launcher de esa tienda y solo la última copia. Una herramienta de sincronización trabaja sobre la propia carpeta de partidas, así que da igual de dónde venga el juego.
+
+Hoard es de las segundas. Paso a paso:
+
+1. Vigila la carpeta de partidas de cada juego. Cuando el juego guarda y la carpeta lleva unos segundos quieta, Hoard sube los ficheros que han cambiado, comprimidos, a tu servidor: Hoard One o el tuyo.
+2. Lo hace otra vez al cerrar el juego.
+3. Tus otros equipos ven la versión nueva y la descargan antes de que juegues en ellos. No hace falta que estén encendidos a la vez: la última partida espera en el servidor.
+4. Cada subida es una versión del historial, así que la copia que se sincronizó nunca es la única.
+
+¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 ## Configura la sincronización
 

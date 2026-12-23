@@ -88,7 +88,9 @@ rm -f "$FP/hoard.deb"
 
 if [ "$want_bundle" -eq 1 ]; then
 	echo "==> Building single-file bundle"
-	flatpak build-bundle "$FP/repo" "$FP/hoard.flatpak" "$APP_ID"
+	flatpak build-bundle \
+		--runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+		"$FP/repo" "$FP/hoard.flatpak" "$APP_ID"
 	echo "Bundle: $FP/hoard.flatpak"
 fi
 

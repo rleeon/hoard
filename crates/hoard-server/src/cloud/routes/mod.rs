@@ -1,4 +1,5 @@
 pub mod admin;
+pub mod blob_dir;
 pub mod blob_proxy;
 pub mod checkout;
 pub mod device;

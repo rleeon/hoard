@@ -7,10 +7,19 @@
 //! 128 MB four days later, which is the shape of something that only ever
 //! grows, and the ceiling is what we pay for.
 //!
-//! So: watch the resident set, and when it approaches the machine's limit,
-//! drain and exit non-zero so Fly's `on-failure` policy starts a fresh one.
-//! A restart is not a fix for whatever is growing, it is a way to buy the
+//! So: watch the process's footprint, and when it approaches the machine's
+//! limit, drain and exit non-zero so Fly's `on-failure` policy starts a fresh
+//! one. A restart is not a fix for whatever is growing, it is a way to buy the
 //! smaller machine without waiting for an OOM kill to arrive mid-upload.
+//!
+//! The footprint is resident set *plus swap*. Watching the resident set alone
+//! never fired once the machine got swap: on 2026-12-07 the server sat at
+//! ~50 MB resident with 116 MB swapped out, under a 93 MB trip point, while the
+//! kernel OOM-killed it 39 times in four days, mid-upload every time.
+//!
+//! Each tick also hands glibc's free memory back to the kernel. That same
+//! process had 156 MB in malloc arenas, mostly freed buffers glibc keeps for
+//! reuse, and it is those pages that ended up in swap.
 //!
 //! Two things this deliberately does not do. It does not fire during the
 //! first [`MIN_UPTIME`] of a process: a server already over the line moments
@@ -96,14 +105,37 @@ impl Ceiling {
     }
 }
 
-/// Resident set in bytes, from `/proc/self/statm` (field 2, in pages).
-fn resident_bytes() -> Option<u64> {
-    let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
-    let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
-    // `sysconf(_SC_PAGESIZE)` without pulling in libc: every platform this
-    // runs on is 4 KiB, and being wrong here only shifts the trip point.
-    Some(pages * 4096)
+/// Resident set plus swap, in bytes, from `/proc/self/status`.
+fn footprint_bytes() -> Option<u64> {
+    parse_footprint(&std::fs::read_to_string("/proc/self/status").ok()?)
 }
+
+/// `VmRSS` + `VmSwap`. A kernel without swap accounting leaves `VmSwap` out,
+/// which is the same as none.
+fn parse_footprint(status: &str) -> Option<u64> {
+    let kb = |key: &str| -> Option<u64> {
+        let line = status.lines().find(|l| l.starts_with(key))?;
+        line.split_whitespace().nth(1)?.parse().ok()
+    };
+    Some((kb("VmRSS:")? + kb("VmSwap:").unwrap_or(0)) * 1024)
+}
+
+/// Give free heap pages back to the kernel, swapped-out ones included. glibc
+/// only does this by itself at the top of the main heap; the pages of freed
+/// buffers in the middle of an arena stay the process's until this is called.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn release_free_heap() {
+    extern "C" {
+        fn malloc_trim(pad: usize) -> std::ffi::c_int;
+    }
+    // SAFETY: takes no pointers and only touches memory malloc already owns.
+    unsafe {
+        malloc_trim(0);
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+fn release_free_heap() {}
 
 /// The memory ceiling, preferring a container limit over the machine's RAM:
 /// under Docker the cgroup is the real bound and `MemTotal` is the whole host,
@@ -164,11 +196,11 @@ pub fn spawn(shutdown: tokio::sync::watch::Sender<bool>, fraction: f64) {
             source = found.source(),
             ceiling_mb = found.bytes().unwrap_or(0) / 1024 / 1024,
             trip_mb = t / 1024 / 1024,
-            rss_mb = resident_bytes().unwrap_or(0) / 1024 / 1024,
+            footprint_mb = footprint_bytes().unwrap_or(0) / 1024 / 1024,
             "memory watchdog armed"
         ),
         None => tracing::warn!(
-            rss_mb = resident_bytes().unwrap_or(0) / 1024 / 1024,
+            footprint_mb = footprint_bytes().unwrap_or(0) / 1024 / 1024,
             "memory watchdog idle: no readable memory ceiling, it will never bounce"
         ),
     }
@@ -181,23 +213,26 @@ pub fn spawn(shutdown: tokio::sync::watch::Sender<bool>, fraction: f64) {
         let mut tick = tokio::time::interval(INTERVAL);
         loop {
             tick.tick().await;
-            let Some(rss) = resident_bytes() else {
+            // Before measuring, so only memory still in use counts against
+            // the trip point.
+            release_free_heap();
+            let Some(used) = footprint_bytes() else {
                 continue;
             };
             let Some(trip) = trip else { continue };
-            if rss < trip {
+            if used < trip {
                 continue;
             }
             if started.elapsed() < MIN_UPTIME {
                 tracing::warn!(
-                    rss_mb = rss / 1024 / 1024,
+                    footprint_mb = used / 1024 / 1024,
                     trip_mb = trip / 1024 / 1024,
                     "over the memory trip point this early; a restart would not fix it, holding"
                 );
                 continue;
             }
             tracing::error!(
-                rss_mb = rss / 1024 / 1024,
+                footprint_mb = used / 1024 / 1024,
                 trip_mb = trip / 1024 / 1024,
                 uptime_secs = started.elapsed().as_secs(),
                 "memory trip point reached, draining and bouncing"
@@ -232,16 +267,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resident_set_is_readable_and_sane() {
+    fn footprint_is_readable_and_sane() {
         // Only meaningful on Linux, which is every host this ships to.
-        if !std::path::Path::new("/proc/self/statm").exists() {
+        if !std::path::Path::new("/proc/self/status").exists() {
             return;
         }
-        let rss = resident_bytes().expect("statm parses");
+        let used = footprint_bytes().expect("status parses");
         assert!(
-            rss > 1024 * 1024,
+            used > 1024 * 1024,
             "a running test process holds more than 1 MB"
         );
+        release_free_heap();
+    }
+
+    #[test]
+    fn swap_counts_toward_the_footprint() {
+        // The production reading of 2026-12-07, trimmed.
+        let status = "Name:\thoard-server\nVmHWM:\t  108624 kB\nVmRSS:\t   59984 kB\n\
+                      RssAnon:\t   50432 kB\nVmSwap:\t  116092 kB\n";
+        assert_eq!(parse_footprint(status), Some((59984 + 116092) * 1024));
+        // No swap accounting, or no swap at all: the resident set alone.
+        assert_eq!(parse_footprint("VmRSS:\t 1000 kB\n"), Some(1000 * 1024));
+        assert_eq!(parse_footprint("VmSwap:\t 1000 kB\n"), None);
     }
 
     #[test]

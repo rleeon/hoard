@@ -11,9 +11,21 @@ pub const BASE_HEADER: &str = "x-hoard-blob-base";
 
 pub const ENCODING: &str = "zstd-patch";
 pub const INFLATED: &str = hoard_deflate::ENCODING;
+pub const INFLATED_V2: &str = hoard_deflate::ENCODING_V2;
+pub const LEPTON_JPEG: &str = hoard_deflate::ENCODING_LEPTON;
+pub const V3_STANDALONE: &str = hoard_deflate::ENCODING_V3;
+pub const V3_PATCH: &str = hoard_deflate::ENCODING_PATCH_V3;
 
 pub fn is_patch(encoding: &str) -> bool {
-    encoding == ENCODING || encoding == INFLATED
+    matches!(encoding, ENCODING | INFLATED | INFLATED_V2 | V3_PATCH)
+}
+
+pub fn is_inflated_patch(encoding: &str) -> bool {
+    matches!(encoding, INFLATED | INFLATED_V2)
+}
+
+pub fn is_v3_patch(encoding: &str) -> bool {
+    encoding == V3_PATCH
 }
 
 /// Rebuild `out` (`size` raw bytes) from `base` and `patch`, all on disk. The
@@ -55,15 +67,33 @@ pub fn apply_files(base: &Path, patch: &Path, out: &Path, size: u64) -> anyhow::
     Ok(())
 }
 
-/// Rebuild `out` from `base` and an inflated patch, at most `size_cap` bytes.
-/// The base's reference and the inflated form go through mapped temp files
-/// next to `out`, for the same reason as [`apply_files`]: Stellaris inflates
-/// to ~100 MB.
+/// Rebuild `out` from `base` and an inflated patch (`HDF1` or `HDF2`), at most
+/// `size_cap` bytes. The base's reference and the inflated form go through
+/// mapped temp files next to `out`.
 pub fn apply_inflated_files(
     base: &Path,
     patch: &Path,
     out: &Path,
     size_cap: u64,
+) -> anyhow::Result<()> {
+    apply_inflated_files_capped(base, patch, out, size_cap, false)
+}
+
+pub fn apply_inflated_v2_files(
+    base: &Path,
+    patch: &Path,
+    out: &Path,
+    size_cap: u64,
+) -> anyhow::Result<()> {
+    apply_inflated_files_capped(base, patch, out, size_cap, true)
+}
+
+fn apply_inflated_files_capped(
+    base: &Path,
+    patch: &Path,
+    out: &Path,
+    size_cap: u64,
+    v2: bool,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
     use std::io::Write;
@@ -72,8 +102,18 @@ pub fn apply_inflated_files(
     let base_map = unsafe { memmap2::Mmap::map(&base_file) }.context("mapping the base")?;
     let blob = std::fs::read(patch).context("reading the patch")?;
     let (streams, frame) = hoard_deflate::unpack(&blob)?;
+    let form_cap = if v2 {
+        hoard_deflate::max_form_len_v2(size_cap)
+    } else {
+        hoard_deflate::max_form_len(size_cap)
+    };
+    let max_inflated = if v2 {
+        hoard_deflate::MAX_INFLATED_V2
+    } else {
+        hoard_deflate::MAX_INFLATED
+    };
     let form_len = content_size(frame)
-        .filter(|n| *n <= hoard_deflate::max_form_len(size_cap))
+        .filter(|n| *n <= form_cap)
         .context("an inflated patch without a usable size")?;
 
     let scratch = Scratch(vec![out.with_extension("ref"), out.with_extension("form")]);
@@ -82,7 +122,7 @@ pub fn apply_inflated_files(
         let mut w = std::io::BufWriter::new(
             std::fs::File::create(ref_path).context("creating the reference")?,
         );
-        hoard_deflate::reference(&base_map, &streams, &mut w)?;
+        hoard_deflate::reference_v2(&base_map, &streams, max_inflated, &mut w)?;
         w.flush()?;
     }
     drop(base_map);
@@ -120,6 +160,57 @@ pub fn apply_inflated_files(
     };
     hoard_deflate::deflate(&form_map, &mut w)?;
     w.inner.flush()?;
+    Ok(())
+}
+
+/// Restore the original JPEG from a `lepton-jpeg` blob (used only by GDPR export
+/// and self-hosted uploads; Cloud never decodes on normal traffic).
+pub fn decode_lepton_bytes(encoded: &[u8], size_cap: u64) -> anyhow::Result<Vec<u8>> {
+    let cap = usize::try_from(size_cap).unwrap_or(usize::MAX);
+    hoard_deflate::decode_lepton_jpeg(encoded, cap)
+}
+
+/// Restore the original bytes from a `hoard-v3` standalone blob (used only by
+/// GDPR export, verify-blobs, and self-hosted uploads).
+pub fn decode_v3_bytes(encoded: &[u8], size_cap: u64) -> anyhow::Result<Vec<u8>> {
+    let cap = usize::try_from(size_cap).unwrap_or(usize::MAX);
+    hoard_deflate::v3::decode_v3_standalone(encoded, cap)
+}
+
+/// Rebuild `out` from `base` and a `hoard-patch-v3` blob, capped at `size_cap`
+/// bytes (and checking exact length when `exact_size` is true). `base_encoding`
+/// names `lepton-jpeg` or `hoard-v3` if `base` on disk is still encoded rather
+/// than raw.
+pub fn apply_v3_files(
+    base: &Path,
+    patch: &Path,
+    out: &Path,
+    size_cap: u64,
+    base_encoding: Option<&str>,
+    exact_size: bool,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let base_bytes = std::fs::read(base).context("reading the base")?;
+    let base_raw = match base_encoding {
+        Some(e) if e == V3_STANDALONE => {
+            decode_v3_bytes(&base_bytes, hoard_deflate::v3::MAX_V3_DECODED as u64)?
+        }
+        Some(e) if e == LEPTON_JPEG => {
+            decode_lepton_bytes(&base_bytes, hoard_deflate::v3::MAX_V3_DECODED as u64)?
+        }
+        _ => base_bytes,
+    };
+    let patch_bytes = std::fs::read(patch).context("reading the patch")?;
+    let cap = usize::try_from(size_cap).unwrap_or(usize::MAX);
+    let rebuilt = hoard_deflate::v3::apply_v3_patch(&base_raw, &patch_bytes, cap)?;
+    if exact_size {
+        anyhow::ensure!(
+            rebuilt.len() as u64 == size_cap,
+            "v3 patch rebuilt {} bytes, expected {size_cap}",
+            rebuilt.len()
+        );
+    }
+    std::fs::write(out, &rebuilt).context("writing the rebuilt blob")?;
     Ok(())
 }
 

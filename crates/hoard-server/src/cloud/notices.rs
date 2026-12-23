@@ -47,6 +47,12 @@ pub enum Kind {
     /// A machine joined the account. Scoped to its fingerprint and periodic,
     /// so a machine that is unlinked and comes back is news again.
     NewDevice,
+    /// The account has gone two months unused and gets deleted at three.
+    /// Cleared when it is used again, which is what calls the deletion off.
+    DormantWarning,
+    /// The rule that brings [`Kind::DormantWarning`], told once to the accounts
+    /// in use when it came in. Never cleared: nobody hears of it twice.
+    DormantPolicy,
 }
 
 impl Kind {
@@ -61,6 +67,8 @@ impl Kind {
             Kind::PassExpiring => "pass_expiring",
             Kind::PassEnded => "pass_ended",
             Kind::NewDevice => "new_device",
+            Kind::DormantWarning => "dormant_warning",
+            Kind::DormantPolicy => "dormant_policy",
         }
     }
 }

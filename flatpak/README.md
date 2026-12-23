@@ -20,10 +20,18 @@ path instead of two that drift.
 [flathub/shared-modules](https://github.com/flathub/shared-modules) and carries
 libappindicator, which the tray needs and the GNOME runtime doesn't ship.
 
+## The one in each release
+
+The `flatpak` job in `release.yml` takes the `.deb` the release just built and
+runs `scripts/bundle-flatpak.sh` on it, which leaves `hoard-x86_64.flatpak` and
+`hoard-aarch64.flatpak` next to the other downloads, signed like them. A
+single-file bundle has no remote behind it, so `flatpak update` never moves it:
+a new version means installing the new file.
+
 ## What the sandbox changes
 
 **The app doesn't update itself.** `/app` is read-only and the next version
-comes from whichever remote it was installed from, so the updater reports the
+comes from outside, so the updater reports the
 install as managed and stops there. That is deliberate — see
 `Delivery::Managed` in `crates/hoard-agent/src/install/mod.rs`.
 
@@ -85,5 +93,5 @@ consumers — needs that prefix too, or the native package instead.
 4. **Domain verification** for `services.hoard.saves`, which is `hoard.services`
    read backwards and therefore ours to prove.
 
-Nothing here is wired into CI. Merging it publishes nothing; the app on
-Flathub only exists once someone opens that pull request.
+None of this is wired into CI: the app on Flathub only exists once someone opens
+that pull request.

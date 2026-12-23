@@ -15,7 +15,7 @@
 //! (opt-out in Settings).
 
 use anyhow::{Context, Result};
-use hoard_core::ipc::{IpcError, NotificationSwitch, NotificationSwitches, Request};
+use hoard_core::ipc::{IpcError, NotificationSwitch, NotificationSwitches, Request, SyncPrefs};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -287,6 +287,7 @@ pub struct Prefs {
     /// Read it through [`Prefs::backup_wait`].
     #[serde(default = "default_backup_wait_secs")]
     pub backup_wait_secs: u64,
+
     /// Back saves up once their game closes instead of each time it saves. Off by
     /// default: a session's progress going up as it happens is the protection,
     /// and a game Hoard cannot see running is backed up as it saves either way.
@@ -313,6 +314,8 @@ pub struct Prefs {
     #[serde(default)]
     pub steamgriddb_key: Option<String>,
 }
+
+pub const CONFLICT_RETENTION_DAYS: std::ops::RangeInclusive<u32> = 1..=365;
 
 fn default_true() -> bool {
     true
@@ -497,6 +500,33 @@ impl Prefs {
                 self.global_sync = true;
                 self.auto_restore = true;
             }
+        }
+    }
+
+    pub fn set_conflict_retention_days(&mut self, days: u32) -> Result<()> {
+        if !CONFLICT_RETENTION_DAYS.contains(&days) {
+            anyhow::bail!(
+                "conflict retention goes from {} to {} days, and {days} is outside that",
+                CONFLICT_RETENTION_DAYS.start(),
+                CONFLICT_RETENTION_DAYS.end()
+            );
+        }
+        self.conflict_retention_days = days;
+        Ok(())
+    }
+
+    pub fn sync_prefs(&self) -> SyncPrefs {
+        let mode = match self.sync_mode() {
+            SyncMode::Manual => "manual",
+            SyncMode::BackupOnly => "backup_only",
+            SyncMode::FullSync => "full_sync",
+        };
+        SyncPrefs {
+            mode: mode.to_string(),
+            automatic_mode: self.automatic_mode,
+            backup_on_close: self.backup_on_close,
+            backup_wait_secs: self.backup_wait(),
+            conflict_retention_days: self.conflict_retention_days,
         }
     }
 
@@ -1379,5 +1409,23 @@ mod tests {
         Prefs::default().save(&path).unwrap();
 
         assert!(Prefs::load(&path).is_ok());
+    }
+
+    #[test]
+    fn conflict_retention_validates_its_range() {
+        let mut p = Prefs {
+            backup_wait_secs: 0,
+            ..Prefs::default()
+        };
+        p.set_conflict_retention_days(30).unwrap();
+        assert_eq!(p.conflict_retention_days, 30);
+        assert!(p.set_conflict_retention_days(0).is_err());
+        assert!(p.set_conflict_retention_days(400).is_err());
+
+        p.set_sync_mode(SyncMode::FullSync);
+        let wire = p.sync_prefs();
+        assert_eq!(wire.mode, "full_sync");
+        assert_eq!(wire.backup_wait_secs, 3);
+        assert_eq!(wire.conflict_retention_days, 30);
     }
 }

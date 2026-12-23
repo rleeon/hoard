@@ -2,7 +2,7 @@
 title: "Salvataggi giochi non-Steam: Heroic, Lutris e Deck"
 description: "Dove i giochi non-Steam, Heroic, Lutris, DRM-free e cartelle personalizzate salvano su PC e Steam Deck, e come sincronizzarli con Hoard."
 order: 11.5
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Steam Cloud copre solo i giochi acquistati su Steam in cui lo sviluppatore lo ha attivato. Tutto il resto — installer offline di GOG, giochi itch.io, titoli avviati tramite Heroic, Lutris o Bottles, scorciatoie non-Steam su Steam Deck e installazioni autonome su PC — resta senza cloud. [Hoard](/download) monitora direttamente le cartelle locali su disco, rileva automaticamente migliaia di titoli non-Steam e permette di aggiungere qualsiasi cartella personalizzata con cronologia completa delle versioni.
@@ -38,6 +38,8 @@ Vedi anche [dove vengono salvati i giochi per PC](/guides/where-are-pc-game-save
 2. Apri la **Libreria**: Hoard analizza il database comunitario (20.000+ giochi) e i prefissi di Heroic, Lutris, Bottles e Proton e le scorciatoie non-Steam aggiunte a Steam.
 3. Per qualsiasi gioco autonomo o non elencato, **aggiungi la sua cartella una volta a mano**.
 4. Gioca normalmente: Hoard crea snapshot deduplicati e verificati con SHA-256 a ogni salvataggio e all'uscita, senza mai sovrascrivere un gioco aperto.
+
+Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 Su Steam Deck `hoardd` gira in background in modalità Gioco e [il plugin Decky di Hoard](/download#decky) aggiunge notifiche e caricamento manuale.
 

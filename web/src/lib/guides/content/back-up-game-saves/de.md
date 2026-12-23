@@ -2,7 +2,7 @@
 title: "So sicherst du deine Spielstände automatisch"
 description: "Sichere PC-Spielstände bei jedem Speichern automatisch und synchronisiere sie mit deinen anderen PCs und dem Steam Deck, mit Versionsverlauf."
 order: 1
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Ein verlorener Spielstand bedeutet verlorene Stunden an Fortschritt. **Hoard** ist ein kostenloses Open-Source-Tool (AGPL-3.0), das deine PC-Spielstände automatisch bei jedem Speichern sichert, jede Datei mit SHA-256 prüft, eine vollständige Versionshistorie für den Rücksprung bereithält und alle Spielstände zwischen deinen PCs und dem Steam Deck synchronisiert.
@@ -57,6 +57,16 @@ Was von deinen anderen Rechnern kommt, läuft andersherum: Es wartet, bis du das
 
 Jede Sicherung ist eine Version. Snapshots werden per Inhalts-Hash gespeichert, unveränderte Dateien also nur einmal: Zehn Versionen eines 2 GB großen Stands, an dem sich zwischen den Sitzungen wenig ändert, kosten etwa 2 GB, nicht 20.
 
+### Wähle, wann Hoard sichert
+
+Bei jedem Speichern zu sichern ist die Voreinstellung, keine Vorschrift. Du entscheidest:
+
+- **Jedes Mal, wenn das Spiel speichert:** die Voreinstellung. Die Kopie geht 5 Sekunden nach dem letzten Schreibvorgang hoch, oder nach 30, wenn das Spiel gar nicht aufhört zu schreiben. Ein Spiel, das ununterbrochen automatisch speichert, pendelt sich bei einer Version pro Minute ein.
+- **Nur beim Beenden des Spiels:** **Beim Beenden des Spiels sichern** in den **Einstellungen** gilt für alle Spiele, und jedes Spiel kann davon abweichen. Sehr lange Sitzungen bekommen trotzdem alle vier Stunden eine Sicherheitskopie, und wenn Hoard nicht sieht, dass das Spiel läuft, sichert es bei jedem Speichern.
+- **In Abständen:** Auf der Seite des Spiels macht die Voreinstellung **Datensparmodus** höchstens alle 10 Minuten ein Backup, **Kurze Sitzung** höchstens alle 30 Sekunden.
+- **Nur wenn du es willst:** Mit **Alles manuell** in den **Einstellungen** wird nichts von allein hoch- oder heruntergeladen. Du drückst **Jetzt sichern**, und dieser Knopf funktioniert in jedem Modus.
+- **Nach deinem eigenen Zeitplan:** `hoard backup <save-id>` sichert ein Spiel vom Terminal aus, also können cron oder die Windows-Aufgabenplanung es so oft ausführen, wie du möchtest. `hoard saves` zeigt die IDs.
+
 ## Und synchron auf jedem Gerät
 
 Ein Backup rettet dich schon vor einer beschädigten Datei. Spielst du auf mehr als einem Gerät, werden dieselben Backups auch zum Sync: Installiere Hoard mit demselben Konto auf deinen anderen PCs oder einem Steam Deck, und Hoard ordnet jedes Spiel geräteübergreifend zu. Hörst du auf einem auf, wartet der neueste Spielstand schon auf dem nächsten. Mehr unter [Spielstände zwischen mehreren PCs synchronisieren](/guides/sync-game-saves-across-pcs) und [zwischen Steam Deck und PC](/guides/sync-saves-steam-deck-pc).
@@ -81,7 +91,7 @@ Ja. Desktop-App, CLI, Decky-Plugin und Server sind 100 % kostenlos und Open Sour
 
 ### Sichert Hoard, während ich spiele?
 
-Ja. Jedes Mal, wenn das Spiel einen Spielstand fertig geschrieben hat und der Ordner ein paar Sekunden ruhig ist, sichert Hoard ihn, und noch einmal beim Beenden. Eine halb geschriebene Datei lädt es nie hoch, und Spielstände von deinen anderen Rechnern warten, bis du das Spiel schließt.
+Ja. Jedes Mal, wenn das Spiel einen Spielstand fertig geschrieben hat und der Ordner ein paar Sekunden ruhig ist, sichert Hoard ihn, und noch einmal beim Beenden. Eine halb geschriebene Datei lädt es nie hoch, und Spielstände von deinen anderen Rechnern warten, bis du das Spiel schließt. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 ### Wie viel Platz brauchen meine Spielstände?
 

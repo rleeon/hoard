@@ -2,7 +2,7 @@
 title: "Dove salva Steam i salvataggi? Tutte le posizioni su PC e Steam Deck"
 description: "Steam ha una cartella userdata, ma quasi tutti i giochi salvano in AppData, Documenti o nella loro cartella. Dove guardare su Windows, Steam Deck e Mac."
 order: 30
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Steam ha una sua cartella per i salvataggi, `userdata\<account-id>\<AppID>\remote` dentro la cartella di Steam, ma quasi tutti i giochi non la usano mai. Nel database comunitario dei salvataggi, che conosce il percorso Windows di 10.937 giochi Steam, solo **1 su 10** circa salva lì. Gli altri scrivono in AppData, in Documenti o nella propria cartella di installazione, e Steam Cloud, quando il gioco ce l'ha, prende i file ovunque si trovino.
@@ -49,11 +49,11 @@ Conserva l'ultimo stato, non una cronologia, quindi un salvataggio corrotto si s
 
 ## Backup e sync automatici con Hoard
 
-[Hoard](/download) è gratuito e open source. Trova i salvataggi di ogni gioco dove il gioco li ha messi, userdata, AppData, Documenti, la cartella di installazione o un prefisso Proton sul Deck, ne fa il backup ogni volta che il gioco ne scrive uno e di nuovo quando esci, tiene una cronologia a cui puoi tornare e li sincronizza tra i tuoi PC e una Steam Deck. Nella cartella di Steam segue `<AppID>/remote/` e lascia stare `remotecache.vdf`, così il tuo PC e il tuo Deck non sembrano mai in disaccordo.
+[Hoard](/download) è gratuito e open source. Trova i salvataggi di ogni gioco dove il gioco li ha messi, userdata, AppData, Documenti, la cartella di installazione o un prefisso Proton sul Deck, ne fa il backup ogni volta che il gioco ne scrive uno e di nuovo quando esci, tiene una cronologia a cui puoi tornare e li sincronizza tra i tuoi PC e una Steam Deck. Nella cartella di Steam segue `<AppID>/remote/` e lascia stare `remotecache.vdf`, così il tuo PC e il tuo Deck non sembrano mai in disaccordo. Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 1. Installa Hoard e accedi a Hoard One, consigliato per tutti, oppure puntalo verso [il tuo server](/guides/self-host-hoard).
 2. Apri la **Libreria**. I tuoi giochi Steam vengono rilevati dalla tua libreria Steam e dal database comunitario dei salvataggi.
-3. Gioca. Quando esci, la prima versione compare nella cronologia.
+3. Gioca. La prima versione compare nella cronologia poco dopo che il gioco ha salvato.
 
 ## Hoard One, o il tuo server
 

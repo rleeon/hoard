@@ -2,10 +2,10 @@
 title: "PCSX2 Cloud-Saves: PS2-Memory-Cards (PC & Steam Deck)"
 description: "PCSX2 hat keine Cloud-Spielstände. Synchronisiere deine PS2-Memory-Cards automatisch zwischen PCs und Steam Deck, mit Verlauf: Pfade, Ordnerkarten, Fallen."
 order: 16
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-PCSX2 synchronisiert Spielstände nicht von selbst: Dein PS2-Fortschritt liegt in Memory-Card-Dateien auf einem einzigen Rechner, und der andere erfährt nie davon. Hoard synchronisiert sie automatisch. Wenn du PCSX2 schließt, sichert es deine Memory Cards, holt sie auf deine anderen PCs und dein Steam Deck und behält jede Version, damit ein schlechter Spielstand dich nie einen ganzen Durchgang kostet.
+PCSX2 synchronisiert Spielstände nicht von selbst: Dein PS2-Fortschritt liegt in Memory-Card-Dateien auf einem einzigen Rechner, und der andere erfährt nie davon. Hoard synchronisiert sie automatisch. Jedes Mal, wenn PCSX2 auf eine Karte schreibt, sichert es deine Memory Cards, holt sie auf deine anderen PCs und dein Steam Deck und behält jede Version, damit ein schlechter Spielstand dich nie einen ganzen Durchgang kostet.
 
 ## Wo PCSX2 deine Spielstände ablegt
 
@@ -29,13 +29,13 @@ Beide Arten legst du unter **Settings → Memory Cards** an. Egal welche du wäh
 
 ## Wie der Sync im Alltag läuft
 
-Du spielst am Desktop und schließt PCSX2. Hoard wartet, bis PCSX2 beendet ist und sich die Karten nicht mehr ändern, und lädt dann die neue Version hoch. Später nimmst du das Steam Deck. Sobald es online ist, holt Hoard die neueren Karten herunter, und wenn du PCSX2 startest, ist dein Spielstand da. Schließt du es auf dem Deck, passiert dasselbe in die andere Richtung.
+Du spielst am Desktop. Bei jedem Speichern wartet Hoard, bis sich die Karten nicht mehr ändern, und lädt die neue Version hoch; beim Schließen von PCSX2 kommt der Rest nach. Später nimmst du das Steam Deck. Sobald es online ist, holt Hoard die neueren Karten herunter, und wenn du PCSX2 startest, ist dein Spielstand da. Schließt du es auf dem Deck, passiert dasselbe in die andere Richtung. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 Keines der Geräte muss gleichzeitig an sein. Die Karten warten auf dem Server, bis das andere Gerät sie abholt.
 
 ## Fallen, die du kennen solltest
 
-- **Schließ PCSX2, nicht nur das Spiel.** Hoard sichert, sobald der Emulator beendet ist, und kopiert so nie eine Karte mitten im Schreiben. Auf einem Deck zählt Standby nicht als Schließen.
+- **Schließ PCSX2, nicht nur das Spiel.** Der letzte Schreibvorgang kann erst beim Beenden passieren, und Hoard tauscht nie eine Karte aus, solange der Emulator offen ist. Auf einem Deck zählt Standby nicht als Schließen.
 - **Dieselbe Disc, dieselbe Region.** Die PAL- und die NTSC-Fassung eines Spiels haben verschiedene Seriennummern (zum Beispiel SLES und SLUS) und sehen die Spielstände der anderen nicht. Nutze überall dasselbe Disc-Image.
 - **Savestates sind etwas anderes.** States (`.p2s`-Dateien in `sstates`) sind Abbilder des Emulators und laden oft nicht in einer anderen PCSX2-Version. Hoard synchronisiert die Memory Cards; sollen auch die States reisen, füg den Ordner `sstates` als eigenen Eintrag hinzu und halte PCSX2 überall auf derselben Version.
 - **Eine Version ist die ganze Karte.** Stellst du eine frühere Version wieder her, kommt die ganze Karte so zurück, wie sie war, mit allen Spielen darauf. Hoard zeigt vor dem Bestätigen, was sich ändert, und sichert deine aktuelle Karte vorher, also lässt sich eine Wiederherstellung immer rückgängig machen.

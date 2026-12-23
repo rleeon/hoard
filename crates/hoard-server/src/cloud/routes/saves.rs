@@ -16,6 +16,7 @@ use axum::{
     Extension,
 };
 use futures::{StreamExt, TryStreamExt};
+use hoard_core::wire::{clean_version_name, reorder_top, VersionMarks};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -143,6 +144,17 @@ pub fn blocked_install(blocked_saves: &str, save_id: &str, files: &[CasFileEntry
     files.len() >= BLOCKED_INSTALL_MIN_FILES || bytes >= BLOCKED_INSTALL_MIN_BYTES
 }
 
+/// Whether a save `user` creates now starts with the cap its app asks for:
+/// anyone's once `cloud.save_version_cap_default` is on, and before that only
+/// the accounts in `cloud.save_version_cap_users`.
+pub fn caps_new_saves(cloud: &crate::config::CloudConfig, user: Uuid) -> bool {
+    cloud.save_version_cap_default
+        || cloud
+            .save_version_cap_users
+            .split(',')
+            .any(|id| id.trim().parse::<Uuid>().is_ok_and(|id| id == user))
+}
+
 /// Answered as an archived game on purpose: it is the refusal every shipped
 /// client settles quietly, with no retry and no red row, until the folder
 /// changes. A new code would land in their generic failure path instead.
@@ -181,6 +193,12 @@ pub struct CasInit {
     /// whole copy it holds to patch against.
     #[serde(default)]
     pub patch_from: Vec<PatchFrom>,
+    /// Missing JPEG shas the client can upload transcoded as `lepton-jpeg`.
+    #[serde(default)]
+    pub lepton_shas: Vec<String>,
+    /// Missing blob shas the client can upload encoded as `hoard-v3`.
+    #[serde(default)]
+    pub v3_shas: Vec<String>,
     /// The client sends the headers a link comes with and reads a 412 as "the
     /// bytes are already there", so its PUT links can be conditional (see
     /// `R2Store::presign_put`). Older clients omit it and get the old links,
@@ -212,6 +230,14 @@ pub struct CasMissingBlob {
     /// and a base still held whole.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch: Option<PatchUpload>,
+    /// Dedicated presigned PUT for a `lepton-jpeg` blob when the account's
+    /// active devices all decode it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lepton_upload: Option<r2::PresignedUrl>,
+    /// Dedicated presigned PUT for a `hoard-v3` standalone blob when every
+    /// active device on the account supports it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub v3_upload: Option<r2::PresignedUrl>,
 }
 
 #[derive(Debug, Serialize)]
@@ -219,6 +245,10 @@ pub struct PatchUpload {
     pub base: String,
     pub upload: r2::PresignedUrl,
     pub inflated_upload: r2::PresignedUrl,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inflated_v2_upload: Option<r2::PresignedUrl>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub v3_upload: Option<r2::PresignedUrl>,
 }
 
 #[derive(Debug, Serialize)]
@@ -425,13 +455,13 @@ pub async fn cas_init(
     // several devices or sweeps fire at once.
     let mut tx = state.pool.begin().await?;
     // A save this upload creates starts with the cap its app asked for, once
-    // `cloud.save_version_cap_default` is on. Only a new row takes it; every
-    // device reads the stored one afterwards, whatever its own app would pick.
+    // `caps_new_saves` says so. Only a new row takes it; every device reads
+    // the stored one afterwards, whatever its own app would pick.
     let default_cap = state
         .config
         .cloud
         .as_ref()
-        .is_some_and(|c| c.save_version_cap_default)
+        .is_some_and(|c| caps_new_saves(c, user.user_id))
         .then_some(body.initial_version_cap)
         .flatten()
         .filter(|n| (1..=10_000).contains(n))
@@ -661,10 +691,12 @@ pub async fn cas_init(
         clear_unowned_blobs(&state, user.user_id, &again).await;
     }
 
-    let patches = offer_patches(
+    let (patches, lepton_urls, v3_urls) = offer_variants(
         &state,
         user.user_id,
         &body.patch_from,
+        &body.lepton_shas,
+        &body.v3_shas,
         body.conditional_put,
         |sha| unique.contains_key(sha) && !existing.contains(sha),
     )
@@ -694,6 +726,8 @@ pub async fn cas_init(
         out,
         missing,
         patches,
+        lepton_urls,
+        v3_urls,
         body.conditional_put,
     )
     .await
@@ -717,21 +751,35 @@ const MINT_CHUNK: usize = 256;
 /// The answer to `cas_init`: `out`, whose `missing` comes in empty, with a
 /// presigned PUT per blob in the order given and the patch offered for it, if
 /// any.
+#[allow(clippy::too_many_arguments)]
 async fn init_answer(
     state: CloudState,
     user_id: Uuid,
     mut out: CasInitOut,
     missing: Vec<(String, i64)>,
     mut patches: HashMap<String, PatchUpload>,
+    mut lepton_urls: HashMap<String, r2::PresignedUrl>,
+    mut v3_urls: HashMap<String, r2::PresignedUrl>,
     conditional: bool,
 ) -> Result<Response, CloudError> {
     if missing.len() <= STREAM_MISSING_ABOVE {
         for (sha256, size_bytes) in missing {
             let patch = patches.remove(&sha256);
+            let lepton_upload = lepton_urls.remove(&sha256);
+            let v3_upload = v3_urls.remove(&sha256);
             out.missing.push(
-                mint_missing(&state, user_id, sha256, size_bytes, patch, conditional)
-                    .await
-                    .map_err(CloudError::Internal)?,
+                mint_missing(
+                    &state,
+                    user_id,
+                    sha256,
+                    size_bytes,
+                    patch,
+                    lepton_upload,
+                    v3_upload,
+                    conditional,
+                )
+                .await
+                .map_err(CloudError::Internal)?,
             );
         }
         return Ok(Json(out).into_response());
@@ -757,7 +805,9 @@ async fn init_answer(
             .take(MINT_CHUNK)
             .map(|(sha, size)| {
                 let patch = patches.remove(&sha);
-                (sha, size, patch)
+                let lepton = lepton_urls.remove(&sha);
+                let v3 = v3_urls.remove(&sha);
+                (sha, size, patch, lepton, v3)
             })
             .collect();
         (!chunk.is_empty()).then_some(chunk)
@@ -766,9 +816,18 @@ async fn init_answer(
         let state = state.clone();
         async move {
             let mut buf = Vec::with_capacity(chunk.len() * 1024);
-            for (i, (sha256, size_bytes, patch)) in chunk.into_iter().enumerate() {
-                let blob =
-                    mint_missing(&state, user_id, sha256, size_bytes, patch, conditional).await?;
+            for (i, (sha256, size_bytes, patch, lepton, v3)) in chunk.into_iter().enumerate() {
+                let blob = mint_missing(
+                    &state,
+                    user_id,
+                    sha256,
+                    size_bytes,
+                    patch,
+                    lepton,
+                    v3,
+                    conditional,
+                )
+                .await?;
                 if n > 0 || i > 0 {
                     buf.push(b',');
                 }
@@ -793,38 +852,56 @@ async fn init_answer(
         .into_response())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn mint_missing(
     state: &CloudState,
     user_id: Uuid,
     sha256: String,
     size_bytes: i64,
     patch: Option<PatchUpload>,
+    lepton_upload: Option<r2::PresignedUrl>,
+    v3_upload: Option<r2::PresignedUrl>,
     conditional: bool,
 ) -> anyhow::Result<CasMissingBlob> {
     let r2_key = r2::key_for_blob(user_id, &sha256);
-    let upload = state.r2.presign_put(&r2_key, None, conditional).await?;
+    let upload = state
+        .storage
+        .presign_put(&r2_key, None, conditional)
+        .await?;
     Ok(CasMissingBlob {
         sha256,
         size_bytes,
         r2_key,
         upload,
         patch,
+        lepton_upload,
+        v3_upload,
     })
 }
 
-/// Patch links for the missing blobs the client offered a base for, when the
-/// account may send patches and the base is still held whole, by the sha of
-/// the blob they stand in for. A lookup that fails costs the patches, never
-/// the upload.
-async fn offer_patches(
+/// Patch, lepton-jpeg, and hoard-v3 presigned PUT links for missing blobs when
+/// every active device on the account supports the corresponding encoding.
+#[allow(clippy::type_complexity)]
+async fn offer_variants(
     state: &CloudState,
     user_id: Uuid,
     patch_from: &[PatchFrom],
+    lepton_shas: &[String],
+    v3_shas: &[String],
     conditional: bool,
     is_missing: impl Fn(&str) -> bool,
-) -> Result<HashMap<String, PatchUpload>, CloudError> {
-    let mut offers = HashMap::new();
-    let wanted: HashMap<&str, &str> = patch_from
+) -> Result<
+    (
+        HashMap<String, PatchUpload>,
+        HashMap<String, r2::PresignedUrl>,
+        HashMap<String, r2::PresignedUrl>,
+    ),
+    CloudError,
+> {
+    let mut patch_offers = HashMap::new();
+    let mut lepton_offers = HashMap::new();
+    let mut v3_offers = HashMap::new();
+    let wanted_patches: HashMap<&str, &str> = patch_from
         .iter()
         .filter(|p| {
             r2::is_valid_sha256(&p.sha256)
@@ -835,52 +912,149 @@ async fn offer_patches(
         .take(MAX_PATCH_BASES)
         .map(|p| (p.sha256.as_str(), p.base.as_str()))
         .collect();
-    if wanted.is_empty() {
-        return Ok(offers);
+    let wanted_lepton: Vec<&str> = lepton_shas
+        .iter()
+        .map(String::as_str)
+        .filter(|s| r2::is_valid_sha256(s) && is_missing(s))
+        .take(MAX_PATCH_BASES)
+        .collect();
+    let wanted_v3: Vec<&str> = v3_shas
+        .iter()
+        .map(String::as_str)
+        .filter(|s| r2::is_valid_sha256(s) && is_missing(s))
+        .take(MAX_PATCH_BASES)
+        .collect();
+    if wanted_patches.is_empty() && wanted_lepton.is_empty() && wanted_v3.is_empty() {
+        return Ok((patch_offers, lepton_offers, v3_offers));
     }
-    let held = async {
-        if !crate::cloud::patches::account_ok(state, user_id).await? {
-            return Ok::<_, sqlx::Error>(std::collections::HashSet::new());
-        }
-        let mut bases: Vec<String> = wanted.values().map(|b| b.to_string()).collect();
-        bases.sort();
-        bases.dedup();
-        let mut conn = state.pool.acquire().await?;
-        crate::cloud::patches::valid_bases(&mut conn, user_id, &bases, false).await
-    }
-    .await;
-    let held: std::collections::HashSet<String> = match held {
-        Ok(h) => h,
+
+    let codecs = match crate::cloud::patches::account_codecs(state, user_id).await {
+        Ok(c) => c,
         Err(e) => {
-            tracing::warn!(error = %e, %user_id, "cas_init: patch bases unavailable, uploading whole");
-            return Ok(offers);
+            tracing::warn!(error = %e, %user_id, "cas_init: codec check unavailable, uploading whole");
+            return Ok((patch_offers, lepton_offers, v3_offers));
         }
     };
-    for (sha, base) in wanted {
-        if !held.contains(base) {
-            continue;
+
+    if !wanted_patches.is_empty() && codecs.contains(crate::patch::ENCODING) {
+        let mut bases: Vec<String> = wanted_patches.values().map(|b| b.to_string()).collect();
+        bases.sort();
+        bases.dedup();
+        let allow_v2 = codecs.contains(crate::patch::INFLATED_V2);
+        let allow_v3_patch = codecs.contains(crate::patch::V3_PATCH);
+        let held = async {
+            let mut conn = state.pool.acquire().await?;
+            crate::cloud::patches::valid_bases(&mut conn, user_id, &bases, false, allow_v3_patch)
+                .await
         }
-        let link = |inflated| r2::key_for_patch(user_id, sha, base, inflated);
-        let upload = state
-            .r2
-            .presign_put(&link(false), None, conditional)
-            .await
-            .map_err(CloudError::Internal)?;
-        let inflated_upload = state
-            .r2
-            .presign_put(&link(true), None, conditional)
-            .await
-            .map_err(CloudError::Internal)?;
-        offers.insert(
-            sha.to_string(),
-            PatchUpload {
-                base: base.to_string(),
-                upload,
-                inflated_upload,
-            },
-        );
+        .await;
+        let held: HashMap<String, Option<String>> = match held {
+            Ok(h) => h,
+            Err(e) => {
+                tracing::warn!(error = %e, %user_id, "cas_init: patch bases unavailable, uploading whole");
+                HashMap::new()
+            }
+        };
+        for (sha, base) in wanted_patches {
+            let Some(base_enc) = held.get(base) else {
+                continue;
+            };
+            let base_is_encoded = base_enc
+                .as_deref()
+                .is_some_and(|e| e == crate::patch::V3_STANDALONE || e == crate::patch::LEPTON_JPEG);
+            if base_is_encoded && !allow_v3_patch {
+                continue;
+            }
+            let upload = state
+                .storage
+                .presign_put(
+                    &r2::key_for_patch_tag(user_id, sha, base, r2::VariantTag::ZstdPatch),
+                    None,
+                    conditional,
+                )
+                .await
+                .map_err(CloudError::Internal)?;
+            let inflated_upload = state
+                .storage
+                .presign_put(
+                    &r2::key_for_patch_tag(user_id, sha, base, r2::VariantTag::InflatedV1),
+                    None,
+                    conditional,
+                )
+                .await
+                .map_err(CloudError::Internal)?;
+            let inflated_v2_upload = if allow_v2 && !base_is_encoded {
+                Some(
+                    state
+                        .storage
+                        .presign_put(
+                            &r2::key_for_patch_tag(user_id, sha, base, r2::VariantTag::InflatedV2),
+                            None,
+                            conditional,
+                        )
+                        .await
+                        .map_err(CloudError::Internal)?,
+                )
+            } else {
+                None
+            };
+            let v3_upload = if allow_v3_patch {
+                Some(
+                    state
+                        .storage
+                        .presign_put(
+                            &r2::key_for_patch_tag(user_id, sha, base, r2::VariantTag::V3Patch),
+                            None,
+                            conditional,
+                        )
+                        .await
+                        .map_err(CloudError::Internal)?,
+                )
+            } else {
+                None
+            };
+            patch_offers.insert(
+                sha.to_string(),
+                PatchUpload {
+                    base: base.to_string(),
+                    upload,
+                    inflated_upload,
+                    inflated_v2_upload,
+                    v3_upload,
+                },
+            );
+        }
     }
-    Ok(offers)
+
+    if !wanted_lepton.is_empty() && codecs.contains(crate::patch::LEPTON_JPEG) {
+        for sha in wanted_lepton {
+            if lepton_offers.contains_key(sha) {
+                continue;
+            }
+            let url = state
+                .storage
+                .presign_put(&r2::key_for_lepton(user_id, sha), None, conditional)
+                .await
+                .map_err(CloudError::Internal)?;
+            lepton_offers.insert(sha.to_string(), url);
+        }
+    }
+
+    if !wanted_v3.is_empty() && codecs.contains(crate::patch::V3_STANDALONE) {
+        for sha in wanted_v3 {
+            if v3_offers.contains_key(sha) || lepton_offers.contains_key(sha) {
+                continue;
+            }
+            let url = state
+                .storage
+                .presign_put(&r2::key_for_v3(user_id, sha), None, conditional)
+                .await
+                .map_err(CloudError::Internal)?;
+            v3_offers.insert(sha.to_string(), url);
+        }
+    }
+
+    Ok((patch_offers, lepton_offers, v3_offers))
 }
 
 /// `POST /v1/cloud/saves/:save_id/versions/:version/cas/commit`: finalize a
@@ -1064,9 +1238,9 @@ async fn reused_blobs_gone(
     }
     let asked: Vec<(String, Option<i64>)> =
         futures::stream::iter(ask.into_iter().map(|(sha, key)| {
-            let r2 = state.r2.clone();
+            let storage = state.storage.clone();
             async move {
-                let size = r2.head(&key).await?;
+                let size = storage.head(&key).await?;
                 Ok::<_, anyhow::Error>((sha, size))
             }
         }))
@@ -1106,6 +1280,12 @@ pub struct CasCommitIn {
     /// holds whole (see `cloud::patches`).
     #[serde(default)]
     pub patches: Vec<PatchIn>,
+    /// New JPEG blobs stored transcoded as `lepton-jpeg` at `.lep` keys.
+    #[serde(default)]
+    pub lepton: Vec<String>,
+    /// New standalone blobs stored encoded as `hoard-v3` at `.v3` keys.
+    #[serde(default)]
+    pub v3: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1146,16 +1326,20 @@ pub async fn cas_commit(
     Path((save_id, version)): Path<(String, i64)>,
     body: Option<Json<CasCommitIn>>,
 ) -> Result<Response, CloudError> {
-    let (zstd_shas, raw_shas, patch_in): (
+    let (zstd_shas, raw_shas, patch_in, lepton_in, v3_in): (
         std::collections::HashSet<String>,
         std::collections::HashSet<String>,
         Vec<PatchIn>,
+        std::collections::HashSet<String>,
+        std::collections::HashSet<String>,
     ) = body
         .map(|Json(b)| {
             (
                 b.zstd.into_iter().collect(),
                 b.raw.into_iter().collect(),
                 b.patches,
+                b.lepton.into_iter().collect(),
+                b.v3.into_iter().collect(),
             )
         })
         .unwrap_or_default();
@@ -1275,7 +1459,22 @@ pub async fn cas_commit(
             (p.sha256, (p.base, encoding))
         })
         .collect();
-    if !patch_of.is_empty() && !crate::cloud::patches::enabled(&state) {
+    let lepton_shas: std::collections::HashSet<String> = lepton_in
+        .into_iter()
+        .filter(|s| unique.contains_key(s) && !existing.contains(s) && !patch_of.contains_key(s))
+        .collect();
+    let v3_shas: std::collections::HashSet<String> = v3_in
+        .into_iter()
+        .filter(|s| {
+            unique.contains_key(s)
+                && !existing.contains(s)
+                && !patch_of.contains_key(s)
+                && !lepton_shas.contains(s)
+        })
+        .collect();
+    if (!patch_of.is_empty() || !lepton_shas.is_empty() || !v3_shas.is_empty())
+        && !crate::cloud::patches::enabled(&state)
+    {
         return Err(CloudError::BadRequest(
             "patches are not enabled on this server".into(),
         ));
@@ -1299,11 +1498,16 @@ pub async fn cas_commit(
     let mut actual_size: BTreeMap<String, i64> = BTreeMap::new();
     let fresh = unique
         .keys()
-        .filter(|sha| !existing.contains(*sha) && !patch_of.contains_key(*sha))
+        .filter(|sha| {
+            !existing.contains(*sha)
+                && !patch_of.contains_key(*sha)
+                && !lepton_shas.contains(*sha)
+                && !v3_shas.contains(*sha)
+        })
         .count();
     let mut landed = if fresh > HEAD_NEW_BLOBS_UP_TO {
         state
-            .r2
+            .storage
             .blob_sizes(user.user_id)
             .await
             .map_err(CloudError::Internal)?
@@ -1311,31 +1515,25 @@ pub async fn cas_commit(
         HashMap::new()
     };
 
-    // A listing is the bulk answer, not the authority: anything it doesn't
-    // show is asked for directly before we are willing to call it missing.
-    //
-    // The futures are built eagerly into a Vec of owned values rather than
-    // mapped straight off the iterator: a closure holding a borrow inside the
-    // stream trips rustc's "FnOnce is not general enough" false positive once
-    // the handler is wrapped by the router. Same shape, and the same reason, as
-    // the upload fan-out in `hoard-agent::backup`.
-    //
-    // A patch is only ever at its own key, so it's always asked there, and a
-    // whole copy the listing found under the plain key doesn't count for it.
-    landed.retain(|sha, _| !patch_of.contains_key(sha));
+    // Patches, lepton, and v3 blobs live at their own keys, never under the plain key.
+    landed.retain(|sha, _| {
+        !patch_of.contains_key(sha) && !lepton_shas.contains(sha) && !v3_shas.contains(sha)
+    });
     let mut probes = Vec::new();
     for sha in unique
         .keys()
         .filter(|sha| !existing.contains(*sha) && !landed.contains_key(*sha))
         .cloned()
     {
-        let r2 = state.r2.clone();
+        let storage = state.storage.clone();
         let key = match patch_of.get(&sha) {
             Some((base, enc)) => r2::key_for_row(user.user_id, &sha, Some(base), Some(enc)),
+            None if lepton_shas.contains(&sha) => r2::key_for_lepton(user.user_id, &sha),
+            None if v3_shas.contains(&sha) => r2::key_for_v3(user.user_id, &sha),
             None => r2::key_for_blob(user.user_id, &sha),
         };
         probes.push(async move {
-            let size = r2.head(&key).await?;
+            let size = storage.head(&key).await?;
             Ok::<_, anyhow::Error>((sha, size))
         });
     }
@@ -1365,8 +1563,10 @@ pub async fn cas_commit(
             .ok_or_else(|| CloudError::BadRequest(format!("blob {sha} was not uploaded")))?;
 
         let is_patch = patch_of.contains_key(sha);
+        let is_lepton = lepton_shas.contains(sha);
+        let is_v3 = v3_shas.contains(sha);
         let claimed_zstd = zstd_shas.contains(sha);
-        let packed = if is_patch {
+        let packed = if is_patch || is_lepton || is_v3 {
             true
         } else if (claimed_zstd && stored == *declared) || (!claimed_zstd && stored < *declared) {
             // Ambiguous encoding: either an older client got 412 against a
@@ -1377,7 +1577,7 @@ pub async fn cas_commit(
             // valid orphan zstd object.
             let key = r2::key_for_blob(user.user_id, sha);
             let reader = state
-                .r2
+                .storage
                 .get_reader(&key)
                 .await
                 .map_err(CloudError::Internal)?;
@@ -1404,7 +1604,15 @@ pub async fn cas_commit(
     // No slug here: `cas_commit` is addressed by the row's own id, which is
     // what the notice resolves the name from.
     if let Err(resp) = quota::check_storage(&state, user.user_id, "", &save_id, new_bytes).await {
-        discard_refused_blobs(&state, user.user_id, &actual_size, &patch_of).await;
+        discard_refused_blobs(
+            &state,
+            user.user_id,
+            &actual_size,
+            &patch_of,
+            &lepton_shas,
+            &v3_shas,
+        )
+        .await;
         return Ok(paced_quota_reject(&state, user.user_id, &save_id, None, new_bytes, resp).await);
     }
 
@@ -1459,11 +1667,26 @@ pub async fn cas_commit(
 
     // Locked like the reused ones: from here the GC can't take a base.
     if !patch_of.is_empty() {
+        let has_v3_patch = patch_of
+            .values()
+            .any(|(_, enc)| enc == crate::patch::V3_PATCH);
         let mut bases: Vec<String> = patch_of.values().map(|(b, _)| b.clone()).collect();
         bases.sort();
         bases.dedup();
-        let held = crate::cloud::patches::valid_bases(&mut tx, user.user_id, &bases, true).await?;
-        if let Some(base) = bases.into_iter().find(|b| !held.contains(b)) {
+        let held =
+            crate::cloud::patches::valid_bases(&mut tx, user.user_id, &bases, true, has_v3_patch)
+                .await?;
+        if let Some(base) = patch_of.values().find_map(|(b, enc)| match held.get(b) {
+            None => Some(b.clone()),
+            Some(base_enc)
+                if base_enc.as_deref().is_some_and(|e| {
+                    e == crate::patch::V3_STANDALONE || e == crate::patch::LEPTON_JPEG
+                }) && enc != crate::patch::V3_PATCH =>
+            {
+                Some(b.clone())
+            }
+            _ => None,
+        }) {
             tx.rollback().await.ok();
             tracing::warn!(save_id = %save_id, version, base, "cas_commit: patch base is gone");
             return Ok(PatchBaseGoneResponse {
@@ -1503,6 +1726,10 @@ pub async fn cas_commit(
         .map(|sha| {
             if let Some((_, encoding)) = patch_of.get(sha) {
                 Some(encoding.clone())
+            } else if lepton_shas.contains(sha) {
+                Some(crate::patch::LEPTON_JPEG.to_string())
+            } else if v3_shas.contains(sha) {
+                Some(crate::patch::V3_STANDALONE.to_string())
             } else if stored_size.contains_key(sha) {
                 Some("zstd".to_string())
             } else if raw_shas.contains(sha) {
@@ -1550,7 +1777,15 @@ pub async fn cas_commit(
     let charged = quota::load(&mut *tx, user.user_id).await?;
     if let Some((_, info)) = charged.filter(|(_, i)| i.used_bytes > i.limit_bytes) {
         tx.rollback().await.ok();
-        discard_refused_blobs(&state, user.user_id, &actual_size, &patch_of).await;
+        discard_refused_blobs(
+            &state,
+            user.user_id,
+            &actual_size,
+            &patch_of,
+            &lepton_shas,
+            &v3_shas,
+        )
+        .await;
         tracing::warn!(
             save_id = %save_id,
             version,
@@ -1699,6 +1934,10 @@ pub struct ManifestQuery {
     /// refused with 426: nothing here can rebuild it for them.
     #[serde(default)]
     pub patch: bool,
+    /// Comma-separated list of encodings the requesting client can decode
+    /// (e.g. `zstd,zstd-patch,zstd-patch-inflated,zstd-patch-inflated-v2,lepton-jpeg`).
+    #[serde(default)]
+    pub encodings: Option<String>,
 }
 
 /// `GET /v1/cloud/saves/:save_id/versions/:version/manifest`: the per-file
@@ -1806,8 +2045,8 @@ pub async fn version_manifest(
         unique_size.entry(sha.clone()).or_insert(*size);
     }
     let shas: Vec<String> = unique_size.keys().cloned().collect();
-    let blobs: Vec<(String, i64, bool)> = sqlx::query_as(
-        "SELECT encode(sha256, 'hex'), size_bytes, coalesce(encoding = 'zstd', false)
+    let blobs: Vec<(String, i64, Option<String>)> = sqlx::query_as(
+        "SELECT encode(sha256, 'hex'), size_bytes, encoding
            FROM cloud_blobs
           WHERE user_id = $1
             AND sha256 = ANY(ARRAY(SELECT decode(u, 'hex') FROM unnest($2::text[]) AS u))",
@@ -1816,9 +2055,6 @@ pub async fn version_manifest(
     .bind(&shas)
     .fetch_all(&state.pool)
     .await?;
-    // Charged at the size each blob was stored with. The manifest's figure is
-    // the one the client declared, and for a file it never had to upload (dedup)
-    // nothing ever checked it.
     let stored_size: HashMap<&str, i64> = blobs.iter().map(|(s, z, _)| (s.as_str(), *z)).collect();
     let download_bytes: u64 = unique_size.iter().fold(0u64, |sum, (sha, declared)| {
         let size = stored_size.get(sha.as_str()).copied().unwrap_or(*declared);
@@ -1833,29 +2069,42 @@ pub async fn version_manifest(
         return Ok(resp);
     }
 
-    // Blobs the compression sweep claimed hold zstd bytes, and the client must
-    // end up with the raw ones. Who does the decoding depends on what the
-    // client says it can do:
-    //
-    //   * `zstd=1`: it decodes. Direct presigned GET, `encoding: "zstd"`, and
-    //     the bytes go straight from R2 to the user.
-    //   * otherwise: we decode, through the proxy, as it has always worked.
-    //
-    // The second path costs real money and a small machine's CPU: 36 GB of
-    // logical content sits behind it today, and every byte of it crosses Fly on
-    // every restore. The first exists to empty it as the fleet updates.
-    let compressed: std::collections::BTreeSet<String> = blobs
+    let mut client_codecs: std::collections::HashSet<String> = q
+        .encodings
+        .as_deref()
+        .map(crate::cloud::patches::parse_codecs_list)
+        .unwrap_or_default()
         .into_iter()
-        .filter(|(_, _, zstd)| *zstd)
-        .map(|(sha, _, _)| sha)
         .collect();
+    if q.zstd {
+        client_codecs.insert("zstd".to_string());
+    }
+    if q.patch {
+        client_codecs.insert(crate::patch::ENCODING.to_string());
+        client_codecs.insert(crate::patch::INFLATED.to_string());
+    }
 
-    // Patches and their bases. `zstd` marks a base whose at-rest rewrite
-    // finished, the same rule as everywhere else.
-    let patched: Vec<(String, String, bool, String)> = sqlx::query_as(
+    let mut compressed: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut lepton_blobs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut v3_blobs: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for (sha, _, enc) in blobs {
+        match enc.as_deref() {
+            Some("zstd") => {
+                compressed.insert(sha);
+            }
+            Some(e) if e == crate::patch::LEPTON_JPEG => {
+                lepton_blobs.insert(sha);
+            }
+            Some(e) if e == crate::patch::V3_STANDALONE => {
+                v3_blobs.insert(sha);
+            }
+            _ => {}
+        }
+    }
+
+    let patched_rows: Vec<(String, String, Option<String>, Option<i64>, String)> = sqlx::query_as(
         "SELECT encode(p.sha256, 'hex'), encode(p.base_sha256, 'hex'),
-                coalesce(b.encoding = 'zstd' AND b.stored_bytes IS NOT NULL, false),
-                p.encoding
+                b.encoding, b.stored_bytes, p.encoding
            FROM cloud_blobs p
            JOIN cloud_blobs b ON b.user_id = p.user_id AND b.sha256 = p.base_sha256
           WHERE p.user_id = $1
@@ -1866,7 +2115,29 @@ pub async fn version_manifest(
     .bind(&shas)
     .fetch_all(&state.pool)
     .await?;
-    if !patched.is_empty() && !q.patch {
+    let patched: Vec<(String, String, Option<String>, String)> = patched_rows
+        .into_iter()
+        .map(|(sha, base, b_enc, b_stored, enc)| {
+            let eff_base_enc = match b_enc.as_deref() {
+                Some("zstd") if b_stored.is_some() => Some("zstd".to_string()),
+                Some(e) if e == crate::patch::LEPTON_JPEG || e == crate::patch::V3_STANDALONE => {
+                    Some(e.to_string())
+                }
+                _ => None,
+            };
+            (sha, base, eff_base_enc, enc)
+        })
+        .collect();
+
+    let needs_upgrade = patched.iter().any(|(_, _, base_enc, enc)| {
+        !client_codecs.contains(enc)
+            || base_enc
+                .as_deref()
+                .filter(|e| *e != "zstd")
+                .is_some_and(|e| !client_codecs.contains(e))
+    }) || (!lepton_blobs.is_empty() && !client_codecs.contains(crate::patch::LEPTON_JPEG))
+        || (!v3_blobs.is_empty() && !client_codecs.contains(crate::patch::V3_STANDALONE));
+    if needs_upgrade {
         return Ok((
             StatusCode::UPGRADE_REQUIRED,
             Json(serde_json::json!({
@@ -1896,13 +2167,31 @@ pub async fn version_manifest(
     let mut encoding_for: BTreeMap<String, String> = BTreeMap::new();
     for sha in unique_size.keys() {
         let is_zstd = compressed.contains(sha);
+        let is_lepton = lepton_blobs.contains(sha);
+        let is_v3 = v3_blobs.contains(sha);
         let presigned = if let Some(key) = patch_key.get(sha.as_str()) {
             state
-                .r2
+                .storage
                 .presign_get(key, None)
                 .await
                 .map_err(CloudError::Internal)?
-        } else if is_zstd && !q.zstd {
+        } else if is_lepton {
+            encoding_for.insert(sha.clone(), crate::patch::LEPTON_JPEG.to_string());
+            let key = r2::key_for_lepton(user.user_id, sha);
+            state
+                .storage
+                .presign_get(&key, None)
+                .await
+                .map_err(CloudError::Internal)?
+        } else if is_v3 {
+            encoding_for.insert(sha.clone(), crate::patch::V3_STANDALONE.to_string());
+            let key = r2::key_for_v3(user.user_id, sha);
+            state
+                .storage
+                .presign_get(&key, None)
+                .await
+                .map_err(CloudError::Internal)?
+        } else if is_zstd && !client_codecs.contains("zstd") {
             let token = super::blob_proxy::mint_token(&state, user.user_id, sha, ttl_secs);
             r2::PresignedUrl {
                 method: "GET".to_string(),
@@ -1916,7 +2205,7 @@ pub async fn version_manifest(
             }
             let key = r2::key_for_blob(user.user_id, sha);
             state
-                .r2
+                .storage
                 .presign_get(&key, None)
                 .await
                 .map_err(CloudError::Internal)?
@@ -1962,15 +2251,16 @@ pub async fn version_manifest(
         tracing::warn!(error = %e, user_id = %user.user_id, "bandwidth: record failed on cas manifest");
     }
 
-    let mut base_for: BTreeMap<String, (String, r2::PresignedUrl, bool)> = BTreeMap::new();
-    for (sha, base, base_zstd, encoding) in &patched {
+    let mut base_for: BTreeMap<String, (String, r2::PresignedUrl, Option<String>)> = BTreeMap::new();
+    for (sha, base, base_enc, encoding) in &patched {
+        let base_key = r2::key_for_row(user.user_id, base, None, base_enc.as_deref());
         let url = state
-            .r2
-            .presign_get(&r2::key_for_blob(user.user_id, base), None)
+            .storage
+            .presign_get(&base_key, None)
             .await
             .map_err(CloudError::Internal)?;
         encoding_for.insert(sha.clone(), encoding.clone());
-        base_for.insert(sha.clone(), (base.clone(), url, *base_zstd));
+        base_for.insert(sha.clone(), (base.clone(), url, base_enc.clone()));
     }
 
     let files = rows
@@ -1982,7 +2272,7 @@ pub async fn version_manifest(
                 encoding: encoding_for.get(&sha256).cloned(),
                 base_sha256: base.map(|b| b.0.clone()),
                 base_download: base.map(|b| b.1.clone()),
-                base_encoding: base.and_then(|b| b.2.then(|| "zstd".to_string())),
+                base_encoding: base.and_then(|b| b.2.clone()),
                 relative_path,
                 sha256,
                 size_bytes,
@@ -2077,7 +2367,7 @@ pub async fn download(
     }
 
     let presigned = state
-        .r2
+        .storage
         .presign_get(&r2_key, None)
         .await
         .map_err(CloudError::Internal)?;
@@ -2129,6 +2419,10 @@ pub struct VersionEntry {
     pub file_count: i64,
     pub total_size_bytes: i64,
     pub is_pinned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pin_order: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The machine this version came from. `None` on everything uploaded before it
     /// was stored, and by older clients: the history stays quiet rather than
     /// inventarse un equipo.
@@ -2233,11 +2527,14 @@ pub async fn list_versions(
         Option<time::OffsetDateTime>,
         Option<sqlx::types::JsonValue>,
         bool,
+        Option<i32>,
+        Option<String>,
     );
     let rows: Vec<Row> = sqlx::query_as(
         r#"
         SELECT version_num, size_bytes, parent_version, file_count, is_pinned, device_name, created_at, deleted_at, insight,
-               COALESCE(notes, '') IN ('manual', 'pre-restore')
+               COALESCE(notes, '') IN ('manual', 'pre-restore'),
+               pin_order, name
           FROM save_versions
          WHERE save_id = $1
            AND sha256 <> ''
@@ -2264,6 +2561,8 @@ pub async fn list_versions(
                 deleted,
                 insight,
                 deliberate,
+                pin_order,
+                name,
             )| {
                 VersionEntry {
                     id: version_num.to_string(),
@@ -2273,6 +2572,8 @@ pub async fn list_versions(
                     file_count,
                     total_size_bytes: size,
                     is_pinned,
+                    pin_order,
+                    name,
                     device_name,
                     created_at: created,
                     deleted_at: deleted,
@@ -2312,11 +2613,82 @@ pub async fn list_versions(
     Ok(Json(out))
 }
 
+/// `PATCH /v1/cloud/saves/:save_id/versions/:version`: secure a version against
+/// every automatic cleanup, give it a place at the top of the history, name it.
+pub async fn mark_version(
+    State(state): State<CloudState>,
+    Extension(user): Extension<CloudUser>,
+    Path((save_id, version)): Path<(String, i64)>,
+    Json(marks): Json<VersionMarks>,
+) -> Result<axum::http::StatusCode, CloudError> {
+    let mut tx = state.pool.begin().await?;
+    // The save row is the lock, as in `delete_version`: two devices moving
+    // versions at once would each write an order the other never saw.
+    let owner: Option<Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM saves WHERE id = $1 FOR UPDATE")
+            .bind(&save_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some(owner) = owner else {
+        return Err(CloudError::NotFound("save not found"));
+    };
+    if owner != user.user_id {
+        return Err(CloudError::Forbidden("save belongs to a different user"));
+    }
+
+    let found = sqlx::query(
+        "UPDATE save_versions
+            SET is_pinned = COALESCE($3, is_pinned),
+                name = CASE WHEN $4 THEN $5 ELSE name END
+          WHERE save_id = $1 AND version_num = $2
+            AND sha256 <> '' AND deleted_at IS NULL",
+    )
+    .bind(&save_id)
+    .bind(version)
+    .bind(marks.is_pinned)
+    .bind(marks.name.is_some())
+    .bind(marks.name.as_deref().and_then(clean_version_name))
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if found == 0 {
+        return Err(CloudError::NotFound("version not found"));
+    }
+
+    if let Some(place) = marks.pin_order {
+        let top: Vec<i64> = sqlx::query_scalar(
+            "SELECT version_num FROM save_versions
+              WHERE save_id = $1 AND pin_order IS NOT NULL
+                AND sha256 <> '' AND deleted_at IS NULL
+              ORDER BY pin_order, version_num DESC",
+        )
+        .bind(&save_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        let order = reorder_top(&top, version, place);
+        sqlx::query(
+            "UPDATE save_versions v
+                SET pin_order = array_position($2::bigint[], v.version_num::bigint)
+              WHERE v.save_id = $1
+                AND (v.pin_order IS NOT NULL OR v.version_num = ANY($2::bigint[]))",
+        )
+        .bind(&save_id)
+        .bind(&order)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
 /// How long a blob released by a delete keeps its object before the GC takes
-/// it. The quota drops at once either way. The day is for the user who deletes
+/// it. The quota drops at once either way. The wait is for the user who deletes
 /// a game and adds it straight back: the upload finds the rows still there,
-/// takes them back without sending a byte, and never races the GC.
-pub(crate) const RELEASE_GRACE_SECS: i64 = 24 * 60 * 60;
+/// takes them back without sending a byte, and never races the GC. Two hours
+/// and not one, so it outlives a presigned download (`presign_ttl_secs`, 1 h)
+/// handed out just before the delete. A whole day, with the GC passing once a
+/// day on top, kept 21 GB in R2 that no version used (13-12-2026).
+pub(crate) const RELEASE_GRACE_SECS: i64 = 2 * 60 * 60;
 
 /// Run a delete to its end even if the client hangs up. Hyper drops the
 /// handler when the connection closes, and a dropped transaction rolls back:
@@ -2428,7 +2800,7 @@ async fn delete_version_now(
     tx.commit().await?;
 
     if !content_addressed && !r2_key.is_empty() {
-        if let Err(e) = state.r2.delete_object(&r2_key).await {
+        if let Err(e) = state.storage.delete_object(&r2_key).await {
             tracing::warn!(error = %e, r2_key = %r2_key, "cloud delete version: R2 object delete failed");
         }
     }
@@ -2509,7 +2881,7 @@ async fn delete_save_now(
     let _ = crate::cloud::notices::clear_scope(&state.pool, &save_id).await;
 
     for (key,) in &keys {
-        if let Err(e) = state.r2.delete_object(key).await {
+        if let Err(e) = state.storage.delete_object(key).await {
             tracing::warn!(error = %e, r2_key = %key, "cloud delete: R2 object delete failed");
         }
     }
@@ -2951,7 +3323,7 @@ async fn collect_abandoned_blobs(
     let mut gone = 0usize;
     for sha in &drop {
         let key = r2::key_for_blob(user_id, sha);
-        match state.r2.delete_object(&key).await {
+        match state.storage.delete_object(&key).await {
             Ok(()) => gone += 1,
             Err(e) => {
                 tracing::warn!(error = %e, r2_key = %key, "cas_init: abandoned blob delete failed")
@@ -2988,7 +3360,7 @@ async fn clear_unowned_blobs(state: &CloudState, user_id: Uuid, shas: &[String])
     };
     for sha in shas.iter().filter(|s| !owned.contains(*s)) {
         let key = r2::key_for_blob(user_id, sha);
-        if let Err(e) = state.r2.delete_object(&key).await {
+        if let Err(e) = state.storage.delete_object(&key).await {
             tracing::warn!(error = %e, r2_key = %key, "cas_init: clearing an old attempt's blob failed");
         }
     }
@@ -3107,6 +3479,8 @@ async fn discard_refused_blobs(
     user_id: Uuid,
     fresh: &BTreeMap<String, i64>,
     patch_of: &HashMap<String, (String, String)>,
+    lepton_shas: &std::collections::HashSet<String>,
+    v3_shas: &std::collections::HashSet<String>,
 ) {
     let shas: Vec<String> = fresh.keys().cloned().collect();
     let kept: std::collections::HashSet<String> = match sqlx::query_scalar(
@@ -3127,13 +3501,15 @@ async fn discard_refused_blobs(
     };
     let mut cleanup = Vec::with_capacity(shas.len());
     for sha in shas.into_iter().filter(|s| !kept.contains(s)) {
-        let r2 = state.r2.clone();
+        let storage = state.storage.clone();
         let key = match patch_of.get(&sha) {
             Some((base, enc)) => r2::key_for_row(user_id, &sha, Some(base), Some(enc)),
+            None if lepton_shas.contains(&sha) => r2::key_for_lepton(user_id, &sha),
+            None if v3_shas.contains(&sha) => r2::key_for_v3(user_id, &sha),
             None => r2::key_for_blob(user_id, &sha),
         };
         cleanup.push(async move {
-            if let Err(e) = r2.delete_object(&key).await {
+            if let Err(e) = storage.delete_object(&key).await {
                 tracing::warn!(error = %e, sha = %sha, "cas_commit: orphan blob cleanup after quota reject failed");
             }
         });
@@ -3483,5 +3859,50 @@ mod blocked_install_tests {
         assert!(!blocked_install(LIST, "ddd", &files(15_626, 1 << 20)));
         assert!(!blocked_install("", "", &files(15_626, 1 << 20)));
         assert!(!blocked_install("aaa,,", "", &files(15_626, 1 << 20)));
+    }
+}
+
+#[cfg(test)]
+mod caps_new_saves_tests {
+    use super::*;
+    use crate::config::CloudConfig;
+
+    const LISTED: &str = "0b9a3c1e-5d2f-4e7a-9c11-2f6d8e4a7b30";
+    const OTHER: &str = "f1e2d3c4-b5a6-4978-8a1b-c2d3e4f50617";
+
+    fn uuid(s: &str) -> Uuid {
+        s.parse().unwrap()
+    }
+
+    /// Arrives as a secret, through figment's environment provider, like
+    /// `blocked_saves`: a list it reshaped would keep the server from booting.
+    #[test]
+    fn the_list_caps_only_its_accounts_while_the_switch_is_off() {
+        use figment::{providers::Env, Figment};
+
+        let list = format!(" {}, ,{} ", LISTED.to_uppercase(), "not-a-uuid");
+        std::env::set_var("HOARDTESTCAPUSERS__CLOUD__SAVE_VERSION_CAP_USERS", &list);
+        #[derive(serde::Deserialize)]
+        struct Root {
+            cloud: CloudConfig,
+        }
+        let root: Root = Figment::new()
+            .merge(Env::prefixed("HOARDTESTCAPUSERS__").split("__"))
+            .extract()
+            .expect("config parses");
+        assert!(!root.cloud.save_version_cap_default);
+        assert!(caps_new_saves(&root.cloud, uuid(LISTED)));
+        assert!(!caps_new_saves(&root.cloud, uuid(OTHER)));
+    }
+
+    #[test]
+    fn the_switch_caps_everyone_and_an_empty_list_nobody() {
+        let off = CloudConfig::default();
+        assert!(!caps_new_saves(&off, uuid(OTHER)));
+        let on = CloudConfig {
+            save_version_cap_default: true,
+            ..CloudConfig::default()
+        };
+        assert!(caps_new_saves(&on, uuid(OTHER)));
     }
 }

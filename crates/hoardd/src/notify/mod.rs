@@ -27,8 +27,8 @@
 //! On Linux it goes out over the session bus (`org.freedesktop.Notifications`,
 //! through `notify-rust`), on Windows as a toast. gamescope shows neither, so in
 //! Game Mode the Decky plugin claims the notices ([`Notifier::claim`]) and Steam
-//! shows them. macOS has no road of its own yet: a bare binary has no bundle to
-//! notify as, so there the notice goes to the app, while it is open.
+//! shows them. On macOS a bare binary has no bundle to notify as, so it borrows
+//! the app's; with no app installed the notice goes to a window, if one is open.
 
 pub mod text;
 
@@ -63,10 +63,6 @@ const NOTICE_CHANNEL: usize = 16;
 
 /// The label a save has until somebody renames it. It says nothing about the game.
 const DEFAULT_LABEL: &str = "main";
-
-/// Can this build reach the OS's notifications? It does not say *whether* to notify,
-/// which is what the switches are for, only by which road.
-pub const SUPPORTED: bool = platform::SUPPORTED;
 
 /// Lo que hay que contarle al usuario. No sabe de idiomas ni de transporte.
 #[derive(Debug, Clone, PartialEq)]
@@ -544,6 +540,14 @@ impl Notifier {
         Self::built(Some(sink))
     }
 
+    /// The OS shows this service's notices by itself. It does not say *whether* to
+    /// notify, which is what the switches are for, only by which road. Not true on
+    /// every machine of a platform that can: a Mac with no Hoard app installed has
+    /// nobody to send them as.
+    pub fn reaches_the_os(&self) -> bool {
+        self.sink.is_some()
+    }
+
     fn built(sink: Option<Arc<dyn Sink>>) -> Self {
         Self {
             sink,
@@ -755,7 +759,6 @@ mod platform {
 
     use super::{Note, Sink};
 
-    pub const SUPPORTED: bool = true;
     pub const TRANSPORT: &str = "D-Bus (org.freedesktop.Notifications)";
 
     /// The icon the notification server looks for in the theme: the one the
@@ -798,7 +801,6 @@ mod platform {
 
     use super::{Note, Sink};
 
-    pub const SUPPORTED: bool = true;
     pub const TRANSPORT: &str = "Windows toast";
 
     /// Windows files a toast under an application id. It is the desktop's identifier,
@@ -852,15 +854,58 @@ mod platform {
     }
 }
 
-// ---- macOS and mobile: no road of their own, the app paints it
+// ---- macOS: the Notification Center, in the app's name
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::sync::{Arc, OnceLock};
+
+    use super::{Note, Sink};
+
+    pub const TRANSPORT: &str = "macOS Notification Center";
+
+    /// The app's bundle id (`tauri.conf.json`). The service is a bare binary under
+    /// launchd, and the Notification Center only takes notices from a bundle, so it
+    /// sends them in the app's name: Hoard's name and icon, and whatever the user
+    /// has set for Hoard in System Settings.
+    const APP_ID: &str = "dev.hoard.desktop";
+
+    pub fn sink() -> Result<Arc<dyn Sink>, String> {
+        // The library takes one sender per process and turns down a second try,
+        // so the first answer is kept for every caller. On a Mac with only the CLI
+        // there is no app to send as, and a notice sent anyway would go out as the
+        // Finder's: that Mac keeps handing them to a window instead.
+        static SENDER: OnceLock<Result<(), String>> = OnceLock::new();
+        SENDER
+            .get_or_init(|| {
+                notify_rust::set_application(APP_ID)
+                    .map_err(|err| format!("no Hoard app to send notifications as ({err})"))
+            })
+            .clone()?;
+        Ok(Arc::new(Center))
+    }
+
+    struct Center;
+
+    impl Sink for Center {
+        fn deliver(&self, note: &Note) -> anyhow::Result<()> {
+            notify_rust::Notification::new()
+                .summary(&note.title)
+                .body(&note.body)
+                .show()?;
+            Ok(())
+        }
+    }
+}
+
+// ---- mobile: no road of its own, the app paints it
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 mod platform {
     use std::sync::Arc;
 
     use super::Sink;
 
-    pub const SUPPORTED: bool = false;
     pub const TRANSPORT: &str = "none";
 
     /// Said out loud rather than swallowed. Returning a `Sink` here is all a backend
@@ -1318,7 +1363,7 @@ mod tests {
     /// ```text
     /// cargo test -p hoardd -- --ignored --nocapture the_os_takes
     /// ```
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     #[test]
     #[ignore = "needs a desktop session that shows notifications"]
     fn the_os_takes_a_real_notification() {

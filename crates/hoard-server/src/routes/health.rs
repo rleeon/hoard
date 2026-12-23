@@ -52,7 +52,16 @@ fn body(status: &str, uptime_secs: u64) -> Health {
         save_version_cap: false,
         save_places: false,
         version_counts: false,
-        version_marks: false,
+        version_marks: true,
+        blob_encodings: vec![
+            "zstd".to_string(),
+            crate::patch::ENCODING.to_string(),
+            crate::patch::INFLATED.to_string(),
+            crate::patch::INFLATED_V2.to_string(),
+            crate::patch::LEPTON_JPEG.to_string(),
+            crate::patch::V3_STANDALONE.to_string(),
+            crate::patch::V3_PATCH.to_string(),
+        ],
     }
 }
 

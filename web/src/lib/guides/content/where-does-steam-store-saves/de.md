@@ -2,7 +2,7 @@
 title: "Wo speichert Steam Spielstände? Alle Speicherorte auf PC und Steam Deck"
 description: "Steam hat einen userdata-Ordner, aber die meisten Spiele speichern in AppData, Dokumente oder im eigenen Ordner. Wo du unter Windows, Deck und Mac suchst."
 order: 30
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Steam hat einen eigenen Ordner für Spielstände, `userdata\<account-id>\<AppID>\remote` im Steam-Ordner, aber die meisten Spiele nutzen ihn nie. In der Community-Datenbank für Spielstände, die den Windows-Pfad von 10.937 Steam-Spielen kennt, speichert nur etwa **jedes zehnte** dort. Der Rest schreibt in AppData, in Dokumente oder in den eigenen Installationsordner, und Steam Cloud holt die Dateien, wenn das Spiel es unterstützt, von dort, wo sie liegen.
@@ -49,11 +49,11 @@ Sie behält den letzten Stand, keine Historie, also wird ein beschädigter Spiel
 
 ## Automatisch sichern und synchronisieren mit Hoard
 
-[Hoard](/download) ist kostenlos und Open Source. Es findet die Spielstände jedes Spiels dort, wo das Spiel sie ablegt, in userdata, AppData, Dokumente, dem Installationsordner oder einem Proton-Präfix auf dem Deck, sichert sie bei jedem Speichern und noch einmal beim Beenden, führt einen Verlauf, zu dem du zurückkehren kannst, und synchronisiert sie zwischen deinen PCs und einem Steam Deck. Im Steam-Ordner verfolgt es `<AppID>/remote/` und lässt `remotecache.vdf` in Ruhe, damit PC und Deck nie uneinig wirken.
+[Hoard](/download) ist kostenlos und Open Source. Es findet die Spielstände jedes Spiels dort, wo das Spiel sie ablegt, in userdata, AppData, Dokumente, dem Installationsordner oder einem Proton-Präfix auf dem Deck, sichert sie bei jedem Speichern und noch einmal beim Beenden, führt einen Verlauf, zu dem du zurückkehren kannst, und synchronisiert sie zwischen deinen PCs und einem Steam Deck. Im Steam-Ordner verfolgt es `<AppID>/remote/` und lässt `remotecache.vdf` in Ruhe, damit PC und Deck nie uneinig wirken. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 1. Installiere Hoard und melde dich bei Hoard One an, empfohlen für alle, oder richte es auf [deinen eigenen Server](/guides/self-host-hoard).
 2. Öffne die **Bibliothek**. Deine Steam-Spiele werden über deine Steam-Bibliothek und die Community-Datenbank für Spielstände erkannt.
-3. Spiele. Beim Beenden erscheint die erste Version im Verlauf.
+3. Spiele. Kurz nachdem das Spiel gespeichert hat, erscheint die erste Version im Verlauf.
 
 ## Hoard One oder dein eigener Server
 

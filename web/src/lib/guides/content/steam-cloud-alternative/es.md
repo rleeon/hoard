@@ -2,7 +2,7 @@
 title: "Alternativa a Steam Cloud: sincroniza todos tus juegos"
 description: "Steam Cloud se salta muchos juegos y no guarda historial. Sincroniza y copia todos, de cualquier launcher, entre PC y Steam Deck, con versiones para volver."
 order: 7
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 Steam Cloud hace muy bien el trabajo concreto que hace, y la mayoría de la gente descubre sus límites justo el día que pierde algo. Esta guía explica dónde están esos límites y qué hacer con los juegos que se quedan fuera.
@@ -32,6 +32,8 @@ Hoard vigila la carpeta en la que escribe cada juego y captura una **versión nu
 - **Se conservan todas las versiones**, así que recuperarte de una partida corrupta o de una mala decisión son dos clics y no una partida perdida.
 - **Sincroniza entre tus máquinas** igual, incluidas una Steam Deck y un sobremesa.
 - **Nada se destruye en silencio.** La partida que se reemplaza se captura antes, así que hasta una restauración equivocada es reversible.
+
+¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 Las instantáneas se guardan por hash de contenido, así que diez versiones de una partida de 2 GB en la que cambia poco entre sesiones ocupan unos 2 GB y no 20, que es lo que hace práctico conservar el historial entero.
 

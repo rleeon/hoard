@@ -267,8 +267,11 @@ async fn a_report_with_files_lands_and_is_swept_later() {
 
     let key = feedback::object_key(id, 0, "C:\\Users\\angel\\Videos\\bug clip.mp4");
     assert!(key.ends_with("/0-bug_clip.mp4"));
-    assert_eq!(state.r2.head(&key).await.unwrap(), Some(big.len() as i64));
-    assert_eq!(state.r2.get_object(&key).await.unwrap(), big);
+    assert_eq!(
+        state.storage.head(&key).await.unwrap(),
+        Some(big.len() as i64)
+    );
+    assert_eq!(state.storage.get_object(&key).await.unwrap(), big);
 
     // Ninety-one days later the sweep takes the rows and the objects.
     sqlx::query(
@@ -279,7 +282,7 @@ async fn a_report_with_files_lands_and_is_swept_later() {
     .await
     .unwrap();
     assert!(feedback::sweep(&state).await.unwrap() >= 1);
-    assert_eq!(state.r2.head(&key).await.unwrap(), None);
+    assert_eq!(state.storage.head(&key).await.unwrap(), None);
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM feedback_files WHERE report_id = $1")
         .bind(id)
         .fetch_one(&pool)

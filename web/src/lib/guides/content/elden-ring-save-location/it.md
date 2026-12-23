@@ -2,7 +2,7 @@
 title: "Dove sono i salvataggi di Elden Ring (PC e Steam Deck)"
 description: "Dove Elden Ring tiene ER0000.sl2 su PC e Steam Deck, cosa contiene, i salvataggi di Seamless Co-op e Nightreign, e come salvare tutti i personaggi."
 order: 26
-updated: 2026-10-18
+updated: 2026-12-23
 ---
 
 Su PC, Elden Ring tiene i salvataggi in `%APPDATA%\EldenRing\<il tuo ID Steam>`, in un unico file, `ER0000.sl2`, che contiene tutti i personaggi che hai creato, fino a dieci. Qui sotto trovi il percorso su Steam Deck, cos'altro c'è nella cartella, dove salvano Seamless Co-op e Nightreign e come tenere tutto al sicuro e sincronizzato tra PC e Steam Deck.
@@ -49,11 +49,11 @@ Sì, con Steam Cloud, che tiene `ER0000.sl2` allineato tra le macchine dello ste
 
 ## Backup e sync automatici con Hoard
 
-[Hoard](/download) è gratuito e open source. Fa il backup dei salvataggi di Elden Ring ogni volta che il gioco ne scrive uno e di nuovo quando esci, tiene una cronologia a cui puoi tornare e sincronizza la cartella tra i tuoi PC e una Steam Deck. Viaggiano solo i file cambiati, compressi, e ogni file viene verificato con il suo hash SHA-256 quando torna.
+[Hoard](/download) è gratuito e open source. Fa il backup dei salvataggi di Elden Ring ogni volta che il gioco ne scrive uno e di nuovo quando esci, tiene una cronologia a cui puoi tornare e sincronizza la cartella tra i tuoi PC e una Steam Deck. Viaggiano solo i file cambiati, compressi, e ogni file viene verificato con il suo hash SHA-256 quando torna. Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 1. Installa Hoard e accedi a Hoard One, consigliato per tutti, oppure puntalo verso [il tuo server](/guides/self-host-hoard).
 2. Apri la **Libreria**. Elden Ring viene rilevato dalla tua libreria Steam e dal database comunitario dei salvataggi.
-3. Gioca. Quando esci, la prima versione compare nella cronologia.
+3. Gioca. La prima versione compare nella cronologia poco dopo che il gioco ha salvato.
 
 Hoard prende l'intera cartella dell'ID Steam, quindi anche un salvataggio di Seamless Co-op finisce in ogni versione. Ogni versione sono tutti i tuoi personaggi in quel momento: per tornare indietro, [ripristina una versione precedente](/guides/restore-a-game-save), e le versioni più recenti restano nella cronologia se cambi idea.
 

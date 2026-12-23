@@ -91,6 +91,15 @@ enum Cmd {
         /// A `zstd-patch-inflated` blob.
         #[arg(long)]
         inflated: bool,
+        /// A `zstd-patch-inflated-v2` blob.
+        #[arg(long)]
+        inflated_v2: bool,
+        /// A `hoard-patch-v3` blob.
+        #[arg(long)]
+        v3: bool,
+        /// Encoding of the base file when stored encoded (`hoard-v3` or `lepton-jpeg`).
+        #[arg(long)]
+        base_encoding: Option<String>,
     },
 
     /// Email the download link of finished exports whose mail never went out.
@@ -124,8 +133,24 @@ async fn main() -> Result<()> {
         out,
         size,
         inflated,
+        inflated_v2,
+        v3,
+        base_encoding,
     }) = &args.cmd
     {
+        if *v3 {
+            return hoard_server::patch::apply_v3_files(
+                base,
+                patch,
+                out,
+                *size,
+                base_encoding.as_deref(),
+                true,
+            );
+        }
+        if *inflated_v2 {
+            return hoard_server::patch::apply_inflated_v2_files(base, patch, out, *size);
+        }
         if *inflated {
             return hoard_server::patch::apply_inflated_files(base, patch, out, *size);
         }
@@ -374,7 +399,9 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
         )
         .route(
             "/v1/saves/:save_id/snapshots/:version",
-            get(snap_routes::detail).delete(snap_routes::soft_delete),
+            get(snap_routes::detail)
+                .patch(snap_routes::mark)
+                .delete(snap_routes::soft_delete),
         )
         .route(
             "/v1/saves/:save_id/snapshots/:version/download",
@@ -430,6 +457,14 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
         .route(
             "/v1/cas/blobs/:upload_id/:sha256",
             axum::routing::put(cas_routes::upload_blob),
+        )
+        .route(
+            "/v1/cas/blobs/:upload_id/:sha256/parts/:index",
+            axum::routing::put(cas_routes::upload_blob_part),
+        )
+        .route(
+            "/v1/cas/blobs/:upload_id/:sha256/complete",
+            axum::routing::post(cas_routes::complete_blob_parts),
         )
         .layer(axum::extract::DefaultBodyLimit::max(
             (cfg.storage.max_snapshot_size_mb as usize) * 1024 * 1024 + 16 * 1024 * 1024,

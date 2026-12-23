@@ -2,12 +2,12 @@
 title: "PCSX2 cloud saves: sync PS2 memory cards (PC & Deck)"
 description: "PCSX2 has no cloud saves. Sync your PS2 memory cards automatically between PCs and Steam Deck, with version history: paths, folder cards and traps."
 order: 16
-updated: 2026-11-30
+updated: 2026-12-23
 related: back-up-emulator-saves, dolphin-cloud-saves, retroarch-save-sync, sync-saves-steam-deck-pc, duckstation-cloud-saves, emudeck-cloud-saves
 published: 2026-10-10
 ---
 
-PCSX2 doesn't sync saves on its own: your PS2 progress lives in memory card files on one machine, and the other machine never hears about it. Hoard syncs them automatically. When you close PCSX2 it backs up your memory cards, brings them down on your other PCs and your Steam Deck, and keeps every version so a bad save never costs you a run.
+PCSX2 doesn't sync saves on its own: your PS2 progress lives in memory card files on one machine, and the other machine never hears about it. Hoard syncs them automatically. Every time PCSX2 writes to a card, it backs up your memory cards, brings them down on your other PCs and your Steam Deck, and keeps every version so a bad save never costs you a run.
 
 ## Where PCSX2 keeps your saves
 
@@ -31,13 +31,13 @@ You can create either kind from **Settings → Memory Cards**. Whichever you pic
 
 ## How syncing works day to day
 
-You play on the desktop and close PCSX2. Hoard waits until PCSX2 has exited and the cards have stopped changing, then uploads the new version. Later you pick up the Steam Deck. Once it's online, Hoard brings the newer cards down, and when you start PCSX2 your save is there. Close it on the Deck and the same thing happens the other way.
+You play on the desktop. Each time you save, Hoard waits for the cards to stop changing and uploads the new version, and when you close PCSX2 it sends whatever was left. Later you pick up the Steam Deck. Once it's online, Hoard brings the newer cards down, and when you start PCSX2 your save is there. Close it on the Deck and the same thing happens the other way. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 Neither machine has to be on at the same time. The cards wait on the server until the other machine asks for them.
 
 ## Traps worth knowing
 
-- **Close PCSX2, not just the game.** Hoard backs up once the emulator has exited, so it never copies a card in the middle of a write. On a Deck, suspending doesn't count as closing.
+- **Close PCSX2, not just the game.** The last write can happen on the way out, and Hoard never swaps a card while the emulator is still open. On a Deck, suspending doesn't count as closing.
 - **Same disc, same region.** The PAL and NTSC versions of a game have different serials (SLES and SLUS, for example), so they don't see each other's saves. Use the same disc image everywhere.
 - **Save states are a different thing.** States (`.p2s` files in `sstates`) are snapshots of the emulator and often won't load in another PCSX2 version. Hoard syncs the memory cards; if you want states to travel too, add the `sstates` folder as its own item and keep PCSX2 on the same version on every machine.
 - **A version is the whole card.** Restoring an earlier version puts the whole card back as it was, every game on it. Hoard shows what will change before you confirm, and your current card is captured first, so a restore can always be undone.

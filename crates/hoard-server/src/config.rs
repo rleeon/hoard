@@ -142,6 +142,13 @@ pub struct StorageConfig {
     pub data_dir: PathBuf,
     pub max_snapshot_size_mb: u64,
     pub upload_timeout_secs: u64,
+    /// Max size in MiB of a single CAS blob upload request body. Payloads over
+    /// this travel in parts so reverse proxies and WAFs with body caps or
+    /// request buffering (like a 100 MB proxy cap or a 16 MB WAF buffer) do not
+    /// choke, and a dropped connection retries only the failed part. `0`
+    /// disables splitting. Defaults to 64 MiB.
+    #[serde(default = "default_upload_part_size_mb")]
+    pub upload_part_size_mb: u64,
     /// Where blob/chunk bytes live: local disk (`"local"`, the default and the
     /// zero-config upgrade path) or an S3-compatible bucket (`"s3"`, ADR 0020).
     /// The SQLite index, `tmp/` upload staging and the upgrade marker always
@@ -151,6 +158,18 @@ pub struct StorageConfig {
     /// S3 endpoint settings. Required when `backend = "s3"`, ignored otherwise.
     #[serde(default)]
     pub s3: Option<S3StorageConfig>,
+}
+
+fn default_upload_part_size_mb() -> u64 {
+    64
+}
+
+impl StorageConfig {
+    /// Advertised part cap in bytes, or `None` when part uploads are disabled.
+    pub fn upload_part_bytes(&self) -> Option<u64> {
+        (self.upload_part_size_mb > 0)
+            .then(|| self.upload_part_size_mb.saturating_mul(1024 * 1024))
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
@@ -577,6 +596,11 @@ pub struct CloudConfig {
     pub jwks_refresh_secs: u64,
     #[serde(default)]
     pub r2: R2Config,
+    /// New blobs go to a mounted folder instead of R2, and reads fall back to
+    /// R2 for what isn't in it yet (`cloud::storage`). Off while `root` is
+    /// empty. Fields from `HOARD__CLOUD__BLOB_DIR__*`.
+    #[serde(default)]
+    pub blob_dir: BlobDirConfig,
     /// Polar (Merchant of Record) billing configuration. Webhooks upsert
     /// into the `subscriptions` table keyed on the provider's subscription
     /// id. Fields usually come from `HOARD__CLOUD__POLAR__*`.
@@ -622,6 +646,22 @@ pub struct CloudConfig {
     /// `HOARD__CLOUD__CATALOG_GC_DELETE`.
     #[serde(default)]
     pub catalog_gc_delete: bool,
+    /// What the unused-account sweep (`cloud/dormant.rs`) does: `count`, the
+    /// default and anything it does not recognise, only logs; `warn` also
+    /// emails the month's notice; `delete` also deletes.
+    /// `HOARD__CLOUD__DORMANT_MODE`.
+    #[serde(default)]
+    pub dormant_mode: String,
+    /// The day that rule came in, `YYYY-MM-DD`. Each warning still gives its
+    /// account 30 days. Empty, the rule is off, whatever the mode says.
+    /// `HOARD__CLOUD__DORMANT_EFFECTIVE_ON`.
+    #[serde(default)]
+    pub dormant_effective_on: String,
+    /// Email the rule, once, to the Free accounts in use that were opened
+    /// before `dormant_effective_on`, with what the day's warnings leave.
+    /// `HOARD__CLOUD__DORMANT_ANNOUNCE`.
+    #[serde(default)]
+    pub dormant_announce: bool,
     /// Let a save start with the cap on automatic versions that the app which
     /// creates it asks for (0076). Off, saves are born with none, as before;
     /// the control in History and the caps people set by hand work either way.
@@ -629,6 +669,12 @@ pub struct CloudConfig {
     /// `HOARD__CLOUD__SAVE_VERSION_CAP_DEFAULT`.
     #[serde(default)]
     pub save_version_cap_default: bool,
+    /// Accounts whose new saves take the cap while `save_version_cap_default`
+    /// is still off, as comma-separated user ids, so the default can be lived
+    /// with on a few accounts before everyone gets it. Empty by default.
+    /// `HOARD__CLOUD__SAVE_VERSION_CAP_USERS`.
+    #[serde(default)]
+    pub save_version_cap_users: String,
     /// Saves whose tracked folder is a game's install rather than its saves,
     /// as comma-separated save ids. A big push for one of them is turned away
     /// at `cas_init` before a single URL is minted; see `blocked_install` in
@@ -811,6 +857,40 @@ pub fn default_upgrade_url() -> String {
 }
 fn default_storage_downgrade_grace_days() -> u64 {
     30
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+pub struct BlobDirConfig {
+    /// The folder as this process sees it (`/box` in the container).
+    #[serde(default)]
+    pub root: String,
+    /// Base of the links clients get, like `https://box.hoard.services`. A
+    /// hostname of its own, outside Cloudflare's proxy: see `cloud::blob_dir`.
+    #[serde(default)]
+    pub public_url: String,
+    /// HMAC key for those links. Empty = derived from the R2 secret, as the
+    /// blob proxy's is.
+    #[serde(default)]
+    pub signing_key: String,
+}
+
+impl CloudConfig {
+    /// R2 is on when it has somewhere to point. The shipped TOML names a
+    /// bucket, so the endpoint, which only the environment sets, decides.
+    pub fn has_r2(&self) -> bool {
+        !self.r2.endpoint.is_empty() && !self.r2.bucket.is_empty()
+    }
+
+    /// The secret the blob proxy's links are signed from. The R2 secret while
+    /// there is one, so links already handed out keep verifying; the blob
+    /// folder's key once R2 is gone.
+    pub fn link_secret(&self) -> &str {
+        if self.r2.secret_access_key.is_empty() {
+            &self.blob_dir.signing_key
+        } else {
+            &self.r2.secret_access_key
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, Default)]
@@ -1086,8 +1166,16 @@ impl Config {
                             "cloud.supabase_jwks_url is required when database.backend = \"postgres\""
                         );
                     }
-                    if cloud.r2.bucket.is_empty() || cloud.r2.endpoint.is_empty() {
-                        anyhow::bail!("cloud.r2.bucket and cloud.r2.endpoint are required");
+                    if !cloud.has_r2() && cloud.blob_dir.root.is_empty() {
+                        anyhow::bail!(
+                            "blobs need a home: cloud.r2 (bucket and endpoint) or cloud.blob_dir.root"
+                        );
+                    }
+                    // Empty, every download link would be forgeable.
+                    if cloud.link_secret().is_empty() {
+                        anyhow::bail!(
+                            "cloud.r2.secret_access_key or cloud.blob_dir.signing_key is required: download links are signed with it"
+                        );
                     }
                 }
             }

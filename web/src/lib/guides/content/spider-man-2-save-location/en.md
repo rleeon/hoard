@@ -2,7 +2,7 @@
 title: "Marvel's Spider-Man 2 save location (PC & Steam Deck)"
 description: "Where Marvel's Spider-Man 2 keeps its PC saves, what the long-number folder is, the OneDrive trap, the Steam Deck path, and how to back up and sync saves."
 order: 22
-updated: 2026-11-05
+updated: 2026-12-23
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
 published: 2026-10-03
 ---
@@ -43,11 +43,11 @@ Yes, Steam Cloud, which keeps the latest saves in step between machines on the s
 
 ## Keep it backed up and in sync with Hoard
 
-[Hoard](/download) backs up the save folder every time the game saves and again when you quit and keeps every version. It also syncs it between your PCs and a Steam Deck, so the game picks up where you left off on either one.
+[Hoard](/download) backs up the save folder every time the game saves and again when you quit and keeps every version. It also syncs it between your PCs and a Steam Deck, so the game picks up where you left off on either one. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 1. Install Hoard and sign in, or point it at [your own server](/guides/self-host-hoard).
 2. Open the **Library** and check the folder it shows for Spider-Man 2 is the one under `Documents` (or `OneDrive\Documents`). If it points somewhere else, change it to that folder.
-3. Play. When you quit, the first version appears in the history.
+3. Play. The first version appears in the history soon after the game saves.
 
 If a save goes wrong later, [restoring an older version](/guides/restore-a-game-save) puts it back.
 

@@ -63,10 +63,12 @@ use axum::{
     response::Json,
 };
 use futures::StreamExt;
-use hoard_core::wire::{CasCommit, CasFile, CasInit, CasInitOut, CasMissing, Snapshot};
+use hoard_core::wire::{
+    CasCommit, CasCompleteBlob, CasFile, CasInit, CasInitOut, CasMissing, Snapshot,
+};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt;
@@ -162,6 +164,15 @@ fn staging_dir(data_dir: &std::path::Path, upload_id: &str) -> PathBuf {
 /// does not depend on nobody leaking an id.
 fn owner_file(dir: &std::path::Path) -> PathBuf {
     dir.join("owner")
+}
+
+/// Maximum parts a single blob may be split into. At 1 MiB per part this
+/// covers 10 TiB while keeping assembly loops bounded.
+const MAX_UPLOAD_PARTS: u32 = 10_000;
+
+/// Per-blob part staging directory inside an upload's staging folder.
+fn parts_dir(dir: &std::path::Path, sha: &str) -> PathBuf {
+    dir.join(format!("{sha}.parts"))
 }
 
 /// Validates an `upload_id` *before* it goes into a file path. UUIDs only: no
@@ -356,12 +367,20 @@ pub async fn init(
         }
     }
 
+    let max_upload_part_bytes = state
+        .config
+        .storage
+        .upload_part_bytes()
+        .map(|p| p.min(max_per_snapshot.max(0) as u64))
+        .filter(|&p| p > 0);
+
     Ok(Json(CasInitOut {
         upload_id,
         version_num: head + 1,
         missing,
         missing_bytes,
         bases_ok,
+        max_upload_part_bytes,
     }))
 }
 
@@ -575,10 +594,11 @@ pub async fn upload_blob(
         .and_then(|v| v.to_str().ok())
         .map(str::to_ascii_lowercase);
     let body_is_zstd = encoding.as_deref() == Some("zstd");
+    let body_is_lepton = encoding.as_deref() == Some(crate::patch::LEPTON_JPEG);
+    let body_is_v3 = encoding.as_deref() == Some(crate::patch::V3_STANDALONE);
     let user_id = user.user_id.to_string();
     if let Some(enc) = encoding.as_deref().filter(|e| crate::patch::is_patch(e)) {
-        let inflated = enc == crate::patch::INFLATED;
-        return upload_patch(&state, &user_id, &upload_id, &sha, &headers, inflated, body).await;
+        return upload_patch(&state, &user_id, &upload_id, &sha, &headers, enc, body).await;
     }
     // The body is taken as a stream before the first validation: every error
     // from here on has to empty it before answering, or the client never gets
@@ -626,7 +646,59 @@ pub async fn upload_blob(
     };
     let mut hasher = Sha256::new();
     let mut size: i64 = 0;
-    if body_is_zstd {
+    if body_is_lepton || body_is_v3 {
+        let mut encoded = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = match chunk {
+                Ok(c) => c,
+                Err(e) => {
+                    warn!(error = %e, "cas encoded blob stream error");
+                    let _ = tokio::fs::remove_file(&part).await;
+                    return Err(err(StatusCode::BAD_REQUEST, "stream error"));
+                }
+            };
+            if (encoded.len() + chunk.len()) as i64 > max_per_blob {
+                let _ = tokio::fs::remove_file(&part).await;
+                let e = snapshot_too_large(max_per_blob, (encoded.len() + chunk.len()) as i64);
+                return Err(drain_then(&mut stream, e, encoded.len() as u64).await);
+            }
+            encoded.extend_from_slice(&chunk);
+        }
+        let cap = max_per_blob.max(0) as u64;
+        let decoded = tokio::task::spawn_blocking(move || {
+            if body_is_v3 {
+                crate::patch::decode_v3_bytes(&encoded, cap)
+            } else {
+                crate::patch::decode_lepton_bytes(&encoded, cap)
+            }
+        })
+        .await;
+        let raw = match decoded {
+            Ok(Ok(r)) => r,
+            _ => {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(err(
+                    StatusCode::BAD_REQUEST,
+                    if body_is_v3 {
+                        "the hoard-v3 body could not be decoded"
+                    } else {
+                        "the lepton-jpeg body could not be decoded"
+                    },
+                ));
+            }
+        };
+        size = raw.len() as i64;
+        if size > max_per_blob {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(snapshot_too_large(max_per_blob, size));
+        }
+        hasher.update(&raw);
+        if let Err(e) = file.write_all(&raw).await {
+            warn!(error = %e, "cas lepton write error");
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(internal_logged("writing the uploaded blob", e));
+        }
+    } else if body_is_zstd {
         // Same loop, one decoder in front. The size cap is applied to the
         // decoded bytes, which is both the number that matters (it is what the
         // disk and the quota see) and the guard against a small body that
@@ -735,7 +807,7 @@ async fn upload_patch(
     upload_id: &str,
     sha: &str,
     headers: &axum::http::HeaderMap,
-    inflated: bool,
+    encoding: &str,
     body: Body,
 ) -> Result<StatusCode, ApiError> {
     // Same rules as a whole blob: every answer before the body is read in
@@ -817,13 +889,35 @@ async fn upload_patch(
     }
     drop(file);
 
-    // An inflated patch's frame holds the inflated form, not the file: its cap
-    // is checked while it rebuilds. A plain one names the file's size up front.
-    let size = if inflated {
+    apply_staged_patch(state, user_id, &dir, sha, &base, encoding, &patch_path, &part).await
+}
+
+/// Apply a staged patch file against `base`, verify the rebuilt blob's sha256,
+/// and move it into `dir/{sha}`. Always removes `patch_path` and any temporary
+/// base copy before returning.
+#[allow(clippy::too_many_arguments)]
+async fn apply_staged_patch(
+    state: &ServerState,
+    user_id: &str,
+    dir: &std::path::Path,
+    sha: &str,
+    base: &str,
+    encoding: &str,
+    patch_path: &std::path::Path,
+    part: &std::path::Path,
+) -> Result<StatusCode, ApiError> {
+    let inflated = crate::patch::is_inflated_patch(encoding);
+    let inflated_v2 = encoding == crate::patch::INFLATED_V2;
+    let is_v3 = encoding == crate::patch::V3_PATCH;
+    let max_per_blob = state.config.storage.max_snapshot_size_mb * 1024 * 1024;
+
+    // An inflated or v3 patch's frame holds the transformed form, not the file:
+    // its cap is checked while it rebuilds. A plain one names the file's size up front.
+    let size = if inflated || is_v3 {
         Some(max_per_blob)
     } else {
         let mut head = [0u8; 32];
-        let n = match tokio::fs::File::open(&patch_path).await {
+        let n = match tokio::fs::File::open(patch_path).await {
             Ok(mut f) => tokio::io::AsyncReadExt::read(&mut f, &mut head)
                 .await
                 .unwrap_or(0),
@@ -832,36 +926,44 @@ async fn upload_patch(
         crate::patch::content_size(&head[..n]).filter(|n| *n <= max_per_blob)
     };
     let Some(size) = size else {
-        let _ = tokio::fs::remove_file(&patch_path).await;
+        let _ = tokio::fs::remove_file(patch_path).await;
         return Err(err(StatusCode::BAD_REQUEST, "patch without a usable size"));
     };
 
     let base_ref = match state
         .store
-        .local_ref(&crate::store::blob_key(user_id, &base), &dir)
+        .local_ref(&crate::store::blob_key(user_id, base), dir)
         .await
     {
         Ok(r) => r,
         Err(e) => {
-            let _ = tokio::fs::remove_file(&patch_path).await;
+            let _ = tokio::fs::remove_file(patch_path).await;
             return Err(internal_logged("reading the patch base", e));
         }
     };
-    let (bp, pp, op) = (base_ref.path.clone(), patch_path.clone(), part.clone());
+    let (bp, pp, op) = (
+        base_ref.path.clone(),
+        patch_path.to_path_buf(),
+        part.to_path_buf(),
+    );
     let rebuilt = tokio::task::spawn_blocking(move || {
-        if inflated {
+        if is_v3 {
+            crate::patch::apply_v3_files(&bp, &pp, &op, size, None, false)
+        } else if inflated_v2 {
+            crate::patch::apply_inflated_v2_files(&bp, &pp, &op, size)
+        } else if inflated {
             crate::patch::apply_inflated_files(&bp, &pp, &op, size)
         } else {
             crate::patch::apply_files(&bp, &pp, &op, size)
         }
     })
     .await;
-    let _ = tokio::fs::remove_file(&patch_path).await;
+    let _ = tokio::fs::remove_file(patch_path).await;
     if base_ref.cleanup {
         let _ = tokio::fs::remove_file(&base_ref.path).await;
     }
     if !matches!(rebuilt, Ok(Ok(()))) {
-        let _ = tokio::fs::remove_file(&part).await;
+        let _ = tokio::fs::remove_file(part).await;
         return Err(err(
             StatusCode::BAD_REQUEST,
             "the patch does not apply to its base",
@@ -869,7 +971,7 @@ async fn upload_patch(
     }
 
     let mut hasher = Sha256::new();
-    let mut f = tokio::fs::File::open(&part)
+    let mut f = tokio::fs::File::open(part)
         .await
         .map_err(|e| internal_logged("reading the rebuilt blob", e))?;
     let mut buf = vec![0u8; 64 * 1024];
@@ -883,15 +985,464 @@ async fn upload_patch(
         hasher.update(&buf[..n]);
     }
     if hex::encode(hasher.finalize()) != sha {
-        let _ = tokio::fs::remove_file(&part).await;
+        let _ = tokio::fs::remove_file(part).await;
         return Err(err(
             StatusCode::BAD_REQUEST,
             "uploaded bytes do not match the declared sha256",
         ));
     }
-    tokio::fs::rename(&part, dir.join(sha))
+    tokio::fs::rename(part, dir.join(sha))
         .await
         .map_err(|e| internal_logged("keeping the uploaded blob", e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- PUT /v1/cas/blobs/:upload_id/:sha256/parts/:index
+
+/// One piece of a large blob upload. Written atomically inside the upload's
+/// staging folder so retrying a single part on a dropped connection never
+/// corrupts an earlier attempt.
+pub async fn upload_blob_part(
+    State(state): State<Arc<ServerState>>,
+    Extension(user): Extension<AuthUser>,
+    Path((upload_id, sha, index)): Path<(String, String, u32)>,
+    body: Body,
+) -> Result<StatusCode, ApiError> {
+    let user_id = user.user_id.to_string();
+    let mut stream = body.into_data_stream();
+
+    if !valid_upload_id(&upload_id) {
+        let e = err(StatusCode::BAD_REQUEST, "invalid upload id");
+        return Err(drain_then(&mut stream, e, 0).await);
+    }
+    if !valid_sha256(&sha) {
+        let e = err(StatusCode::BAD_REQUEST, "invalid sha256");
+        return Err(drain_then(&mut stream, e, 0).await);
+    }
+    if index >= MAX_UPLOAD_PARTS {
+        let e = err(StatusCode::BAD_REQUEST, "part index out of range");
+        return Err(drain_then(&mut stream, e, 0).await);
+    }
+
+    let dir = staging_dir(&state.config.storage.data_dir, &upload_id);
+    let owner = match tokio::fs::read_to_string(owner_file(&dir)).await {
+        Ok(o) => o,
+        Err(_) => {
+            let e = err(StatusCode::NOT_FOUND, "upload not found or expired");
+            return Err(drain_then(&mut stream, e, 0).await);
+        }
+    };
+    if owner != user_id {
+        let e = err(StatusCode::NOT_FOUND, "upload not found or expired");
+        return Err(drain_then(&mut stream, e, 0).await);
+    }
+
+    let pdir = parts_dir(&dir, &sha);
+    if let Err(e) = tokio::fs::create_dir_all(&pdir).await {
+        let e = internal_logged("creating the part staging dir", e);
+        return Err(drain_then(&mut stream, e, 0).await);
+    }
+
+    let max_per_blob = state
+        .config
+        .storage
+        .max_snapshot_size_mb
+        .saturating_mul(1024 * 1024);
+    let max_per_part = state
+        .config
+        .storage
+        .upload_part_bytes()
+        .map_or(max_per_blob, |p| p.min(max_per_blob));
+
+    let tmp = pdir.join(format!("{index}.{}.tmp", Uuid::new_v4()));
+    let dest = pdir.join(index.to_string());
+    let mut file = match tokio::fs::File::create(&tmp).await {
+        Ok(f) => f,
+        Err(e) => {
+            let e = internal_logged("creating the upload part file", e);
+            return Err(drain_then(&mut stream, e, 0).await);
+        }
+    };
+
+    let mut size: u64 = 0;
+    while let Some(chunk) = stream.next().await {
+        let chunk = match chunk {
+            Ok(c) => c,
+            Err(e) => {
+                warn!(error = %e, index, "cas blob part stream error");
+                let _ = tokio::fs::remove_file(&tmp).await;
+                return Err(err(StatusCode::BAD_REQUEST, "stream error"));
+            }
+        };
+        size = size.saturating_add(chunk.len() as u64);
+        if size > max_per_part {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            let e = err(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "upload part exceeds the server's part size limit",
+            );
+            return Err(drain_then(&mut stream, e, size).await);
+        }
+        if let Err(e) = file.write_all(&chunk).await {
+            warn!(error = %e, index, "cas blob part write error");
+            let _ = tokio::fs::remove_file(&tmp).await;
+            let e = internal_logged("writing the upload part", e);
+            return Err(drain_then(&mut stream, e, size).await);
+        }
+    }
+    if size == 0 {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(err(StatusCode::BAD_REQUEST, "empty upload part"));
+    }
+    if let Err(e) = file.flush().await {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(internal_logged("writing the upload part", e));
+    }
+    drop(file);
+
+    if let Err(e) = tokio::fs::rename(&tmp, &dest).await {
+        let _ = tokio::fs::remove_file(&tmp).await;
+        return Err(internal_logged("keeping the upload part", e));
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ---- POST /v1/cas/blobs/:upload_id/:sha256/complete
+
+/// Stream part files sequentially so assembly opens one file descriptor at a
+/// time and never buffers a whole blob in memory.
+fn parts_stream(
+    paths: Vec<PathBuf>,
+) -> impl futures::Stream<Item = std::io::Result<bytes::Bytes>> {
+    let queue: VecDeque<PathBuf> = paths.into();
+    let current: Option<tokio::fs::File> = None;
+    futures::stream::unfold((queue, current), |(mut queue, mut current)| async move {
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            if let Some(file) = current.as_mut() {
+                match tokio::io::AsyncReadExt::read(file, &mut buf).await {
+                    Ok(0) => {
+                        current = None;
+                        continue;
+                    }
+                    Ok(n) => {
+                        buf.truncate(n);
+                        return Some((Ok(bytes::Bytes::from(buf)), (queue, current)));
+                    }
+                    Err(e) => {
+                        queue.clear();
+                        return Some((Err(e), (queue, None)));
+                    }
+                }
+            }
+            let next = queue.pop_front()?;
+            match tokio::fs::File::open(&next).await {
+                Ok(f) => current = Some(f),
+                Err(e) => {
+                    queue.clear();
+                    return Some((Err(e), (queue, None)));
+                }
+            }
+        }
+    })
+}
+
+/// Assemble staged parts `0..body.parts` for one blob into `tmp/cas-{id}/{sha}`,
+/// decoding and checking the whole-file sha256 exactly as [`upload_blob`] does.
+///
+/// Idempotent: if `tmp/cas-{id}/{sha}` is already in place (the previous
+/// complete succeeded but its 204 was lost on the wire), this returns 204
+/// without requiring the parts to still exist.
+pub async fn complete_blob_parts(
+    State(state): State<Arc<ServerState>>,
+    Extension(user): Extension<AuthUser>,
+    Path((upload_id, sha)): Path<(String, String)>,
+    Json(body): Json<CasCompleteBlob>,
+) -> Result<StatusCode, ApiError> {
+    let user_id = user.user_id.to_string();
+    if !valid_upload_id(&upload_id) {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid upload id"));
+    }
+    if !valid_sha256(&sha) {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid sha256"));
+    }
+    if body.parts == 0 || body.parts > MAX_UPLOAD_PARTS {
+        return Err(err(StatusCode::BAD_REQUEST, "invalid part count"));
+    }
+
+    let dir = staging_dir(&state.config.storage.data_dir, &upload_id);
+    let owner = tokio::fs::read_to_string(owner_file(&dir))
+        .await
+        .map_err(|_| err(StatusCode::NOT_FOUND, "upload not found or expired"))?;
+    if owner != user_id {
+        return Err(err(StatusCode::NOT_FOUND, "upload not found or expired"));
+    }
+
+    let dest = dir.join(&sha);
+    let pdir = parts_dir(&dir, &sha);
+    if tokio::fs::metadata(&dest).await.is_ok() {
+        let _ = tokio::fs::remove_dir_all(&pdir).await;
+        return Ok(StatusCode::NO_CONTENT);
+    }
+
+    let max_per_blob = state
+        .config
+        .storage
+        .max_snapshot_size_mb
+        .saturating_mul(1024 * 1024);
+    let mut part_paths = Vec::with_capacity(body.parts as usize);
+    let mut encoded_total: u64 = 0;
+    for i in 0..body.parts {
+        let p = pdir.join(i.to_string());
+        let meta = tokio::fs::metadata(&p)
+            .await
+            .map_err(|_| err(StatusCode::BAD_REQUEST, "missing upload part"))?;
+        encoded_total = encoded_total.saturating_add(meta.len());
+        if encoded_total > max_per_blob {
+            let _ = tokio::fs::remove_dir_all(&pdir).await;
+            return Err(snapshot_too_large(
+                max_per_blob as i64,
+                encoded_total as i64,
+            ));
+        }
+        part_paths.push(p);
+    }
+
+    let encoding = body.encoding.as_deref().map(str::to_ascii_lowercase);
+    let tag = Uuid::new_v4();
+    let part = dir.join(format!("{sha}.{tag}.part"));
+
+    if let Some(enc) = encoding.as_deref().filter(|e| crate::patch::is_patch(e)) {
+        let Some(base) = body
+            .base
+            .as_ref()
+            .map(|b| b.as_str())
+            .filter(|b| valid_sha256(b))
+        else {
+            return Err(err(StatusCode::BAD_REQUEST, "a patch needs its base"));
+        };
+        let whole = match stored_representation(&state.pool, &user_id, base).await {
+            Ok(stored) => matches!(stored, Some(Stored::Blob { .. })),
+            Err(e) => return Err(internal_logged("base lookup", e)),
+        };
+        if !whole {
+            return Err((
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({
+                    "error": "a patch's base is no longer stored whole; upload the file whole",
+                    "code": "patch_base_gone",
+                    "base": base,
+                })),
+            ));
+        }
+
+        let patch_path = dir.join(format!("{sha}.{tag}.patch"));
+        let mut out = tokio::fs::File::create(&patch_path)
+            .await
+            .map_err(|e| internal_logged("staging the patch", e))?;
+        let mut buf = vec![0u8; 64 * 1024];
+        for p in &part_paths {
+            let mut src = match tokio::fs::File::open(p).await {
+                Ok(f) => f,
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&patch_path).await;
+                    return Err(internal_logged("reading upload part", e));
+                }
+            };
+            loop {
+                let n = match tokio::io::AsyncReadExt::read(&mut src, &mut buf).await {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) => {
+                        let _ = tokio::fs::remove_file(&patch_path).await;
+                        return Err(internal_logged("reading upload part", e));
+                    }
+                };
+                if let Err(e) = out.write_all(&buf[..n]).await {
+                    let _ = tokio::fs::remove_file(&patch_path).await;
+                    return Err(internal_logged("staging the patch", e));
+                }
+            }
+        }
+        if let Err(e) = out.flush().await {
+            let _ = tokio::fs::remove_file(&patch_path).await;
+            return Err(internal_logged("staging the patch", e));
+        }
+        drop(out);
+
+        let res = apply_staged_patch(
+            &state,
+            &user_id,
+            &dir,
+            &sha,
+            base,
+            enc,
+            &patch_path,
+            &part,
+        )
+        .await;
+        if res.is_ok() || matches!(&res, Err((StatusCode::BAD_REQUEST, _))) {
+            let _ = tokio::fs::remove_dir_all(&pdir).await;
+        }
+        return res;
+    }
+
+    let mut file = tokio::fs::File::create(&part)
+        .await
+        .map_err(|e| internal_logged("creating the uploaded file", e))?;
+    let mut hasher = Sha256::new();
+    let mut size: u64 = 0;
+
+    match encoding.as_deref() {
+        Some(enc) if enc == crate::patch::LEPTON_JPEG || enc == crate::patch::V3_STANDALONE => {
+            let is_v3 = enc == crate::patch::V3_STANDALONE;
+            let mut encoded = Vec::with_capacity(encoded_total as usize);
+            for p in &part_paths {
+                let bytes = match tokio::fs::read(p).await {
+                    Ok(b) => b,
+                    Err(e) => {
+                        let _ = tokio::fs::remove_file(&part).await;
+                        return Err(internal_logged("reading upload part", e));
+                    }
+                };
+                encoded.extend_from_slice(&bytes);
+            }
+            let decoded = tokio::task::spawn_blocking(move || {
+                if is_v3 {
+                    crate::patch::decode_v3_bytes(&encoded, max_per_blob)
+                } else {
+                    crate::patch::decode_lepton_bytes(&encoded, max_per_blob)
+                }
+            })
+            .await;
+            let raw = match decoded {
+                Ok(Ok(r)) => r,
+                _ => {
+                    let _ = tokio::fs::remove_file(&part).await;
+                    let _ = tokio::fs::remove_dir_all(&pdir).await;
+                    return Err(err(
+                        StatusCode::BAD_REQUEST,
+                        if is_v3 {
+                            "the hoard-v3 body could not be decoded"
+                        } else {
+                            "the lepton-jpeg body could not be decoded"
+                        },
+                    ));
+                }
+            };
+            size = raw.len() as u64;
+            if size > max_per_blob {
+                let _ = tokio::fs::remove_file(&part).await;
+                let _ = tokio::fs::remove_dir_all(&pdir).await;
+                return Err(snapshot_too_large(max_per_blob as i64, size as i64));
+            }
+            hasher.update(&raw);
+            if let Err(e) = file.write_all(&raw).await {
+                let _ = tokio::fs::remove_file(&part).await;
+                return Err(internal_logged("writing the uploaded blob", e));
+            }
+        }
+        Some("zstd") => {
+            let reader = tokio_util::io::StreamReader::new(Box::pin(parts_stream(part_paths)));
+            let mut decoder = async_compression::tokio::bufread::ZstdDecoder::new(
+                tokio::io::BufReader::new(reader),
+            );
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let n = match tokio::io::AsyncReadExt::read(&mut decoder, &mut buf).await {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) => {
+                        warn!(error = %e, "cas blob parts decode error");
+                        let _ = tokio::fs::remove_file(&part).await;
+                        let _ = tokio::fs::remove_dir_all(&pdir).await;
+                        return Err(err(
+                            StatusCode::BAD_REQUEST,
+                            "the compressed body could not be decoded",
+                        ));
+                    }
+                };
+                size = size.saturating_add(n as u64);
+                if size > max_per_blob {
+                    let _ = tokio::fs::remove_file(&part).await;
+                    let _ = tokio::fs::remove_dir_all(&pdir).await;
+                    return Err(snapshot_too_large(max_per_blob as i64, size as i64));
+                }
+                hasher.update(&buf[..n]);
+                if let Err(e) = file.write_all(&buf[..n]).await {
+                    let _ = tokio::fs::remove_file(&part).await;
+                    return Err(internal_logged("writing the uploaded blob", e));
+                }
+            }
+        }
+        None => {
+            let mut buf = vec![0u8; 64 * 1024];
+            for p in &part_paths {
+                let mut src = match tokio::fs::File::open(p).await {
+                    Ok(f) => f,
+                    Err(e) => {
+                        let _ = tokio::fs::remove_file(&part).await;
+                        return Err(internal_logged("reading upload part", e));
+                    }
+                };
+                loop {
+                    let n = match tokio::io::AsyncReadExt::read(&mut src, &mut buf).await {
+                        Ok(0) => break,
+                        Ok(n) => n,
+                        Err(e) => {
+                            let _ = tokio::fs::remove_file(&part).await;
+                            return Err(internal_logged("reading upload part", e));
+                        }
+                    };
+                    size = size.saturating_add(n as u64);
+                    if size > max_per_blob {
+                        let _ = tokio::fs::remove_file(&part).await;
+                        let _ = tokio::fs::remove_dir_all(&pdir).await;
+                        return Err(snapshot_too_large(max_per_blob as i64, size as i64));
+                    }
+                    hasher.update(&buf[..n]);
+                    if let Err(e) = file.write_all(&buf[..n]).await {
+                        let _ = tokio::fs::remove_file(&part).await;
+                        return Err(internal_logged("writing the uploaded blob", e));
+                    }
+                }
+            }
+        }
+        Some(_) => {
+            let _ = tokio::fs::remove_file(&part).await;
+            return Err(err(StatusCode::BAD_REQUEST, "unsupported blob encoding"));
+        }
+    }
+
+    if let Err(e) = file.flush().await {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(internal_logged("writing the uploaded blob", e));
+    }
+    drop(file);
+
+    let actual = hex::encode(hasher.finalize());
+    if actual != sha {
+        warn!(
+            declared = %sha,
+            actual = %actual,
+            bytes = size,
+            "cas: assembled blob parts do not hash to declared sha256, rejected"
+        );
+        let _ = tokio::fs::remove_file(&part).await;
+        let _ = tokio::fs::remove_dir_all(&pdir).await;
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "uploaded bytes do not match the declared sha256",
+        ));
+    }
+
+    if let Err(e) = tokio::fs::rename(&part, &dest).await {
+        let _ = tokio::fs::remove_file(&part).await;
+        return Err(internal_logged("keeping the uploaded blob", e));
+    }
+    let _ = tokio::fs::remove_dir_all(&pdir).await;
+
     Ok(StatusCode::NO_CONTENT)
 }
 

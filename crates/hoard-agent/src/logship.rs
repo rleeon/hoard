@@ -50,8 +50,14 @@ use hoard_core::ids::MachineId;
 const CHANNEL_CAPACITY: usize = 2048;
 /// Max entries per POST (mirrors the server cap).
 const MAX_BATCH: usize = 500;
+/// Byte ceiling per POST, staying safely below the server's 256 KiB body limit
+/// (`hoard_server::routes::logs::MAX_BATCH_BYTES`).
+const MAX_BATCH_BYTES: usize = 180 * 1024;
 /// How long to accumulate before flushing a non-empty batch.
 const FLUSH_INTERVAL: Duration = Duration::from_secs(5);
+/// Short burst-coalescing window after the first entry arrives, so a sweep that
+/// emits hundreds of rows over ~100 ms goes out in one POST rather than dozens.
+const COALESCE_WINDOW: Duration = Duration::from_millis(200);
 /// The wait after a credential rejection. The service's rotator renews every 45
 /// minutes or so; asking once a minute is cheap and does not hammer the server with
 /// a token we already know is dead.
@@ -401,8 +407,9 @@ fn drain_loop(rx: Receiver<LogEntry>) {
         }
 
         // 2. Ship until the session changes or the channel closes.
+        let mut carry: Option<LogEntry> = None;
         loop {
-            let batch = collect_batch(&rx, &policy);
+            let batch = collect_batch(&rx, &policy, &mut carry);
             match batch {
                 BatchResult::Closed => return,
                 BatchResult::Empty => {}
@@ -445,28 +452,56 @@ enum BatchResult {
     Closed,
 }
 
+fn entry_json_bytes(entry: &LogEntry) -> usize {
+    serde_json::to_string(entry).map(|s| s.len() + 1).unwrap_or(512)
+}
+
 /// Block up to `FLUSH_INTERVAL` for the first entry, then greedily drain up to
-/// `MAX_BATCH`, filtering by level and by where the line may go.
-fn collect_batch(rx: &Receiver<LogEntry>, policy: &Policy) -> BatchResult {
+/// `MAX_BATCH` entries and `MAX_BATCH_BYTES`, filtering by level and target.
+fn collect_batch(
+    rx: &Receiver<LogEntry>,
+    policy: &Policy,
+    carry: &mut Option<LogEntry>,
+) -> BatchResult {
     let keep = |e: &LogEntry| ships_at(e, policy.min_rank) && (policy.cloud || !cloud_only(e));
-    let first = match rx.recv_timeout(FLUSH_INTERVAL) {
-        Ok(e) => e,
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return BatchResult::Empty,
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return BatchResult::Closed,
+    let first = match carry.take() {
+        Some(e) => e,
+        None => match rx.recv_timeout(FLUSH_INTERVAL) {
+            Ok(e) => e,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return BatchResult::Empty,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return BatchResult::Closed,
+        },
     };
 
     let mut out = Vec::new();
+    let mut batch_bytes = 512usize;
     if keep(&first) {
+        batch_bytes += entry_json_bytes(&first);
         out.push(first);
     }
+    let coalesce_deadline = std::time::Instant::now() + COALESCE_WINDOW;
     while out.len() < MAX_BATCH {
-        match rx.try_recv() {
-            Ok(e) => {
-                if keep(&e) {
-                    out.push(e);
+        let next = match rx.try_recv() {
+            Ok(e) => Some(e),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                let rem = coalesce_deadline.saturating_duration_since(std::time::Instant::now());
+                if rem.is_zero() {
+                    None
+                } else {
+                    rx.recv_timeout(rem).ok()
                 }
             }
-            Err(_) => break,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+        };
+        let Some(e) = next else { break };
+        if keep(&e) {
+            let sz = entry_json_bytes(&e);
+            if !out.is_empty() && batch_bytes + sz > MAX_BATCH_BYTES {
+                *carry = Some(e);
+                break;
+            }
+            batch_bytes += sz;
+            out.push(e);
         }
     }
 
@@ -746,7 +781,8 @@ mod tests {
             min_rank: 3,
             cloud,
         };
-        match collect_batch(&rx, &policy) {
+        let mut carry = None;
+        match collect_batch(&rx, &policy, &mut carry) {
             BatchResult::Entries(e) => e.into_iter().filter_map(|e| e.target).collect(),
             _ => Vec::new(),
         }

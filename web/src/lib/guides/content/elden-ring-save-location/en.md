@@ -2,7 +2,7 @@
 title: "Elden Ring save location (PC & Steam Deck)"
 description: "Where Elden Ring keeps ER0000.sl2 on PC and Steam Deck, what's in it, Seamless Co-op and Nightreign saves, and how to back up every character."
 order: 26
-updated: 2026-10-18
+updated: 2026-12-23
 related: back-up-game-saves, restore-a-game-save, recover-corrupted-game-save, sync-saves-steam-deck-pc, steam-cloud-alternative
 published: 2026-10-18
 ---
@@ -51,11 +51,11 @@ Yes, through Steam Cloud, which keeps `ER0000.sl2` in step between machines on t
 
 ## Keep it backed up and in sync with Hoard
 
-[Hoard](/download) is free and open source. It backs up your Elden Ring saves every time the game writes one and again when you quit, keeps a history you can go back to, and syncs the folder between your PCs and a Steam Deck. Only the files that changed travel, compressed, and every file is checked against its SHA-256 hash when it comes back.
+[Hoard](/download) is free and open source. It backs up your Elden Ring saves every time the game writes one and again when you quit, keeps a history you can go back to, and syncs the folder between your PCs and a Steam Deck. Only the files that changed travel, compressed, and every file is checked against its SHA-256 hash when it comes back. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 1. Install Hoard and sign in to Hoard One, recommended for everyone, or point it at [your own server](/guides/self-host-hoard).
 2. Open the **Library**. Elden Ring is detected from your Steam library and the community save database.
-3. Play. When you quit, the first version appears in the history.
+3. Play. The first version appears in the history soon after the game saves.
 
 Hoard takes the whole Steam ID folder, so a Seamless Co-op save is in every version too. Each version is all your characters at that moment: to roll back, [restore an earlier version](/guides/restore-a-game-save), and the newer versions stay in the history if you change your mind.
 

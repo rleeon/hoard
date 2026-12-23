@@ -2,10 +2,10 @@
 title: "Dolphin en la nube: sincroniza GameCube y Wii (PC y Deck)"
 description: "Dolphin no tiene partidas en la nube. Sincroniza GameCube y Wii entre PC y Steam Deck automáticamente, con historial: rutas, tarjetas y trampas."
 order: 17
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-Dolphin no sincroniza las partidas entre máquinas: tus tarjetas de memoria de GameCube y tu Wii emulada viven en una carpeta de un solo PC. Hoard las sincroniza de forma automática. Cuando cierras Dolphin, respalda tus partidas de GameCube y Wii, las baja en tus otros PC y en tu Steam Deck, y guarda todas las versiones para que siempre puedas volver atrás.
+Dolphin no sincroniza las partidas entre máquinas: tus tarjetas de memoria de GameCube y tu Wii emulada viven en una carpeta de un solo PC. Hoard las sincroniza de forma automática. Cada vez que Dolphin guarda, respalda tus partidas de GameCube y Wii, las baja en tus otros PC y en tu Steam Deck, y guarda todas las versiones para que siempre puedas volver atrás.
 
 ## Dónde guarda Dolphin tus partidas
 
@@ -43,11 +43,11 @@ Si solo quieres pasar una partida de Wii a mano, Dolphin puede exportarla: clic 
 
 ## Cómo funciona la sincronización en el día a día
 
-Juegas en el sobremesa y cierras Dolphin. Hoard espera a que Dolphin haya salido y a que las carpetas se queden quietas, y sube la versión nueva. Más tarde coges la Steam Deck; en cuanto tiene conexión, Hoard baja las partidas más nuevas. Ciérralo en el Deck y pasa lo mismo en sentido contrario. Ninguna de las dos máquinas tiene que estar encendida a la vez que la otra.
+Juegas en el sobremesa. Cada vez que guardas, Hoard espera a que las carpetas se queden quietas y sube la versión nueva, y al cerrar Dolphin envía lo que quedara. Más tarde coges la Steam Deck; en cuanto tiene conexión, Hoard baja las partidas más nuevas. Ciérralo en el Deck y pasa lo mismo en sentido contrario. Ninguna de las dos máquinas tiene que estar encendida a la vez que la otra. ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 ## Trampas que conviene conocer
 
-- **Cierra Dolphin, no solo el juego.** Hoard respalda cuando el emulador ha salido. En un Deck, suspender no cuenta como cerrar.
+- **Cierra Dolphin, no solo el juego.** La última escritura puede llegar al salir, y Hoard nunca cambia una partida mientras el emulador sigue abierto. En un Deck, suspender no cuenta como cerrar.
 - **Los estados son frágiles.** Los estados de Dolphin suelen romperse entre versiones de Dolphin. Hoard sincroniza las partidas de verdad; si también quieres `StateSaves`, añádela como elemento propio y ten Dolphin en la misma versión en todas partes.
 - **Rutas personalizadas.** Si cambiaste la raíz de la NAND de Wii o la ruta de las carpetas GCI en **Options → Configuration → Paths**, señala esas carpetas en Hoard.
 

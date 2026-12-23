@@ -7,9 +7,13 @@
   import { cloud } from "../../lib/stores/cloud";
   import { get } from "svelte/store";
   import { prefs, updatePrefs } from "../../lib/stores/prefs";
+  import { osTag } from "../../lib/os";
   import Toggle from "./Toggle.svelte";
 
   let { id }: { id: "general" | "notifications" } = $props();
+
+  /** macOS calls the tray the menu bar, and so do its texts. */
+  const mac = osTag() === "macos" ? "_macos" : "";
 
   // Offered only where they change something (`titlebar.rs`, and no login
   // entry of our own inside the Flatpak).
@@ -35,8 +39,8 @@
   <Language />
   <Toggle
     field="close_to_tray"
-    title={$_("settings.close_to_tray_label")}
-    desc={$_("settings.close_to_tray_desc")}
+    title={$_(`settings.close_to_tray_label${mac}`)}
+    desc={$_(`settings.close_to_tray_desc${mac}`)}
     tip={$_("tip.close_to_tray")}
   />
   {#if titlebarToggleable}
@@ -57,7 +61,7 @@
     <Toggle
       field="start_minimised"
       title={$_("settings.start_minimised_label")}
-      desc={$_("settings.start_minimised_desc")}
+      desc={$_(`settings.start_minimised_desc${mac}`)}
       tip={$_("tip.start_minimised")}
     />
   {/if}

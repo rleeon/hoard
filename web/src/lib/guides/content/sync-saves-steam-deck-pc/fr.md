@@ -2,10 +2,10 @@
 title: "Synchroniser ses sauvegardes entre Steam Deck et PC"
 description: "Synchronisez automatiquement les sauvegardes du Steam Deck et du PC, jeux hors Steam, émulateurs et jeux sans Steam Cloud compris. Étapes, chemins, pièges."
 order: 10
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
-Pour les jeux Steam compatibles Steam Cloud, votre Deck et votre PC partagent déjà les sauvegardes. Tout le reste a besoin d'un coup de main : les jeux dont le développeur n'a jamais activé Steam Cloud, les jeux Epic et GOG lancés avec Heroic, les émulateurs et tout ce que vous avez ajouté comme jeu non-Steam. Hoard s'occupe de tout cela automatiquement. Quand vous quittez un jeu sur une machine, il sauvegarde la partie, et l'autre machine la récupère, avec chaque version précédente conservée au cas où quelque chose tourne mal.
+Pour les jeux Steam compatibles Steam Cloud, votre Deck et votre PC partagent déjà les sauvegardes. Tout le reste a besoin d'un coup de main : les jeux dont le développeur n'a jamais activé Steam Cloud, les jeux Epic et GOG lancés avec Heroic, les émulateurs et tout ce que vous avez ajouté comme jeu non-Steam. Hoard s'occupe de tout cela automatiquement. Chaque fois qu'un jeu enregistre sur une machine, il sauvegarde la partie, et l'autre machine la récupère, avec chaque version précédente conservée au cas où quelque chose tourne mal.
 
 ## Ce que Steam Cloud fait déjà sur le Deck
 
@@ -45,7 +45,7 @@ Hoard Setup place l'application dans votre dossier personnel et le moteur de syn
 
 ## À quoi ressemble une journée normale
 
-Vous jouez sur le PC le soir. Chaque fois que le jeu sauvegarde, Hoard envoie la sauvegarde quelques secondes plus tard, et une dernière fois quand vous quittez. Le lendemain matin, vous prenez le Deck. Dès qu'il est en ligne, Hoard voit la version plus récente et l'écrit dans le préfixe Proton. Vous lancez le jeu et vous continuez. Quand vous quittez sur le Deck, la même chose se produit dans l'autre sens.
+Vous jouez sur le PC le soir. Chaque fois que le jeu sauvegarde, Hoard envoie la sauvegarde quelques secondes plus tard, et une dernière fois quand vous quittez. Le lendemain matin, vous prenez le Deck. Dès qu'il est en ligne, Hoard voit la version plus récente et l'écrit dans le préfixe Proton. Vous lancez le jeu et vous continuez. Quand vous quittez sur le Deck, la même chose se produit dans l'autre sens. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 Aucune des deux machines n'a besoin d'être allumée en même temps que l'autre. La sauvegarde attend sur le serveur jusqu'à ce que l'autre la demande.
 
@@ -85,6 +85,10 @@ Si aucun navigateur ne s'ouvre à la connexion, Hoard essaie celui du téléphon
 ## Steam Cloud et Hoard ensemble
 
 Ils ne se gênent pas. Pour un jeu avec Steam Cloud, laissez Steam continuer à synchroniser. Ce que Hoard ajoute là, c'est l'historique des versions, pour qu'une sauvegarde abîmée sur une machine n'emporte pas votre progression. Pour tous les autres jeux, Hoard assure aussi la synchronisation.
+
+## Vous utilisez Ludusavi sur le Deck ?
+
+Ludusavi tourne aussi sur le Deck, et c'est un bon moyen de faire une copie à la main avant de tenter quelque chose de risqué. Pour amener une sauvegarde du Deck au PC avec lui, vous sauvegardez sur l'un, envoyez la copie par un distant Rclone que vous configurez, et restaurez sur l'autre, à chaque changement. Hoard fait ces trois étapes tout seul, depuis un service en arrière-plan qui continue de tourner en mode Jeu. Vous pouvez utiliser les deux. Voir [Hoard et Ludusavi comparés](/guides/ludusavi-alternative).
 
 ## Sans nos serveurs
 

@@ -73,13 +73,14 @@ pub async fn manifest(
 // time came to ~200 MB a day out of the Supabase pooler (61.7k polls a day,
 // 16 rows each, ~200 B a row), on its own more than the free plan's 5 GB of
 // monthly egress, which the org overran (101%) on 2026-09-13. So the database
-// first answers with a fingerprint of exactly the rows the list would carry,
-// one short row, and the list itself only travels when the fingerprint moves.
+// first answers with a fingerprint of the list, one short row, and the list
+// itself only travels when the fingerprint moves.
 //
-// Nothing has to remember to invalidate this: the fingerprint is recomputed
-// from the rows on every poll. The list is read after the fingerprint, so a
-// cached pair can hold rows newer than its fingerprint (one wasted read on the
-// next poll) but never older ones.
+// Nothing in Rust has to remember to invalidate this: triggers on `saves` and
+// `save_versions` log every write that can change the list (migration 0080),
+// and the fingerprint is read from that log on every poll. The list is read
+// after the fingerprint, so a cached pair can hold rows newer than its
+// fingerprint (one wasted read on the next poll) but never older ones.
 
 /// Backstop in case the fingerprint ever misses a change: one full read per
 /// user per half hour, whatever it says.
@@ -151,18 +152,53 @@ pub async fn saves_and_fingerprint(
     Ok((saves, fingerprint))
 }
 
-/// One short row standing for the whole list: every column it carries, row by
-/// row. A row value cast to text quotes anything holding a comma, a quote or a
-/// paren and leaves NULL empty, so two different lists never print the same.
+/// One short row standing for the whole list: a hash of the account's change
+/// log. Why count, sum and time rather than the newest id is in migration 0080.
+/// Not a hash of the list itself: that reads the latest version of every save
+/// on every poll, 3.2 s for an account with 642 of them.
 pub async fn fingerprint(pool: &PgPool, user_id: Uuid) -> Result<String, sqlx::Error> {
-    let sql = format!(
-        "SELECT COALESCE(md5(string_agg(
-                    (s.id, s.game_slug, s.label, s.latest_version_num, s.updated_at,
-                     sv.size_bytes, sv.sha256, sv.parent_version, sv.file_count)::text,
-                    ',' ORDER BY s.id)), '')
-         {SCOPE}"
-    );
-    sqlx::query_scalar(&sql).bind(user_id).fetch_one(pool).await
+    sqlx::query_scalar(
+        "SELECT COALESCE(md5(count(*) || ':' || sum(id) || ':' || max(at)), '')
+           FROM save_list_changes
+          WHERE user_id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(pool)
+    .await
+}
+
+/// Keep the newest change per account, and none for accounts that are gone.
+/// Pruning moves the fingerprint of every account it touches, so it runs once
+/// a day: those accounts read their list once more, and only they had changes
+/// that day anyway.
+///
+/// `only` narrows it to one account, for a test sharing its database.
+pub async fn prune_changes(pool: &PgPool, only: Option<Uuid>) -> Result<u64, sqlx::Error> {
+    let res = sqlx::query(
+        "DELETE FROM save_list_changes c
+          WHERE ($1::uuid IS NULL OR c.user_id = $1)
+            AND (EXISTS (SELECT 1 FROM save_list_changes n
+                          WHERE n.user_id = c.user_id AND n.id > c.id)
+                 OR NOT EXISTS (SELECT 1 FROM profiles p WHERE p.user_id = c.user_id))",
+    )
+    .bind(only)
+    .execute(pool)
+    .await?;
+    Ok(res.rows_affected())
+}
+
+pub fn spawn_prune(pool: PgPool) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(25 * 60)).await;
+        let mut tick = tokio::time::interval(Duration::from_secs(24 * 60 * 60));
+        loop {
+            tick.tick().await;
+            match prune_changes(&pool, None).await {
+                Ok(n) => tracing::info!(rows = n, "sync: pruned the list change log"),
+                Err(e) => tracing::warn!(error = %e, "sync: pruning the list change log failed"),
+            }
+        }
+    });
 }
 
 #[doc(hidden)]

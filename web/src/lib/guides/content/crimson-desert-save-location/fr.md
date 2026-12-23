@@ -2,7 +2,7 @@
 title: "Emplacement des sauvegardes de Crimson Desert (PC et Steam Deck)"
 description: "Où Crimson Desert range ses sauvegardes sous Windows, Steam Deck et Mac, quel dossier les contient et comment les sauvegarder et les synchroniser."
 order: 21
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Sous Windows, Crimson Desert range ses sauvegardes dans `%LOCALAPPDATA%\Pearl Abyss\CD\save`. C'est le dossier qu'indique Pearl Abyss dans sa propre FAQ. Vous trouverez ci-dessous les chemins sur Steam Deck et Mac, ce qu'il contient et comment le garder sauvegardé et synchronisé entre votre PC et votre Steam Deck.
@@ -43,11 +43,11 @@ C'est bien pour une copie ponctuelle avant une grosse mise à jour ou une réins
 
 ## Sauvegarde et synchro automatiques avec Hoard
 
-[Hoard](/download) sauvegarde le dossier chaque fois que le jeu enregistre, et une fois de plus quand vous quittez, puis garde toutes les versions, pour revenir en arrière après une sauvegarde cassée ou un choix regretté. Il garde aussi le dossier synchronisé entre vos PC et un Steam Deck.
+[Hoard](/download) sauvegarde le dossier chaque fois que le jeu enregistre, et une fois de plus quand vous quittez, puis garde toutes les versions, pour revenir en arrière après une sauvegarde cassée ou un choix regretté. Il garde aussi le dossier synchronisé entre vos PC et un Steam Deck. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 1. Installez Hoard et connectez-vous, ou pointez-le vers [votre propre serveur](/guides/self-host-hoard).
 2. Ouvrez la **Bibliothèque**. Crimson Desert est détecté à partir de votre bibliothèque Steam et de la base de données communautaire des sauvegardes, au chemin ci-dessus.
-3. Jouez. En quittant, la première version apparaît dans l'historique.
+3. Jouez. La première version apparaît dans l'historique peu après la première sauvegarde du jeu.
 
 Ensuite, chaque sauvegarde ajoute une version, et la plus récente est sur la machine où vous vous asseyez ensuite. Si une sauvegarde tourne mal, [restaurer une version antérieure](/guides/restore-a-game-save) prend deux clics.
 

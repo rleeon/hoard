@@ -21,8 +21,9 @@
 //!   which is a cold start (~0.6 s) instead of 5 ms. What the screens paint from
 //!   lives on this side (the session, the service's journal, the notifications), so
 //!   the rebuilt UI comes up with it and lands back on the page the user left.
-//!
-//! macOS keeps the old behaviour: neither path has been tried there.
+//! - **WKWebView** (macOS) has no knob either, so it goes the Linux way, minus
+//!   the kill: only WebKitGTK crashes on its way out (`end_web_process`).
+//!   Untried on a real Mac.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -49,9 +50,9 @@ pub const MAIN_LABEL: &str = "main";
 /// is the broken page, which is what the user can report.
 const FALLBACK_SHOW_AFTER: Duration = Duration::from_secs(8);
 
-/// How long a hidden window keeps its webview on Linux. Long enough that closing
-/// the window to glance at a game and opening it again never pays a rebuild.
-#[cfg(target_os = "linux")]
+/// How long a hidden window keeps its webview on Linux and macOS. Long enough that
+/// closing the window to glance at a game and opening it again never pays a rebuild.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 const RELEASE_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// Rebuilds a dead engine gets within [`RECOVERY_WINDOW`]. A runtime that dies on
@@ -320,6 +321,7 @@ pub fn keep_running_after_last_window(app: &AppHandle) -> bool {
 pub(crate) fn foreground(app: &AppHandle, window: &WebviewWindow) {
     app.state::<WindowLife>().bump();
     set_backgrounded(window, false);
+    set_in_dock(app, true);
 }
 
 /// A window has just been hidden: what it does with its memory, per engine (see
@@ -327,11 +329,34 @@ pub(crate) fn foreground(app: &AppHandle, window: &WebviewWindow) {
 pub(crate) fn background(app: &AppHandle, window: &WebviewWindow, label: &'static str) {
     let _epoch = app.state::<WindowLife>().bump();
     set_backgrounded(window, true);
-    #[cfg(target_os = "linux")]
+    if label == MAIN_LABEL {
+        set_in_dock(app, false);
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     release_later(app.clone(), label, _epoch);
     #[cfg(not(target_os = "linux"))]
     let _ = label;
 }
+
+/// The Dock icon follows the main window, the way the taskbar button does on
+/// Windows and Linux: hidden to the menu bar, Hoard leaves the Dock and Cmd+Tab,
+/// and comes back with the window (#134).
+#[cfg(target_os = "macos")]
+fn set_in_dock(app: &AppHandle, visible: bool) {
+    // Only on a change, not on every focus: tao drops a hide that comes within a
+    // second of a show (a quick hide and show leaves macOS with two Dock icons),
+    // so a show per focus would swallow the close that follows it.
+    static IN_DOCK: AtomicBool = AtomicBool::new(true);
+    if IN_DOCK.swap(visible, Ordering::SeqCst) == visible {
+        return;
+    }
+    if let Err(e) = app.set_dock_visibility(visible) {
+        tracing::warn!(error = %e, visible, "window: couldn't change the Dock icon");
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_in_dock(_app: &AppHandle, _visible: bool) {}
 
 /// Builds the main window again from its `tauri.conf.json` entry, the one it was
 /// born from at startup.
@@ -362,7 +387,7 @@ fn rebuild_main(app: &AppHandle) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn release_after() -> Duration {
     // For trying the release by hand without waiting ten minutes.
     std::env::var("HOARD_RELEASE_HIDDEN_SECS")
@@ -372,7 +397,7 @@ fn release_after() -> Duration {
         .unwrap_or(RELEASE_AFTER)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn release_later(app: AppHandle, label: &'static str, epoch: u64) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(release_after()).await;
@@ -397,6 +422,7 @@ fn release_later(app: AppHandle, label: &'static str, epoch: u64) {
             "window: dropping a webview that has been hidden for a while"
         );
         life.releasing.store(true, Ordering::SeqCst);
+        #[cfg(target_os = "linux")]
         end_web_process(&window);
         if window.destroy().is_err() {
             life.releasing.store(false, Ordering::SeqCst);
@@ -476,42 +502,52 @@ pub(crate) fn watch_engine(window: &WebviewWindow) {
     let app = window.app_handle().clone();
     let label = window.label().to_string();
     let watched = window.with_webview(move |webview| {
-        webview
-            .inner()
-            .connect_web_process_terminated(move |_, reason| {
-                // Ours: `end_web_process`, on the way out.
-                if reason == WebProcessTerminationReason::TerminatedByApi {
-                    tracing::debug!(window = %label, "webkit: web process ended");
+        let view = webview.inner();
+        if label == MAIN_LABEL {
+            crate::graphics::watch_paint(&view, app.clone());
+        }
+        view.connect_web_process_terminated(move |_, reason| {
+            // Ours: `end_web_process`, on the way out.
+            if reason == WebProcessTerminationReason::TerminatedByApi {
+                tracing::debug!(window = %label, "webkit: web process ended");
+                return;
+            }
+            tracing::warn!(window = %label, ?reason, "webkit: the web process died");
+            if label != MAIN_LABEL {
+                return;
+            }
+            let crashed = reason == WebProcessTerminationReason::Crashed;
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let life = app.state::<WindowLife>();
+                let Some(window) = app.get_webview_window(MAIN_LABEL) else {
+                    return;
+                };
+                if life.releasing.load(Ordering::SeqCst) {
                     return;
                 }
-                tracing::warn!(window = %label, ?reason, "webkit: the web process died");
-                if label != MAIN_LABEL {
+                // Twice on the NVIDIA GPU path: off it, through a restart.
+                if crashed
+                    && crate::graphics::crash_counts()
+                    && crate::graphics::fail_over(&app, "the web process crashed twice").await
+                {
                     return;
                 }
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    let life = app.state::<WindowLife>();
-                    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
-                        return;
-                    };
-                    if life.releasing.load(Ordering::SeqCst) {
-                        return;
+                if !life.recoveries.take(Instant::now()) {
+                    tracing::error!(
+                        "webkit: the web process keeps dying, leaving the window as it is"
+                    );
+                    return;
+                }
+                life.reopened.store(true, Ordering::SeqCst);
+                match window.reload() {
+                    Ok(()) => {
+                        tracing::info!("webkit: page reloaded after its web process died")
                     }
-                    if !life.recoveries.take(Instant::now()) {
-                        tracing::error!(
-                            "webkit: the web process keeps dying, leaving the window as it is"
-                        );
-                        return;
-                    }
-                    life.reopened.store(true, Ordering::SeqCst);
-                    match window.reload() {
-                        Ok(()) => {
-                            tracing::info!("webkit: page reloaded after its web process died")
-                        }
-                        Err(e) => tracing::error!(error = %e, "webkit: couldn't reload the page"),
-                    }
-                });
+                    Err(e) => tracing::error!(error = %e, "webkit: couldn't reload the page"),
+                }
             });
+        });
     });
     if let Err(e) = watched {
         tracing::warn!(error = %e, "webkit: couldn't reach the webview to watch it");

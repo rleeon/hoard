@@ -2,7 +2,7 @@
 title: "Emulator-Spielstände sichern & synchronisieren (PC & Deck)"
 description: "Emulator-Spielstände zwischen PCs und Steam Deck sichern und syncen: RetroArch, Dolphin, PCSX2, DuckStation und mehr, mit Verlauf und allen Speicherorten."
 order: 6
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Emulator-Spielstände gehen leicht verloren: Speicherdateien und Savestates liegen in verstreuten Ordnern, und eine Neuinstallation oder ein neuer PC kann Jahre an Fortschritt löschen. Hoard sichert sie automatisch und hält sie zwischen deinen Rechnern synchron, Steam Deck eingeschlossen.
@@ -25,6 +25,8 @@ Da Hoard das PCGamingWiki-Community-Manifest (über 20.000 Spiele) mit 21 eingeb
 2. Öffne die **Bibliothek** und füge deinen Emulator hinzu, oder ergänze seinen Stände-/Savestate-Ordner manuell, falls du den Standardort geändert hast.
 3. Lass den **Automatikmodus** an. Hoard sichert bei jedem Speichern des Emulators und noch einmal beim Beenden und führt eine versionierte Historie.
 4. Installiere Hoard mit demselben Konto auf deinen anderen PCs, um diese Stände überall zu synchronisieren — siehe [Spielstände zwischen PCs synchronisieren](/guides/sync-game-saves-across-pcs).
+
+Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 ## Ludusavi für Emulatoren?
 
@@ -72,11 +74,11 @@ RetroArch trennt `saves/` (die Spielstände) von `states/` (Savestates). Hoard v
 
 - Windows: `%APPDATA%\RetroArch`, oder neben `retroarch.exe` bei einer portablen Installation
 - Linux: `~/.config/retroarch`
-- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, oder `~/Emulation/saves/retroarch`, wenn du es mit EmuDeck eingerichtet hast Eine ausführliche Anleitung für EmuDeck samt Hoards Decky-Plugin findest du unter [EmuDeck Cloud-Saves](/guides/emudeck-cloud-saves).
+- Steam Deck: `~/.var/app/org.libretro.RetroArch/config/retroarch`, oder `~/Emulation/saves/retroarch`, wenn du es mit EmuDeck eingerichtet hast. Eine ausführliche Anleitung für EmuDeck samt Hoards Decky-Plugin findest du unter [EmuDeck Cloud-Saves](/guides/emudeck-cloud-saves).
 
 RetroArch hat außerdem ein eingebautes Cloud Sync, das mit einem WebDAV-Server spricht, den du bereitstellst. Das ist eine vernünftige Wahl, wenn du nur RetroArch nutzt und schon WebDAV betreibst. Hoard braucht kein WebDAV, führt einen Versionsverlauf zum Zurücksetzen und deckt auch die eigenständigen Emulatoren ab.
 
-### PPSSPP (PSP)
+### PPSSPP Cloud-Saves (PSP)
 
 Spielstände landen in `PSP/SAVEDATA`, Savestates in `PSP/PPSSPP_STATE`:
 
@@ -84,9 +86,17 @@ Spielstände landen in `PSP/SAVEDATA`, Savestates in `PSP/PPSSPP_STATE`:
 - Linux: `~/.config/ppsspp/PSP/SAVEDATA`
 - Steam Deck: `~/.var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SAVEDATA`
 
-### RPCS3 (PS3)
+Unter Windows nicht zu finden? **Settings → System → PSP Memory Stick → Show Memory Stick folder** öffnet den Ordner, den PPSSPP gerade nutzt. Jeder Spielstand ist ein eigener Ordner in `SAVEDATA`, in Hoard hat also jeder seinen eigenen Verlauf, und ein Schritt zurück in einem Spiel lässt die anderen unberührt.
 
-Die Stände liegen in `dev_hdd0/home/00000001/savedata`, unter Windows im RPCS3-Ordner, unter Linux und auf dem Steam Deck in `~/.config/rpcs3/`.
+### RPCS3 Cloud-Saves (PS3)
+
+Die Stände liegen in `dev_hdd0/home/00000001/savedata`:
+
+- Windows: im RPCS3-Ordner, neben `rpcs3.exe`
+- Linux: unter `~/.config/rpcs3/`
+- Steam Deck: `~/.var/app/net.rpcs3.RPCS3/config/rpcs3/`, oder `~/.config/rpcs3/` mit dem AppImage
+
+`00000001` ist der erste RPCS3-Benutzer. Hast du einen zweiten angelegt, liegen seine Stände unter dessen Nummer. Jeder Stand ist ein Ordner, der mit der ID des Spiels beginnt, etwa `BLUS30443`, und Hoard führt für jeden einen eigenen Verlauf.
 
 ### Switch-Emulatoren: Ryujinx, yuzu, Eden, Suyu, Citron, Sudachi
 
@@ -107,7 +117,7 @@ Die Stände liegen tief unter `sdmc/Nintendo 3DS/<id0>/<id1>/title/…`, und `id
 
 ## Emulator-Spielstände auf dem Steam Deck
 
-Auf dem Steam Deck kommen die Emulatoren meist als Flatpak, ihre Ordner liegen also unter `~/.var/app/<id>/` statt in den üblichen `~/.config` oder `~/.local/share`. EmuDeck sammelt alles unter `~/Emulation/saves/`, ein Ordner pro Emulator. So oder so: Ordner einmal hinzufügen, Hoard beobachtet ihn.
+Auf dem Steam Deck kommen die Emulatoren meist als Flatpak, ihre Ordner liegen also unter `~/.var/app/<id>/` statt in den üblichen `~/.config` oder `~/.local/share`. EmuDeck sammelt alles unter `~/Emulation/saves/`, ein Ordner pro Emulator, und das meiste darin sind Verknüpfungen zu diesen Flatpak-Ordnern. Fügst du einen von Hand hinzu, nimm den Ordner mit den Spielständen, etwa `retroarch/saves`, nicht `retroarch`: Hoard folgt keinen Verknüpfungen, die es in einem Ordner findet.
 
 Was auf einem Handheld zählt: Die Engine von Hoard läuft als Hintergrunddienst und sichert deshalb im Spielmodus, während du spielst und wenn du beendest, ganz ohne offenes Fenster. Nimmst du das Deck nach einer Session am Desktop in die Hand, ist der Spielstand schon da.
 

@@ -390,8 +390,9 @@ async fn automatic_pass(detect: &Detect, engine: &Engine) {
     tracing::info!(tracked = run.tracked, "automatic scan: done");
 }
 
-/// Refreshes the catalogue once a day. The check is a metadata read; the 17 MB
-/// download only happens when the copy is a day old.
+/// Refreshes the catalogue once a day. Each check is a metadata read; downloads
+/// only happen when the cached copy is a day old. The models have their own clock,
+/// the AI channel's (`crate::ai`).
 pub async fn catalog_keeper(detect: Arc<Detect>) -> Finished {
     tokio::time::sleep(CATALOG_WARMUP).await;
     loop {

@@ -105,6 +105,14 @@
   );
   const isCustom = $derived(selectedId === "custom");
   const splitsPerTitle = $derived(selectedPreset?.splits_per_title ?? false);
+  // The first folder found pre-fills the field; the rest (a Flatpak next to a
+  // native install, a portable copy on another drive) stay one click away
+  // instead of hidden.
+  const otherFolders = $derived(
+    isEmulator && selectedPreset && selectedPreset.save_paths.length > 1
+      ? selectedPreset.save_paths.filter((p) => p !== folder.trim())
+      : [],
+  );
   // Game mode needs a name + folder; emulator mode also needs a chosen
   // emulator and at least one process (no catalog to derive it from).
   const canSubmit = $derived(
@@ -366,6 +374,10 @@
         // Empty process list ⇒ derive play-detection from the slug (games);
         // emulators always carry at least one (enforced by canSubmit).
         processes: procs.length > 0 ? procs : undefined,
+        // Dolphin runs GameCube and Wii games and keeps their saves apart: without
+        // this, a Wii session would count as playing the GameCube cards too.
+        shared_processes:
+          isEmulator && !isCustom && (selectedPreset?.shares_executable ?? false),
       });
       onAdded(saved);
       toastSuccess(
@@ -454,6 +466,22 @@
         <span class="hint">
           {isEmulator ? $_("emulators.folder_hint") : $_("manual.game_folder_hint")}
         </span>
+        {#if otherFolders.length > 0}
+          <div class="cx-row cx-notice mt-[calc(var(--u)*4)]">
+            <div class="min-w-0 flex-1">
+              <div class="rd !mt-0">{$_("emulators.other_folders")}</div>
+              {#each otherFolders as p (p)}
+                <button
+                  type="button"
+                  class="rd mono block break-all text-left text-[var(--ink)] underline decoration-[var(--ink3)] underline-offset-2 hover:decoration-[var(--ink)]"
+                  onclick={() => (folder = p)}
+                >
+                  {p}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
         {#if shared.length > 0}
           <SharedGames bind:this={sharedList} bind:chosen={chosenShared} games={shared} disabled={submitting} />
         {/if}

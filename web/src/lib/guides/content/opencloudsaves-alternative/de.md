@@ -2,7 +2,7 @@
 title: "OpenCloudSaves-Alternative: gepflegter Open-Source-Sync"
 description: "OpenCloudSaves ist seit Januar 2025 archiviert. Hoard ist ein gepflegter Open-Source-Ersatz, der von selbst synchronisiert und jede Version behält."
 order: 28
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 OpenCloudSaves wurde am 20. Januar 2025 archiviert. Der Code und die letzte Version sind noch da, aber das Projekt nimmt keine Änderungen mehr an, also repariert es niemand für neue Spiele, neue Launcher oder Systemupdates. Hat es deine Spielstände über einen Cloud-Speicher synchronisiert, ist [Hoard](/download) ein kostenloser Open-Source-Ersatz, der aktiv gepflegt wird, deine Spielstände selbst findet und sie bei jedem Speichern synchronisiert.
@@ -26,11 +26,13 @@ OpenCloudSaves wurde am 20. Januar 2025 archiviert. Der Code und die letzte Vers
 |---|---|---|
 | Gepflegt | Seit Januar 2025 archiviert | Ja, Open Source (AGPL-3.0) |
 | Spielstände finden | Spielstand-Definitionen, dazu Ordner, die du hinzufügst | Automatisch: Community-Datenbank, Steam, Epic, GOG, Proton- und Wine-Präfixe, 21 Emulatoren |
-| Wann synchronisiert wird | Wenn ein Sync läuft, nach einem Probelauf | Bei jedem Speichern und noch einmal beim Beenden |
+| Wann synchronisiert wird | Wenn ein Sync läuft, nach einem Probelauf | Wie du willst: bei jedem Speichern, beim Beenden, in Abständen oder von Hand |
 | Wo die Spielstände liegen | Dein Cloud-Speicher | Hoard One oder dein eigener Server auf lokaler Platte oder beliebigem S3-kompatiblem Speicher |
 | Historie | Was der Cloud-Speicher behält | Jede Version, dedupliziert |
 | Zehn Versionen eines 2-GB-Spielstands | Etwa 20 GB Cloud-Kontingent | Etwa 2 GB, weil Versionen teilen, was gleich blieb |
 | Plattformen | Windows, macOS, Linux | Windows, Linux, macOS und SteamOS |
+
+Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 Das Einzige, was Hoard nicht macht, ist in dein Google Drive oder OneDrive zu schreiben. Es synchronisiert stattdessen über einen Server, und genau das gibt ihm die Historie und erlaubt, dass der andere Rechner aus ist. Wolltest du eigentlich Speicher, den du kontrollierst, und nicht genau diesen Cloud-Speicher, schreibt ein selbst gehostetes Hoard auf ein NAS, eine lokale Platte oder in jeden S3-kompatiblen Bucket wie Backblaze B2. Muss es der Cloud-Speicher selbst sein, ist Ludusavi mit einem Rclone-Remote die nächste gepflegte Option.
 

@@ -30,17 +30,50 @@ use crate::cloud::state::CloudState;
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Signing key: derived from the R2 secret with a domain separator, so the
-/// deployment needs no extra config and a leaked token can't be replayed
-/// against anything else.
+// ---- decode gate
+//
+// A download through here that decompresses holds a zstd window for as long as
+// its body streams: 4.7 MB for a blob the sweep wrote at level 9 before the
+// window was capped, 2.5 MB after. A restore pulls four at a time, so a few
+// devices restoring together held more than the 93 MB the server had at
+// 256 MB, and glibc kept the peak.
+
+/// Downloads that may be decompressing at once.
+const DECODE_SLOTS: usize = 6;
+
+/// How long a download waits for a slot before going ahead without one. The
+/// client gives up on a response after 60 s without a byte, so the gate bounds
+/// memory in the common case and steps aside rather than fail a restore.
+const DECODE_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+static DECODE_GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(DECODE_SLOTS);
+
+async fn decode_slot() -> Option<tokio::sync::SemaphorePermit<'static>> {
+    match tokio::time::timeout(DECODE_WAIT, DECODE_GATE.acquire()).await {
+        Ok(Ok(permit)) => Some(permit),
+        _ => {
+            tracing::info!(
+                slots = DECODE_SLOTS,
+                "blob proxy: every decode slot busy, serving this one ungated"
+            );
+            None
+        }
+    }
+}
+
+/// Signing key: derived from [`CloudConfig::link_secret`] with a domain
+/// separator, so the deployment needs no extra config and a leaked token can't
+/// be replayed against anything else. Startup refuses an empty secret.
+///
+/// [`CloudConfig::link_secret`]: crate::config::CloudConfig::link_secret
 fn signing_key(state: &CloudState) -> Vec<u8> {
-    let r2_secret = state
+    let secret = state
         .config
         .cloud
         .as_ref()
-        .map(|c| c.r2.secret_access_key.as_str())
+        .map(|c| c.link_secret())
         .unwrap_or("");
-    format!("hoard-blob-proxy:{r2_secret}").into_bytes()
+    format!("hoard-blob-proxy:{secret}").into_bytes()
 }
 
 /// Mint a token for one (user, blob) pair expiring at unix time `exp`.
@@ -113,20 +146,42 @@ pub async fn download(
     let Some((encoding, stored_bytes, size_bytes)) = row else {
         return Err(StatusCode::NOT_FOUND);
     };
-    // Only a client that can apply a patch gets one, and those never come here.
-    if encoding.as_deref().is_some_and(crate::patch::is_patch) {
+    // Clients that support patches, lepton, or v3 fetch them directly from R2.
+    if encoding.as_deref().is_some_and(|e| {
+        crate::patch::is_patch(e)
+            || e == crate::patch::LEPTON_JPEG
+            || e == crate::patch::V3_STANDALONE
+    }) {
         return Err(StatusCode::CONFLICT);
     }
+    let decode = encoding.as_deref() == Some("zstd") && stored_bytes.is_some();
+    // Before the R2 request, so a wait never holds an object response open.
+    let slot = if decode { decode_slot().await } else { None };
+
     let r2_key = crate::cloud::r2::key_for_blob(user_id, &sha256);
 
-    let reader = state.r2.get_reader(&r2_key).await.map_err(|e| {
+    let reader = state.storage.get_reader(&r2_key).await.map_err(|e| {
         tracing::warn!(error = %e, r2_key, "blob proxy: R2 get failed");
         StatusCode::BAD_GATEWAY
     })?;
 
-    let body = if encoding.as_deref() == Some("zstd") && stored_bytes.is_some() {
-        let decoder = async_compression::tokio::bufread::ZstdDecoder::new(reader);
-        Body::from_stream(tokio_util::io::ReaderStream::new(decoder))
+    let body = if decode {
+        use futures::StreamExt;
+        // Capped at what was charged rather than left to the Content-Length
+        // below: hyper stops there today, but that is its behaviour, not a
+        // promise, and past it this would decode whatever the object claims.
+        let decoder = tokio::io::AsyncReadExt::take(
+            async_compression::tokio::bufread::ZstdDecoder::new(reader),
+            size_bytes.max(0) as u64,
+        );
+        // The slot rides with the body and frees when the stream is dropped,
+        // finished or cut off.
+        Body::from_stream(
+            tokio_util::io::ReaderStream::new(decoder).map(move |chunk| {
+                let _held = &slot;
+                chunk
+            }),
+        )
     } else {
         Body::from_stream(tokio_util::io::ReaderStream::new(reader))
     };

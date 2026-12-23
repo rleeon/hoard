@@ -2,7 +2,7 @@
 title: "How to back up your game saves automatically"
 description: "Back up PC game saves automatically each time the game writes one, and sync them to your other PCs and Steam Deck with full version history."
 order: 1
-updated: 2026-12-02
+updated: 2026-12-23
 related: restore-a-game-save, sync-game-saves-across-pcs, steam-cloud-alternative, where-are-pc-game-saves-stored, recover-corrupted-game-save
 published: 2026-06-16
 ---
@@ -59,6 +59,16 @@ Saves coming from your other machines work the other way round: they wait until 
 
 Each capture is a version. Snapshots are stored by content hash, so unchanged files are stored once: ten versions of a 2 GB save where little changes between sessions cost about 2 GB, not 20.
 
+### Choose when Hoard backs up
+
+Backing up on every save is the default, not a rule. You decide:
+
+- **Every time the game saves:** the default. The copy goes up 5 seconds after the last write, or after 30 if the game never stops writing. A game that autosaves nonstop settles at one version a minute.
+- **Only when the game closes:** **Back up when the game closes**, in **Settings**, sets it for every game, and each game can choose its own. Very long sessions still get a safety copy every four hours, and if Hoard can't see the game running, it backs up as it saves.
+- **Every so often:** on the game's page, the **Data saver** preset makes one backup every 10 minutes at most, and **Short session** one every 30 seconds at most.
+- **Only when you ask:** with **All manual**, in **Settings**, nothing goes up or comes down on its own. You press **Back up now**, a button that works in every mode.
+- **On your own schedule:** `hoard backup <save-id>` backs up one game from a terminal, so cron or the Windows Task Scheduler can run it as often as you like. `hoard saves` lists the IDs.
+
 ## And in sync on every machine
 
 A backup already saves you from a corrupted file. If you play on more than one machine, the same backups also give you sync: install Hoard on your other PCs or a Steam Deck with the same account, and Hoard matches each game across them. When you stop playing on one, the newest save is waiting on the next. More in [syncing saves across PCs](/guides/sync-game-saves-across-pcs) and [between Steam Deck and PC](/guides/sync-saves-steam-deck-pc).
@@ -83,7 +93,7 @@ Yes. The desktop app, CLI, Decky plugin and server are 100% free and open source
 
 ### Does Hoard back up while I'm playing?
 
-Yes. Every time the game finishes writing a save and the folder goes quiet for a few seconds, Hoard captures it, and once more when you quit. It never uploads a half-written file, and saves from your other machines wait until you close the game.
+Yes. Every time the game finishes writing a save and the folder goes quiet for a few seconds, Hoard captures it, and once more when you quit. It never uploads a half-written file, and saves from your other machines wait until you close the game. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 ### How much space do my saves need?
 

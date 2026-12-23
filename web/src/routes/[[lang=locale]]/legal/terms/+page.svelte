@@ -315,6 +315,17 @@
         permanente e irreversible.
       </p>
 
+      <p>
+        <strong>Cuentas sin uso.</strong> Si una cuenta del plan gratuito pasa <strong>3
+        meses</strong> sin usarse, la eliminamos junto con todo lo que guarda en la nube.
+        Cuenta como uso tener Hoard en marcha con la sesión iniciada en ella, aunque no haya
+        nada que sincronizar, o abrir la página de tu cuenta en la web. Un mes antes te
+        escribiremos al email de la cuenta con la fecha exacta. Basta con abrir Hoard o la
+        página de tu cuenta antes de esa fecha para conservarla, y los 3 meses vuelven a
+        empezar. Las cuentas con un plan de pago nunca se eliminan por falta de uso. Esto no
+        afecta a las partidas guardadas en tus dispositivos.
+      </p>
+
       <h2>19. Garantías y limitación de responsabilidad</h2>
       <p>
         El Servicio se presta "tal cual" y "según disponibilidad". En la medida en que lo
@@ -639,6 +650,16 @@
         You can delete your account at any time from the Account section. Deletion opens a
         <strong>30-day</strong> grace period during which you can reactivate it; after that,
         your snapshots and metadata are permanently and irreversibly erased.
+      </p>
+
+      <p>
+        <strong>Unused accounts.</strong> If a Free account goes <strong>3 months</strong>
+        without being used, we delete it along with everything it holds in the cloud. Use means
+        Hoard running signed in to it, even with nothing to sync, or opening your account page
+        on the website. A month before, we email the account's address with the exact date.
+        Opening Hoard or your account page before then keeps the account, and the 3 months
+        start over. Accounts on a paid plan are never deleted for lack of use. This does not
+        touch the saves on your devices.
       </p>
 
       <h2>19. Warranties and limitation of liability</h2>

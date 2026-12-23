@@ -2,10 +2,10 @@
 title: "Spielstände zwischen Steam Deck und PC synchronisieren"
 description: "Steam-Deck- und PC-Spielstände automatisch synchron halten, auch Nicht-Steam-Spiele, Emulatoren und Spiele ohne Steam Cloud. Einrichtung, Pfade, Fallen."
 order: 10
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
-Bei Steam-Spielen mit Steam Cloud teilen sich dein Deck und dein PC die Spielstände bereits. Alles andere braucht Hilfe: Spiele, bei denen der Entwickler Steam Cloud nie eingeschaltet hat, Epic- und GOG-Spiele über Heroic, Emulatoren und alles, was du als Nicht-Steam-Spiel hinzugefügt hast. Hoard deckt all das automatisch ab. Beendest du ein Spiel auf einem Gerät, sichert Hoard den Spielstand, und das andere Gerät holt ihn sich, wobei jede frühere Version erhalten bleibt, falls etwas schiefgeht.
+Bei Steam-Spielen mit Steam Cloud teilen sich dein Deck und dein PC die Spielstände bereits. Alles andere braucht Hilfe: Spiele, bei denen der Entwickler Steam Cloud nie eingeschaltet hat, Epic- und GOG-Spiele über Heroic, Emulatoren und alles, was du als Nicht-Steam-Spiel hinzugefügt hast. Hoard deckt all das automatisch ab. Jedes Mal, wenn ein Spiel auf einem Gerät speichert, sichert Hoard den Spielstand, und das andere Gerät holt ihn sich, wobei jede frühere Version erhalten bleibt, falls etwas schiefgeht.
 
 ## Was Steam Cloud auf dem Deck schon erledigt
 
@@ -45,7 +45,7 @@ Hoard Setup legt die App in deinem Home-Ordner ab und den Sync-Motor in einen Hi
 
 ## Wie ein normaler Tag aussieht
 
-Du spielst abends am PC. Jedes Mal, wenn das Spiel speichert, lädt Hoard den Spielstand ein paar Sekunden später hoch, und noch einmal, wenn du es beendest. Am nächsten Morgen nimmst du das Deck. Sobald es online ist, sieht Hoard die neuere Version und schreibt sie ins Proton-Präfix. Du startest das Spiel und machst weiter. Beendest du es auf dem Deck, passiert dasselbe in umgekehrter Richtung.
+Du spielst abends am PC. Jedes Mal, wenn das Spiel speichert, lädt Hoard den Spielstand ein paar Sekunden später hoch, und noch einmal, wenn du es beendest. Am nächsten Morgen nimmst du das Deck. Sobald es online ist, sieht Hoard die neuere Version und schreibt sie ins Proton-Präfix. Du startest das Spiel und machst weiter. Beendest du es auf dem Deck, passiert dasselbe in umgekehrter Richtung. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 Keines der Geräte muss gleichzeitig mit dem anderen an sein. Der Spielstand wartet auf dem Server, bis das andere Gerät ihn abholt.
 
@@ -85,6 +85,10 @@ Wenn beim Anmelden kein Browser aufgeht, versucht Hoard es mit dem Browser des H
 ## Steam Cloud und Hoard zusammen
 
 Sie kommen sich nicht in die Quere. Bei einem Spiel mit Steam Cloud lass Steam weiter synchronisieren. Was Hoard dort beiträgt, ist die Versionshistorie, damit ein kaputter Spielstand auf einem Gerät deinen Fortschritt nicht mitreißt. Bei allen anderen Spielen übernimmt Hoard auch das Synchronisieren.
+
+## Nutzt du Ludusavi auf dem Deck?
+
+Ludusavi läuft auch auf dem Deck und ist gut, um vor etwas Riskantem von Hand eine Kopie zu machen. Um damit einen Spielstand vom Deck auf den PC zu bringen, sicherst du auf dem einen Gerät, schickst die Kopie über ein Rclone-Remote, das du selbst einrichtest, und stellst auf dem anderen wieder her, bei jedem Wechsel. Hoard erledigt diese drei Schritte von allein, über einen Hintergrunddienst, der auch im Spielmodus weiterläuft. Du kannst beide nutzen. Siehe [Hoard und Ludusavi im Vergleich](/guides/ludusavi-alternative).
 
 ## Ohne unsere Server
 

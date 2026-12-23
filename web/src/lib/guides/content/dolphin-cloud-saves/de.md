@@ -2,10 +2,10 @@
 title: "Dolphin Cloud-Saves: GameCube & Wii (PC & Steam Deck)"
 description: "Dolphin hat keine Cloud-Spielstände. Synchronisiere GameCube und Wii automatisch zwischen PCs und Steam Deck, mit Verlauf: Pfade, Kartentypen, Fallen."
 order: 17
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-Dolphin synchronisiert Spielstände nicht zwischen Geräten: Deine GameCube-Memory-Cards und deine emulierte Wii liegen in einem Ordner auf einem einzigen PC. Hoard synchronisiert sie automatisch. Wenn du Dolphin schließt, sichert es deine GameCube- und Wii-Spielstände, holt sie auf deine anderen PCs und dein Steam Deck und behält jede Version, damit du immer zurückkannst.
+Dolphin synchronisiert Spielstände nicht zwischen Geräten: Deine GameCube-Memory-Cards und deine emulierte Wii liegen in einem Ordner auf einem einzigen PC. Hoard synchronisiert sie automatisch. Jedes Mal, wenn Dolphin speichert, sichert es deine GameCube- und Wii-Spielstände, holt sie auf deine anderen PCs und dein Steam Deck und behält jede Version, damit du immer zurückkannst.
 
 ## Wo Dolphin deine Spielstände ablegt
 
@@ -43,11 +43,11 @@ Willst du nur einen Wii-Spielstand von Hand verschieben, kann Dolphin ihn export
 
 ## Wie der Sync im Alltag läuft
 
-Du spielst am Desktop und schließt Dolphin. Hoard wartet, bis Dolphin beendet ist und die Ordner zur Ruhe kommen, und lädt dann die neue Version hoch. Später nimmst du das Steam Deck; sobald es online ist, holt Hoard die neueren Spielstände herunter. Schließt du Dolphin auf dem Deck, passiert dasselbe in die andere Richtung. Keines der Geräte muss gleichzeitig mit dem anderen an sein.
+Du spielst am Desktop. Bei jedem Speichern wartet Hoard, bis die Ordner zur Ruhe kommen, und lädt die neue Version hoch; beim Schließen von Dolphin kommt der Rest nach. Später nimmst du das Steam Deck; sobald es online ist, holt Hoard die neueren Spielstände herunter. Schließt du Dolphin auf dem Deck, passiert dasselbe in die andere Richtung. Keines der Geräte muss gleichzeitig mit dem anderen an sein. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 ## Fallen, die du kennen solltest
 
-- **Schließ Dolphin, nicht nur das Spiel.** Hoard sichert, sobald der Emulator beendet ist. Auf einem Deck zählt Standby nicht als Schließen.
+- **Schließ Dolphin, nicht nur das Spiel.** Der letzte Schreibvorgang kann erst beim Beenden passieren, und Hoard tauscht nie einen Spielstand aus, solange der Emulator offen ist. Auf einem Deck zählt Standby nicht als Schließen.
 - **Savestates sind empfindlich.** Dolphins States gehen zwischen Dolphin-Versionen oft kaputt. Hoard synchronisiert die echten Spielstände; willst du auch `StateSaves`, füg den Ordner als eigenen Eintrag hinzu und halte Dolphin überall auf derselben Version.
 - **Eigene Pfade.** Hast du den Wii-NAND-Stamm oder den GCI-Pfad unter **Options → Configuration → Paths** geändert, zeig Hoard stattdessen auf diese Ordner.
 

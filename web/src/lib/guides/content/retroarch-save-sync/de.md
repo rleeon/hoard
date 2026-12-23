@@ -2,10 +2,10 @@
 title: "RetroArch-Spielstände zwischen PC und Steam Deck synchronisieren"
 description: "RetroArch-Spielstände und States zwischen PC, Steam Deck und Laptop synchronisieren: wo .srm-Dateien liegen, Cloud Sync gegen automatischen Sync, die Fallen."
 order: 14
-updated: 2026-10-09
+updated: 2026-12-23
 ---
 
-RetroArch speichert Spielstände aus dem Spiel als `.srm`-Dateien in einem Ordner `saves` und Savestates in einem Ordner `states`. Um sie zwischen Geräten zu synchronisieren, kannst du RetroArchs eingebauten Cloud Sync mit einem eigenen WebDAV-Server nutzen oder ein Tool, das beide Ordner beobachtet. Hoard macht Letzteres automatisch: Es sichert beide Ordner, wenn du RetroArch beendest, holt sie auf deine anderen Geräte, behält jede Version und versteht EmuDeck-Installationen.
+RetroArch speichert Spielstände aus dem Spiel als `.srm`-Dateien in einem Ordner `saves` und Savestates in einem Ordner `states`. Um sie zwischen Geräten zu synchronisieren, kannst du RetroArchs eingebauten Cloud Sync mit einem eigenen WebDAV-Server nutzen oder ein Tool, das beide Ordner beobachtet. Hoard macht Letzteres automatisch: Es sichert beide Ordner jedes Mal, wenn RetroArch hineinschreibt, und noch einmal beim Beenden, holt sie auf deine anderen Geräte, behält jede Version und versteht EmuDeck-Installationen.
 
 ## Wo RetroArch Spielstände ablegt
 
@@ -19,7 +19,7 @@ RetroArch speichert Spielstände aus dem Spiel als `.srm`-Dateien in einem Ordne
 
 Daran scheitern viele. RetroArch hält den Spielstand im Speicher und schreibt die `.srm` erst, wenn du das Spiel schließt oder RetroArch beendest, außer **Settings → Saving → SaveRAM Autosave Interval** ist gesetzt. Bis dahin liegt nichts auf der Platte: Ein Absturz oder ein leerer Akku kostet alles seit dem letzten Schreiben, und kein Sync-Tool kann einen Spielstand bewegen, der nie geschrieben wurde.
 
-Stell ein Autosave-Intervall von ein paar Sekunden ein. Und bevor du das Gerät wechselst, **beende RetroArch**, nicht nur das Spiel: Hoard sichert, sobald RetroArch geschlossen ist, und kopiert so nie einen halb geschriebenen Spielstand. Auf einem Deck zählt Standby nicht als Beenden.
+Stell ein Autosave-Intervall von ein paar Sekunden ein. Und bevor du das Gerät wechselst, **beende RetroArch**, nicht nur das Spiel: Dann wird zum letzten Mal geschrieben, und Hoard tauscht nie einen Spielstand aus, solange RetroArch noch offen ist. Auf einem Deck zählt Standby nicht als Beenden. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 ## Alle Geräte gleich einstellen
 
@@ -38,6 +38,20 @@ Fair zu beiden:
 - **Hoard** braucht keinen WebDAV-Server. Es sichert und synchronisiert automatisch, führt eine Versionshistorie zum Zurückspringen und deckt auch deine eigenständigen Emulatoren und PC-Spiele ab. Es behandelt den ganzen Ordner `saves` als ein Element, ein Zurückspringen stellt also jedes Spiel darin so wieder her, wie es in dem Moment war. Vor dem Bestätigen zeigt es, was sich ändert, und deine aktuellen Dateien werden zuerst gesichert.
 
 Wähl eines pro Ordner. Zwei Tools, die dieselben Spielstände schreiben, sind das Rezept für Konflikte.
+
+### RetroArch Cloud Sync einschalten
+
+Wenn du den WebDAV-Weg gehst, dauert es auf jedem Gerät eine Minute:
+
+1. Öffne **Settings → Saving → Cloud Sync** und schalte **Enable Cloud Sync** ein.
+2. Stell **Cloud Sync Backend** auf `webdav`.
+3. Gib die WebDAV-URL ein. Die Dokumentation von RetroArch verlangt einen Schrägstrich am Ende. Bei Nextcloud sieht sie so aus: `https://<your-server>/remote.php/dav/files/<user>/RetroArch/`.
+4. Gib Benutzername und Passwort ein. Nutzt dein Nextcloud-Konto die Zwei-Faktor-Anmeldung, leg dafür ein App-Passwort an.
+5. Starte RetroArch neu. Der erste Sync beginnt von selbst.
+
+Synchronisiert wird beim Start von RetroArch und wenn du in sein Menü zurückkehrst. Nutze also **Close Content**, bevor du beendest, sonst wird der letzte Spielstand womöglich nicht hochgeladen.
+
+Hoard braucht nichts davon: Es ist dieselbe Anmeldung auf jedem Gerät.
 
 ## Mit Hoard einrichten
 

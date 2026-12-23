@@ -2,7 +2,7 @@
 title: "在 ROG Ally、Legion Go、MSI Claw 和 PC 之间同步存档"
 description: "ROG Ally、Legion Go 和 MSI Claw 这类 Windows 掌机本质上就是 PC。自动把它们的游戏存档与台式机同步，并保留版本历史。"
 order: 19
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 ROG Ally、Legion Go 和 MSI Claw 运行的是 Windows，所以在游戏看来它们就是又一台 PC。问题恰恰在这里：你的台式机和掌机各自保存着自己的存档。Steam 云覆盖了你游戏库的一部分，Xbox 云存档覆盖了 Game Pass，但其余的一切都留在你玩过的那台机器上。Hoard 会自动在掌机和台式机之间同步存档：在一台上停止游戏，另一台上游戏已经在等你，之前的每个版本也都会保留。
@@ -22,7 +22,7 @@ ROG Ally、Legion Go 和 MSI Claw 运行的是 Windows，所以在游戏看来�
 3. 打开 **库**，查看 Hoard 找到了什么。缺少的内容（例如模拟器）可以指定文件夹来添加。
 4. **在台式机上** 用同一个账户安装 Hoard。相同的游戏会自动对应起来。
 
-同步引擎是随 Windows 启动的后台服务，所以你在 Armoury Crate、Legion Space、MSI Center M 或 Steam 的大屏幕模式里时，它也照常工作。玩游戏不需要打开 Hoard 的窗口。
+同步引擎是随 Windows 启动的后台服务，所以你在 Armoury Crate、Legion Space、MSI Center M 或 Steam 的大屏幕模式里时，它也照常工作。玩游戏不需要打开 Hoard 的窗口。想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 ## 掌机的陷阱
 

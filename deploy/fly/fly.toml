@@ -72,12 +72,21 @@ swap_size_mb = 256
   HOARD__SERVER__RATE_LIMIT__CLIENT_IP_HEADER = "fly-client-ip"
   # On the volume, so it survives the restart that switches databases.
   HOARD__CLOUD__MAINTENANCE_FLAG = "/data/MAINTENANCE"
-  # The rest of the machine belongs to Postgres: 93 MiB for the server at
-  # 256 MB, 211 at 512.
-  HOARD__CLOUD__MEMWATCH_TRIP_FRACTION = "0.45"
+  # Of MemTotal, measured as resident set plus swap: 155 MiB for the server at
+  # 256 MB. It ran at ~170 MB of footprint with untrimmed arenas and the kernel
+  # killed it around 250, so this sits between a healthy working set and the
+  # OOM killer, with Postgres keeping the rest of RAM and swap.
+  HOARD__CLOUD__MEMWATCH_TRIP_FRACTION = "0.75"
   # The resident set grew from 85 to 128 MB in four days. The suspect is
   # glibc's per-thread arenas under tokio; two is the cap that tests it.
   MALLOC_ARENA_MAX = "2"
+  # A fixed threshold turns off glibc's sliding one: after the first large
+  # buffer was freed, the next ones (8 MB upload parts, zstd tables, big
+  # manifests) were carved out of the arenas and kept there for good. Above
+  # 128 KiB an allocation is its own mapping and goes back to the kernel on
+  # free; the trim threshold returns the top of the heap at the same size.
+  MALLOC_MMAP_THRESHOLD_ = "131072"
+  MALLOC_TRIM_THRESHOLD_ = "131072"
   PGBACKREST_REPO1_S3_BUCKET = "hoard-pg-backups"
   PGBACKREST_REPO1_PATH = "/prod"
 

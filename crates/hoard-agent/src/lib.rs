@@ -8,6 +8,8 @@
 //! land here in later phases. Today the surface is intentionally small.
 
 pub mod agent;
+pub mod ai;
+pub mod ai_triage;
 pub mod api;
 pub mod atomic_write;
 pub mod backup;
@@ -52,16 +54,19 @@ pub mod preview;
 pub mod process_image;
 pub mod proclist;
 pub mod restore;
+pub mod retrobat;
 pub mod roots;
 pub mod savefilter;
 pub mod scoring;
 pub mod serverclass;
 pub mod session;
 pub mod shortcuts;
+pub mod space;
 pub mod sse;
 pub mod state;
 pub mod steam;
 pub mod steam_log;
+pub mod steam_owner;
 pub mod supervisor;
 pub mod telemetry;
 pub mod update;

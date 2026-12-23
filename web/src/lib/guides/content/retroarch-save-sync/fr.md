@@ -2,10 +2,10 @@
 title: "Synchroniser les sauvegardes RetroArch entre PC et Steam Deck"
 description: "Synchronisez les sauvegardes et états RetroArch entre PC, Steam Deck et portable : où sont les .srm, Cloud Sync intégré ou synchro automatique, et les pièges."
 order: 14
-updated: 2026-10-09
+updated: 2026-12-23
 ---
 
-RetroArch enregistre les sauvegardes du jeu sous forme de fichiers `.srm` dans un dossier `saves`, et les états dans un dossier `states`. Pour les synchroniser entre appareils, vous pouvez utiliser le Cloud Sync intégré de RetroArch avec un serveur WebDAV que vous fournissez, ou un outil qui surveille les deux dossiers. Hoard fait la seconde chose automatiquement : il sauvegarde les deux dossiers quand vous quittez RetroArch, les récupère sur vos autres machines, garde chaque version et comprend les installations EmuDeck.
+RetroArch enregistre les sauvegardes du jeu sous forme de fichiers `.srm` dans un dossier `saves`, et les états dans un dossier `states`. Pour les synchroniser entre appareils, vous pouvez utiliser le Cloud Sync intégré de RetroArch avec un serveur WebDAV que vous fournissez, ou un outil qui surveille les deux dossiers. Hoard fait la seconde chose automatiquement : il sauvegarde les deux dossiers chaque fois que RetroArch y écrit, puis encore quand vous quittez, les récupère sur vos autres machines, garde chaque version et comprend les installations EmuDeck.
 
 ## Où RetroArch range les sauvegardes
 
@@ -19,7 +19,7 @@ RetroArch enregistre les sauvegardes du jeu sous forme de fichiers `.srm` dans u
 
 C'est là que beaucoup se font avoir. RetroArch garde la sauvegarde du jeu en mémoire et n'écrit le `.srm` que quand vous fermez le jeu ou quittez RetroArch, sauf si **Settings → Saving → SaveRAM Autosave Interval** est réglé. Jusque-là, rien n'est sur le disque : un plantage ou une batterie à plat fait perdre tout ce qui s'est passé depuis la dernière écriture, et aucun outil de synchronisation ne peut déplacer une sauvegarde qui n'a pas été écrite.
 
-Réglez un intervalle de sauvegarde automatique de quelques secondes. Et avant de changer d'appareil, **quittez RetroArch**, pas seulement le jeu : Hoard sauvegarde une fois RetroArch fermé, il ne copie donc jamais une sauvegarde à moitié écrite. Sur un Deck, la mise en veille ne compte pas comme une fermeture.
+Réglez un intervalle de sauvegarde automatique de quelques secondes. Et avant de changer d'appareil, **quittez RetroArch**, pas seulement le jeu : c'est là qu'a lieu la dernière écriture, et Hoard ne remplace jamais une sauvegarde tant que RetroArch est ouvert. Sur un Deck, la mise en veille ne compte pas comme une fermeture. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 ## Réglez tous les appareils de la même façon
 
@@ -38,6 +38,20 @@ Pour être juste avec les deux :
 - **Hoard** n'a pas besoin de serveur WebDAV. Il sauvegarde et synchronise automatiquement, garde un historique de versions où revenir, et couvre aussi vos émulateurs autonomes et vos jeux PC. Il traite le dossier `saves` entier comme un seul élément, donc revenir en arrière restaure chaque jeu qu'il contient tel qu'il était à ce moment-là. Avant de confirmer, il montre ce qui va changer, et vos fichiers actuels sont copiés d'abord.
 
 Choisissez-en un par dossier. Deux outils qui écrivent les mêmes sauvegardes, c'est la recette des conflits.
+
+### Activer le Cloud Sync de RetroArch
+
+Si vous choisissez WebDAV, il faut une minute par appareil :
+
+1. Ouvrez **Settings → Saving → Cloud Sync** et activez **Enable Cloud Sync**.
+2. Réglez **Cloud Sync Backend** sur `webdav`.
+3. Saisissez l'URL WebDAV. La documentation de RetroArch demande une barre oblique à la fin. Avec Nextcloud, elle ressemble à `https://<your-server>/remote.php/dav/files/<user>/RetroArch/`.
+4. Saisissez l'identifiant et le mot de passe. Si votre compte Nextcloud utilise la double authentification, créez un mot de passe d'application pour cela.
+5. Redémarrez RetroArch. La première synchro démarre toute seule.
+
+La synchro a lieu au démarrage de RetroArch et quand vous revenez à son menu : utilisez donc **Close Content** avant de quitter, sinon la dernière sauvegarde risque de ne pas partir.
+
+Hoard n'a besoin de rien de tout cela : c'est la même connexion sur chaque appareil.
 
 ## Mise en place avec Hoard
 

@@ -2,7 +2,7 @@
 title: "Sauvegardes cloud Epic & GOG : limites et synchro auto"
 description: "Le cloud d'Epic et GOG ne marche que pour certains jeux, dans leur launcher, sans historique. Ce qu'il couvre et comment synchroniser le reste."
 order: 19.5
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 Epic et GOG ont tous les deux des sauvegardes cloud, avec les mêmes limites que Steam : le développeur doit les prendre en charge jeu par jeu, elles ne fonctionnent qu'à travers le launcher de la boutique, et elles gardent la dernière copie plutôt qu'un historique. Voici ce que couvre chacun, où sont les trous, et comment garder tous vos jeux synchronisés entre vos PC et un Steam Deck, peu importe où vous les avez achetés.
@@ -35,7 +35,7 @@ Ubisoft Connect et l'application EA ont des sauvegardes cloud pour beaucoup de l
 
 ## Synchroniser le reste
 
-Hoard travaille par jeu, pas par boutique. Il trouve le dossier de sauvegarde de chaque jeu grâce à une base communautaire qui couvre des milliers de titres, d'où que vienne le jeu, le sauvegarde automatiquement à chaque sauvegarde du jeu et le synchronise avec vos autres PC et votre Steam Deck, en gardant chaque version.
+Hoard travaille par jeu, pas par boutique. Il trouve le dossier de sauvegarde de chaque jeu grâce à une base communautaire qui couvre des milliers de titres, d'où que vienne le jeu, le sauvegarde automatiquement à chaque sauvegarde du jeu et le synchronise avec vos autres PC et votre Steam Deck, en gardant chaque version. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 Cela couvre les trous ci-dessus :
 

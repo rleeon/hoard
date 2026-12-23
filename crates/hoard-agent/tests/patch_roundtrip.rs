@@ -23,17 +23,21 @@ const SAVE: &str = "8a4a2f1e-0000-4000-8000-0000000000aa";
 #[derive(Default)]
 struct Cloud {
     base: String,
+    v2: bool,
+    v3: bool,
     objects: HashMap<String, Vec<u8>>,
     /// sha -> (encoding, base) as the commits declared them.
     blobs: HashMap<String, (Option<String>, Option<String>)>,
     versions: Vec<Vec<(String, String, usize)>>,
     pending: Vec<(String, String, usize)>,
     puts: Vec<(String, usize)>,
+    last_manifest_query: Option<String>,
 }
 
 struct Req {
     method: String,
     path: String,
+    query: String,
     headers: HashMap<String, String>,
     body: Vec<u8>,
 }
@@ -70,6 +74,29 @@ fn spawn_cloud() -> (String, Arc<Mutex<Cloud>>) {
     )
 }
 
+fn spawn_cloud_v2() -> (String, Arc<Mutex<Cloud>>) {
+    spawn(
+        |base| Cloud {
+            base,
+            v2: true,
+            ..Default::default()
+        },
+        handle,
+    )
+}
+
+fn spawn_cloud_v3() -> (String, Arc<Mutex<Cloud>>) {
+    spawn(
+        |base| Cloud {
+            base,
+            v2: true,
+            v3: true,
+            ..Default::default()
+        },
+        handle,
+    )
+}
+
 fn sha(b: &[u8]) -> String {
     hex::encode(Sha256::digest(b))
 }
@@ -95,15 +122,16 @@ fn serve<S>(mut stream: TcpStream, state: &Mutex<S>, handle: Handler<S>) -> std:
     let mut body = vec![0u8; len];
     reader.read_exact(&mut body)?;
     let mut parts = line.split_whitespace();
+    let method = parts.next().unwrap_or_default().to_string();
+    let raw_target = parts.next().unwrap_or_default();
+    let (path, query) = raw_target
+        .split_once('?')
+        .map(|(p, q)| (p.to_string(), q.to_string()))
+        .unwrap_or_else(|| (raw_target.to_string(), String::new()));
     let req = Req {
-        method: parts.next().unwrap_or_default().to_string(),
-        path: parts
-            .next()
-            .unwrap_or_default()
-            .split('?')
-            .next()
-            .unwrap_or_default()
-            .to_string(),
+        method,
+        path,
+        query,
         headers,
         body,
     };
@@ -121,9 +149,31 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
     let ok = |v: serde_json::Value| ("200 OK", v.to_string().into_bytes());
     let (method, path, body) = (r.method.as_str(), r.path.as_str(), r.body.as_slice());
     match (method, path) {
-        ("GET", "/v1/health") => ok(serde_json::json!({
-            "status": "ok", "version": "test", "mode": "cloud", "blob_zstd": true, "blob_patch": true
-        })),
+        ("GET", "/v1/health") => {
+            let mut h = serde_json::json!({
+                "status": "ok", "version": "test", "mode": "cloud", "blob_zstd": true, "blob_patch": true
+            });
+            if c.v3 {
+                h["blob_encodings"] = serde_json::json!([
+                    "zstd",
+                    "zstd-patch",
+                    "zstd-patch-inflated",
+                    "zstd-patch-inflated-v2",
+                    "lepton-jpeg",
+                    "hoard-v3",
+                    "hoard-patch-v3"
+                ]);
+            } else if c.v2 {
+                h["blob_encodings"] = serde_json::json!([
+                    "zstd",
+                    "zstd-patch",
+                    "zstd-patch-inflated",
+                    "zstd-patch-inflated-v2",
+                    "lepton-jpeg"
+                ]);
+            }
+            ok(h)
+        }
         ("POST", "/v1/cloud/cas/init") => {
             let req: serde_json::Value = serde_json::from_slice(body).unwrap();
             c.pending = req["files"]
@@ -151,6 +201,22 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
                         .collect()
                 })
                 .unwrap_or_default();
+            let lepton_shas: HashSet<String> = req["lepton_shas"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let v3_shas: HashSet<String> = req["v3_shas"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
             let put = |key: &str| serde_json::json!({"method": "PUT", "url": format!("{}/put/{key}", c.base)});
             let missing: Vec<serde_json::Value> = c
                 .pending
@@ -163,11 +229,24 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
                         .get(s)
                         .filter(|b| matches!(c.blobs.get(*b), Some((_, None))))
                     {
-                        m["patch"] = serde_json::json!({
+                        let mut p = serde_json::json!({
                             "base": b,
                             "upload": put(&format!("{s}.zp.{b}")),
                             "inflated_upload": put(&format!("{s}.zpi.{b}")),
                         });
+                        if c.v2 {
+                            p["inflated_v2_upload"] = put(&format!("{s}.zpi2.{b}"));
+                        }
+                        if c.v3 {
+                            p["v3_upload"] = put(&format!("{s}.vp3.{b}"));
+                        }
+                        m["patch"] = p;
+                    }
+                    if c.v2 && lepton_shas.contains(s) {
+                        m["lepton_upload"] = put(&format!("{s}.lep"));
+                    }
+                    if c.v3 && v3_shas.contains(s) {
+                        m["v3_upload"] = put(&format!("{s}.v3"));
                     }
                     m
                 })
@@ -196,6 +275,8 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
                     .unwrap_or_default()
             };
             let zstd = list("zstd");
+            let lepton = list("lepton");
+            let v3 = list("v3");
             let patches: HashMap<String, (String, String)> = req["patches"]
                 .as_array()
                 .map(|a| {
@@ -218,6 +299,8 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
                 }
                 let entry = match patches.get(s) {
                     Some((b, e)) => (Some(e.clone()), Some(b.clone())),
+                    None if lepton.contains(s) => (Some("lepton-jpeg".to_string()), None),
+                    None if v3.contains(s) => (Some("hoard-v3".to_string()), None),
                     None if zstd.contains(s) => (Some("zstd".to_string()), None),
                     None => (None, None),
                 };
@@ -230,14 +313,21 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
             )
         }
         ("GET", p) if p.ends_with("/manifest") => {
+            c.last_manifest_query = Some(r.query.clone());
             let v: usize = p.rsplit('/').nth(1).unwrap().parse().unwrap();
             let files: Vec<serde_json::Value> = c.versions[v - 1]
                 .iter()
                 .map(|(rel, s, z)| {
                     let (enc, base) = c.blobs[s].clone();
                     let key = match (&enc, &base) {
+                        (Some(e), Some(b)) if e == "hoard-patch-v3" => format!("{s}.vp3.{b}"),
+                        (Some(e), Some(b)) if e == "zstd-patch-inflated-v2" => {
+                            format!("{s}.zpi2.{b}")
+                        }
                         (Some(e), Some(b)) if e == "zstd-patch-inflated" => format!("{s}.zpi.{b}"),
                         (_, Some(b)) => format!("{s}.zp.{b}"),
+                        (Some(e), None) if e == "lepton-jpeg" => format!("{s}.lep"),
+                        (Some(e), None) if e == "hoard-v3" => format!("{s}.v3"),
                         _ => s.clone(),
                     };
                     let mut f = serde_json::json!({
@@ -248,9 +338,15 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
                         f["encoding"] = e.into();
                     }
                     if let Some(b) = base {
-                        f["base_download"] = serde_json::json!({"method": "GET", "url": format!("{}/get/{b}", c.base)});
-                        if c.blobs[&b].0.as_deref() == Some("zstd") {
-                            f["base_encoding"] = "zstd".into();
+                        let b_enc = c.blobs[&b].0.as_deref();
+                        let b_key = match b_enc {
+                            Some("hoard-v3") => format!("{b}.v3"),
+                            Some("lepton-jpeg") => format!("{b}.lep"),
+                            _ => b.clone(),
+                        };
+                        f["base_download"] = serde_json::json!({"method": "GET", "url": format!("{}/get/{b_key}", c.base)});
+                        if let Some(be) = b_enc {
+                            f["base_encoding"] = be.into();
                         }
                         f["base_sha256"] = b.into();
                     }
@@ -273,6 +369,8 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
 /// it holds, as `routes/cas.rs` does.
 #[derive(Default)]
 struct SelfHosted {
+    v2: bool,
+    v3: bool,
     blobs: HashMap<String, Vec<u8>>,
     /// (sha, encoding, base, bytes sent) per PUT.
     puts: Vec<(String, Option<String>, Option<String>, usize)>,
@@ -285,9 +383,31 @@ struct SelfHosted {
 fn handle_self_hosted(r: &Req, s: &mut SelfHosted) -> (&'static str, Vec<u8>) {
     let ok = |v: serde_json::Value| ("200 OK", v.to_string().into_bytes());
     match (r.method.as_str(), r.path.as_str()) {
-        ("GET", "/v1/health") => ok(serde_json::json!({
-            "status": "ok", "version": "test", "cas": true, "blob_zstd": true, "blob_patch": true
-        })),
+        ("GET", "/v1/health") => {
+            let mut h = serde_json::json!({
+                "status": "ok", "version": "test", "cas": true, "blob_zstd": true, "blob_patch": true
+            });
+            if s.v3 {
+                h["blob_encodings"] = serde_json::json!([
+                    "zstd",
+                    "zstd-patch",
+                    "zstd-patch-inflated",
+                    "zstd-patch-inflated-v2",
+                    "lepton-jpeg",
+                    "hoard-v3",
+                    "hoard-patch-v3"
+                ]);
+            } else if s.v2 {
+                h["blob_encodings"] = serde_json::json!([
+                    "zstd",
+                    "zstd-patch",
+                    "zstd-patch-inflated",
+                    "zstd-patch-inflated-v2",
+                    "lepton-jpeg"
+                ]);
+            }
+            ok(h)
+        }
         ("POST", p) if p.ends_with("/cas/init") => {
             let req: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
             let missing: Vec<serde_json::Value> = req["files"]
@@ -336,6 +456,33 @@ fn handle_self_hosted(r: &Req, s: &mut SelfHosted) -> (&'static str, Vec<u8>) {
                     let mut raw = Vec::new();
                     hoard_deflate::deflate(&rebuild(&reference, frame), &mut raw).unwrap();
                     raw
+                }
+                Some("zstd-patch-inflated-v2") => {
+                    let base = base.unwrap_or_default();
+                    let b = s.blobs.get(&base).expect("the test keeps its bases");
+                    let (streams, frame) = hoard_deflate::unpack(&r.body).unwrap();
+                    let mut reference = Vec::new();
+                    hoard_deflate::reference_v2(
+                        b,
+                        &streams,
+                        hoard_deflate::MAX_INFLATED_V2,
+                        &mut reference,
+                    )
+                    .unwrap();
+                    let mut raw = Vec::new();
+                    hoard_deflate::deflate(&rebuild(&reference, frame), &mut raw).unwrap();
+                    raw
+                }
+                Some("hoard-patch-v3") => {
+                    let base = base.unwrap_or_default();
+                    let b = s.blobs.get(&base).expect("the test keeps its bases");
+                    hoard_deflate::v3::apply_v3_patch(b, &r.body, 64 << 20).unwrap()
+                }
+                Some("hoard-v3") => {
+                    hoard_deflate::v3::decode_v3_standalone(&r.body, 64 << 20).unwrap()
+                }
+                Some("lepton-jpeg") => {
+                    hoard_deflate::decode_lepton_jpeg(&r.body, 64 << 20).unwrap()
                 }
                 Some("zstd") => zstd::decode_all(&r.body[..]).unwrap(),
                 _ => r.body.clone(),
@@ -709,4 +856,353 @@ async fn self_hosted_rebuilds_an_inflated_patch() {
     assert_eq!(base.as_deref(), Some(sha(&v1).as_str()));
     assert!(sent * 20 < v2.len(), "{sent} bytes sent");
     assert_eq!(s.blobs[&sha(&v2)], v2);
+}
+
+fn gzip_save(payload: &[u8]) -> Vec<u8> {
+    use hoard_deflate::testing::deflated;
+    let mut out = vec![0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0, 0xff];
+    out.extend_from_slice(&deflated(payload, 6, 8, hoard_deflate::Wrap::Raw));
+    out.extend_from_slice(&[0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
+    out
+}
+
+#[tokio::test]
+async fn v2_cloud_uses_inflated_v2_small_patches_simhash_and_lepton() {
+    let _env = ENV.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let _profile = isolate(home.path());
+    hoard_agent::ai::compress::set_enabled(true);
+
+    let (base, cloud) = spawn_cloud_v2();
+    let client = ApiClient::new(&base, "token").unwrap();
+    let root = home.path().join("save");
+    std::fs::create_dir_all(&root).unwrap();
+
+    // 1. GZIP save (handled by HDF2), 64 KiB save (under old 1 MiB cutoff), and JPEG screenshot.
+    let gz_text = gamestate(9)[..400_000].to_vec();
+    let gz1 = gzip_save(&gz_text);
+    let small1 = save_bytes(64 * 1024, 21);
+    let jpg = include_bytes!("fixtures/sample.jpg").to_vec();
+    std::fs::write(root.join("world.sav"), &gz1).unwrap();
+    std::fs::write(root.join("slot_alpha.dat"), &small1).unwrap();
+    std::fs::write(root.join("thumb.jpg"), &jpg).unwrap();
+
+    backup(&client, &root, None).await.unwrap();
+    {
+        let c = cloud.lock().unwrap();
+        assert_eq!(
+            c.blobs[&sha(&jpg)].0.as_deref(),
+            Some("lepton-jpeg"),
+            "v2 cloud transcodes JPEG via lepton-jpeg"
+        );
+        let lep_key = format!("{}.lep", sha(&jpg));
+        let (_, lep_sent) = c.puts.iter().find(|(k, _)| *k == lep_key).unwrap();
+        assert!(*lep_sent < jpg.len(), "lepton blob must shrink JPEG");
+    }
+
+    // 2. Mutate GZIP save + mutate and RENAME the 64 KiB save to a totally new extension (SimHash).
+    let mut gz_text2 = gz_text.clone();
+    gz_text2[120_000..120_256].fill(b'X');
+    let gz2 = gzip_save(&gz_text2);
+    std::fs::write(root.join("world.sav"), &gz2).unwrap();
+
+    let mut small2 = vec![0x33u8; 256];
+    small2.extend_from_slice(&small1);
+    small2[20_000..20_128].fill(0x55);
+    std::fs::remove_file(root.join("slot_alpha.dat")).unwrap();
+    std::fs::write(root.join("uuid_renamed.slot"), &small2).unwrap();
+
+    backup(&client, &root, Some(1)).await.unwrap();
+    {
+        let c = cloud.lock().unwrap();
+        assert_eq!(
+            c.blobs[&sha(&gz2)],
+            (Some("zstd-patch-inflated-v2".to_string()), Some(sha(&gz1))),
+            "gzip save goes up as HDF2 (.zpi2.)"
+        );
+        assert_eq!(
+            c.blobs[&sha(&small2)],
+            (Some("zstd-patch".to_string()), Some(sha(&small1))),
+            "64 KiB renamed save matches base via SimHash and patches"
+        );
+    }
+
+    // 3. Restore on a clean machine (no local BaseStore) and verify bit-exact equality.
+    forget_bases();
+    let dest = home.path().join("restore-v2");
+    std::fs::create_dir_all(&dest).unwrap();
+    download_snapshot(&client, SAVE, 2, &dest, options(home.path()), |_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(dest.join("world.sav")).unwrap(), gz2);
+    assert_eq!(std::fs::read(dest.join("uuid_renamed.slot")).unwrap(), small2);
+    assert_eq!(std::fs::read(dest.join("thumb.jpg")).unwrap(), jpg);
+    let q = cloud
+        .lock()
+        .unwrap()
+        .last_manifest_query
+        .clone()
+        .unwrap_or_default();
+    assert!(
+        q.contains("zstd-patch-inflated-v2") && q.contains("lepton-jpeg"),
+        "manifest query must advertise v2 codecs: {q}"
+    );
+
+    // 4. Remote kill-switch off: new uploads revert to v1/classic while v2 restores still work.
+    hoard_agent::ai::compress::set_enabled(false);
+    let mut gz_text3 = gz_text2.clone();
+    gz_text3[200_000..200_128].fill(b'Y');
+    let gz3 = gzip_save(&gz_text3);
+    std::fs::write(dest.join("world.sav"), &gz3).unwrap();
+    backup(&client, &dest, Some(2)).await.unwrap();
+    {
+        let c = cloud.lock().unwrap();
+        assert_ne!(
+            c.blobs[&sha(&gz3)].0.as_deref(),
+            Some("zstd-patch-inflated-v2"),
+            "kill-switch disables v2 upload"
+        );
+    }
+    forget_bases();
+    let dest_v2_after = home.path().join("restore-v2-killswitch-off");
+    std::fs::create_dir_all(&dest_v2_after).unwrap();
+    download_snapshot(
+        &client,
+        SAVE,
+        2,
+        &dest_v2_after,
+        options(home.path()),
+        |_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(std::fs::read(dest_v2_after.join("world.sav")).unwrap(), gz2);
+    assert_eq!(std::fs::read(dest_v2_after.join("thumb.jpg")).unwrap(), jpg);
+    hoard_agent::ai::compress::set_enabled(true);
+}
+
+#[tokio::test]
+async fn v2_self_hosted_rebuilds_inflated_v2_and_lepton() {
+    let _env = ENV.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let _profile = isolate(home.path());
+    hoard_agent::ai::compress::set_enabled(true);
+
+    let (base, server) = spawn(
+        |_| SelfHosted {
+            v2: true,
+            ..Default::default()
+        },
+        handle_self_hosted,
+    );
+    let client = ApiClient::new(&base, "token").unwrap();
+    let root = home.path().join("save");
+    std::fs::create_dir_all(&root).unwrap();
+
+    let gz_text = gamestate(13)[..400_000].to_vec();
+    let gz1 = gzip_save(&gz_text);
+    let jpg = include_bytes!("fixtures/sample.jpg").to_vec();
+    std::fs::write(root.join("world.sav"), &gz1).unwrap();
+    std::fs::write(root.join("cover.jpg"), &jpg).unwrap();
+    backup(&client, &root, None).await.unwrap();
+
+    let mut gz_text2 = gz_text.clone();
+    gz_text2[80_000..80_200].fill(b'Z');
+    let gz2 = gzip_save(&gz_text2);
+    std::fs::write(root.join("world.sav"), &gz2).unwrap();
+    backup(&client, &root, Some(1)).await.unwrap();
+
+    let s = server.lock().unwrap();
+    let (_, enc_jpg, _, _) = s.puts.iter().find(|p| p.0 == sha(&jpg)).unwrap();
+    assert_eq!(enc_jpg.as_deref(), Some("lepton-jpeg"));
+    assert_eq!(s.blobs[&sha(&jpg)], jpg);
+
+    let (_, enc_gz, base_gz, sent_gz) = s.puts.iter().find(|p| p.0 == sha(&gz2)).unwrap();
+    assert_eq!(enc_gz.as_deref(), Some("zstd-patch-inflated-v2"));
+    assert_eq!(base_gz.as_deref(), Some(sha(&gz1).as_str()));
+    assert!(*sent_gz * 8 < gz2.len(), "{sent_gz} vs {}", gz2.len());
+    assert_eq!(s.blobs[&sha(&gz2)], gz2);
+}
+
+fn make_test_png(width: u32, height: u32, extra_chunk: &[u8]) -> Vec<u8> {
+    let w = width as usize;
+    let h = height as usize;
+    let mut scanlines = Vec::with_capacity(h * (w * 4 + 1));
+    let mut s = 0x9e37_79b9u32;
+    for y in 0..h {
+        // Filter 0 (None) with realistic correlated RGB texture + constant alpha.
+        scanlines.push(0);
+        for x in 0..w {
+            s = s.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = ((s >> 24) & 7) as u8;
+            let g = (((x * 2 + y * 3) & 0xff) as u8).wrapping_add(noise);
+            let r = g.wrapping_add(12).wrapping_add(((s >> 16) & 3) as u8);
+            let b = g.wrapping_sub(8).wrapping_add(((s >> 8) & 3) as u8);
+            scanlines.extend_from_slice(&[r, g, b, 255]);
+        }
+    }
+    let idat = hoard_deflate::testing::deflated(&scanlines, 6, 8, hoard_deflate::Wrap::Zlib);
+    fn push_chunk(out: &mut Vec<u8>, ctype: &[u8; 4], body: &[u8]) {
+        out.extend_from_slice(&(body.len() as u32).to_be_bytes());
+        out.extend_from_slice(ctype);
+        out.extend_from_slice(body);
+        out.extend_from_slice(&0u32.to_be_bytes());
+    }
+    let mut png = Vec::new();
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    let mut ihdr = [0u8; 13];
+    ihdr[0..4].copy_from_slice(&width.to_be_bytes());
+    ihdr[4..8].copy_from_slice(&height.to_be_bytes());
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    push_chunk(&mut png, b"IHDR", &ihdr);
+    if !extra_chunk.is_empty() {
+        push_chunk(&mut png, b"faTh", extra_chunk);
+    }
+    push_chunk(&mut png, b"IDAT", &idat);
+    push_chunk(&mut png, b"IEND", &[]);
+    png
+}
+
+fn make_struct_save(seed: u32) -> Vec<u8> {
+    let mut data = Vec::with_capacity(64 * 1024);
+    for r in 0u32..2048 {
+        data.extend_from_slice(&(seed.wrapping_add(r * 7)).to_le_bytes());
+        data.extend_from_slice(&((r as i16).wrapping_mul(3)).to_le_bytes());
+        data.extend_from_slice(&[0x10, 0x20]);
+        data.extend_from_slice(&((r as u64).wrapping_mul(13)).to_le_bytes());
+        data.extend_from_slice(&[0xaa; 16]);
+    }
+    data
+}
+
+#[tokio::test]
+async fn v3_cloud_and_self_hosted_roundtrip() {
+    let _env = ENV.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let _profile = isolate(home.path());
+    hoard_agent::ai::compress::set_enabled(true);
+    hoard_agent::ai::compress::set_game_active(false);
+
+    let (base, cloud) = spawn_cloud_v3();
+    let client = ApiClient::new(&base, "token").unwrap();
+    let root = home.path().join("save-v3");
+    std::fs::create_dir_all(&root).unwrap();
+
+    // 1. Standalone v3: PNG with ancillary chunk, StructBin table, and dense random blob.
+    let extra1 = gamestate(1)[..2_048].to_vec();
+    let png1 = make_test_png(160, 120, &extra1);
+    let sb1 = make_struct_save(1000);
+    let mut x = 0x1122_3344_5566_7788u64;
+    let rand1: Vec<u8> = (0..65_536)
+        .map(|_| {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (x >> 33) as u8
+        })
+        .collect();
+    std::fs::write(root.join("card.png"), &png1).unwrap();
+    std::fs::write(root.join("table.bin"), &sb1).unwrap();
+    std::fs::write(root.join("dense.dat"), &rand1).unwrap();
+
+    backup(&client, &root, None).await.unwrap();
+    {
+        let c = cloud.lock().unwrap();
+        assert_eq!(
+            c.blobs[&sha(&png1)].0.as_deref(),
+            Some("hoard-v3"),
+            "PNG goes up standalone as hoard-v3"
+        );
+        assert_eq!(
+            c.blobs[&sha(&sb1)].0.as_deref(),
+            Some("hoard-v3"),
+            "StructBin table goes up standalone as hoard-v3"
+        );
+    }
+
+    // 2. Mutate all three: PNG ancillary edit, StructBin tweak, and every-5th-byte WholeAdd edit.
+    let mut extra2 = extra1.clone();
+    extra2[500..600].fill(b'Q');
+    let png2 = make_test_png(160, 120, &extra2);
+    let mut sb2 = sb1.clone();
+    sb2[4096..4128].fill(0x33);
+    let mut rand2 = rand1.clone();
+    for i in (0..rand2.len()).step_by(5) {
+        rand2[i] = rand2[i].wrapping_add(1);
+    }
+    std::fs::write(root.join("card.png"), &png2).unwrap();
+    std::fs::write(root.join("table.bin"), &sb2).unwrap();
+    std::fs::write(root.join("dense.dat"), &rand2).unwrap();
+
+    backup(&client, &root, Some(1)).await.unwrap();
+    {
+        let c = cloud.lock().unwrap();
+        assert_eq!(
+            c.blobs[&sha(&png2)],
+            (Some("hoard-patch-v3".to_string()), Some(sha(&png1))),
+            "mutated PNG patches via hoard-patch-v3 against hoard-v3 base"
+        );
+        assert_eq!(
+            c.blobs[&sha(&sb2)],
+            (Some("hoard-patch-v3".to_string()), Some(sha(&sb1))),
+            "mutated StructBin patches via hoard-patch-v3 against hoard-v3 base"
+        );
+        assert_eq!(
+            c.blobs[&sha(&rand2)],
+            (Some("hoard-patch-v3".to_string()), Some(sha(&rand1))),
+            "dense every-5th-byte edit patches via hoard-patch-v3 (WholeAdd)"
+        );
+        let rand_key = format!("{}.vp3.{}", sha(&rand2), sha(&rand1));
+        let (_, rand_sent) = c.puts.iter().find(|(k, _)| *k == rand_key).unwrap();
+        assert!(
+            *rand_sent < 2048,
+            "WholeAdd patch for 64 KiB dense tweak should be tiny, got {rand_sent}"
+        );
+    }
+
+    // 3. Clean-machine restore (empty BaseStore) verifies decoding hoard-v3 bases + hoard-patch-v3.
+    forget_bases();
+    let dest = home.path().join("restore-v3");
+    std::fs::create_dir_all(&dest).unwrap();
+    download_snapshot(&client, SAVE, 2, &dest, options(home.path()), |_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(dest.join("card.png")).unwrap(), png2);
+    assert_eq!(std::fs::read(dest.join("table.bin")).unwrap(), sb2);
+    assert_eq!(std::fs::read(dest.join("dense.dat")).unwrap(), rand2);
+
+    // Also restore v1 standalone hoard-v3 blobs on a clean machine.
+    forget_bases();
+    let dest_v1 = home.path().join("restore-v3-v1");
+    std::fs::create_dir_all(&dest_v1).unwrap();
+    download_snapshot(&client, SAVE, 1, &dest_v1, options(home.path()), |_, _| {})
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(dest_v1.join("card.png")).unwrap(), png1);
+    assert_eq!(std::fs::read(dest_v1.join("table.bin")).unwrap(), sb1);
+
+    // 4. Self-hosted v3 rebuilds both hoard-v3 standalone and hoard-patch-v3 on arrival.
+    forget_bases();
+    let (sh_base, sh) = spawn(
+        |_| SelfHosted {
+            v2: true,
+            v3: true,
+            ..Default::default()
+        },
+        handle_self_hosted,
+    );
+    let sh_client = ApiClient::new(&sh_base, "token").unwrap();
+    let sh_root = home.path().join("sh-v3");
+    std::fs::create_dir_all(&sh_root).unwrap();
+    std::fs::write(sh_root.join("card.png"), &png1).unwrap();
+    backup(&sh_client, &sh_root, None).await.unwrap();
+    std::fs::write(sh_root.join("card.png"), &png2).unwrap();
+    backup(&sh_client, &sh_root, Some(1)).await.unwrap();
+    let s = sh.lock().unwrap();
+    assert_eq!(s.blobs[&sha(&png1)], png1);
+    assert_eq!(s.blobs[&sha(&png2)], png2);
+    let (_, enc1, _, _) = s.puts.iter().find(|p| p.0 == sha(&png1)).unwrap();
+    assert_eq!(enc1.as_deref(), Some("hoard-v3"));
+    let (_, enc2, base2, _) = s.puts.iter().find(|p| p.0 == sha(&png2)).unwrap();
+    assert_eq!(enc2.as_deref(), Some("hoard-patch-v3"));
+    assert_eq!(base2.as_deref(), Some(sha(&png1).as_str()));
 }

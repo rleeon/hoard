@@ -4,6 +4,7 @@ mod output;
 use anyhow::Result;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use hoard_agent::api;
+use hoard_agent::catalog::SteamCloudFilter;
 use std::path::PathBuf;
 use tracing_appender::non_blocking::WorkerGuard;
 
@@ -102,7 +103,12 @@ enum Commands {
         list: bool,
     },
     /// List the saves this machine tracks (local, no network)
-    Saves,
+    Saves {
+        /// `hide` leaves out the games Steam Cloud already syncs, `only` keeps
+        /// just those (by the catalog, see `hoard games steam-cloud`)
+        #[arg(long, value_name = "hide|only")]
+        steam_cloud: Option<SteamCloudFilter>,
+    },
     /// Show the server's status (uses /v1/health); the sync service's is
     /// `hoard sync status`
     Status,
@@ -124,6 +130,12 @@ enum Commands {
     Notifications {
         #[command(subcommand)]
         command: Option<commands::notifications::NotificationsCommand>,
+    },
+    /// The on-device AI: which models run here, and the folders the saves model
+    /// flags or tracked itself
+    Ai {
+        #[command(subcommand)]
+        command: Option<commands::ai::AiCommand>,
     },
     /// See and change settings: the config file and the app's Settings switches
     Config {
@@ -234,6 +246,11 @@ enum Commands {
         /// Print the excluded folders and exit.
         #[arg(long)]
         list_excluded: bool,
+        /// List the games, leaving out (`hide`) or keeping only (`only`) the
+        /// ones Steam Cloud already syncs, by the catalog. The counts stay the
+        /// whole scan's.
+        #[arg(long, value_name = "hide|only")]
+        steam_cloud: Option<SteamCloudFilter>,
     },
     /// Manage saves: create, list, show, pause, untrack, delete, and each one's
     /// folders, file types and backup timing
@@ -453,6 +470,8 @@ const JSON_COMMANDS: &[&str] = &[
     "sync backup",
     "games diagnose",
     "games played",
+    "games steam-cloud",
+    "games cloud",
     "games catalog",
     "cloud max-save-size",
 ];
@@ -543,12 +562,13 @@ async fn dispatch(cli: Cli, path: &str) -> Result<()> {
             })
             .await
         }
-        Commands::Saves => commands::tracked::run().await,
+        Commands::Saves { steam_cloud } => commands::tracked::run(steam_cloud).await,
         Commands::Status => commands::status::run().await,
         Commands::Devices { save: Some(id) } => commands::devices::kept_elsewhere(&id).await,
         Commands::Devices { save: None } => commands::devices::run().await,
         Commands::Doctor => commands::doctor::run().await,
         Commands::Notifications { command } => commands::notifications::run(command).await,
+        Commands::Ai { command } => commands::ai::run(command).await,
         Commands::Config { action } => commands::config::run(action).await,
         Commands::Login {
             token,
@@ -576,6 +596,7 @@ async fn dispatch(cli: Cli, path: &str) -> Result<()> {
             exclude,
             unexclude,
             list_excluded,
+            steam_cloud,
         } => {
             commands::scan::run(
                 verbose,
@@ -585,6 +606,7 @@ async fn dispatch(cli: Cli, path: &str) -> Result<()> {
                 exclude,
                 unexclude,
                 list_excluded,
+                steam_cloud,
             )
             .await
         }
@@ -1075,6 +1097,9 @@ mod tests {
             vec!["snapshots", "list", "some-save"],
             vec!["sync", "backup", "--all"],
             vec!["games", "played"],
+            vec!["games", "steam-cloud", "factorio"],
+            vec!["games", "cloud", "factorio"],
+            vec!["saves", "--steam-cloud", "hide"],
             vec!["cloud", "max-save-size"],
         ];
         for argv in answers {

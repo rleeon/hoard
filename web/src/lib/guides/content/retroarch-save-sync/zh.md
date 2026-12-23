@@ -2,10 +2,10 @@
 title: "在 PC 和 Steam Deck 之间同步 RetroArch 存档"
 description: "在 PC、Steam Deck 和笔记本之间同步 RetroArch 的存档和即时存档：.srm 文件在哪里，内置云同步与自动同步的区别，以及常见陷阱。"
 order: 14
-updated: 2026-10-09
+updated: 2026-12-23
 ---
 
-RetroArch 把游戏内存档以 `.srm` 文件保存在 `saves` 文件夹里，把即时存档保存在 `states` 文件夹里。要在设备之间同步它们，你可以用 RetroArch 内置的 Cloud Sync 配合你自己提供的 WebDAV 服务器，也可以用一个同时监视这两个文件夹的工具。Hoard 自动做的是后者：你退出 RetroArch 时备份两个文件夹，把它们带到其他机器上，保留每个版本，并且能识别 EmuDeck 的安装方式。
+RetroArch 把游戏内存档以 `.srm` 文件保存在 `saves` 文件夹里，把即时存档保存在 `states` 文件夹里。要在设备之间同步它们，你可以用 RetroArch 内置的 Cloud Sync 配合你自己提供的 WebDAV 服务器，也可以用一个同时监视这两个文件夹的工具。Hoard 自动做的是后者：每次 RetroArch 写入时备份两个文件夹，退出时再备份一次，把它们带到其他机器上，保留每个版本，并且能识别 EmuDeck 的安装方式。
 
 ## RetroArch 的存档在哪里
 
@@ -19,7 +19,7 @@ RetroArch 把游戏内存档以 `.srm` 文件保存在 `saves` 文件夹里，�
 
 很多人在这里栽跟头。RetroArch 把游戏内存档放在内存里，只有在你关闭游戏或退出 RetroArch 时才写入 `.srm`，除非设置了 **Settings → Saving → SaveRAM Autosave Interval**。在那之前硬盘上什么都没有：一次崩溃或电量耗尽，就会丢掉上次写入之后的一切，而任何同步工具都搬不动一个还没写出来的存档。
 
-把自动保存间隔设为几秒。换设备之前，**退出 RetroArch**，而不只是关闭游戏：Hoard 会在 RetroArch 关闭后备份，所以永远不会复制写了一半的存档。在 Deck 上，睡眠不算退出。
+把自动保存间隔设为几秒。换设备之前，**退出 RetroArch**，而不只是关闭游戏：最后一次写入就发生在这时，而且只要 RetroArch 还开着，Hoard 就绝不会替换存档。在 Deck 上，睡眠不算退出。想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 ## 让所有设备的设置保持一致
 
@@ -38,6 +38,20 @@ RetroArch 把游戏内存档以 `.srm` 文件保存在 `saves` 文件夹里，�
 - **Hoard** 不需要 WebDAV 服务器。它自动备份和同步，保留可以回退的版本历史，还能一并照顾独立模拟器和 PC 游戏。它把整个 `saves` 文件夹当作一个条目，所以回退会把其中每款游戏都恢复到那个时刻的样子。确认之前它会显示将要改变什么，而且你当前的文件会先被保存。
 
 每个文件夹只选一个工具。两个工具写同一批存档，就是在制造冲突。
+
+### 开启 RetroArch 的 Cloud Sync
+
+如果你选择 WebDAV，每台设备大约需要一分钟：
+
+1. 打开 **Settings → Saving → Cloud Sync**，开启 **Enable Cloud Sync**。
+2. 把 **Cloud Sync Backend** 设为 `webdav`。
+3. 填写 WebDAV 地址。RetroArch 的文档要求地址以斜杠结尾。在 Nextcloud 上大致是 `https://<your-server>/remote.php/dav/files/<user>/RetroArch/`。
+4. 填写用户名和密码。如果你的 Nextcloud 账户启用了双重验证，请为此单独创建一个应用密码。
+5. 重启 RetroArch。第一次同步会自动开始。
+
+它在 RetroArch 启动时和你回到菜单时同步，所以退出前请先用 **Close Content**，否则最后一个存档可能不会上传。
+
+Hoard 不需要这些：每台设备上用同一个账户登录即可。
 
 ## 用 Hoard 设置
 

@@ -400,6 +400,8 @@ enum AgentCommand {
     SetBackupOnClose(bool),
     /// Settings' wait before a backup moved. See [`AgentConfig::debounce_secs`].
     SetBackupWait(u64),
+    /// Days to keep conflict backups moved. See [`AgentConfig::conflict_retention_days`].
+    SetConflictRetention(u32),
     /// "Everything by hand" went on or off. See [`AgentConfig::manual_only`].
     SetManualOnly(bool),
     /// Overwrite the client's cached per-save cap after the user changed it.
@@ -643,6 +645,13 @@ impl AgentHandle {
     /// [`AgentConfig::debounce_secs`].
     pub async fn set_backup_wait(&self, secs: u64) -> Result<()> {
         self.tx.send(AgentCommand::SetBackupWait(secs)).await?;
+        Ok(())
+    }
+
+    pub async fn set_conflict_retention(&self, days: u32) -> Result<()> {
+        self.tx
+            .send(AgentCommand::SetConflictRetention(days))
+            .await?;
         Ok(())
     }
 
@@ -2295,6 +2304,10 @@ async fn run_agent(
                         config.debounce_secs = secs;
                         tracing::info!(secs, "agent: wait before a backup updated");
                     }
+                    Some(AgentCommand::SetConflictRetention(days)) => {
+                        config.conflict_retention_days = days;
+                        tracing::info!(days, "agent: conflict retention updated");
+                    }
                     Some(AgentCommand::SetBackupOnClose(enabled)) => {
                         config.backup_on_close = enabled;
                         tracing::info!(
@@ -2696,7 +2709,13 @@ async fn run_agent(
                     let should_sample = last_corr_sample
                         .get(&save_id)
                         .is_none_or(|t| corr_now.duration_since(*t) >= CORR_SAMPLE_MIN_INTERVAL);
-                    if should_sample {
+                    // Only a save whose game process is still unknown asks who wrote
+                    // it: one with its processes set is told apart by them, and the
+                    // correlation is read for those without (see `process_poll`).
+                    let unknown_process = slots
+                        .get(&save_id)
+                        .is_some_and(|s| s.save.processes.is_empty() && !s.save.shared_processes);
+                    if should_sample && unknown_process {
                         last_corr_sample.insert(save_id.clone(), corr_now);
                         sys.refresh_processes_specifics(
                             ProcessesToUpdate::All,
@@ -2704,11 +2723,12 @@ async fn run_agent(
                             proc_refresh_kind(),
                         );
                         let games = crate::correlation::sample_game_processes(&sys);
+                        let (dir, name) = slots
+                            .get(&save_id)
+                            .map(|s| (s.save.local_path.clone(), s.save.display_name.clone()))
+                            .unwrap_or_else(|| (path.clone(), String::new()));
+                        let games = crate::correlation::writer_for(games, &dir, &name);
                         if !games.is_empty() {
-                            let dir = slots
-                                .get(&save_id)
-                                .map(|s| s.save.local_path.clone())
-                                .unwrap_or_else(|| path.clone());
                             corr_store.record(&dir, &games);
                             if let Some(p) = &corr_path {
                                 if let Err(e) = corr_store.save(p) {
@@ -2755,6 +2775,21 @@ async fn run_agent(
                 // Refresh the Steam index when its TTL expired (cheap in the steady
                 // state) before the poll attributes hours by folder.
                 steam_index.refresh_if_stale();
+                // A model the update channel just installed asks again about the
+                // writers the last one let in, now rather than at the next start.
+                let tracked_as = |dir: &Path| {
+                    slots
+                        .values()
+                        .find(|s| s.save.local_path == dir)
+                        .map(|s| s.save.display_name.clone())
+                };
+                if corr_store.review_if_new_model() | corr_store.review_writers(tracked_as) {
+                    if let Some(p) = &corr_path {
+                        if let Err(e) = corr_store.save(p) {
+                            tracing::debug!(error = %e, "agent: failed to persist correlation store");
+                        }
+                    }
+                }
                 let any_running = process_poll(
                     &mut sys, &mut slots, &events_tx, &config,
                     &mut playtime, playtime_path.as_deref(), &mut reported_heavy,
@@ -3611,13 +3646,22 @@ fn probe_candidates(
     if games.is_empty() {
         return;
     }
+    let mut learned = false;
     for dir in &written {
+        let games = crate::correlation::writer_for(games.clone(), dir, "");
+        if games.is_empty() {
+            continue;
+        }
+        learned = true;
         tracing::info!(
             dir = %dir.display(),
             process = %games[0].name,
             "agent: probe write correlated to live game; recording"
         );
         corr_store.record(dir, &games);
+    }
+    if !learned {
+        return;
     }
     if let Some(p) = corr_path {
         if let Err(e) = corr_store.save(p) {
@@ -3697,6 +3741,7 @@ pub(crate) struct RestoreStats {
     pub target_only: usize,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_auto_restore(
     api: &ApiClient,
     save: &WatchedSave,
@@ -5278,8 +5323,9 @@ async fn run_backup_with_retry(
                                         version_num: outcome.version_num,
                                         files_extracted: touched,
                                         bytes_extracted: outcome.bytes_extracted,
-                                        // The backup retried next records its own.
-                                        set_hash: None,
+                                        set_hash: (!outcome.local_diverged)
+                                            .then(|| outcome.disk_set_hash.clone())
+                                            .flatten(),
                                     })
                                     .await;
                                 if outcome.conflicts_backed_up > 0 {
@@ -6544,7 +6590,7 @@ fn process_poll(
             && by_process_name(&shared_name_index, &name).is_none()
             && by_process_name(&corr_index, &name).is_none()
             && !reported_heavy.contains(pid)
-            && crate::correlation::is_game_like(&name, exe)
+            && crate::correlation::is_game_like_live(sys, *pid, proc, &name, exe)
         {
             // The notice shows the TITLE when the manifest recognises the executable
             // (18k games declare it in `launch:`) and only falls back to the raw
@@ -6775,6 +6821,7 @@ fn process_poll(
     // A game the user switched off is still watched for its save, just not timed.
     running_games.retain(|(_, slug)| !crate::playtime::is_excluded(slug));
     let max_step = config.poll_secs.saturating_mul(4).max(30);
+    crate::ai::compress::set_game_active(!running_games.is_empty());
     playtime.accrue(&running_games, now_ms, max_step);
 
     // Diff against previous tick to fire transition events.

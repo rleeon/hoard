@@ -2,7 +2,7 @@
 title: "Baldur's Gate 3 save location (PC & Steam Deck)"
 description: "Where Baldur's Gate 3 keeps its saves on Windows, Steam Deck and Mac, what's a save and what's mods or settings, Honour Mode, and how to back up and sync."
 order: 23
-updated: 2026-11-05
+updated: 2026-12-23
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
 published: 2026-10-03
 ---
@@ -28,6 +28,12 @@ Each save is **a folder** inside `Story`, holding an `.lsv` file and a thumbnail
 
 The one that catches people is mods. A save made with mods expects the same mods to be active when it loads. If you move a modded save to another PC, bring the mod list with it, or the game warns you about missing mods and the save may not load as expected.
 
+## How big Baldur's Gate 3 saves get
+
+One save on its own is small enough. The catch is that every save you keep, manual, quick or auto, is another folder in `Story`, and they pile up over a long campaign. It's common for the `Story` folder to pass 1 GB, and some reach several.
+
+To slim it down, delete the saves you'll never load again from the game's load screen, or delete their folders from `Story` with the game closed. Keep the newest few and any you'd want to go back to before a big choice.
+
 ## Honour Mode
 
 Honour Mode keeps a single save that the game overwrites as you play, and if your party falls, the Honour run is over (you can carry on in Custom Mode, without the Honour). Backing up that save is your call: a copy taken before a hard fight is technically a way back, and some players want exactly that after a crash or a bug, while others consider it cheating the mode. A backup tool keeps the versions either way; whether you ever restore one is between you and the dice.
@@ -44,13 +50,19 @@ Yes. On Steam it uses Steam Cloud, which keeps the latest saves in step between 
 
 ## Keep it backed up and in sync with Hoard
 
-[Hoard](/download) backs up the save folder every time the game saves and again when you quit and keeps every version, so a save broken by a mod update or a bad patch is one restore away. It also keeps the folder in sync between your PCs and a Steam Deck.
+[Hoard](/download) backs up the save folder every time the game saves and again when you quit and keeps every version, so a save broken by a mod update or a bad patch is one restore away. It also keeps the folder in sync between your PCs and a Steam Deck. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
-1. Install Hoard and sign in, or point it at [your own server](/guides/self-host-hoard).
+1. Install Hoard and sign in to Hoard One, recommended for everyone, or point it at [your own server](/guides/self-host-hoard).
 2. Open the **Library**. Baldur's Gate 3 is detected from your Steam library and the community save database.
-3. Play. When you quit, the first version appears in the history.
+3. Play. The first version appears in the history soon after the game saves.
 
 Each backup adds a version with every save in it. To go back, open the history and [restore an earlier version](/guides/restore-a-game-save); what's on your PC right now is backed up first, so trying an old one is never a one-way trip.
+
+### Big save folders
+
+Hoard treats the whole `Story` folder as one save, so the size that counts is the folder's. Every save inside it is its own file, though, and a backup only uploads the files that are new or changed: the saves already stored aren't sent or stored again, so ten versions of the folder take little more than one, not ten times as much.
+
+On Hoard One's free tier a save can be up to 1 GB, and you can raise that to 1.5 GB in the app under **Account**, **Per-save size**. [Pro](/pricing) takes it to 10 GB per save and 100 GB in total. On your own server the limit is yours: `max_snapshot_size_mb` in its config, 4 GB in the example file. If the folder is over the limit, Hoard tells you and waits until the folder changes; nothing on your PC is touched.
 
 <!-- faq -->
 
@@ -67,6 +79,10 @@ Yes, as long as the other PC has the same mods installed and switched on in the 
 ### Can I back up an Honour Mode save?
 
 The save is an ordinary folder, so yes, any backup tool can copy it. Whether restoring it fits the spirit of the mode is up to you.
+
+### Why isn't my Baldur's Gate 3 save backing up?
+
+Usually the `Story` folder has grown past the per-save limit, 1 GB on Hoard One's free tier. Delete saves you no longer need from the game's load screen, or raise the limit to 1.5 GB under **Account**, **Per-save size**.
 
 ### Why does my save say mods are missing?
 

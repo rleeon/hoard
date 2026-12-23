@@ -1060,7 +1060,8 @@ async fn fetch_me_raw(base: &str, token: &str) -> Result<CloudAccount, MeError> 
         .bearer_auth(token)
         .header("x-hoard-device-fp", &dev.fingerprint)
         .header("x-hoard-device-os", &dev.os)
-        .header("x-hoard-app-version", env!("CARGO_PKG_VERSION"));
+        .header("x-hoard-app-version", env!("CARGO_PKG_VERSION"))
+        .header("x-hoard-codecs", hoard_agent::api::CLIENT_CODECS);
     if let Some(name) = dev.name.as_deref() {
         req = req.header("x-hoard-device-name", name);
     }

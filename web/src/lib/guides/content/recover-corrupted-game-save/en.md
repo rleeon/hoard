@@ -2,7 +2,7 @@
 title: "Corrupted game save? How to recover it"
 description: "A save that won't load isn't always gone. Where to find a working copy (game backups, Steam Cloud, Windows, OneDrive) and how never to be stuck again."
 order: 12
-updated: 2026-11-05
+updated: 2026-12-23
 related: restore-a-game-save, back-up-game-saves, where-are-pc-game-saves-stored, onedrive-game-saves
 published: 2026-10-10
 ---
@@ -75,7 +75,7 @@ For a few popular games, the community has save editors or repair tools that can
 
 ## Never be stuck again
 
-Every recovery above depends on luck: the game happened to keep a backup, or Steam hadn't synced yet. A versioned backup takes the luck out. That's what Hoard does: it backs up each save automatically every time the game writes one, once the folder has gone quiet, so a backup is never a half-written file. Every version is kept. When something breaks, you open the game's **History** and restore the last good one in one click; your current save is captured first, so even that is reversible. And because Hoard also keeps your saves in sync, the copy on your laptop or Steam Deck is never an older, forgotten one: every machine works from the same history.
+Every recovery above depends on luck: the game happened to keep a backup, or Steam hadn't synced yet. A versioned backup takes the luck out. That's what Hoard does: it backs up each save automatically every time the game writes one, once the folder has gone quiet, so a backup is never a half-written file. Every version is kept. When something breaks, you open the game's **History** and restore the last good one in one click; your current save is captured first, so even that is reversible. And because Hoard also keeps your saves in sync, the copy on your laptop or Steam Deck is never an older, forgotten one: every machine works from the same history. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 A tip for spotting the moment it broke: a sudden drop in size between two versions usually means a truncated save. More in [how to restore an old game save](/guides/restore-a-game-save).
 

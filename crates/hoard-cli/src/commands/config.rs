@@ -76,6 +76,10 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
             );
             println!("backup.wait = \"{}\"", fmt_interval(prefs.backup_wait()));
             println!(
+                "conflicts.retention_days = {}",
+                prefs.conflict_retention_days
+            );
+            println!(
                 "detection.scan_interval = \"{}\"",
                 fmt_interval(prefs.automatic_scan_interval_secs)
             );
@@ -89,6 +93,9 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
         }
         ConfigCommand::Set { key, value } if key == "backup.wait" => {
             set_backup_wait(&value).await?;
+        }
+        ConfigCommand::Set { key, value } if key == "conflicts.retention_days" => {
+            set_conflict_retention(&value).await?;
         }
         ConfigCommand::Set { key, value } if key == "sync.mode" => {
             set_sync_mode(&value).await?;
@@ -115,8 +122,8 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                 }
                 other => bail!(
                     "unknown key: {other} (supported: server.url, sync.mode, detection.auto, \
-                     backup.when, backup.wait, detection.scan_interval, \
-                     detection.backup_interval)"
+                     backup.when, backup.wait, conflicts.retention_days, \
+                     detection.scan_interval, detection.backup_interval)"
                 ),
             }
             cfg.save(&path)?;
@@ -234,6 +241,18 @@ async fn set_backup_wait(value: &str) -> Result<()> {
         "saves back up {} after the game's last write ({applied})",
         fmt_interval(secs)
     );
+    Ok(())
+}
+
+async fn set_conflict_retention(value: &str) -> Result<()> {
+    let days: u32 = value
+        .trim()
+        .parse()
+        .map_err(|_| anyhow::anyhow!("`{value}` isn't a number of days (1 to 365)"))?;
+    let (mut prefs, path) = Prefs::load_for_cli_edit()?;
+    prefs.set_conflict_retention_days(days)?;
+    prefs.save(&path)?;
+    println!("conflict retention: {days} days");
     Ok(())
 }
 

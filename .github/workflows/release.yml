@@ -1,7 +1,7 @@
 name: Release
 
 # Unified release workflow for core tarballs, desktop bundles, Hoard Setup,
-# Decky plugin, and candidate multi-arch container images.
+# Decky plugin, Flatpak, and candidate multi-arch container images.
 #
 # Each platform compiles `hoard` and `hoardd` (+ `hoard-server` and
 # `hoard-admin` on Linux) ONCE on a native runner, reuses those binaries for
@@ -407,6 +407,40 @@ jobs:
             dist/hoard-decky.tar.gz.sha256
           if-no-files-found: error
 
+  # The .deb the build job just made, unpacked into a Flatpak. The app is not
+  # compiled again.
+  flatpak:
+    name: Flatpak (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50@sha256:bdafe63f9ef39536acbf997f5d409fd17bb55805c9b4af2730ae85cdfe24d6f0
+      options: --privileged
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: linux
+      - name: Build the bundle
+        shell: bash
+        run: bash scripts/bundle-flatpak.sh linux/*.deb "dist/hoard-${{ matrix.arch }}.flatpak"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-flatpak-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
   # Isolated signing and draft release creation (ADR 0017).
   # No checkout, no cargo, no node: MINISIGN_SECRET_KEY never shares a runner
   # with third-party build code.
@@ -416,7 +450,7 @@ jobs:
   # targets (`continue-on-error: true`) still allow the release to proceed.
   sign-and-draft:
     name: Sign and create draft release
-    needs: [build, decky]
+    needs: [build, decky, flatpak]
     runs-on: ubuntu-latest
     if: ${{ success() && startsWith(github.ref, 'refs/tags/') }}
     steps:
@@ -499,7 +533,7 @@ jobs:
   # Dry-run summary for manual workflow_dispatch runs without a tag.
   dry-run-summary:
     name: Dry-run artifact summary
-    needs: [build, decky]
+    needs: [build, decky, flatpak]
     runs-on: ubuntu-latest
     if: ${{ success() && github.event_name == 'workflow_dispatch' && github.ref_type != 'tag' }}
     steps:

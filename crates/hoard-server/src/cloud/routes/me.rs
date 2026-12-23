@@ -539,22 +539,39 @@ async fn upsert_profile_for(
     // ever wrote the email). COALESCE keeps any value already on the row when
     // a later token happens to omit the metadata, so the picture (and the
     // canonical email) doesn't flicker away on a refresh whose token lacks it.
-    let res = sqlx::query(
+    //
+    // A returning user's token almost always says what the row already holds,
+    // and writing it anyway cost a row version, its index entries and WAL
+    // every time: 513k upserts in four days of December, 1.5 a second, each
+    // one a dead tuple for autovacuum. So an existing row is only written when
+    // something on it would change.
+    let sql = if exists {
+        "UPDATE profiles SET
+             email           = $2,
+             email_canonical = COALESCE($3, email_canonical),
+             display_name    = COALESCE($4, display_name),
+             avatar_url      = COALESCE($5, avatar_url)
+          WHERE user_id = $1
+            AND (email, email_canonical, display_name, avatar_url) IS DISTINCT FROM
+                ($2, COALESCE($3, email_canonical), COALESCE($4, display_name),
+                 COALESCE($5, avatar_url))"
+    } else {
         "INSERT INTO profiles (user_id, email, email_canonical, display_name, avatar_url)
              VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (user_id) DO UPDATE SET
              email           = EXCLUDED.email,
              email_canonical = COALESCE(EXCLUDED.email_canonical, profiles.email_canonical),
              display_name    = COALESCE(EXCLUDED.display_name, profiles.display_name),
-             avatar_url      = COALESCE(EXCLUDED.avatar_url, profiles.avatar_url)",
-    )
-    .bind(user.user_id)
-    .bind(&user.email)
-    .bind(&canonical)
-    .bind(&user.display_name)
-    .bind(&user.avatar_url)
-    .execute(&state.pool)
-    .await;
+             avatar_url      = COALESCE(EXCLUDED.avatar_url, profiles.avatar_url)"
+    };
+    let res = sqlx::query(sql)
+        .bind(user.user_id)
+        .bind(&user.email)
+        .bind(&canonical)
+        .bind(&user.display_name)
+        .bind(&user.avatar_url)
+        .execute(&state.pool)
+        .await;
 
     // The pre-check above closes the common case; this catches the tiny race
     // where two new accounts claim the same canonical concurrently. Surface it
@@ -657,6 +674,10 @@ async fn register_device(
         .unwrap_or("Unknown device");
     let os = header("x-hoard-device-os").filter(|s| !s.is_empty());
     let app_version = header("x-hoard-app-version").filter(|s| !s.is_empty());
+    let codecs = header(crate::cloud::patches::CODECS_HEADER)
+        .filter(|s| !s.is_empty())
+        .map(crate::cloud::patches::parse_codecs_list)
+        .filter(|v| !v.is_empty());
 
     // The notice rides with the brake, never ahead of it. Its words are "a new
     // machine cannot join until a slot frees up", and with the brake off that
@@ -739,14 +760,19 @@ async fn register_device(
     // `xmax = 0` is true only for a row this statement inserted, which is how
     // a new machine is told from the 60-second refresh of a known one.
     let inserted: bool = sqlx::query_scalar(
-        "INSERT INTO devices (user_id, device_name, device_kind, os, fingerprint, app_version, session_id)
-             VALUES ($1, $2, 'desktop', $3, $4, $5, $6)
+        "INSERT INTO devices (user_id, device_name, device_kind, os, fingerprint, app_version, session_id, codecs)
+             VALUES ($1, $2, 'desktop', $3, $4, $5, $6, $7)
          ON CONFLICT (user_id, fingerprint)
          DO UPDATE SET last_seen_at = now(),
                        device_name  = EXCLUDED.device_name,
                        os           = EXCLUDED.os,
                        app_version  = COALESCE(EXCLUDED.app_version, devices.app_version),
-                       session_id   = COALESCE(EXCLUDED.session_id, devices.session_id)
+                       session_id   = COALESCE(EXCLUDED.session_id, devices.session_id),
+                       codecs       = CASE
+                           WHEN EXCLUDED.codecs IS NOT NULL THEN EXCLUDED.codecs
+                           WHEN EXCLUDED.app_version IS DISTINCT FROM devices.app_version THEN NULL
+                           ELSE devices.codecs
+                       END
          RETURNING (xmax = 0)",
     )
     .bind(user.user_id)
@@ -755,6 +781,7 @@ async fn register_device(
     .bind(fingerprint)
     .bind(app_version)
     .bind(session.map(|s| s.0))
+    .bind(codecs.as_deref())
     .fetch_one(&state.pool)
     .await?;
 
@@ -1123,18 +1150,39 @@ pub async fn heartbeat(
         serde_json::to_string(&playing).ok()
     };
 
-    // The session rides along so a headless machine that never polls `/v1/me`
-    // can still be signed out when it is unlinked.
+    // The session, app version, and advertised codecs ride along so a headless
+    // machine that never polls `/v1/me` can still be signed out or upgraded
+    // cleanly without waiting for a UI session.
+    let app_version = headers
+        .get("x-hoard-app-version")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let codecs = headers
+        .get(crate::cloud::patches::CODECS_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(crate::cloud::patches::parse_codecs_list)
+        .filter(|v| !v.is_empty());
     sqlx::query(
         "UPDATE devices
             SET last_seen_at = now(), closed_at = NULL, playing = $3::jsonb,
-                session_id = COALESCE($4, session_id)
+                session_id = COALESCE($4, session_id),
+                app_version = COALESCE($5, app_version),
+                codecs = CASE
+                    WHEN $6::text[] IS NOT NULL THEN $6::text[]
+                    WHEN $5::text IS NOT NULL AND $5::text IS DISTINCT FROM app_version THEN NULL
+                    ELSE codecs
+                END
           WHERE user_id = $1 AND fingerprint = $2",
     )
     .bind(user.user_id)
     .bind(&fp)
     .bind(&playing_json)
     .bind(session.map(|s| s.0))
+    .bind(app_version)
+    .bind(codecs.as_deref())
     .execute(&state.pool)
     .await?;
 
@@ -1386,7 +1434,7 @@ pub async fn get_export_status(
     let download_url = if status == "done" {
         match (r2_key.filter(|k| !k.is_empty()), expires_at) {
             (Some(key), Some(exp)) if exp > OffsetDateTime::now_utc() => state
-                .r2
+                .storage
                 .presign_get(&key, Some(std::time::Duration::from_secs(3600)))
                 .await
                 .ok()

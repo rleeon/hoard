@@ -224,11 +224,11 @@ pub enum AgentEvent {
         version_num: i64,
         files_extracted: u64,
         bytes_extracted: u64,
-        /// The folder's set signature after the merge, when it left the folder
-        /// equal to the cloud head (`None` when local kept something of its
-        /// own). The daemon persists it like an upload's: without it a restart
-        /// compared the folder against the last upload's signature, saw a change
-        /// that was only the pull, and uploaded the pulled version again.
+        /// The folder's signature after the restore, when it ended up equal to the
+        /// version: `state.json` keeps it as it keeps an upload's. Without it a
+        /// restart compared the restored folder with the last upload's signature,
+        /// found it changed and uploaded it back, a new version with the same files
+        /// (Factorio v5871 on 17-12-2026, four minutes after restoring v5870).
         #[serde(default)]
         set_hash: Option<String>,
     },

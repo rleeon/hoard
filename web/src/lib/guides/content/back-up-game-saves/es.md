@@ -2,7 +2,7 @@
 title: "Cómo hacer copias de seguridad de tus partidas automáticamente"
 description: "Copia tus partidas de PC automáticamente cada vez que el juego guarda y sincronízalas con tus otros PC y tu Steam Deck, con historial de versiones."
 order: 1
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Perder una partida guardada significa perder horas de progreso. **Hoard** es una herramienta gratis y de código abierto (AGPL-3.0) que hace copias de tus partidas de PC automáticamente cada vez que el juego guarda, verifica cada fichero con SHA-256, conserva un historial completo de versiones para volver atrás en un clic y sincroniza tus partidas entre PCs y Steam Deck.
@@ -57,6 +57,16 @@ Lo que llega de tus otras máquinas va al revés: espera a que cierres el juego,
 
 Cada captura es una versión. Las instantáneas se guardan por hash de contenido, así que un fichero que no cambia se almacena una sola vez: diez versiones de una partida de 2 GB en la que cambia poco entre sesiones ocupan unos 2 GB, no 20.
 
+### Elige cuándo copia Hoard
+
+Copiar en cada guardado es lo que viene de fábrica, no una norma. Decides tú:
+
+- **Cada vez que el juego guarda:** lo que viene de fábrica. La copia sube 5 segundos después de la última escritura, o a los 30 si el juego no para de escribir. Un juego que autoguarda sin parar se queda en una versión por minuto.
+- **Solo al cerrar el juego:** **Hacer la copia al cerrar el juego**, en **Ajustes**, lo activa para todos los juegos, y cada juego puede elegir lo suyo. Las sesiones muy largas siguen teniendo una copia cada cuatro horas por seguridad, y si Hoard no ve que el juego está abierto, copia según guarda.
+- **Cada cierto tiempo:** en la página del juego, el preajuste **Ahorro de datos** hace como mucho una copia cada 10 minutos, y **Sesión corta**, como mucho una cada 30 segundos.
+- **Solo cuando tú quieras:** con **Todo manual**, en **Ajustes**, nada sube ni baja por su cuenta. Pulsas **Subir ahora**, un botón que funciona en todos los modos.
+- **Con tu propio horario:** `hoard backup <save-id>` copia un juego desde la terminal, así que cron o el Programador de tareas de Windows pueden lanzarlo cada cuanto quieras. `hoard saves` te da los identificadores.
+
 ## Y sincronizadas en todas tus máquinas
 
 Una copia ya te salva de un fichero corrupto. Si juegas en más de una máquina, esas mismas copias te dan también la sincronización: instala Hoard en tus otros PC o en una Steam Deck con la misma cuenta y Hoard empareja cada juego entre ellos. Cuando dejas de jugar en uno, la partida más reciente te espera en el siguiente. Más en [sincronizar partidas entre varios PC](/guides/sync-game-saves-across-pcs) y [entre Steam Deck y PC](/guides/sync-saves-steam-deck-pc).
@@ -81,7 +91,7 @@ Sí. La app de escritorio, la CLI, el plugin de Decky y el servidor son 100 % gr
 
 ### ¿Hoard hace copias mientras juego?
 
-Sí. Cada vez que el juego termina de escribir una partida y la carpeta se queda quieta unos segundos, Hoard la copia, y otra vez al salir. Nunca sube un fichero a medio escribir, y lo que llega de tus otras máquinas espera a que cierres el juego.
+Sí. Cada vez que el juego termina de escribir una partida y la carpeta se queda quieta unos segundos, Hoard la copia, y otra vez al salir. Nunca sube un fichero a medio escribir, y lo que llega de tus otras máquinas espera a que cierres el juego. ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 ### ¿Cuánto espacio necesitan mis partidas?
 

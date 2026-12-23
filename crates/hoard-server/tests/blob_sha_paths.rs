@@ -49,6 +49,7 @@ async fn manifest_files(
         axum::extract::Path((save_id.to_string(), 1i64)),
         axum::http::HeaderMap::new(),
         axum::extract::Query(hoard_server::cloud::routes::saves::ManifestQuery {
+            encodings: None,
             presign: true,
             zstd,
             patch: false,
@@ -470,6 +471,8 @@ async fn a_commit_interns_each_distinct_content_once() {
     // end up with three entries and not four.
     for (version, second_sha) in [(1u8, sha(10)), (2u8, sha(11))] {
         let body = hoard_server::cloud::routes::saves::CasInit {
+            lepton_shas: Vec::new(),
+            v3_shas: Vec::new(),
             save_id: Uuid::new_v4().to_string(),
             game_slug: "interned-game".into(),
             label: Some("default".into()),
@@ -628,6 +631,8 @@ async fn a_large_init_streams_the_same_answer() {
         base: b.into(),
     };
     let body = hoard_server::cloud::routes::saves::CasInit {
+        lepton_shas: Vec::new(),
+        v3_shas: Vec::new(),
         save_id: Uuid::new_v4().to_string(),
         game_slug: "big-game".into(),
         label: Some("default".into()),
@@ -739,6 +744,8 @@ async fn the_init_offers_patch_links_only_for_a_base_held_whole() {
         base: b.into(),
     };
     let body = hoard_server::cloud::routes::saves::CasInit {
+        lepton_shas: Vec::new(),
+        v3_shas: Vec::new(),
         save_id: Uuid::new_v4().to_string(),
         game_slug: "patch-game".into(),
         label: Some("default".into()),
@@ -944,6 +951,8 @@ async fn a_blocked_install_is_refused_before_anything_is_minted() {
         .blocked_saves = format!("{}, {save_id}", Uuid::new_v4());
 
     let push = |n: u32| CasInit {
+        lepton_shas: Vec::new(),
+        v3_shas: Vec::new(),
         save_id: save_id.clone(),
         game_slug: "test-game".into(),
         label: Some("default".into()),
@@ -1014,6 +1023,66 @@ async fn a_blocked_install_is_refused_before_anything_is_minted() {
     .await
     .expect("a folder of save size on the same save goes through");
     assert_eq!(pending().await, 1, "and opens its pending version");
+
+    cleanup(&pool, user).await;
+}
+
+// `/v1/me` runs on every app start and refresh. For a profile that already
+// holds what the token says, it must not write the row at all; `xmin` moves on
+// any write, a no-op update included.
+#[tokio::test]
+async fn me_writes_the_profile_only_when_it_changes() {
+    let Some(pool) = pool().await else { return };
+    let state = state_for(pool.clone()).await;
+    let (user, _) = seed(&pool, 1, 0).await;
+    let call = |avatar: Option<&str>| {
+        let state = state.clone();
+        let avatar = avatar.map(str::to_string);
+        async move {
+            hoard_server::cloud::routes::me::get_me(
+                axum::extract::State(state),
+                axum::Extension(hoard_server::cloud::auth::CloudUser {
+                    user_id: user,
+                    email: format!("{user}@test.invalid"),
+                    role: "authenticated".into(),
+                    avatar_url: avatar,
+                    display_name: None,
+                }),
+                None,
+                axum::http::HeaderMap::new(),
+            )
+            .await
+            .expect("get_me runs")
+        }
+    };
+    let xmin = || async {
+        sqlx::query_scalar::<_, String>("SELECT xmin::text FROM profiles WHERE user_id = $1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .expect("profile row")
+    };
+
+    let _ = call(None).await;
+    let settled = xmin().await;
+    let _ = call(None).await;
+    assert_eq!(settled, xmin().await, "an unchanged profile was rewritten");
+
+    let me = call(Some("https://example.invalid/a.png")).await;
+    assert_ne!(settled, xmin().await, "a new avatar was not written");
+    assert_eq!(
+        me.0.avatar_url.as_deref(),
+        Some("https://example.invalid/a.png")
+    );
+
+    // A token without the avatar keeps the one on the row, as before.
+    let kept = xmin().await;
+    let me = call(None).await;
+    assert_eq!(kept, xmin().await);
+    assert_eq!(
+        me.0.avatar_url.as_deref(),
+        Some("https://example.invalid/a.png")
+    );
 
     cleanup(&pool, user).await;
 }

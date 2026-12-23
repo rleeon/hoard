@@ -2,10 +2,10 @@
 title: "Sauvegardes cloud Dolphin : GameCube et Wii (PC & Deck)"
 description: "Dolphin n'a pas de sauvegardes cloud. Synchronisez vos parties GameCube et Wii entre PC et Steam Deck, avec historique : chemins, cartes, pièges."
 order: 17
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
-Dolphin ne synchronise pas les sauvegardes entre machines : vos cartes mémoire GameCube et votre Wii émulée vivent dans un dossier sur un seul PC. Hoard les synchronise automatiquement. Quand vous fermez Dolphin, il sauvegarde vos parties GameCube et Wii, les récupère sur vos autres PC et votre Steam Deck, et garde chaque version pour que vous puissiez toujours revenir en arrière.
+Dolphin ne synchronise pas les sauvegardes entre machines : vos cartes mémoire GameCube et votre Wii émulée vivent dans un dossier sur un seul PC. Hoard les synchronise automatiquement. Chaque fois que Dolphin enregistre, il sauvegarde vos parties GameCube et Wii, les récupère sur vos autres PC et votre Steam Deck, et garde chaque version pour que vous puissiez toujours revenir en arrière.
 
 ## Où Dolphin range vos sauvegardes
 
@@ -43,11 +43,11 @@ Pour déplacer une seule sauvegarde Wii à la main, Dolphin sait l'exporter : cl
 
 ## La synchronisation au quotidien
 
-Vous jouez sur le PC fixe et fermez Dolphin. Hoard attend que Dolphin soit fermé et que les dossiers soient au repos, puis envoie la nouvelle version. Plus tard, vous prenez le Steam Deck ; dès qu'il est en ligne, Hoard récupère les sauvegardes plus récentes. Fermez Dolphin sur le Deck et la même chose se produit dans l'autre sens. Aucune machine n'a besoin d'être allumée en même temps que l'autre.
+Vous jouez sur le PC fixe. À chaque sauvegarde, Hoard attend que les dossiers soient au repos et envoie la nouvelle version, et quand vous fermez Dolphin il envoie ce qui restait. Plus tard, vous prenez le Steam Deck ; dès qu'il est en ligne, Hoard récupère les sauvegardes plus récentes. Fermez Dolphin sur le Deck et la même chose se produit dans l'autre sens. Aucune machine n'a besoin d'être allumée en même temps que l'autre. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 ## Les pièges à connaître
 
-- **Fermez Dolphin, pas seulement le jeu.** Hoard sauvegarde une fois l'émulateur fermé. Sur un Deck, la mise en veille ne compte pas comme une fermeture.
+- **Fermez Dolphin, pas seulement le jeu.** La dernière écriture peut se faire à la fermeture, et Hoard ne remplace jamais une sauvegarde tant que l'émulateur est ouvert. Sur un Deck, la mise en veille ne compte pas comme une fermeture.
 - **Les états sont fragiles.** Les états de Dolphin cassent souvent d'une version à l'autre. Hoard synchronise les vraies sauvegardes ; si vous voulez aussi `StateSaves`, ajoutez-le comme élément à part et gardez Dolphin à la même version partout.
 - **Chemins personnalisés.** Si vous avez changé la racine de la NAND Wii ou le chemin des dossiers GCI dans **Options → Configuration → Paths**, indiquez ces dossiers à Hoard.
 

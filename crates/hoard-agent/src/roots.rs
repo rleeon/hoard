@@ -396,6 +396,172 @@ pub fn volume_offline(path: &Path) -> bool {
     }
 }
 
+// ---- disks that are not this system's own
+
+/// A disk this system does not own: a network share, or a disk with a whole
+/// other system on it (the other half of a dual boot, a Linux machine mounted
+/// over sshfs as `Z:`). A save folder there is usually another machine's own,
+/// seen through its disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForeignDisk {
+    Network,
+    OtherSystem,
+}
+
+impl ForeignDisk {
+    pub fn describe(self) -> &'static str {
+        match self {
+            ForeignDisk::Network => "a network share",
+            ForeignDisk::OtherSystem => "a disk with another system on it",
+        }
+    }
+}
+
+/// Which kind of foreign disk `path` sits on; `None` for this system's own.
+#[cfg(windows)]
+pub fn foreign_disk(path: &Path) -> Option<ForeignDisk> {
+    use std::path::{Component, Prefix};
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+    use windows_sys::Win32::System::WindowsProgramming::DRIVE_REMOTE;
+
+    let letter = match path.components().next() {
+        Some(Component::Prefix(p)) => match p.kind() {
+            Prefix::Disk(l) | Prefix::VerbatimDisk(l) => l as char,
+            Prefix::UNC(..) | Prefix::VerbatimUNC(..) => return Some(ForeignDisk::Network),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let root: Vec<u16> = format!("{letter}:\\\0").encode_utf16().collect();
+    // SAFETY: `root` is valid null-terminated UTF-16 and lives for the whole
+    // call. The drive type comes from the mapping, a dead share does not block.
+    if unsafe { GetDriveTypeW(root.as_ptr()) } == DRIVE_REMOTE {
+        return Some(ForeignDisk::Network);
+    }
+    let drive = PathBuf::from(format!("{letter}:\\"));
+    crate::ai_triage::explore::looks_like_other_system(
+        &drive,
+        crate::ai_triage::features::host_os_kind(),
+    )
+    .then_some(ForeignDisk::OtherSystem)
+}
+
+#[cfg(not(windows))]
+pub fn foreign_disk(path: &Path) -> Option<ForeignDisk> {
+    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let (mount_point, fstype) = mount_of(&path)?;
+    if is_network_fs(&fstype) {
+        return Some(ForeignDisk::Network);
+    }
+    (mount_point != Path::new("/")
+        && crate::ai_triage::explore::looks_like_other_system(
+            &mount_point,
+            crate::ai_triage::features::host_os_kind(),
+        ))
+    .then_some(ForeignDisk::OtherSystem)
+}
+
+#[cfg(target_os = "linux")]
+fn mount_of(path: &Path) -> Option<(PathBuf, String)> {
+    let table = std::fs::read_to_string("/proc/self/mounts").ok()?;
+    mount_in_table(path, &table)
+}
+
+/// macOS has no `/proc`; `mount` prints `//me@nas/share on /Volumes/share (smbfs, ...)`.
+#[cfg(target_os = "macos")]
+fn mount_of(path: &Path) -> Option<(PathBuf, String)> {
+    let out = std::process::Command::new("/sbin/mount").output().ok()?;
+    mount_in_bsd_listing(path, &String::from_utf8_lossy(&out.stdout))
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn mount_of(_path: &Path) -> Option<(PathBuf, String)> {
+    None
+}
+
+/// The mount `path` lives on in a `/proc/self/mounts` table: the longest mount
+/// point that contains it. The table writes a space in a mount point as `\040`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn mount_in_table(path: &Path, table: &str) -> Option<(PathBuf, String)> {
+    table
+        .lines()
+        .filter_map(|line| {
+            let mut cols = line.split_whitespace();
+            let _device = cols.next()?;
+            let point = PathBuf::from(unescape_mount(cols.next()?));
+            let fstype = cols.next()?.to_string();
+            Some((point, fstype))
+        })
+        .filter(|(point, _)| path.starts_with(point))
+        .max_by_key(|(point, _)| point.components().count())
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mount_in_bsd_listing(path: &Path, listing: &str) -> Option<(PathBuf, String)> {
+    listing
+        .lines()
+        .filter_map(|line| {
+            let (_, rest) = line.split_once(" on ")?;
+            let (point, attrs) = rest.rsplit_once(" (")?;
+            let fstype = attrs.split([',', ')']).next()?.trim().to_string();
+            Some((PathBuf::from(point), fstype))
+        })
+        .filter(|(point, _)| path.starts_with(point))
+        .max_by_key(|(point, _)| point.components().count())
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn unescape_mount(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\'
+            && i + 3 < bytes.len()
+            && bytes[i + 1..i + 4]
+                .iter()
+                .all(|b| (b'0'..=b'7').contains(b))
+        {
+            let digit = |k: usize| u32::from(bytes[i + k] - b'0');
+            out.push((digit(1) * 64 + digit(2) * 8 + digit(3)) as u8);
+            i += 4;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// File systems that live on another machine. `fuse.gvfsd-fuse` is GNOME's
+/// bridge to smb and sftp shares (and to phones, which are not this disk either).
+#[cfg_attr(windows, allow(dead_code))]
+fn is_network_fs(fstype: &str) -> bool {
+    const NETWORK: &[&str] = &[
+        "nfs",
+        "nfs4",
+        "cifs",
+        "smb3",
+        "smbfs",
+        "afpfs",
+        "webdav",
+        "davfs",
+        "9p",
+        "ceph",
+        "glusterfs",
+        "afs",
+        "ncpfs",
+        "fuse.sshfs",
+        "sshfs",
+        "fuse.rclone",
+        "fuse.s3fs",
+        "fuse.gvfsd-fuse",
+        "fuse.glusterfs",
+        "fuse.davfs2",
+    ];
+    NETWORK.contains(&fstype)
+}
+
 /// The two levels below each container, which is the rule the function above is
 /// made of. It takes the containers so a test can hand it a temporary tree
 /// instead of the machine's own mount points.
@@ -628,5 +794,47 @@ mod tests {
         assert!(is_games_collection(Path::new("/home/u/GOG Games")));
         assert!(is_games_collection(Path::new("C:/Program Files (x86)")));
         assert!(!is_games_collection(Path::new("D:/Games/Hades")));
+    }
+
+    #[test]
+    fn a_folder_belongs_to_the_deepest_mount_that_holds_it() {
+        let table = "\
+/dev/nvme0n1p8 / ext4 rw 0 0
+/dev/nvme0n1p3 /mnt/Windows\\040Disk ntfs3 rw 0 0
+laptop:/home /mnt/laptop fuse.sshfs rw 0 0
+nas:/games /mnt/laptop/nas nfs4 rw 0 0
+";
+        let on = |p: &str| mount_in_table(Path::new(p), table);
+        assert_eq!(
+            on("/mnt/Windows Disk/SteamLibrary/steamapps/common/KSP/saves"),
+            Some((PathBuf::from("/mnt/Windows Disk"), "ntfs3".to_string()))
+        );
+        assert_eq!(on("/mnt/laptop/nas/x").unwrap().1, "nfs4");
+        assert_eq!(on("/mnt/laptop/x").unwrap().1, "fuse.sshfs");
+        assert_eq!(on("/home/u/.local/share").unwrap().0, PathBuf::from("/"));
+        // `/mnt/laptopx` is not under `/mnt/laptop`.
+        assert_eq!(on("/mnt/laptopx/y").unwrap().1, "ext4");
+    }
+
+    #[test]
+    fn the_mac_mount_listing_reads_the_same_way() {
+        let listing = "\
+/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)
+//me@nas._smb._tcp.local/games on /Volumes/games (smbfs, nodev, nosuid, mounted by me)
+/dev/disk5s2 on /Volumes/BOOTCAMP (ntfs, local, read-only, noowners)
+";
+        let on = |p: &str| mount_in_bsd_listing(Path::new(p), listing).unwrap().1;
+        assert_eq!(on("/Volumes/games/Steam/saves"), "smbfs");
+        assert_eq!(on("/Volumes/BOOTCAMP/Users"), "ntfs");
+        assert_eq!(on("/Users/me/Library"), "apfs");
+        assert!(is_network_fs("smbfs") && is_network_fs("fuse.sshfs") && is_network_fs("nfs4"));
+        assert!(!is_network_fs("ntfs3") && !is_network_fs("ext4") && !is_network_fs("fuseblk"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_own_disk_is_not_foreign() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert_eq!(foreign_disk(tmp.path()), None);
     }
 }

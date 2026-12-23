@@ -25,11 +25,24 @@
       since: '2026-01'
     },
     {
-      name: 'Cloudflare, Inc. — R2',
-      purpose: { es: 'Almacenamiento de instantáneas', en: 'Snapshot storage' },
-      data: { es: 'Contenido de las partidas, cifrado en reposo', en: 'Save contents, encrypted at rest' },
-      location: { es: 'Unión Europea', en: 'European Union' },
-      since: '2026-01'
+      name: 'Hetzner Online GmbH',
+      purpose: {
+        es: 'Alojamiento de la API, de la base de datos y de las partidas',
+        en: 'API, database and save storage hosting'
+      },
+      data: {
+        es: 'Contenido de las partidas, metadatos de cuenta y de partidas, tiempo de juego, copias de seguridad de la base de datos y todo el tráfico de la API',
+        en: 'Save contents, account and save metadata, playtime, database backups and all API traffic'
+      },
+      location: { es: 'Falkenstein, Alemania', en: 'Falkenstein, Germany' },
+      since: '2026-12'
+    },
+    {
+      name: 'Cloudflare, Inc. — Proxy',
+      purpose: { es: 'Proxy y protección de la API', en: 'API proxy and protection' },
+      data: { es: 'Dirección IP y tráfico de la API', en: 'IP address and API traffic' },
+      location: { es: 'Red global de Cloudflare', en: 'Cloudflare global network' },
+      since: '2026-12'
     },
     {
       name: 'Cloudflare, Inc. — Turnstile',
@@ -37,19 +50,6 @@
       data: { es: 'Dirección IP y señales del navegador', en: 'IP address and browser signals' },
       location: { es: 'Red global de Cloudflare', en: 'Cloudflare global network' },
       since: '2026-03'
-    },
-    {
-      name: 'Fly.io, Inc.',
-      purpose: {
-        es: 'Alojamiento de la API y de la base de datos de metadatos',
-        en: 'API and metadata database hosting'
-      },
-      data: {
-        es: 'Metadatos de cuenta y de partidas, tiempo de juego y todo el tráfico de la API',
-        en: 'Account and save metadata, playtime and all API traffic'
-      },
-      location: { es: 'París, Francia', en: 'Paris, France' },
-      since: '2026-01'
     },
     {
       name: 'Microsoft Corp. — GitHub Pages',
@@ -89,7 +89,7 @@
   <h1 class="mt-6 text-balance text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
     {$_('legal.subprocessors_title')}
   </h1>
-  <p class="mt-3 text-sm text-ink-faint">{$_('legal.last_updated')}</p>
+  <p class="mt-3 text-sm text-ink-faint">{$_('legal.privacy_last_updated')}</p>
 
   {#if courtesy}
     <p class="mt-5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">

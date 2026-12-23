@@ -2,7 +2,7 @@
 title: "Spielstände zwischen ROG Ally, Legion Go, MSI Claw und deinem PC synchronisieren"
 description: "Windows-Handhelds wie ROG Ally, Legion Go und MSI Claw sind einfach PCs. Synchronisiere ihre Spielstände automatisch mit deinem Desktop, mit Versionsverlauf."
 order: 19
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 ROG Ally, Legion Go und MSI Claw laufen mit Windows, für ein Spiel sind sie also einfach ein weiterer PC. Genau das ist das Problem: Dein Desktop und dein Handheld behalten jeweils ihre eigenen Spielstände. Steam Cloud deckt einen Teil deiner Bibliothek ab und die Xbox-Cloud den Game Pass, aber alles andere bleibt auf dem Gerät, auf dem du gespielt hast. Hoard hält die Spielstände zwischen Handheld und Desktop automatisch synchron: Hörst du auf einem auf, wartet dein Spiel auf dem anderen, und jede frühere Version bleibt erhalten.
@@ -22,7 +22,7 @@ Was übrig bleibt: Spiele, bei denen der Entwickler nie Cloud-Spielstände einge
 3. Öffne die **Bibliothek** und prüfe, was Hoard gefunden hat. Ergänze Fehlendes, indem du auf den Ordner zeigst, etwa bei einem Emulator.
 4. **Auf dem Desktop** installierst du Hoard mit demselben Konto. Dieselben Spiele finden von selbst zueinander.
 
-Der Sync-Motor läuft als Hintergrunddienst, der mit Windows startet, er arbeitet also weiter, während du in Armoury Crate, Legion Space, MSI Center M oder Steams Big-Picture-Modus bist. Zum Spielen musst du Hoards Fenster nicht öffnen.
+Der Sync-Motor läuft als Hintergrunddienst, der mit Windows startet, er arbeitet also weiter, während du in Armoury Crate, Legion Space, MSI Center M oder Steams Big-Picture-Modus bist. Zum Spielen musst du Hoards Fenster nicht öffnen. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 ## Handheld-Fallen
 

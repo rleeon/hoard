@@ -2,7 +2,7 @@
 title: "Où Steam enregistre-t-il les sauvegardes ? Tous les emplacements sur PC et Steam Deck"
 description: "Steam a un dossier userdata, mais la plupart des jeux sauvegardent dans AppData, Documents ou leur dossier. Où chercher sous Windows, Steam Deck et Mac."
 order: 30
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Steam a son propre dossier pour les sauvegardes, `userdata\<account-id>\<AppID>\remote` dans le dossier de Steam, mais la plupart des jeux ne s'en servent jamais. Dans la base communautaire des sauvegardes, qui connaît le chemin Windows de 10 937 jeux Steam, seul **1 sur 10** environ y range ses sauvegardes. Les autres écrivent dans AppData, dans Documents ou dans leur propre dossier d'installation, et Steam Cloud, quand le jeu l'a, récupère les fichiers là où ils sont.
@@ -49,11 +49,11 @@ Il garde le dernier état, pas un historique, donc une sauvegarde corrompue se s
 
 ## Sauvegarde et synchro automatiques avec Hoard
 
-[Hoard](/download) est gratuit et open source. Il trouve les sauvegardes de chaque jeu là où le jeu les a mises, userdata, AppData, Documents, le dossier d'installation ou un préfixe Proton sur le Deck, les sauvegarde chaque fois que le jeu en écrit une puis encore quand vous quittez, garde un historique où revenir et les synchronise entre vos PC et un Steam Deck. Dans le dossier de Steam, il suit `<AppID>/remote/` et laisse `remotecache.vdf` tranquille, pour que votre PC et votre Deck n'aient jamais l'air en désaccord.
+[Hoard](/download) est gratuit et open source. Il trouve les sauvegardes de chaque jeu là où le jeu les a mises, userdata, AppData, Documents, le dossier d'installation ou un préfixe Proton sur le Deck, les sauvegarde chaque fois que le jeu en écrit une puis encore quand vous quittez, garde un historique où revenir et les synchronise entre vos PC et un Steam Deck. Dans le dossier de Steam, il suit `<AppID>/remote/` et laisse `remotecache.vdf` tranquille, pour que votre PC et votre Deck n'aient jamais l'air en désaccord. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 1. Installez Hoard et connectez-vous à Hoard One, recommandé pour tout le monde, ou pointez-le vers [votre propre serveur](/guides/self-host-hoard).
 2. Ouvrez la **Bibliothèque**. Vos jeux Steam sont détectés à partir de votre bibliothèque Steam et de la base de données communautaire des sauvegardes.
-3. Jouez. En quittant, la première version apparaît dans l'historique.
+3. Jouez. La première version apparaît dans l'historique peu après la première sauvegarde du jeu.
 
 ## Hoard One, ou votre propre serveur
 

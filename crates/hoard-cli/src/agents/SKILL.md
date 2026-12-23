@@ -65,6 +65,15 @@ It is not something to track as-is: there is no path to give `hoard track`, so
 either the user picks the folder or you leave it alone. `paths` is empty for
 exactly these.
 
+Each game in `hoard scan` and each save in `hoard saves` carries `steam_cloud`:
+the catalog says Steam Cloud syncs it too. `--steam-cloud hide` on either
+leaves those out (`only` keeps just them), and `hoard games steam-cloud --json`
+answers for the whole Library. It is the catalog's word, not Steam's: Steam
+Cloud can be off for one game, so never tell the user a game is covered because
+of it. `hoard games cloud <slug> --json` adds Steam's own word for one game:
+`steam_seen` lists its tracked folders where Steam left `steam_autocloud.vdf`,
+which it syncs on this machine.
+
 When a game the user expects is missing from the scan, or found in the wrong
 place, run `hoard games diagnose <slug> --json`. It replays detection for that
 one game and lists every step with the folders it tried, the ones it kept, and
@@ -185,9 +194,9 @@ oldest files.
 
 Reading is free: `saves`, `save show`, `snapshots list`, `status`,
 `sync status`, `devices`, `scan`, `scan --folder`, `games diagnose`,
-`games art`, `games played` and `games catalog` without flags, `launch show`,
-`launch diagnose`, `launch size`, `compat list`, and `cloud max-save-size`
-without a value.
+`games art`, `games played`, `games steam-cloud`, `games cloud` and
+`games catalog` without flags, `launch show`, `launch diagnose`,
+`launch size`, `compat list`, and `cloud max-save-size` without a value.
 Prefer reading and proposing over acting.
 
 Save folder paths say what the user has installed and where. Do not send them

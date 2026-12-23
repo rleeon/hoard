@@ -124,11 +124,16 @@ windows-sys = { version = "0.59", features = [
     # on its shortcuts until it is told.
     "Win32_UI_Shell",
     # `ShellExecuteExW` in `launch::elevate` (its struct holds a registry key), the COM
-    # apartment it wants and the wait on what it starts: the only way to open a game
-    # that asks for administrator.
+    # apartment it wants: the only way to open a game that asks for administrator.
     "Win32_System_Registry",
     "Win32_System_Com",
+    # `GetCurrentThread` and `SetThreadPriority` in `ai::compress::worker` so
+    # the single background compression thread runs below normal priority, and
+    # the wait on what `launch::elevate` starts.
     "Win32_System_Threading",
+    # `K32GetProcessMemoryInfo` in `ai::process`: the memory of the one process
+    # the model is asked about, which the engine's poll does not read.
+    "Win32_System_ProcessStatus",
 ] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 

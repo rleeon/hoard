@@ -2,12 +2,12 @@
 title: "RetroArch save sync: cloud saves across PC and Steam Deck"
 description: "Sync RetroArch saves and states between PC, Steam Deck and laptop: where .srm files live, built-in Cloud Sync vs automatic sync, and the traps."
 order: 14
-updated: 2026-10-09
+updated: 2026-12-23
 related: back-up-emulator-saves, sync-saves-steam-deck-pc, sync-game-saves-across-pcs, pcsx2-cloud-saves, dolphin-cloud-saves, emudeck-cloud-saves, duckstation-cloud-saves
 published: 2026-10-09
 ---
 
-RetroArch keeps in-game saves as `.srm` files in a `saves` folder and save states in a `states` folder. To sync them between devices you can use RetroArch's built-in Cloud Sync with a WebDAV server you provide, or a tool that watches both folders. Hoard does the second automatically: it backs up both folders when you quit RetroArch, brings them down on your other machines, keeps every version, and understands EmuDeck setups.
+RetroArch keeps in-game saves as `.srm` files in a `saves` folder and save states in a `states` folder. To sync them between devices you can use RetroArch's built-in Cloud Sync with a WebDAV server you provide, or a tool that watches both folders. Hoard does the second automatically: it backs up both folders every time RetroArch writes to them and again when you quit, brings them down on your other machines, keeps every version, and understands EmuDeck setups.
 
 ## Where RetroArch keeps saves
 
@@ -21,7 +21,7 @@ RetroArch keeps in-game saves as `.srm` files in a `saves` folder and save state
 
 This catches people out. RetroArch keeps the in-game save in memory and only writes the `.srm` when you close the game or quit RetroArch, unless **Settings → Saving → SaveRAM Autosave Interval** is set. Until then, nothing is on disk, so a crash or a flat battery loses everything since the last write, and no sync tool can move a save that hasn't been written.
 
-Set an autosave interval of a few seconds. And before you switch devices, **quit RetroArch**, not just the game: Hoard backs up once RetroArch has closed, so it never copies a save mid-write. On a Deck, suspending doesn't count as quitting.
+Set an autosave interval of a few seconds. And before you switch devices, **quit RetroArch**, not just the game: that's when the last write happens, and Hoard never swaps a save under a RetroArch that's still open. On a Deck, suspending doesn't count as quitting. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 ## Keep every device configured the same
 
@@ -40,6 +40,20 @@ To be fair to both:
 - **Hoard** needs no WebDAV server. It backs up and syncs automatically, keeps a version history you can roll back to, and covers your standalone emulators and PC games as well. It tracks the whole `saves` folder as one item, so rolling back restores every game in it as it was at that moment. Before you confirm, it shows what will change, and your current files are captured first.
 
 Pick one per folder. Two tools writing the same saves is how you create conflicts.
+
+### Turning on RetroArch Cloud Sync
+
+If you go the WebDAV route, it takes a minute on each device:
+
+1. Open **Settings → Saving → Cloud Sync** and turn on **Enable Cloud Sync**.
+2. Set **Cloud Sync Backend** to `webdav`.
+3. Enter the WebDAV URL. RetroArch's documentation asks for a slash at the end. On Nextcloud it looks like `https://<your-server>/remote.php/dav/files/<user>/RetroArch/`.
+4. Enter the username and password. If your Nextcloud account uses two-factor login, create an app password for this.
+5. Restart RetroArch. The first sync starts on its own.
+
+It syncs when RetroArch starts and when you go back to its menu, so use **Close Content** before you quit, or the last save may not go up.
+
+Hoard needs none of that: it's the same sign-in on every device.
 
 ## Set it up with Hoard
 

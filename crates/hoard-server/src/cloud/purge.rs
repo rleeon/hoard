@@ -577,7 +577,7 @@ pub async fn prune_version_caps(
         if content_addressed {
             purge_one(state, user_id, &save_id, version).await?;
         } else {
-            if let Err(e) = state.r2.delete_object(&r2_key).await {
+            if let Err(e) = state.storage.delete_object(&r2_key).await {
                 tracing::warn!(error = %e, r2_key = %r2_key, "version cap: R2 object delete failed");
                 incidents::record(Kind::Delete, "version cap: R2 object delete failed");
             }

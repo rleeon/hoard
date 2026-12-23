@@ -171,7 +171,8 @@ async fn fetch_me_slice(base: &str, token: &str) -> Result<MeSlice, CloudError> 
         .bearer_auth(token)
         .header("x-hoard-device-fp", &dev.fingerprint)
         .header("x-hoard-device-os", &dev.os)
-        .header("x-hoard-app-version", env!("CARGO_PKG_VERSION"));
+        .header("x-hoard-app-version", env!("CARGO_PKG_VERSION"))
+        .header("x-hoard-codecs", crate::api::CLIENT_CODECS);
     if let Some(name) = dev.name.as_deref() {
         req = req.header("x-hoard-device-name", name);
     }

@@ -2,7 +2,7 @@
 title: "Comment sauvegarder vos parties automatiquement"
 description: "Sauvegardez vos parties PC automatiquement à chaque sauvegarde du jeu et synchronisez-les avec vos autres PC et votre Steam Deck, avec historique des versions."
 order: 1
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Perdre une sauvegarde, c'est perdre des heures de progression. **Hoard** est un outil gratuit et open source (AGPL-3.0) qui sauvegarde vos parties PC automatiquement chaque fois qu'un jeu enregistre, vérifie chaque fichier en SHA-256, garde un historique complet des versions pour revenir en arrière en un clic et synchronise vos sauvegardes entre vos PC et votre Steam Deck.
@@ -57,6 +57,16 @@ Ce qui arrive de vos autres machines fonctionne dans l'autre sens : il attend qu
 
 Chaque capture est une version. Les instantanés sont stockés par empreinte de contenu : un fichier inchangé n'est stocké qu'une fois, et dix versions d'une sauvegarde de 2 Go qui change peu d'une session à l'autre coûtent environ 2 Go, pas 20.
 
+### Choisissez quand Hoard sauvegarde
+
+Sauvegarder à chaque enregistrement est le réglage par défaut, pas une règle. C'est vous qui décidez :
+
+- **Chaque fois que le jeu sauvegarde :** le réglage par défaut. La copie part 5 secondes après la dernière écriture, ou au bout de 30 si le jeu n'arrête jamais d'écrire. Un jeu qui sauvegarde automatiquement sans arrêt se stabilise à une version par minute.
+- **Seulement à la fermeture du jeu :** **Sauvegarder à la fermeture du jeu**, dans **Paramètres**, s'applique à tous les jeux, et chaque jeu peut avoir son propre réglage. Les très longues sessions gardent une copie de sécurité toutes les quatre heures, et si Hoard ne voit pas que le jeu tourne, il sauvegarde au fil des enregistrements.
+- **De temps en temps :** sur la page du jeu, le préréglage **Économie de données** fait au plus une sauvegarde toutes les 10 minutes, et **Session courte** au plus une toutes les 30 secondes.
+- **Seulement quand vous le voulez :** avec **Tout manuel**, dans **Paramètres**, rien n'est envoyé ni récupéré tout seul. Vous appuyez sur **Sauvegarder maintenant**, un bouton qui marche dans tous les modes.
+- **Selon votre propre planning :** `hoard backup <save-id>` sauvegarde un jeu depuis un terminal, donc cron ou le Planificateur de tâches de Windows peuvent le lancer aussi souvent que vous voulez. `hoard saves` affiche les identifiants.
+
 ## Et synchronisées sur toutes vos machines
 
 Une sauvegarde vous protège déjà d'un fichier corrompu. Si vous jouez sur plusieurs machines, ces mêmes sauvegardes vous donnent aussi la synchronisation : installez Hoard sur vos autres PC ou un Steam Deck avec le même compte, et Hoard associe chaque jeu d'une machine à l'autre. Quand vous arrêtez de jouer sur l'une, la sauvegarde la plus récente vous attend sur la suivante. Plus d'infos dans [synchroniser ses sauvegardes entre plusieurs PC](/guides/sync-game-saves-across-pcs) et [entre Steam Deck et PC](/guides/sync-saves-steam-deck-pc).
@@ -81,7 +91,7 @@ Oui. L'application de bureau, la CLI, le plugin Decky et le serveur sont 100 % g
 
 ### Hoard sauvegarde-t-il pendant que je joue ?
 
-Oui. Chaque fois que le jeu a fini d'écrire une sauvegarde et que le dossier reste calme quelques secondes, Hoard la capture, puis une dernière fois quand vous quittez. Il n'envoie jamais un fichier à moitié écrit, et les sauvegardes de vos autres machines attendent que vous fermiez le jeu.
+Oui. Chaque fois que le jeu a fini d'écrire une sauvegarde et que le dossier reste calme quelques secondes, Hoard la capture, puis une dernière fois quand vous quittez. Il n'envoie jamais un fichier à moitié écrit, et les sauvegardes de vos autres machines attendent que vous fermiez le jeu. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 ### Quelle place prennent mes sauvegardes ?
 

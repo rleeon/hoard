@@ -29,7 +29,7 @@
     [
       'press.fact.price',
       $_('press.fact.price_value', {
-        values: { price: formatPrice(PLANS.pro.priceMonthly), storage: formatPlanQuota('pro') }
+        values: { price: formatPrice(PLANS.pro.priceMonthly), storage: formatPlanQuota('pro', $locale) }
       })
     ],
     ['press.fact.selfhost', $_('press.fact.selfhost_value')],
@@ -107,7 +107,7 @@
       >
         <Download data-anim="pop" class="h-4 w-4" aria-hidden="true" />
         {$_('press.zip_cta')}
-        <span class="font-mono text-xs text-white">.zip · {formatBytes(zipBytes)}</span>
+        <span class="font-mono text-xs text-white">.zip · {formatBytes(zipBytes, $locale)}</span>
       </a>
       {#if latest}
         <Button href="#latest-release" variant="secondary" size="lg">
@@ -132,7 +132,7 @@
       </a>
       <figcaption class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-ink-faint">
         <span class="text-ink-soft">{$_(main.label)}</span>
-        <span class="font-mono">{dims(main)} · {formatBytes(main.bytes)}</span>
+        <span class="font-mono">{dims(main)} · {formatBytes(main.bytes, $locale)}</span>
         <a
           href="/{main.file}"
           download={fileName(main.zipName)}
@@ -249,7 +249,7 @@
               <span>
                 <span class="block text-sm font-medium text-ink">{$_(a.label)}</span>
                 <span class="mt-0.5 block font-mono text-xs text-ink-faint">
-                  {[dims(a), formatBytes(a.bytes)].filter(Boolean).join(' · ')}
+                  {[dims(a), formatBytes(a.bytes, $locale)].filter(Boolean).join(' · ')}
                 </span>
               </span>
               <a

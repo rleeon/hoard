@@ -126,6 +126,12 @@ pub struct Health {
     /// do (`/v1/device-saves`). Absent, nobody reports and nothing is shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub save_places: bool,
+    /// Client-side blob encodings this server accepts and stores without
+    /// recompressing (`zstd`, `zstd-patch`, `zstd-patch-inflated`,
+    /// `zstd-patch-inflated-v2`, `lepton-jpeg`, `hoard-v3`, `hoard-patch-v3`).
+    /// Omitted when empty so legacy golden fixtures stay identical.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blob_encodings: Vec<String>,
 }
 
 // ---- GET /v1/auth/whoami and PUT /v1/me/max-versions
@@ -536,6 +542,24 @@ pub struct CasInitOut {
     /// `zstd-patch` against one of them, which the server rebuilds on arrival.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bases_ok: Vec<Sha256>,
+    /// Maximum size in bytes of a single CAS blob upload request body.
+    /// When set, clients split payloads larger than this across
+    /// `PUT /v1/cas/blobs/{upload_id}/{sha}/parts/{index}` and finish with
+    /// `POST /v1/cas/blobs/{upload_id}/{sha}/complete`. Absent when disabled
+    /// or on older servers that only accept whole-blob PUTs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_upload_part_bytes: Option<u64>,
+}
+
+/// Body of `POST /v1/cas/blobs/{upload_id}/{sha}/complete`: assemble parts
+/// staged for one blob, decode if encoded, and verify the whole-file sha256.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CasCompleteBlob {
+    pub parts: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encoding: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<Sha256>,
 }
 
 /// Body of `POST /v1/saves/{id}/cas/commit`. It repeats the manifest, because

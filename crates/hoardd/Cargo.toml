@@ -41,10 +41,10 @@ sys-locale = "0.3"
 libc = "0.2"
 
 # Native notifications (ADR 0021 D.14.1): the session bus on Linux, a toast on
-# Windows. It is the same library Tauri's notification plugin uses underneath, so the
-# service's notice looks the same as the one the desktop used to send. macOS has no
-# backend yet (`notify::Sink`), and there the app paints what the service hands it.
-[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+# Windows, the Notification Center on macOS. It is the same library Tauri's
+# notification plugin uses underneath, so the service's notice looks the same as the
+# one the desktop used to send.
+[target.'cfg(any(target_os = "linux", windows, target_os = "macos"))'.dependencies]
 notify-rust = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -76,3 +76,5 @@ windows-sys = { version = "0.59", features = [
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# Paused time: a restore's hold is minutes long.
+tokio = { workspace = true, features = ["test-util"] }

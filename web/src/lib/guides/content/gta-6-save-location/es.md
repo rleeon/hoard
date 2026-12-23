@@ -2,7 +2,7 @@
 title: "Partidas de GTA 6: ubicación y backup en PC, PS5 y Xbox"
 description: "Dónde se guardan las partidas de GTA 6 en PS5 y Xbox, rutas esperadas en PC y cómo hacer copia y sync de cualquier carpeta personalizada en PC con Hoard."
 order: 25
-updated: 2026-11-30
+updated: 2026-12-23
 ---
 
 GTA 6 es de momento **solo de consola (PS5 y Xbox Series X|S)**, sin fecha oficial de lanzamiento en PC anunciada por Rockstar. En consola las partidas viven dentro del sistema cerrado de la máquina y su nube, no en una carpeta que puedas abrir. Aquí tienes dónde se guardan en consola, dónde es más probable que guarden en PC según los lanzamientos recientes de Rockstar y cómo respaldar y sincronizar automáticamente **cualquier carpeta de guardado de PC independiente, no listada o personalizada** con [Hoard](/download) para que un fallo o cierre brusco no arruine tu partida.
@@ -36,11 +36,17 @@ Para proteger una carpeta de PC no listada o personalizada:
 2. **Añade la carpeta a mano en Hoard.** [Descarga Hoard](/download) (Windows, Linux, macOS o Steam Deck), inicia sesión en Hoard One Free (2 GB y 3 dispositivos sin tarjeta) o conecta [tu propio servidor](/guides/self-host-hoard), abre la **Biblioteca** y añade esa carpeta una sola vez como juego personalizado.
 3. **Juega con historial automático de versiones.** Cada vez que el juego guarda y de nuevo al salir, Hoard crea una copia deduplicada y verificada con SHA-256. Si un crash corrompe la partida, vuelves a la versión anterior con un clic o la sincronizas automáticamente con otro PC o una Steam Deck.
 
+¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
+
 Para otros launchers e instalaciones independientes, consulta [sincronizar partidas de juegos fuera de Steam](/guides/non-steam-game-saves).
 
 ## La nube de Rockstar en PC
 
 En GTA V y Red Dead Redemption 2 para PC, la nube funciona a través del Rockstar Games Launcher en lugar de Steam Cloud, incluso si compraste el juego en Steam. Igual que Steam Cloud, solo conserva el estado más reciente y no guarda historial: si se sube una partida corrupta, sustituye a la buena. Usar Hoard encima añade historial completo para volver atrás cuando haga falta.
+
+## ¿Mientras tanto juegas a GTA V o Red Dead Redemption 2 en PC?
+
+Los dos están ya en PC y los dos figuran en la base de datos comunitaria de partidas que usa Hoard, así que no hay que indicar ninguna carpeta: Hoard encuentra solo la carpeta `Profiles`. El launcher de Rockstar solo guarda la última copia, así que es el historial lo que te devuelve a la partida de ayer después de un cuelgue o un mod que sale mal. Se configura igual que cualquier otro juego: mira [cómo hacer copia de seguridad de tus partidas](/guides/back-up-game-saves) y [cómo sincronizarlas entre varios PC](/guides/sync-game-saves-across-pcs).
 
 ## ¿Puedo respaldar partidas de consola con Hoard?
 

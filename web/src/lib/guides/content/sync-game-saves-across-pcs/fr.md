@@ -2,7 +2,7 @@
 title: "Comment synchroniser vos parties entre plusieurs PC"
 description: "Jouez sur votre fixe, votre portable et votre Steam Deck sans perdre votre progression : synchro automatique des parties entre PC, avec historique."
 order: 2
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Si vous jouez sur plus d'un ordinateur — un fixe à la maison et un portable en déplacement — Hoard garde vos sauvegardes synchronisées pour que vous repreniez toujours là où vous en étiez.
@@ -10,6 +10,17 @@ Si vous jouez sur plus d'un ordinateur — un fixe à la maison et un portable e
 ## Comment fonctionne la synchronisation
 
 Hoard sauvegarde chaque partie vers votre cloud et récupère la dernière version sur vos autres machines. Quand vous finissez de jouer sur un PC, la sauvegarde la plus récente vous attend sur le suivant.
+
+Les sauvegardes se synchronisent entre appareils de deux façons. Le cloud d'une boutique (Steam Cloud, Epic, GOG) envoie à la fermeture les fichiers déclarés par le jeu et les récupère avant le lancement, mais seulement pour les jeux dont le développeur l'a activé, seulement dans le launcher de cette boutique et seulement la dernière copie. Un outil de synchro travaille sur le dossier de sauvegarde lui-même, donc peu importe d'où vient le jeu.
+
+Hoard est de la seconde sorte. Étape par étape :
+
+1. Il surveille le dossier de sauvegarde de chaque jeu. Quand le jeu enregistre et que le dossier ne bouge plus depuis quelques secondes, Hoard envoie les fichiers modifiés, compressés, vers votre serveur : Hoard One ou le vôtre.
+2. Il recommence quand vous quittez le jeu.
+3. Vos autres machines voient la nouvelle version et la téléchargent avant que vous y jouiez. Elles n'ont pas besoin d'être allumées en même temps : la dernière sauvegarde attend sur le serveur.
+4. Chaque envoi est une version de l'historique, donc la copie synchronisée n'est jamais la seule.
+
+Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 ## Configurer la synchronisation
 

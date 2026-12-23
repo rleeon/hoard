@@ -2,7 +2,7 @@
 title: "¿Partida corrupta? Cómo recuperarla"
 description: "Una partida que no carga no siempre está perdida. Dónde buscar una copia buena (backups del juego, Steam Cloud, Windows, OneDrive) y cómo evitar perderla."
 order: 12
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 Una partida que no carga casi nunca está perdida del todo. Lo normal es que exista una copia buena en algún sitio: un backup que hizo el propio juego, la copia de Steam Cloud, una versión anterior que guardó Windows u OneDrive, o la partida de otro PC. Pero el orden importa, porque un mal paso puede machacar la copia buena con la rota. Empieza por aquí.
@@ -73,7 +73,7 @@ Para algunos juegos populares, la comunidad tiene editores de partidas o herrami
 
 ## No vuelvas a quedarte sin partida
 
-Todas las recuperaciones de arriba dependen de la suerte: que el juego hiciera un backup, o que Steam todavía no hubiera sincronizado. Una copia con versiones quita la suerte de la ecuación. Es lo que hace Hoard: respalda cada partida automáticamente cada vez que el juego la escribe, en cuanto la carpeta se queda quieta, así que una copia nunca es un fichero a medio escribir. Se guardan todas las versiones. Cuando algo se rompe, abres el **Historial** del juego y restauras la última buena con un clic; tu partida actual se guarda primero, así que hasta eso tiene vuelta atrás. Y como Hoard también mantiene tus partidas sincronizadas, la copia de tu portátil o tu Steam Deck nunca es una vieja y olvidada: todas tus máquinas trabajan con el mismo historial.
+Todas las recuperaciones de arriba dependen de la suerte: que el juego hiciera un backup, o que Steam todavía no hubiera sincronizado. Una copia con versiones quita la suerte de la ecuación. Es lo que hace Hoard: respalda cada partida automáticamente cada vez que el juego la escribe, en cuanto la carpeta se queda quieta, así que una copia nunca es un fichero a medio escribir. Se guardan todas las versiones. Cuando algo se rompe, abres el **Historial** del juego y restauras la última buena con un clic; tu partida actual se guarda primero, así que hasta eso tiene vuelta atrás. Y como Hoard también mantiene tus partidas sincronizadas, la copia de tu portátil o tu Steam Deck nunca es una vieja y olvidada: todas tus máquinas trabajan con el mismo historial. ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 Un truco para ver cuándo se rompió: una caída brusca de tamaño entre dos versiones suele indicar una partida truncada. Más en [cómo restaurar una partida guardada anterior](/guides/restore-a-game-save).
 

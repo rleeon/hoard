@@ -2,7 +2,7 @@
 title: "Alternativa a GameSave Manager: sync automático y Linux"
 description: "¿Buscas una alternativa a GameSave Manager? Hoard copia cada partida solo, la sincroniza entre tus PC y una Steam Deck, y funciona en Linux y macOS."
 order: 27
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Hay tres programas distintos que se llaman Game Save Manager, y los tres copian partidas en un solo PC con Windows. Si quieres copias que se hagan solas y te sigan a tus otros PC, a una Steam Deck o a Linux, [Hoard](/download) es gratis, de código abierto y está hecho justo para eso.
@@ -25,13 +25,15 @@ Si solo juegas en un PC con Windows y no te importa pulsar un botón, cualquiera
 
 | | Herramientas Game Save Manager | Hoard |
 |---|---|---|
-| Cuándo copia | Cuando pulsas el botón, o de forma programada | Cada vez que el juego guarda, y otra vez al salir |
+| Cuándo copia | Cuando pulsas el botón, o de forma programada | Como tú elijas: en cada guardado, al cerrar, cada cierto tiempo o a mano |
 | Sincronización entre PC | Exportar e importar, o una carpeta en la nube con Sync & Link | Automática: la partida más nueva te espera en la siguiente máquina |
 | El otro PC puede estar apagado | Solo a través de una carpeta en la nube | Sí, la partida espera en el servidor |
 | Historial | Copias locales, o lo que guarde la nube | Todas las versiones, deduplicadas, en todas tus máquinas |
 | Partidas a medio escribir | Un cliente de nube puede sincronizar una carpeta enlazada mientras el juego escribe | Nunca sube un fichero a medio escribir ni cambia la partida de un juego abierto |
 | Plataformas | Windows | Windows, Linux, macOS y SteamOS |
 | Licencia | Código cerrado, GPL-3.0 o AGPL-3.0 | AGPL-3.0, gratis |
+
+¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 La fila de Linux es la que busca la gente. Ninguna de las herramientas Game Save Manager funciona en Linux ni en una Steam Deck. Hoard sí, de forma nativa: la misma aplicación en los cuatro sistemas, con los prefijos de Proton y Wine detectados, así que la partida de un juego en tu PC con Windows y la del mismo juego en la Deck quedan como dos versiones de una misma historia.
 

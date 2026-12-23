@@ -7,7 +7,9 @@
   import { supabase, dropLocalSession } from '$lib/auth/supabase';
   import { safeNext } from '$lib/safeNext';
   import { loopbackPort } from '$lib/loopbackPort';
+  import { takeDesktopHandoff } from '$lib/desktopHandoff';
   import { api } from '$lib/api';
+  import Button from '$lib/components/Button.svelte';
   import { CheckCircle2 } from 'lucide-svelte';
   import type { Session } from '@supabase/supabase-js';
 
@@ -40,6 +42,11 @@
   // link around for a manual retry.
   let handoffUrl = $state<string | null>(null);
 
+  // A desktop callback this browser did not start (see desktopHandoff.ts) waits
+  // here for the user's yes before any token leaves the page.
+  let askFor = $state<{ email: string; port: string | null; state: string } | null>(null);
+  let declined = $state(false);
+
   const isDesktop = () => $page.url.searchParams.get('desktop') === '1';
 
   // Desktop handoff: hand the freshly-minted session back to the Hoard app.
@@ -55,24 +62,13 @@
   // fragment never reaches the loopback server, and on Linux/Windows the OS
   // scheme handler frequently drops it from argv too. There's no log-leak
   // concern, 127.0.0.1 stays on the box and `hoard://` never hits a server.
-  async function bounceToApp(s: Session) {
-    const rawPort = $page.url.searchParams.get('port');
-    const port = loopbackPort(rawPort);
-    // A port that isn't a bare number never came from the app: it is a crafted
-    // link trying to point the handoff at another host. Stop here, before the
-    // tokens go anywhere or this tab drops its session.
-    if (rawPort && !port) {
-      error = $_('callback.failed_link');
-      errorDetail = 'invalid loopback port';
-      message = '';
-      return;
-    }
-    // CSRF nonce minted by the desktop app. Both handoff paths reject the
-    // login unless we echo it back verbatim: the loopback listener checks it
-    // at the socket, and `cloud_complete_login` re-checks it for the hoard://
-    // fallback too. Present for every desktop login now (the app always mints
-    // and threads it); only an old app build would omit it.
-    const state = $page.url.searchParams.get('state') ?? '';
+  //
+  // `state` is the CSRF nonce minted by the desktop app. Both handoff paths
+  // reject the login unless we echo it back verbatim: the loopback listener
+  // checks it at the socket, and `cloud_complete_login` re-checks it for the
+  // hoard:// fallback too. It guards the app, not the user: whoever made the
+  // link chose it, which is why `handOffOrAsk` asks before sending.
+  async function bounceToApp(s: Session, port: string | null, state: string) {
     const qs =
       `access_token=${encodeURIComponent(s.access_token)}` +
       `&refresh_token=${encodeURIComponent(s.refresh_token ?? '')}` +
@@ -91,13 +87,54 @@
     window.location.href = url;
   }
 
+  function handOffOrAsk(s: Session) {
+    const rawPort = $page.url.searchParams.get('port');
+    const port = loopbackPort(rawPort);
+    // A port that isn't a bare number never came from the app: it is a crafted
+    // link trying to point the handoff at another host. Stop here, before the
+    // tokens go anywhere or this tab drops its session.
+    if (rawPort && !port) {
+      error = $_('callback.failed_link');
+      errorDetail = 'invalid loopback port';
+      message = '';
+      return;
+    }
+    const state = $page.url.searchParams.get('state') ?? '';
+    if (takeDesktopHandoff(state, port ?? '')) {
+      bounceToApp(s, port, state);
+      return;
+    }
+    askFor = { email: s.user?.email ?? '', port, state };
+    message = '';
+  }
+
+  // The session is read again on the click. The question can sit on screen past
+  // a background refresh, and the refresh token `done` saw is then spent: handed
+  // to the app, it trips GoTrue's reuse detection and every copy is signed out.
+  async function connectApp() {
+    const ask = askFor;
+    if (!ask) return;
+    askFor = null;
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) {
+      error = $_('callback.failed_no_session');
+      return;
+    }
+    bounceToApp(data.session, ask.port, ask.state);
+  }
+
+  function declineApp() {
+    askFor = null;
+    declined = true;
+  }
+
   async function done(s: Session) {
     // The refusal ticked on /login, recorded before either branch: the desktop
     // one drops this tab's session and leaves straight away, which is why the
     // call carries its own token and is sent with keepalive.
     if (takeNoOffers()) api.refuseOffers(s.access_token);
     if (isDesktop()) {
-      bounceToApp(s);
+      handOffOrAsk(s);
       return;
     }
     // File the acceptance ticked on /login. Best-effort and un-awaited: this
@@ -182,6 +219,29 @@
     <p class="mt-6 text-sm text-ink-soft">{message}</p>
     <a href={handoffUrl} class="mt-4 text-sm text-accent hover:underline">
       {$_('callback.desktop_reopen')}
+    </a>
+  {:else if askFor}
+    <h1 class="text-2xl font-semibold text-ink">{$_('callback.confirm_title')}</h1>
+    <p class="mt-2 text-sm text-ink-soft">{$_('callback.confirm_note')}</p>
+    <div class="mt-8 w-full space-y-4">
+      <div class="rounded-2xl border border-white/[0.08] bg-black p-4">
+        <p class="text-xs text-ink-faint">{$_('login.signed_in_as')}</p>
+        <p class="mt-1 text-sm font-medium text-ink">{askFor.email}</p>
+      </div>
+      <Button variant="primary" full onclick={connectApp}>
+        {$_('login.connect_app')}
+      </Button>
+      <button
+        class="glow pop-self ring-focus w-full rounded-lg border border-line px-4 py-2.5 text-sm font-medium text-ink-soft transition-colors hover:bg-bg"
+        onclick={declineApp}
+      >
+        {$_('common.cancel')}
+      </button>
+    </div>
+  {:else if declined}
+    <p class="text-sm text-ink-soft">{$_('callback.confirm_declined')}</p>
+    <a href="/account" class="mt-6 text-sm text-accent hover:underline">
+      {$_('nav.account')}
     </a>
   {:else}
     <div class="h-10 w-10 animate-spin rounded-full border-2 border-ink/70 border-t-transparent"></div>

@@ -3,7 +3,7 @@ title: "EmuDeck cloud saves: sync Steam Deck & PC emulators"
 description: "Sync EmuDeck emulator saves between Steam Deck and PC automatically with version history: ~/Emulation/saves paths, Hoard's Decky plugin and setup."
 order: 14.5
 published: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-23
 related: sync-saves-steam-deck-pc, back-up-emulator-saves, retroarch-save-sync, pcsx2-cloud-saves, dolphin-cloud-saves, duckstation-cloud-saves
 ---
 
@@ -22,6 +22,20 @@ Common EmuDeck save locations:
 - **PPSSPP (PSP):** `~/Emulation/saves/ppsspp/saves`
 - **RPCS3 (PS3):** `~/Emulation/saves/rpcs3/saves`
 - **Cemu (Wii U):** `~/Emulation/saves/cemu/saves`
+
+## Back up EmuDeck saves by hand
+
+Copying `~/Emulation/saves` to a USB drive looks like a backup, but it may not be one: where a folder is a link, you can end up copying the link and not the saves behind it. EmuDeck's own wiki warns about this.
+
+To get the real files, close your emulators, switch to **Desktop Mode**, open Konsole and make an archive that follows the links:
+
+```
+tar -chzf ~/emudeck-saves.tar.gz -C ~/Emulation saves
+```
+
+The `h` is what follows the links. If EmuDeck is on a microSD card, change `~/Emulation` to the folder on the card. A warning about a missing file usually means a link to an emulator you don't have installed, and the rest is still copied. Then move `emudeck-saves.tar.gz` somewhere that isn't the Deck.
+
+That gives you one copy from one day. For a new version after every save, let Hoard do it. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 ## EmuDeck CloudSync vs Hoard
 
@@ -44,6 +58,7 @@ Hoard knows 21 emulator presets on Windows, Linux, macOS and Steam Deck (Flatpak
 ## Traps worth avoiding
 
 - **Do not run two sync tools on the same save folder.** If you switch to Hoard, disable EmuDeck's CloudSync for the emulators Hoard tracks so two tools never write over each other.
+- **Add the folder with the saves, not the one above it.** `~/Emulation/saves/retroarch` holds only links, and Hoard doesn't follow links inside a folder. Add `~/Emulation/saves/retroarch/saves` instead. What Hoard detects on its own already points at the right place.
 - **Close the emulator before switching devices.** Pressing the power button suspends the Deck with the emulator still running; exit the emulator cleanly so Hoard captures the end-of-session snapshot.
 - **Keep memory card settings aligned.** Use the same card mode on PC and Deck (for example, folder cards in [PCSX2](/guides/pcsx2-cloud-saves), GCI folders in [Dolphin](/guides/dolphin-cloud-saves), or per-game cards in [DuckStation](/guides/duckstation-cloud-saves)).
 - **microSD cards:** if EmuDeck is on an SD card that isn't inserted, Hoard waits safely instead of writing into an empty path.

@@ -70,7 +70,7 @@ pub async fn sweep(state: &CloudState) -> anyhow::Result<u64> {
         // One that fails keeps its row, so the next sweep tries the whole
         // report again instead of losing track of the object.
         for (key,) in keys {
-            if let Err(e) = state.r2.delete_object(&key).await {
+            if let Err(e) = state.storage.delete_object(&key).await {
                 tracing::warn!(error = %e, %key, "feedback: could not delete a file, retrying next sweep");
                 continue 'reports;
             }

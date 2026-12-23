@@ -145,6 +145,130 @@ pub fn steam_app_id(slug: &str) -> Option<u64> {
     hoard_manifest::ludusavi::find_by_slug(slug).and_then(|e| e.steam_app_id)
 }
 
+/// The catalogue says Steam Cloud already syncs this game. A slug it does not
+/// know (a folder picked by hand, an emulator) is `false`.
+pub fn steam_cloud(slug: &str) -> bool {
+    hoard_manifest::ludusavi::find_by_slug(slug).is_some_and(|e| e.cloud_steam)
+}
+
+/// The slugs among `slugs` that [`steam_cloud`] says yes to, once each and
+/// sorted. The Library asks for all its games in one go: only a detected game
+/// carries the flag, and tracked, cloud-only and played ones would otherwise
+/// cost a question each.
+pub fn steam_cloud_slugs<S: AsRef<str>>(slugs: &[S]) -> Vec<String> {
+    slugs
+        .iter()
+        .map(AsRef::as_ref)
+        .filter(|slug| steam_cloud(slug))
+        .map(str::to_owned)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// What Steam leaves at the root of every folder its Auto-Cloud syncs.
+const STEAM_AUTOCLOUD_MARK: &str = "steam_autocloud.vdf";
+
+/// Which other cloud keeps this game's saves, for its page: the catalogue's word
+/// and, stronger, the tracked folders where Steam left its mark.
+pub fn game_cloud(slug: &str) -> hoard_core::ipc::GameCloud {
+    let folders: Vec<PathBuf> = crate::state::CliState::load_default()
+        .map(|(state, _)| {
+            state
+                .saves
+                .values()
+                .filter(|s| s.game_slug == slug)
+                .map(|s| s.local_path.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    hoard_core::ipc::GameCloud {
+        steam: steam_cloud(slug),
+        steam_seen: steam_autocloud_folders(&folders)
+            .into_iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect(),
+    }
+}
+
+/// The folders among `folders` that Steam Cloud syncs on this machine. The mark
+/// sits at the root Steam syncs, which is the tracked folder itself on 5 of the
+/// 38 a Windows machine tracked (17-12-2026), but can be one level above it
+/// (`Saved` over `SaveGames`) or below it (a game folder over its `saves`).
+///
+/// The folder above does not count when it is one every game shares: Steam marks
+/// `Saved Games` itself for a game that syncs all of it (seen on a Linux laptop,
+/// 17-12-2026), and that mark says nothing about the other games in there.
+pub fn steam_autocloud_folders(folders: &[PathBuf]) -> Vec<PathBuf> {
+    const SHARED: [&str; 10] = [
+        "saved games",
+        "documents",
+        "my games",
+        "appdata",
+        "local",
+        "locallow",
+        "roaming",
+        "share",
+        ".config",
+        "application support",
+    ];
+    let marked = |dir: &std::path::Path| dir.join(STEAM_AUTOCLOUD_MARK).is_file();
+    let own_parent = |dir: &std::path::Path| {
+        dir.file_name()
+            .is_some_and(|n| !SHARED.contains(&n.to_string_lossy().to_lowercase().as_str()))
+    };
+    folders
+        .iter()
+        .filter(|folder| {
+            marked(folder)
+                || folder.parent().is_some_and(|p| own_parent(p) && marked(p))
+                || std::fs::read_dir(folder).is_ok_and(|entries| {
+                    entries
+                        .flatten()
+                        .take(64)
+                        .any(|e| e.file_type().is_ok_and(|t| t.is_dir()) && marked(&e.path()))
+                })
+        })
+        .cloned()
+        .collect()
+}
+
+/// The Library's Steam Cloud filter, asked for in Hoard-help: people want to see
+/// which games have no copy anywhere but this machine.
+///
+/// It only narrows a list. The flag is the catalogue's word and can be wrong for
+/// one game (Steam Cloud switched off for it, an entry out of date), so nothing
+/// that tracks, backs up or restores reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SteamCloudFilter {
+    /// Leave out the games Steam Cloud syncs.
+    Hide,
+    /// Keep only those.
+    Only,
+}
+
+impl SteamCloudFilter {
+    pub fn keeps(self, steam_cloud: bool) -> bool {
+        match self {
+            Self::Hide => !steam_cloud,
+            Self::Only => steam_cloud,
+        }
+    }
+}
+
+impl std::str::FromStr for SteamCloudFilter {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "hide" => Ok(Self::Hide),
+            "only" => Ok(Self::Only),
+            other => Err(format!("expected `hide` or `only`, got `{other}`")),
+        }
+    }
+}
+
 /// The catalogue as a search, for Cloud, which serves none: it is the same
 /// Ludusavi data a self-hosted server loads into `/v1/games`, and this answers
 /// the way that route does (substring of slug or name ignoring case, by slug,
@@ -500,5 +624,59 @@ mod art_tests {
     fn nothing_for_nothing() {
         assert!(ask("  ").is_empty());
         assert!(ask("zzzz").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{steam_autocloud_folders, SteamCloudFilter, STEAM_AUTOCLOUD_MARK};
+
+    /// Steam marks the root it syncs: the folder itself, the one above it or one
+    /// below it count; a sibling's mark does not.
+    #[test]
+    fn steam_cloud_is_seen_by_its_mark_near_the_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let mk = |rel: &str, mark: bool| {
+            let dir = root.path().join(rel);
+            std::fs::create_dir_all(&dir).unwrap();
+            if mark {
+                std::fs::write(dir.join(STEAM_AUTOCLOUD_MARK), "").unwrap();
+            }
+            dir
+        };
+        let itself = mk("Astro/Saved/SaveGames", true);
+        let under = mk("Saved/SaveGames", false);
+        mk("Saved", true);
+        let over = mk("Planet/x", false);
+        mk("Planet/x/saves", true);
+        let plain = mk("Other/saves", false);
+        mk("Other/sibling", true);
+        // Steam marks a shared root for one game; the others in it are not synced.
+        mk("Saved Games", true);
+        let shared = mk("Saved Games/Another Game", false);
+        let seen =
+            steam_autocloud_folders(&[itself.clone(), under.clone(), over.clone(), plain, shared]);
+        assert_eq!(seen, vec![itself, under, over]);
+    }
+
+    #[test]
+    fn the_steam_cloud_filter_hides_or_keeps_only_those_games() {
+        assert!(SteamCloudFilter::Hide.keeps(false));
+        assert!(!SteamCloudFilter::Hide.keeps(true));
+        assert!(SteamCloudFilter::Only.keeps(true));
+        assert!(!SteamCloudFilter::Only.keeps(false));
+    }
+
+    /// The CLI flag and the wire spell it the same way.
+    #[test]
+    fn the_filter_reads_the_way_it_serializes() {
+        for filter in [SteamCloudFilter::Hide, SteamCloudFilter::Only] {
+            let wire = serde_json::to_value(filter).unwrap();
+            assert_eq!(
+                wire.as_str().unwrap().parse::<SteamCloudFilter>(),
+                Ok(filter)
+            );
+        }
+        assert!("Hide".parse::<SteamCloudFilter>().is_err());
     }
 }

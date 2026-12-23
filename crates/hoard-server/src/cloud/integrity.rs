@@ -113,8 +113,16 @@ pub async fn audit(pool: &PgPool, only: Option<&[Uuid]>) -> Result<Report, sqlx:
         if only.is_none() && i > 0 {
             tokio::time::sleep(PAUSE).await;
         }
-        let one = audit_account(pool, *user).await?;
-        report.absorb(*user, one);
+        match audit_account(pool, *user).await {
+            Ok(one) => report.absorb(*user, one),
+            // A full round skips an account it can't read rather than stop
+            // there: one account over the 60 s timeout ended the round, and
+            // every account after it went unaudited.
+            Err(e) if only.is_none() => {
+                tracing::warn!(error = %e, %user, "integrity: account skipped");
+            }
+            Err(e) => return Err(e),
+        }
     }
     Ok(report)
 }
@@ -171,14 +179,27 @@ async fn audit_account(pool: &PgPool, user: Uuid) -> Result<Account, sqlx::Error
     // Archived saves are left out because archiving hands their references
     // back. The FULL JOIN catches a referenced blob that has no row at all,
     // which counts as under-counted (0 < n).
+    //
+    // `entries` is the account's own catalogue, taken first. Joined straight
+    // to `file_entries`, the planner hashed the whole table, 1.09 M rows for
+    // an account with 163 versions, into 4 MB of hash memory: over a minute,
+    // spilling to disk, 44 GB of temp files in four days. It is not a filter
+    // on what counts: `cas_commit` only ever links a version to entries of
+    // its own save, so every entry a version references is in here.
     let counts: (i64, i64, i64, i64, i64) = sqlx::query_as(
         r#"
-        WITH expected AS (
-            SELECT fe.sha256, count(DISTINCT v.id) AS n
+        WITH entries AS MATERIALIZED (
+            SELECT fe.id, fe.sha256
+              FROM saves s
+              JOIN file_entries fe ON fe.save_id = s.id
+             WHERE s.user_id = $1 AND s.archived_at IS NULL
+        ),
+        expected AS (
+            SELECT e.sha256, count(DISTINCT v.id) AS n
               FROM saves s
               JOIN save_versions v ON v.save_id = s.id
               JOIN version_files vf ON vf.version_id = v.id
-              JOIN file_entries fe ON fe.id = vf.entry_id
+              JOIN entries e ON e.id = vf.entry_id
              WHERE s.user_id = $1 AND s.archived_at IS NULL
                AND v.sha256 <> '' AND v.content_addressed
              GROUP BY 1

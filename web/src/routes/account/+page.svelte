@@ -259,7 +259,7 @@
           total={p.storageLimitBytes > 0 ? p.storageLimitBytes : plan.storageBytes}
           label={$_('account.storage_label')}
           formatted={$_('account.storage_used', {
-            values: { used: formatBytes(p.storageBytes), quota: formatPlanQuota(p.plan) }
+            values: { used: formatBytes(p.storageBytes, $locale), quota: formatPlanQuota(p.plan, $locale) }
           })}
         />
         <div class="flex items-baseline justify-between text-sm">

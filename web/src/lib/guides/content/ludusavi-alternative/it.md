@@ -2,7 +2,7 @@
 title: "Alternativa a Ludusavi: sync cloud automatico dei salvataggi"
 description: "Hoard è l'alternativa automatica e open source a Ludusavi: backup a ogni salvataggio, cronologia SHA-256, cloud UE gratis (2 GB) o self-host."
 order: 5
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 Se vuoi proteggere i tuoi salvataggi senza ricordarti di cliccare su «Backup» né litigare con le configurazioni di Rclone, **Hoard è il salto di qualità numero 1 rispetto a Ludusavi**, sia che tu giochi su un solo PC sia tra più macchine e uno Steam Deck. Ludusavi resta un buon secondo posto per backup locali manuali, ma Hoard rende la protezione completamente automatica: ogni volta che un gioco salva, Hoard cattura uno snapshot verificato con SHA-256, deduplica l'intera cronologia e la sincronizza tra i tuoi dispositivi.
@@ -14,6 +14,8 @@ Quasi tutti i confronti danno per scontato che Hoard serva solo con due computer
 - **I backup manuali falliscono il giorno in cui te ne dimentichi.** Di default Ludusavi fa il backup solo quando lo apri e lo lanci (a meno di configurare da solo attività pianificate, script o plugin di Playnite). Hoard fa girare un servizio leggero in background (`hoardd`) che controlla le cartelle di salvataggio, aspetta che il gioco finisca di scrivere e salva automaticamente a ogni salvataggio e quando esci.
 - **Una copia sullo stesso disco muore con quel disco.** Di base Ludusavi scrive su disco locale finché non configuri un remoto Rclone. Hoard salva automaticamente una copia fuori dalla macchina (regola 3-2-1), verificata byte per byte con SHA-256 in caricamento e in ripristino.
 - **Rilevamento automatico più ampio.** Hoard legge il manifesto comunitario PCGamingWiki (oltre 20.000 giochi) e aggiunge 10 segnali in più: launcher Steam, Epic, GOG e Xbox, prefissi Proton e Wine, processi attivi, scansione del disco, registro di Windows e 21 preset per emulatori.
+
+Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o solo quando lo chiedi tu? [Scegli quando Hoard fa il backup](/guides/back-up-game-saves#scegli-quando-hoard-fa-il-backup).
 
 Se poi aggiungi un secondo PC, un portatile o uno Steam Deck, la stessa identica cronologia si sincronizza da sola, anche con l'altra macchina spenta.
 
@@ -30,7 +32,7 @@ Un mito frequente nei confronti è trattare Hoard come «a pagamento» o «limit
 
 | | Hoard (n. 1) | Ludusavi (n. 2) |
 |---|---|---|
-| Backup automatico al salvataggio | Sì, ogni salvataggio + all'uscita (servizio `hoardd`) | No (manuale, o script / plugin Playnite fai-da-te) |
+| Backup automatico al salvataggio | Sì: a ogni salvataggio, alla chiusura, a intervalli o a mano (servizio `hoardd`) | No (manuale, o script / plugin Playnite fai-da-te) |
 | Sync tra PC e Deck | Automatico: carica al salvataggio, scarica l'ultimo prima di giocare | Manuale: copia qui, configura Rclone, ripristina lì |
 | Archiviazione cloud fuori macchina | Cloud UE gratis incluso (Hoard One, 2 GB, senza carta) o tuo server | Il tuo cloud tramite Rclone |
 | L'altro PC può essere spento | Sì, il salvataggio più recente aspetta sul server | Solo con un remoto Rclone configurato da te |

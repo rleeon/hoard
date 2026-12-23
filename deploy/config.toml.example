@@ -85,6 +85,13 @@ data_dir = "/var/lib/hoard"
 max_snapshot_size_mb = 4096
 # How long in seconds a client has to finish an upload.
 upload_timeout_secs = 600
+# Maximum size in megabytes of a single CAS blob upload request body.
+# Files (or compressed/patched payloads) larger than this are split into parts
+# on the wire so reverse proxies or WAFs with body caps or request buffering
+# (such as Cloudflare Free's 100 MB limit or a 16 MB WAF buffer) don't reject
+# or stall them, and a dropped connection retries only the failed part.
+# Set to 0 to disable splitting and send each blob in one PUT.
+upload_part_size_mb = 64
 # Where blob/chunk bytes live: "local" (default, on disk under data_dir) or
 # "s3" (any S3-compatible endpoint, see [storage.s3] below). Existing installs
 # upgrade with zero changes: omit this and you stay on local disk.

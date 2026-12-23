@@ -49,11 +49,13 @@ use crate::pathexpand::{
     self, expand_path_in_prefix, expand_path_in_prefix_as_user, expand_path_scoped,
     expand_registry_path,
 };
+use crate::retrobat::{self, RetroBat};
 use crate::roots;
 use crate::scoring;
 use crate::shortcuts;
 use crate::state::CliState;
 use crate::steam::{self, SteamApp};
+use crate::steam_owner::{self, SteamOwner};
 use crate::wine_prefixes::{self, PrefixKind};
 use crate::wrappers;
 use hoard_core::kernel::fileclass;
@@ -719,7 +721,7 @@ where
     // on both machines, so neither tracked it nor took the other's save (a
     // tester's Deck and Bazzite PC, Oct 2026).
     let mut prefix_owners: HashMap<PathBuf, shortcuts::PrefixOwner> = HashMap::new();
-    if os == Os::Linux {
+    if wine_prefixes::hosts_wine(os) {
         let all_prefixes = if deep {
             wine_prefixes::list_wine_prefixes_deep(os)
         } else {
@@ -890,11 +892,11 @@ where
     // and friends. The subfolder IS the Steam appid, so the game resolves
     // against the catalog with its real name and cover instead of whatever
     // the generic walk guessed. That guess is where "GSE Saves tracked under
-    // the Windows username" came from. On Linux the same repacks run under
-    // Proton, so the prefixes get the same treatment.
+    // the Windows username" came from. On Linux and macOS the same repacks run
+    // under Wine, so the prefixes get the same treatment.
     {
         let mut hits: Vec<wrappers::WrapperHit> = wrappers::discover_wrappers(os);
-        if os == Os::Linux {
+        if wine_prefixes::hosts_wine(os) {
             let prefixes = if deep {
                 wine_prefixes::list_wine_prefixes_deep(os)
             } else {
@@ -1174,6 +1176,8 @@ where
             );
         }
     }
+
+    name_by_steam_owner(&mut by_slug);
 
     // Apply user overrides last so they always win, regardless of how strong
     // a heuristic signal the upstream pipeline produced.
@@ -1954,8 +1958,8 @@ fn apply_launcher_name_fallback(
 ///     and used as the key (best-effort, with no catalog lookup, since the
 ///     identifier is whatever the user named the bottle / game dir).
 ///
-/// On non-Linux hosts only the Proton wrapper has a chance to contribute,
-/// matching the contract of [`wine_prefixes::list_wine_prefixes`].
+/// On Windows only the Proton wrapper is asked, matching the contract of
+/// [`wine_prefixes::list_wine_prefixes`].
 fn build_prefix_root_by_slug(os: Os) -> HashMap<String, PathBuf> {
     let mut map: HashMap<String, PathBuf> = HashMap::new();
     for prefix in wine_prefixes::list_wine_prefixes(os) {
@@ -2003,6 +2007,72 @@ fn build_prefix_root_by_slug(os: Os) -> HashMap<String, PathBuf> {
         map.insert(slug, prefix.prefix_root);
     }
     map
+}
+
+/// Moves each folder found by its name alone to the game Steam says it belongs to
+/// ([`steam_owner`]). The grade stays: knowing whose it is does not make it more of
+/// a save. A folder the owner's own catalogue entry found too is left where it is.
+fn name_by_steam_owner(by_slug: &mut HashMap<String, DetectedGame>) {
+    let mut moves: Vec<(String, PathBuf, SteamOwner)> = Vec::new();
+    for (slug, g) in by_slug.iter() {
+        if slug.starts_with("emu-") || matches!(g.source, DetectionSource::ManualOverride) {
+            continue;
+        }
+        for path in &g.found_paths {
+            let Some(owner) = steam_owner::of_folder(path).filter(|o| o.outranks(slug)) else {
+                continue;
+            };
+            let has_it = by_slug
+                .get(&owner.slug)
+                .is_some_and(|o| o.found_paths.contains(path));
+            if !has_it {
+                moves.push((slug.clone(), path.clone(), owner));
+            }
+        }
+    }
+    for (slug, path, owner) in moves {
+        let Some(from) = by_slug.get_mut(&slug) else {
+            continue;
+        };
+        tracing::info!(
+            target: "hoard::detect",
+            named = %slug,
+            owner = %owner.slug,
+            app_id = owner.app_id,
+            "detect: the folder's Steam appid names another game"
+        );
+        let confidence = from.confidence;
+        from.found_paths.retain(|p| p != &path);
+        from.catalog_exact.retain(|p| p != &path);
+        // Aligned with the paths, and filled in again by the ranking.
+        from.path_confidences.clear();
+        from.path_reasons.clear();
+        if from.found_paths.is_empty()
+            && matches!(from.source, DetectionSource::FilesystemHeuristic)
+        {
+            by_slug.remove(&slug);
+        }
+        let to = by_slug
+            .entry(owner.slug.clone())
+            .or_insert_with(|| DetectedGame {
+                slug: owner.slug,
+                display_name: owner.display_name,
+                found_paths: Vec::new(),
+                path_confidences: Vec::new(),
+                path_reasons: Vec::new(),
+                confidence,
+                source: DetectionSource::FilesystemHeuristic,
+                steam_app_id: None,
+                install_dir: None,
+                needs_folder: false,
+                steam_cloud: false,
+                catalog_exact: Vec::new(),
+            });
+        to.steam_app_id = to.steam_app_id.or(Some(owner.app_id));
+        to.path_confidences.clear();
+        to.path_reasons.clear();
+        to.found_paths.push(path);
+    }
 }
 
 /// Which game each prefix belongs to, when something says so: a non-Steam
@@ -3218,11 +3288,11 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
     // can honour the same "only walk when nothing found a path" gate.
     let mut merged_direct: Vec<PathBuf> = Vec::new();
 
-    // ---- Step 8: generic_prefix (Linux only) ------------------------
+    // ---- Step 8: generic_prefix (Linux and macOS)
     // Wine prefixes not owned by a catalog-resolvable Proton appid: expand
     // this entry's Windows templates against every real Windows user inside
     // each prefix, exactly like the whole-catalog cross-reference does.
-    if os == Os::Linux && !entry.paths.windows.is_empty() {
+    if wine_prefixes::hosts_wine(os) && !entry.paths.windows.is_empty() {
         let prefixes = wine_prefixes::list_wine_prefixes(os);
         let owners = all_prefix_owners(os, &prefixes);
         for prefix in prefixes {
@@ -3332,7 +3402,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
             dropped: Vec::new(),
         };
         let mut hits = wrappers::discover_wrappers(os);
-        if os == Os::Linux {
+        if wine_prefixes::hosts_wine(os) {
             for p in wine_prefixes::list_wine_prefixes(os) {
                 for user in roots::prefix_windows_users(&p.prefix_root) {
                     hits.extend(wrappers::discover_wrappers_in_prefix(&p.prefix_root, &user));
@@ -4640,6 +4710,9 @@ pub fn discover_unattributed_mode(
 
     let mut out = discover_in_roots(walk_roots, store, known_paths, deep);
     add_configured_emulator_saves(&mut out, store, known_paths);
+    for install in retrobat::installs() {
+        add_retrobat_saves(&mut out, &install, store, known_paths);
+    }
     out
 }
 
@@ -4737,6 +4810,39 @@ fn add_configured_emulator_saves(
     }
 }
 
+/// What a RetroBat keeps, in place of whatever the walk made of its folders: it
+/// reads them by name, and there each one is named after a console.
+fn add_retrobat_saves(
+    out: &mut Vec<AttributedSave>,
+    install: &RetroBat,
+    store: &CorrelationStore,
+    known_paths: &HashSet<PathBuf>,
+) {
+    out.retain(|a| !install.owns(&a.path));
+    let found = retrobat_saves(install, store)
+        .into_iter()
+        .filter(|a| !path_already_known(&a.path, known_paths))
+        .collect();
+    extend_without_repeats(out, found);
+}
+
+/// One row per save in a RetroBat: a game where the emulator keeps a folder for
+/// each, a console where they lie loose.
+fn retrobat_saves(install: &RetroBat, store: &CorrelationStore) -> Vec<AttributedSave> {
+    let mut out = Vec::new();
+    for folder in install.save_folders() {
+        let found = match &folder.system {
+            Some(system) => vec![AttributedSave {
+                reason: format!("RetroBat's folder for {system}"),
+                ..emulator_title_save(folder.def, system, &folder.path)
+            }],
+            None => emulator_root_candidates(folder.def, &folder.path, store),
+        };
+        extend_without_repeats(&mut out, found);
+    }
+    out
+}
+
 /// Scan ONE user-chosen folder (the Library's "scan folder" / "track another
 /// folder" / "no save folder yet" flows) and attribute every folder that holds
 /// data to a game name: the user points Hoard at a place and gets back "we
@@ -4772,6 +4878,17 @@ pub fn discover_in_folder(
     known_paths: &HashSet<PathBuf>,
 ) -> Vec<AttributedSave> {
     let mut out: Vec<AttributedSave> = Vec::new();
+    if let Some(install) = RetroBat::holding(root) {
+        let is_install = install.dir == root;
+        out = retrobat_saves(&install, store);
+        out.retain(|a| {
+            (is_install || path_is_inside(&a.path, root))
+                && !path_already_known(&a.path, known_paths)
+        });
+        if !out.is_empty() {
+            return out;
+        }
+    }
     let start = Instant::now();
     let mut entries_checked: usize = 0;
     let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
@@ -5129,15 +5246,45 @@ fn emulator_candidates(dir: &Path, store: &CorrelationStore) -> Option<Vec<Attri
         // are. What gets offered is the title's folder, with the same name it would
         // have had if the root had been entered.
         let (def, title) = emulators::save_root_above(dir)?;
-        return Some(vec![emulator_title_save(def, &title)]);
+        if def.title_layout.is_none() {
+            let title_id = title
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            return Some(vec![emulator_title_save(def, title_id, &title)]);
+        }
+        // With a layout, the level right below the root is the console's plumbing
+        // (`title`, an account), not a game: the games are the root's titles below
+        // `dir`, or the one `dir` is inside. None of them (a Wii's `sys`) is a
+        // refusal, not a reason to name the folder after itself.
+        let root = title.parent()?;
+        return Some(
+            emulators::titles_in(def, root)
+                .into_iter()
+                .filter(|t| t.path.starts_with(dir) || dir.starts_with(&t.path))
+                .map(|t| emulator_title_save(def, &t.title_id, &t.path))
+                .collect(),
+        );
     };
+    Some(emulator_root_candidates(def, dir, store))
+}
+
+/// [`emulator_candidates`] for a folder already known to be `def`'s root.
+fn emulator_root_candidates(
+    def: &'static emulators::EmulatorDef,
+    dir: &Path,
+    store: &CorrelationStore,
+) -> Vec<AttributedSave> {
     let titles = emulators::titles_in(def, dir);
 
     if titles.is_empty() {
-        if emulators::has_direct_file(dir) {
-            // A flat save: the folder IS the save, it was just badly named.
+        // A flat save: the folder IS the save, it was just badly named. Never for
+        // a root with a known layout, where a loose file is the console's own (the
+        // `sd.raw` older Dolphin builds keep in the Wii NAND) and offering the root
+        // whole is exactly what the layout is there to prevent.
+        if def.title_layout.is_none() && emulators::has_direct_file(dir) {
             let graded = classify_dir_as_save_like(dir, def.display_name, store);
-            return Some(vec![AttributedSave {
+            return vec![AttributedSave {
                 slug: format!("emu-{}", def.id),
                 display_name: def.display_name.to_string(),
                 path: dir.to_path_buf(),
@@ -5147,7 +5294,7 @@ fn emulator_candidates(dir: &Path, store: &CorrelationStore) -> Option<Vec<Attri
                     .unwrap_or(Confidence::Medium),
                 reason: format!("{}'s own save folder ({})", def.display_name, def.system),
                 steam_app_id: None,
-            }]);
+            }];
         }
         tracing::info!(
             emulator = def.id,
@@ -5155,25 +5302,25 @@ fn emulator_candidates(dir: &Path, store: &CorrelationStore) -> Option<Vec<Attri
             "detect: emulator save root with no title inside, not offering it as a save"
         );
         crate::telemetry::emulator_root_skipped(def.id, dir);
-        return Some(Vec::new());
+        return Vec::new();
     }
 
-    Some(
-        titles
-            .iter()
-            .map(|t| emulator_title_save(def, &t.path))
-            .collect(),
-    )
+    titles
+        .iter()
+        .map(|t| emulator_title_save(def, &t.title_id, &t.path))
+        .collect()
 }
 
 /// A title folder inside `def`'s save root, with the name and slug the "add
 /// emulator" dialog would give it: the title's ID rather than its name, because it
-/// is the only thing both machines call the same.
-fn emulator_title_save(def: &'static emulators::EmulatorDef, title: &Path) -> AttributedSave {
-    let title_id = title
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
+/// is the only thing both machines call the same. The id is passed in rather than
+/// read off the folder: in the 3DS and Wii trees every game's save is a folder
+/// called `data`, and named after it they all came out as one slug.
+fn emulator_title_save(
+    def: &'static emulators::EmulatorDef,
+    title_id: &str,
+    title: &Path,
+) -> AttributedSave {
     AttributedSave {
         slug: format!("emu-{}-{}", def.id, ludusavi::slugify(title_id)),
         display_name: format!("{}: {}", def.display_name, title_id),
@@ -7945,6 +8092,39 @@ mod tests {
         });
     }
 
+    /// The same game in a CrossOver bottle on a Mac: no Steam and no appid, only
+    /// the bottle, so the whole catalogue is matched against it, as against any
+    /// prefix no launcher vouches for.
+    #[test]
+    fn a_crossover_bottle_surfaces_stardew_save_on_macos() {
+        with_isolated_home(|home| {
+            let save_dir = home.join(
+                "Library/Application Support/CrossOver/Bottles/Stardew Valley/drive_c/users/crossover/AppData/Roaming/StardewValley/Saves",
+            );
+            std::fs::create_dir_all(save_dir.join("Farmer_123")).unwrap();
+            std::fs::write(save_dir.join("Farmer_123/Farmer_123"), b"<SaveGame/>").unwrap();
+
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let report = rt
+                .block_on(detect_all(Os::Mac, &CliState::default(), |_, _| {}))
+                .unwrap();
+
+            let stardew = report
+                .games
+                .iter()
+                .find(|g| g.slug == "stardew-valley")
+                .expect("stardew-valley should appear in the report");
+            assert!(
+                stardew.found_paths.iter().any(|p| p == &save_dir),
+                "found_paths should contain the bottle's save dir; got {:?}",
+                stardew.found_paths
+            );
+        });
+    }
+
     /// `diagnose` for a slug that isn't in the catalog short-circuits
     /// after recording the manual_override (empty, no user override) and
     /// steam_appid (dropped: "slug not in catalog") steps. The remaining
@@ -8630,6 +8810,47 @@ mod tests {
         assert_eq!(found[0].path, title);
     }
 
+    /// A Wii NAND is filed by game, named by the title id rather than by the
+    /// `data` folder every game's save ends in (which gave them all the same
+    /// slug), and the loose `sd.raw` older Dolphin builds keep at its root does
+    /// not turn the whole console into one save under the GameCube slug.
+    #[test]
+    fn a_wii_nand_is_filed_by_game_even_with_a_loose_file_at_its_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wii = tmp.path().join("dolphin-emu/Wii");
+        let data = wii.join("title/00010000/52534245/data");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("RSBE.dat"), b"x").unwrap();
+        std::fs::create_dir_all(wii.join("sys")).unwrap();
+        std::fs::write(wii.join("sys/uid.sys"), b"x").unwrap();
+        std::fs::write(wii.join("sd.raw"), b"x").unwrap();
+
+        let expected = vec![("emu-dolphin-wii-0001000052534245".to_string(), data.clone())];
+        for entered in [wii.clone(), wii.join("title"), data.clone()] {
+            let found = discover_in_folder(&entered, &CorrelationStore::default(), &HashSet::new());
+            let rows: Vec<(String, PathBuf)> =
+                found.into_iter().map(|a| (a.slug, a.path)).collect();
+            assert_eq!(rows, expected, "entered at {}", entered.display());
+        }
+    }
+
+    /// And with no game saved yet it offers nothing: what is left is the
+    /// console's own state, nothing of the player's.
+    #[test]
+    fn a_wii_nand_without_saves_is_refused_even_with_a_loose_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let wii = tmp.path().join("dolphin-emu/Wii");
+        std::fs::create_dir_all(wii.join("shared2/sys")).unwrap();
+        std::fs::write(wii.join("shared2/sys/SYSCONF"), b"x").unwrap();
+        std::fs::write(wii.join("sd.raw"), b"x").unwrap();
+
+        let found = discover_in_folder(&wii, &CorrelationStore::default(), &HashSet::new());
+        assert!(
+            found.is_empty(),
+            "nothing of the player's to back up: {found:?}"
+        );
+    }
+
     /// The names production actually minted saves under, plus the ones a walk
     /// runs into on the way there. Every one of them is a container, an
     /// account or an identifier, never a title, and every one has to be
@@ -9244,6 +9465,105 @@ mod tests {
         );
         assert_eq!(out[0].slug, "stardew-valley");
         assert_eq!(out[0].confidence, Confidence::Medium);
+    }
+
+    #[test]
+    fn a_folder_goes_by_the_game_its_appid_names() {
+        let prefix = "/s/steamapps/compatdata/2431700/pfx/drive_c/users/steamuser/AppData/Local";
+        let shared = PathBuf::from(prefix).join("Lollipop/Saved/SaveGames");
+        let own = PathBuf::from("/home/u/lollipop");
+        let row = |slug: &str, paths: &[&PathBuf]| DetectedGame {
+            slug: slug.into(),
+            display_name: slug.into(),
+            found_paths: paths.iter().map(|p| p.to_path_buf()).collect(),
+            path_confidences: Vec::new(),
+            path_reasons: Vec::new(),
+            confidence: Confidence::Medium,
+            source: DetectionSource::FilesystemHeuristic,
+            steam_app_id: None,
+            install_dir: None,
+            needs_folder: false,
+            steam_cloud: false,
+            catalog_exact: paths.iter().map(|p| p.to_path_buf()).collect(),
+        };
+        let rows = |r: DetectedGame| HashMap::from([(r.slug.clone(), r)]);
+
+        let mut only = rows(row("lollipop-chainsaw-repop", &[&shared]));
+        name_by_steam_owner(&mut only);
+        assert_eq!(only.len(), 1);
+        let g = &only["vampire-the-masquerade-justice"];
+        assert_eq!(g.display_name, "Vampire: The Masquerade - Justice");
+        assert_eq!(g.found_paths, std::slice::from_ref(&shared));
+        assert_eq!(g.steam_app_id, Some(2_431_700));
+        assert_eq!(g.confidence, Confidence::Medium);
+
+        // With both games on the machine each keeps its own folder.
+        let mut both = rows(row("lollipop-chainsaw-repop", &[&own, &shared]));
+        name_by_steam_owner(&mut both);
+        assert_eq!(both["lollipop-chainsaw-repop"].found_paths, [own]);
+        assert_eq!(
+            both["vampire-the-masquerade-justice"].found_paths,
+            std::slice::from_ref(&shared)
+        );
+
+        let mut picked = row("lollipop-chainsaw-repop", &[&shared]);
+        picked.source = DetectionSource::ManualOverride;
+        let mut picked = rows(picked);
+        name_by_steam_owner(&mut picked);
+        assert!(picked.contains_key("lollipop-chainsaw-repop"));
+    }
+
+    #[test]
+    fn a_retrobat_comes_out_as_one_row_per_console_or_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("RetroBat");
+        let put = |rel: &str| {
+            let path = dir.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"saves=.\\..\\saves").unwrap();
+        };
+        put("emulationstation/emulatorLauncher.cfg");
+        put("saves/snes/Chrono Trigger.srm");
+        put("saves/ps3/rpcs3/dev_hdd0/home/00000001/savedata/BLUS30443/A.DAT");
+        put("saves/ps4/shadps4/home/1000/savedata/CUSA00207/save.bin");
+        let store = CorrelationStore::default();
+        let slugs = |found: &[AttributedSave]| {
+            let mut s: Vec<_> = found.iter().map(|a| a.slug.clone()).collect();
+            s.sort();
+            s
+        };
+        let all = [
+            "emu-retroarch-snes",
+            "emu-rpcs3-blus30443",
+            "emu-shadps4-cusa00207",
+        ];
+
+        // Whatever the walk had made of the tree gives way.
+        let mut out = vec![attributed(
+            "snes",
+            &dir.join("saves/snes").to_string_lossy(),
+        )];
+        let install = RetroBat::at(&dir).unwrap();
+        add_retrobat_saves(&mut out, &install, &store, &HashSet::new());
+        assert_eq!(slugs(&out), all);
+        assert_eq!(
+            out.iter()
+                .find(|a| a.slug == "emu-retroarch-snes")
+                .unwrap()
+                .path,
+            dir.join("saves/snes")
+        );
+
+        // Pointing at it by hand answers the same, or the part pointed at.
+        for picked in [dir.clone(), dir.join("saves")] {
+            let found = discover_in_folder(&picked, &store, &HashSet::new());
+            assert_eq!(slugs(&found), all);
+        }
+        let found = discover_in_folder(&dir.join("saves/ps3"), &store, &HashSet::new());
+        assert_eq!(slugs(&found), ["emu-rpcs3-blus30443"]);
+        let known = HashSet::from([dir.join("saves/snes")]);
+        let found = discover_in_folder(&dir, &store, &known);
+        assert_eq!(slugs(&found), all[1..]);
     }
 
     /// Phase 4 end to end: a folder with an opaque name (a GUID) under a save root

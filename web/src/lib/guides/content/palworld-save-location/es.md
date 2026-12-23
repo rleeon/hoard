@@ -2,7 +2,7 @@
 title: "Dónde están las partidas de Palworld (PC y Steam Deck)"
 description: "Dónde guarda Palworld sus mundos en PC y Steam Deck, qué es cada fichero, cómo funcionan los mundos cooperativos y cómo copiar y sincronizar tus partidas."
 order: 24
-updated: 2026-11-05
+updated: 2026-12-23
 ---
 
 En PC (Steam), Palworld guarda sus partidas en `%LOCALAPPDATA%\Pal\Saved\SaveGames\<tu ID de Steam>`, con una carpeta por mundo dentro. Es la ruta que da Pocketpair en su FAQ oficial. Debajo tienes la ruta de Steam Deck, qué hace cada fichero, cómo cambia el cooperativo y cómo tener tus mundos siempre copiados y sincronizados entre tu PC y tu Steam Deck.
@@ -46,11 +46,11 @@ La versión de Steam usa Steam Cloud, que mantiene al día el último estado de 
 
 ## Copia y sincronización automáticas con Hoard
 
-[Hoard](/download) copia tus mundos cada vez que el juego guarda y otra vez al salir, y guarda todas las versiones fuera de la máquina, así que un mundo corrupto o un disco perdido no es el final de una base en la que llevas semanas. También sincroniza los mundos entre tus PC y una Steam Deck.
+[Hoard](/download) copia tus mundos cada vez que el juego guarda y otra vez al salir, y guarda todas las versiones fuera de la máquina, así que un mundo corrupto o un disco perdido no es el final de una base en la que llevas semanas. También sincroniza los mundos entre tus PC y una Steam Deck. ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
 1. Instala Hoard e inicia sesión, o apúntalo a [tu propio servidor](/guides/self-host-hoard).
 2. Abre la **Biblioteca**. Palworld se detecta a partir de tu biblioteca de Steam y de la base de datos comunitaria de partidas.
-3. Juega. Al salir, la primera versión aparece en el historial.
+3. Juega. La primera versión aparece en el historial poco después de que el juego guarde.
 
 Si eres anfitrión en cooperativo, ésta es la máquina que importa: copia la del anfitrión y el mundo compartido queda cubierto. Para devolver un mundo atrás, [restaura una versión anterior](/guides/restore-a-game-save).
 

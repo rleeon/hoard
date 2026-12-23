@@ -166,7 +166,7 @@ pub async fn reconcile(
 ) -> anyhow::Result<Findings> {
     let owners = match only {
         Some(u) => u.to_vec(),
-        None => state.r2.blob_owners().await?,
+        None => state.storage.blob_owners().await?,
     };
     let mut f = Findings::default();
     for (i, user) in owners.iter().enumerate() {
@@ -195,7 +195,7 @@ async fn account(
     // mid-listing and read as missing when it isn't.
     let live = rows_of(&state.pool, user, true).await?;
 
-    let listed = state.r2.objects_with_age(user).await?;
+    let listed = state.storage.objects_with_age(user).await?;
 
     // Every row, any refcount, read *after* the listing: a row at 0 still owns
     // its object until the GC takes both, and an upload that committed during
@@ -293,10 +293,10 @@ async fn account(
             .cloned()
             .collect();
         let results: Vec<(i64, bool)> = futures::stream::iter(doomed.into_iter().map(|(p, size)| {
-            let r2 = state.r2.clone();
+            let storage = state.storage.clone();
             async move {
                 let key = p.key(user);
-                match r2.delete_object(&key).await {
+                match storage.delete_object(&key).await {
                     Ok(()) => (size, true),
                     Err(e) => {
                         tracing::warn!(error = %e, r2_key = %key, "reconcile: R2 delete failed");
@@ -332,10 +332,10 @@ async fn account(
             .cloned()
             .collect();
         let results: Vec<(i64, bool)> = futures::stream::iter(doomed.into_iter().map(|(sha, size)| {
-            let r2 = state.r2.clone();
+            let storage = state.storage.clone();
             async move {
                 let key = crate::cloud::r2::key_for_blob(user, &sha);
-                match r2.delete_object(&key).await {
+                match storage.delete_object(&key).await {
                     Ok(()) => (size, true),
                     Err(e) => {
                         tracing::warn!(error = %e, r2_key = %key, "reconcile: R2 delete failed");
@@ -377,11 +377,7 @@ async fn rows_of(pool: &sqlx::PgPool, user: Uuid, live: bool) -> Result<Vec<Row>
     Ok(rows
         .into_iter()
         .map(|(sha, base, encoding, expected, created_unix)| {
-            let patch = base.map(|base| PatchKey {
-                sha: sha.clone(),
-                base,
-                inflated: encoding.as_deref() == Some(crate::patch::INFLATED),
-            });
+            let patch = PatchKey::from_row(sha.clone(), base, encoding.as_deref());
             Row {
                 sha,
                 patch,
@@ -477,14 +473,14 @@ async fn still_patch_orphans(
     keys: &[PatchKey],
 ) -> Result<HashSet<PatchKey>, sqlx::Error> {
     let shas: Vec<&str> = keys.iter().map(|k| k.sha.as_str()).collect();
-    let bases: Vec<&str> = keys.iter().map(|k| k.base.as_str()).collect();
-    let inflated: Vec<bool> = keys.iter().map(|k| k.inflated).collect();
-    let rows: Vec<(String, String, bool)> = sqlx::query_as(
-        "SELECT t.s, t.b, t.i FROM unnest($2::text[], $3::text[], $4::bool[]) AS t(s, b, i)
+    let bases: Vec<Option<&str>> = keys.iter().map(|k| k.base.as_deref()).collect();
+    let encs: Vec<&str> = keys.iter().map(|k| k.tag.encoding()).collect();
+    let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT t.s, t.b, t.e FROM unnest($2::text[], $3::text[], $4::text[]) AS t(s, b, e)
           WHERE NOT EXISTS (SELECT 1 FROM cloud_blobs c
                              WHERE c.user_id = $1 AND c.sha256 = decode(t.s, 'hex')
-                               AND c.base_sha256 = decode(t.b, 'hex')
-                               AND (c.encoding = $5) = t.i)
+                               AND c.base_sha256 IS NOT DISTINCT FROM decode(t.b, 'hex')
+                               AND c.encoding = t.e)
             AND NOT EXISTS (SELECT 1 FROM file_entries fe
                               JOIN saves s ON s.id = fe.save_id
                               JOIN version_files vf ON vf.entry_id = fe.id
@@ -494,17 +490,12 @@ async fn still_patch_orphans(
     .bind(user)
     .bind(&shas)
     .bind(&bases)
-    .bind(&inflated)
-    .bind(crate::patch::INFLATED)
+    .bind(&encs)
     .fetch_all(pool)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(sha, base, inflated)| PatchKey {
-            sha,
-            base,
-            inflated,
-        })
+        .filter_map(|(sha, base, enc)| PatchKey::from_row(sha, base, Some(&enc)))
         .collect())
 }
 

@@ -21,15 +21,16 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use hoard_agent::session::LendError;
 use hoard_core::ipc::{
-    BackupAllTarget, ClientFrame, DaemonStatus, Hello, IpcError, JournalEntry,
-    NotificationSwitches, Payload, Rejected, Reply, Request, ScanNote, ServerFrame, Welcome,
-    CAP_DETECTION, CAP_NOTICES, PROTOCOL_VERSION,
+    BackupAllTarget, ClientFrame, DaemonStatus, Hello, IgnoredEntry, IpcError, JournalEntry,
+    NotificationSwitches, Payload, Rejected, Reply, Request, ScanNote, ServerFrame, SyncPrefChange,
+    SyncPrefs, Welcome, CAP_DETECTION, CAP_NOTICES, PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{broadcast, mpsc};
 
 use crate::codec::{read_frame, write_frame};
 use crate::engine::{self, Engine};
+use crate::hold::RestoreHold;
 use crate::journal::EventLog;
 use crate::notify::{Claim, Delivery, Kind, Notifier, Way};
 use crate::transport::Listener;
@@ -73,6 +74,8 @@ pub struct Daemon {
     pub detect: Arc<crate::detect::Detect>,
     /// Every notification, and the switches that govern them.
     pub notifier: Arc<Notifier>,
+    /// Serialises read-modify-write updates to `prefs.json` across IPC clients.
+    prefs_lock: tokio::sync::Mutex<()>,
 }
 
 impl Daemon {
@@ -90,6 +93,7 @@ impl Daemon {
             updater: crate::updater::Updater::new(),
             detect: Arc::new(crate::detect::Detect::new()),
             notifier: Arc::new(Notifier::for_this_platform()),
+            prefs_lock: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -148,9 +152,8 @@ impl Daemon {
             epoch: self.epoch.clone(),
             uptime_secs: self.started.elapsed().as_secs(),
             cursor: self.log.cursor(),
-            // Una constante de este build (hay backend de notificaciones para esta
-            // plataforma o no), no algo que cambie mientras corremos.
-            notifications: crate::notify::SUPPORTED,
+            // Settled when the service starts, and it does not change while it runs.
+            notifications: self.notifier.reaches_the_os(),
             engine: engine_status,
             slots,
         }
@@ -665,10 +668,62 @@ impl Daemon {
                     }),
                 }
             }
+            Request::SteamCloudGames { slugs } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::catalog::steam_cloud_slugs(&slugs)
+                })
+                .await
+                {
+                    Ok(slugs) => Reply::Ok(Payload::SteamCloudGames { slugs }),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            // Blocking: it reads the state file and looks into each folder.
+            Request::GameCloud { slug } => {
+                match tokio::task::spawn_blocking(move || hoard_agent::catalog::game_cloud(&slug))
+                    .await
+                {
+                    Ok(cloud) => Reply::Ok(Payload::GameCloud(cloud)),
+                    Err(err) => internal(err.into()),
+                }
+            }
             // Blocking for seconds on a NAS: it sweeps the disks for Steam libraries.
             Request::PlaytimeGames => {
                 match tokio::task::spawn_blocking(hoard_agent::library::playtime_games).await {
                     Ok(Ok(games)) => json_payload(&games, |games| Payload::PlaytimeGames { games }),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::AiStatus => json_payload(&hoard_agent::ai::channel::status(), |status| {
+                Payload::AiStatus { status }
+            }),
+            // Blocking: it may walk this machine's save roots.
+            Request::AiAlerts => {
+                match tokio::task::spawn_blocking(hoard_agent::ai_triage::judge::view_now).await {
+                    Ok(Ok(view)) => json_payload(&view, |view| Payload::AiAlerts { view }),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::AiKeep { path } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::ai_triage::judge::keep(path.as_ref())
+                })
+                .await
+                {
+                    Ok(Ok(())) => Reply::Ok(Payload::Ack),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::AiDismissAlert { path } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::ai_triage::judge::dismiss_alert(path.as_ref())
+                })
+                .await
+                {
+                    Ok(Ok(())) => Reply::Ok(Payload::Ack),
                     Ok(Err(err)) => internal(err),
                     Err(err) => internal(err.into()),
                 }
@@ -691,6 +746,7 @@ impl Daemon {
                 Reply::Ok(Payload::NotificationSwitches(self.notifier.switches()))
             }
             Request::SetNotificationSwitch { switch, enabled } => {
+                let _guard = self.prefs_lock.lock().await;
                 match self.notifier.set_switch(switch, enabled).await {
                     Ok(switches) => Reply::Ok(Payload::NotificationSwitches(switches)),
                     Err(err) => Reply::Error(IpcError::Internal {
@@ -698,6 +754,117 @@ impl Daemon {
                     }),
                 }
             }
+            Request::GetSyncPrefs => match self.read_sync_prefs().await {
+                Ok(prefs) => Reply::Ok(Payload::SyncPrefs(prefs)),
+                Err(err) => internal(err),
+            },
+            Request::SetSyncPref { change } => match self.apply_sync_pref(change).await {
+                Ok(prefs) => Reply::Ok(Payload::SyncPrefs(prefs)),
+                Err(err) => internal(err),
+            },
+            Request::ListLibrary => self.list_library().await,
+            Request::SetSavePaused { save_id, paused } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::library::set_paused(&save_id, paused)
+                })
+                .await
+                {
+                    Ok(Ok(reseat)) => match engine::apply_reseat(&self.engine, reseat).await {
+                        Ok(()) => Reply::Ok(Payload::Ack),
+                        Err(err) => self.engine_error(err),
+                    },
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::SetSaveBackupOnClose { save_id, on_close } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::library::set_backup_on_close(&save_id, on_close)
+                })
+                .await
+                {
+                    Ok(Ok(reseat)) => match engine::apply_reseat(&self.engine, reseat).await {
+                        Ok(()) => Reply::Ok(Payload::Ack),
+                        Err(err) => self.engine_error(err),
+                    },
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::SetSaveLocalPath { save_id, path } => {
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::library::set_local_path(&save_id, &path)
+                })
+                .await
+                {
+                    Ok(Ok(reseat)) => match engine::apply_reseat(&self.engine, reseat).await {
+                        Ok(()) => Reply::Ok(Payload::Ack),
+                        Err(err) => self.engine_error(err),
+                    },
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::UntrackSave { save_id } => {
+                let id_for_remove = save_id.clone();
+                match tokio::task::spawn_blocking(move || hoard_agent::library::untrack(&save_id))
+                    .await
+                {
+                    Ok(Ok(())) => {
+                        let _ = engine::apply_reseat(
+                            &self.engine,
+                            hoard_agent::library::LiveReseat::Detach(id_for_remove),
+                        )
+                        .await;
+                        Reply::Ok(Payload::Ack)
+                    }
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::ListSnapshots {
+                save_id,
+                include_deleted,
+            } => self.list_snapshots(save_id, include_deleted).await,
+            Request::RestoreVersion {
+                save_id,
+                version_num,
+                backup_first,
+            } => {
+                self.restore_version(save_id, version_num, backup_first)
+                    .await
+            }
+            Request::CachedDetection => self.cached_detection().await,
+            Request::TrackDetected {
+                game_slug,
+                local_path,
+                display_name,
+                steam_app_id,
+                slot,
+            } => {
+                self.track_detected(game_slug, local_path, display_name, steam_app_id, slot)
+                    .await
+            }
+            Request::AdoptSave {
+                save_id,
+                game_slug,
+                label,
+                local_path,
+            } => self.adopt_save(save_id, game_slug, label, local_path).await,
+            Request::ListIgnored => self.list_ignored().await,
+            Request::SetIgnored { slug, ignored } => self.set_ignored(slug, ignored).await,
+            Request::AccountSummary => self.account_summary().await,
+            Request::DeviceLoginStart => self.device_login_start().await,
+            Request::DeviceLoginPoll { device_code } => self.device_login_poll(device_code).await,
+            Request::ListDevices => self.list_devices().await,
+            Request::LocalSpace => self.local_space().await,
+            Request::ClearConflicts { save_id } => self.clear_conflicts(save_id).await,
+            Request::GetVersionCaps => self.get_version_caps().await,
+            Request::SetMaxVersions {
+                max_versions,
+                manual,
+                dry_run,
+            } => self.set_max_versions(max_versions, manual, dry_run).await,
             // A request from a client newer than this service. It is answered, not
             // hung up on: the client has just updated and we are seconds from being
             // relieved.
@@ -710,6 +877,670 @@ impl Daemon {
                     message: "handled by the connection loop".to_string(),
                 })
             }
+        }
+    }
+
+    async fn read_sync_prefs(&self) -> Result<SyncPrefs> {
+        let _guard = self.prefs_lock.lock().await;
+        tokio::task::spawn_blocking(|| {
+            let (prefs, _) = hoard_agent::prefs::Prefs::load_for_cli_edit()?;
+            Ok(prefs.sync_prefs())
+        })
+        .await
+        .context("reading sync preferences")?
+    }
+
+    async fn apply_sync_pref(&self, change: SyncPrefChange) -> Result<SyncPrefs> {
+        let _guard = self.prefs_lock.lock().await;
+        let (before, after) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let (before, path) = hoard_agent::prefs::Prefs::load_for_cli_edit()?;
+            let mut prefs = before.clone();
+            match change {
+                SyncPrefChange::Mode { mode } => {
+                    let parsed = match mode.as_str() {
+                        "manual" => hoard_agent::prefs::SyncMode::Manual,
+                        "backup_only" => hoard_agent::prefs::SyncMode::BackupOnly,
+                        "full_sync" => hoard_agent::prefs::SyncMode::FullSync,
+                        other => anyhow::bail!("unknown sync mode: {other}"),
+                    };
+                    prefs.set_sync_mode(parsed);
+                }
+                SyncPrefChange::AutomaticMode { enabled } => {
+                    prefs.automatic_mode = enabled;
+                    if enabled && !prefs.auto_restore && !prefs.manual_only {
+                        prefs.auto_restore = true;
+                    }
+                }
+                SyncPrefChange::BackupOnClose { enabled } => {
+                    prefs.backup_on_close = enabled;
+                }
+                SyncPrefChange::BackupWait { secs } => {
+                    prefs.set_backup_wait(secs)?;
+                }
+                SyncPrefChange::ConflictRetention { days } => {
+                    prefs.set_conflict_retention_days(days)?;
+                }
+            }
+            prefs.save(&path)?;
+            Ok((before, prefs))
+        })
+        .await
+        .context("saving sync preferences")??;
+
+        if let Some(handle) = self.engine.handle() {
+            if after.manual_only != before.manual_only {
+                let _ = handle.set_manual_only(after.manual_only).await;
+            }
+            if after.global_sync != before.global_sync {
+                let _ = handle.set_global_sync(after.global_sync).await;
+            }
+            if after.auto_restore != before.auto_restore {
+                let _ = handle.set_auto_restore(after.auto_restore).await;
+            }
+            if after.backup_on_close != before.backup_on_close {
+                let _ = handle.set_backup_on_close(after.backup_on_close).await;
+            }
+            if after.backup_wait() != before.backup_wait() {
+                let _ = handle.set_backup_wait(after.backup_wait()).await;
+            }
+            if after.conflict_retention_days != before.conflict_retention_days {
+                let _ = handle
+                    .set_conflict_retention(after.conflict_retention_days)
+                    .await;
+            }
+        }
+        if after.automatic_mode != before.automatic_mode {
+            self.detect.automatic_changed();
+        }
+        Ok(after.sync_prefs())
+    }
+
+    async fn list_library(&self) -> Reply {
+        let (saves, server_ok) = if let Some(client) = self.engine.client() {
+            match hoard_agent::library::list_tracked(&client).await {
+                Ok((saves, detached)) => {
+                    if !detached.is_empty() {
+                        for id in detached {
+                            let _ = engine::apply_reseat(
+                                &self.engine,
+                                hoard_agent::library::LiveReseat::Detach(id),
+                            )
+                            .await;
+                        }
+                    }
+                    // Offline it is `Ok` too, with what is known here.
+                    (saves, hoard_agent::library::server_answered())
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        error = %format!("{err:#}"),
+                        "hoardd: list_library fell back to local state"
+                    );
+                    match tokio::task::spawn_blocking(hoard_agent::library::list_local).await {
+                        Ok(Ok(local)) => (local, false),
+                        Ok(Err(e)) => return internal(e),
+                        Err(e) => return internal(e.into()),
+                    }
+                }
+            }
+        } else {
+            match tokio::task::spawn_blocking(hoard_agent::library::list_local).await {
+                Ok(Ok(local)) => (local, false),
+                Ok(Err(e)) => return internal(e),
+                Err(e) => return internal(e.into()),
+            }
+        };
+
+        let slots = engine::slot_status(&self.engine).await;
+        let running_ids: std::collections::HashSet<String> = slots
+            .iter()
+            .filter(|s| s.process_running)
+            .map(|s| s.save_id.clone())
+            .collect();
+        let armed_ids: std::collections::HashSet<String> = slots
+            .iter()
+            .filter(|s| s.watcher_armed)
+            .map(|s| s.save_id.clone())
+            .collect();
+
+        let enriched = tokio::task::spawn_blocking(
+            move || -> Result<(serde_json::Value, serde_json::Value)> {
+                let findings = hoard_agent::state::CliState::load_default()
+                    .map(|(st, _)| hoard_agent::doctor::diagnose(&st))
+                    .unwrap_or_default();
+                let rows: Vec<serde_json::Value> = saves
+                    .into_iter()
+                    .map(|s| {
+                        let display_name =
+                            hoard_agent::library::display_name_for_slug(&s.game_slug);
+                        let running = running_ids.contains(&s.save_id);
+                        let armed = armed_ids.contains(&s.save_id);
+                        let mut val = serde_json::to_value(&s)?;
+                        if let Some(obj) = val.as_object_mut() {
+                            obj.insert(
+                                "display_name".into(),
+                                serde_json::Value::String(display_name),
+                            );
+                            obj.insert("running".into(), serde_json::Value::Bool(running));
+                            obj.insert("armed".into(), serde_json::Value::Bool(armed));
+                        }
+                        Ok(val)
+                    })
+                    .collect::<Result<_>>()?;
+                Ok((
+                    serde_json::Value::Array(rows),
+                    serde_json::to_value(&findings)?,
+                ))
+            },
+        )
+        .await;
+
+        match enriched {
+            Ok(Ok((saves, findings))) => Reply::Ok(Payload::Library {
+                saves,
+                findings,
+                server_ok,
+            }),
+            Ok(Err(err)) => internal(err),
+            Err(err) => internal(err.into()),
+        }
+    }
+
+    async fn list_snapshots(&self, save_id: String, include_deleted: bool) -> Reply {
+        let Some(client) = self.engine.client() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        match client.list_snapshots(&save_id, include_deleted).await {
+            Ok(snaps) => {
+                let rows: Vec<serde_json::Value> = snaps
+                    .into_iter()
+                    .map(|s| {
+                        serde_json::json!({
+                            "version_num": s.version_num,
+                            "file_count": s.file_count,
+                            "total_size_bytes": s.total_size_bytes,
+                            "is_pinned": s.is_pinned,
+                            "pin_order": s.pin_order,
+                            "name": s.name,
+                            "keeper": s.keeper,
+                            "device_name": s.device_name,
+                            "created_at": s.created_at
+                                .format(&time::format_description::well_known::Rfc3339)
+                                .unwrap_or_else(|_| s.created_at.to_string()),
+                            "deleted_at": s.deleted_at.map(|t| t
+                                .format(&time::format_description::well_known::Rfc3339)
+                                .unwrap_or_else(|_| t.to_string())),
+                            "insight": s.insight,
+                        })
+                    })
+                    .collect();
+                Reply::Ok(Payload::Snapshots {
+                    snapshots: serde_json::Value::Array(rows),
+                })
+            }
+            Err(err) => internal(err),
+        }
+    }
+
+    async fn restore_version(
+        &self,
+        save_id: String,
+        version_num: Option<i64>,
+        backup_first: bool,
+    ) -> Reply {
+        let Some(client) = self.engine.client() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        let state_entry = match tokio::task::spawn_blocking({
+            let save_id = save_id.clone();
+            move || -> Result<_> {
+                let (st, _) = hoard_agent::state::CliState::load_default()?;
+                let s = st.saves.get(&save_id).cloned().context(
+                    "This save is not tracked on this machine; link a local folder first.",
+                )?;
+                Ok(s)
+            }
+        })
+        .await
+        {
+            Ok(Ok(s)) => s,
+            Ok(Err(err)) => return internal(err),
+            Err(err) => return internal(err.into()),
+        };
+
+        let version =
+            match hoard_agent::restore::resolve_version(&client, &save_id, version_num).await {
+                Ok(v) => v,
+                Err(err) => return internal(err),
+            };
+
+        let local_path = state_entry.local_path.clone();
+        let game_slug = state_entry.game_slug.clone();
+        let label = state_entry.label.clone();
+        let allow_config = state_entry.allow_device_local.unwrap_or(false);
+
+        let mut hold = RestoreHold::take(&self.engine, &save_id).await;
+        let result = async {
+            let mut safety_version = None;
+            if backup_first && local_path.exists() {
+                let any_files = std::fs::read_dir(&local_path)
+                    .map(|mut it| it.any(|e| e.is_ok()))
+                    .unwrap_or(false);
+                if any_files {
+                    safety_version = Some(
+                        hoard_agent::restore::upload_safety_copy(
+                            &client,
+                            &save_id,
+                            &game_slug,
+                            &label,
+                            &local_path,
+                            |_, _| {},
+                        )
+                        .await?,
+                    );
+                }
+            }
+
+            let slug_for_gate = game_slug.clone();
+            let dest_for_gate = local_path.clone();
+            let (gate, narrow) = tokio::task::spawn_blocking(move || {
+                let facts = hoard_agent::catalog::facts(&slug_for_gate);
+                let narrow = hoard_agent::backup::SourceFilter {
+                    shields: facts.shields.clone(),
+                    install_saves: facts.install_saves,
+                    narrow_non_saves: true,
+                    learn: true,
+                };
+                let gate = hoard_core::kernel::fileclass::RestoreGate {
+                    shields: facts.shields,
+                    allow_device_local: allow_config,
+                    config_may_be_save: hoard_agent::savefilter::catalog_tags_config_as_save(
+                        &slug_for_gate,
+                        &dest_for_gate,
+                    ),
+                    named_files: hoard_agent::savefilter::catalog_named_files(&slug_for_gate),
+                    rules: hoard_agent::filerules::for_folder(&dest_for_gate),
+                    ..Default::default()
+                };
+                (gate, narrow)
+            })
+            .await
+            .context("building restore gate")?;
+
+            let outcome = hoard_agent::restore::download_snapshot_gated(
+                &client,
+                &save_id,
+                version,
+                &local_path,
+                hoard_agent::restore::RestoreOptions {
+                    skip_verify: false,
+                    force: true,
+                    reuse_from: Some(local_path.clone()),
+                    gate,
+                    backup_root: None,
+                    staging_root: None,
+                    narrow: Some(narrow),
+                },
+                |_, _| {},
+                hold.until_held(),
+            )
+            .await?;
+
+            Ok::<_, anyhow::Error>((outcome, safety_version))
+        }
+        .await;
+
+        match result {
+            Ok((outcome, safety_version)) => {
+                let head = hoard_agent::restore::resolve_version(&client, &save_id, None)
+                    .await
+                    .ok()
+                    .or(safety_version);
+                hold.release(head).await;
+                let manual_only =
+                    hoard_agent::prefs::Prefs::load_default().is_ok_and(|(p, _)| p.manual_only);
+                if manual_only && safety_version.is_some() {
+                    if let Some(h) = self.engine.handle() {
+                        let _ = h.backup_now(save_id.clone()).await;
+                    }
+                }
+                Reply::Ok(Payload::Restored {
+                    version_num: version,
+                    files_extracted: outcome.files_extracted,
+                    bytes_extracted: outcome.bytes_extracted,
+                    safety_version,
+                })
+            }
+            Err(err) => {
+                hold.release(None).await;
+                internal(err)
+            }
+        }
+    }
+
+    async fn cached_detection(&self) -> Reply {
+        let res = tokio::task::spawn_blocking(|| -> Result<serde_json::Value> {
+            let Some(mut cached) = hoard_agent::library::load_detection_from_disk() else {
+                return Ok(serde_json::Value::Null);
+            };
+            if let Ok((state, _)) = hoard_agent::state::CliState::load_default() {
+                cached.report.games.retain(|g| !state.is_ignored(&g.slug));
+                hoard_agent::library::apply_excluded_paths(&mut cached.report, &state);
+            }
+            Ok(serde_json::to_value(&cached.report)?)
+        })
+        .await;
+        match res {
+            Ok(Ok(report)) => Reply::Ok(Payload::Detection { report }),
+            Ok(Err(err)) => internal(err),
+            Err(err) => internal(err.into()),
+        }
+    }
+
+    async fn track_detected(
+        &self,
+        game_slug: String,
+        local_path: String,
+        display_name: Option<String>,
+        steam_app_id: Option<i64>,
+        slot: Option<u32>,
+    ) -> Reply {
+        let Some(client) = self.engine.client() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        let args = hoard_agent::library::AddGameArgs {
+            game_slug,
+            label: None,
+            slot,
+            local_path,
+            display_name,
+            steam_app_id,
+            preset: None,
+            processes: None,
+            shared_processes: false,
+            name: None,
+            repoint: false,
+        };
+        match hoard_agent::library::add_to_tracking(&client, args).await {
+            Ok(outcome) => {
+                let _ = engine::apply_reseat(
+                    &self.engine,
+                    hoard_agent::library::LiveReseat::Attach(Box::new(outcome.watched)),
+                )
+                .await;
+                json_payload(&outcome.tracked, |save| Payload::Tracked { save })
+            }
+            Err(err) => internal(err),
+        }
+    }
+
+    async fn adopt_save(
+        &self,
+        save_id: String,
+        game_slug: String,
+        label: String,
+        local_path: String,
+    ) -> Reply {
+        let Some(client) = self.engine.client() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        let args = hoard_agent::library::AdoptArgs {
+            save_id,
+            game_slug,
+            label,
+            local_path,
+        };
+        match hoard_agent::library::adopt(&client, args).await {
+            Ok(outcome) => {
+                let _ = engine::apply_reseat(
+                    &self.engine,
+                    hoard_agent::library::LiveReseat::Attach(Box::new(outcome.watched)),
+                )
+                .await;
+                json_payload(&outcome.tracked, |save| Payload::Tracked { save })
+            }
+            Err(err) => internal(err),
+        }
+    }
+
+    async fn list_ignored(&self) -> Reply {
+        let res = tokio::task::spawn_blocking(|| -> Result<Vec<IgnoredEntry>> {
+            let (state, _) = hoard_agent::state::CliState::load_default()?;
+            let mut slugs: Vec<String> = state.ignored_slugs.into_iter().collect();
+            slugs.sort();
+            Ok(slugs
+                .into_iter()
+                .map(|slug| {
+                    let display_name = hoard_agent::library::display_name_for_slug(&slug);
+                    IgnoredEntry { slug, display_name }
+                })
+                .collect())
+        })
+        .await;
+        match res {
+            Ok(Ok(games)) => Reply::Ok(Payload::Ignored { games }),
+            Ok(Err(err)) => internal(err),
+            Err(err) => internal(err.into()),
+        }
+    }
+
+    async fn set_ignored(&self, slug: String, ignored: bool) -> Reply {
+        if ignored {
+            match tokio::task::spawn_blocking(move || hoard_agent::library::ignore_slug(&slug))
+                .await
+            {
+                Ok(Ok(detached)) => {
+                    for id in detached {
+                        let _ = engine::apply_reseat(
+                            &self.engine,
+                            hoard_agent::library::LiveReseat::Detach(id),
+                        )
+                        .await;
+                    }
+                    Reply::Ok(Payload::Ack)
+                }
+                Ok(Err(err)) => internal(err),
+                Err(err) => internal(err.into()),
+            }
+        } else {
+            match tokio::task::spawn_blocking(move || hoard_agent::library::unignore_slug(&slug))
+                .await
+            {
+                Ok(Ok(())) => Reply::Ok(Payload::Ack),
+                Ok(Err(err)) => internal(err),
+                Err(err) => internal(err.into()),
+            }
+        }
+    }
+
+    async fn account_summary(&self) -> Reply {
+        let Some(client) = self.engine.client() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        match client.account_summary().await {
+            Ok(summary) => json_payload(&summary, |summary| Payload::Account { summary }),
+            Err(err) => internal(err),
+        }
+    }
+
+    async fn device_login_start(&self) -> Reply {
+        let host = local_hostname();
+        match hoard_agent::cloud_auth::device_start(host.as_deref()).await {
+            Ok(Some(start)) => Reply::Ok(Payload::DeviceLoginStart {
+                device_code: start.device_code,
+                user_code: start.user_code,
+                verification_uri: start.verification_uri,
+                verification_uri_complete: start.verification_uri_complete,
+                interval_secs: start.interval_secs.max(2),
+                expires_in_secs: start.expires_in_secs,
+            }),
+            Ok(None) => Reply::Error(IpcError::Internal {
+                message: "device code sign-in is not enabled on this server".to_string(),
+            }),
+            Err(err) => internal(err),
+        }
+    }
+
+    async fn device_login_poll(&self, device_code: String) -> Reply {
+        match hoard_agent::cloud_auth::device_poll(&device_code).await {
+            Ok(hoard_agent::cloud_auth::DeviceStatus::Pending) => {
+                Reply::Ok(Payload::DeviceLoginPoll {
+                    status: "pending".to_string(),
+                })
+            }
+            Ok(hoard_agent::cloud_auth::DeviceStatus::Denied) => {
+                Reply::Ok(Payload::DeviceLoginPoll {
+                    status: "denied".to_string(),
+                })
+            }
+            Ok(hoard_agent::cloud_auth::DeviceStatus::Expired) => {
+                Reply::Ok(Payload::DeviceLoginPoll {
+                    status: "expired".to_string(),
+                })
+            }
+            Ok(hoard_agent::cloud_auth::DeviceStatus::Approved(tokens)) => {
+                let session = hoard_core::ipc::AdoptedSession {
+                    server_url: hoard_agent::cloud_auth::cloud_base_url(),
+                    access_token: tokens.access,
+                    refresh_token: tokens.refresh,
+                };
+                match self.adopt_session(session).await {
+                    Ok(()) => {
+                        tracing::info!("hoardd: signed in to Hoard One via device code");
+                        self.engine.request_restart("signed in via device pairing");
+                        Reply::Ok(Payload::DeviceLoginPoll {
+                            status: "approved".to_string(),
+                        })
+                    }
+                    Err(err) => internal(err),
+                }
+            }
+            Err(err) => internal(err),
+        }
+    }
+
+    async fn list_devices(&self) -> Reply {
+        let Some(client) = self.engine.client() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        match client.list_devices().await {
+            Ok(list) => {
+                let enriched = tokio::task::spawn_blocking(move || -> Result<serde_json::Value> {
+                    let rows: Vec<serde_json::Value> = list
+                        .devices
+                        .into_iter()
+                        .map(|d| {
+                            let playing: Vec<serde_json::Value> = d
+                                .playing
+                                .into_iter()
+                                .map(|p| {
+                                    let name = hoard_agent::library::display_name_for_slug(&p.slug);
+                                    serde_json::json!({
+                                        "slug": p.slug,
+                                        "name": name,
+                                        "since": p.since,
+                                    })
+                                })
+                                .collect();
+                            serde_json::json!({
+                                "id": d.id,
+                                "device_name": d.device_name,
+                                "os": d.os,
+                                "online": d.online,
+                                "this_device": d.this_device,
+                                "last_seen_at": d.last_seen_at,
+                                "playing": playing,
+                            })
+                        })
+                        .collect();
+                    Ok(serde_json::Value::Array(rows))
+                })
+                .await;
+                match enriched {
+                    Ok(Ok(devices)) => Reply::Ok(Payload::Devices { devices }),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Err(err) => internal(err),
+        }
+    }
+
+    async fn local_space(&self) -> Reply {
+        match tokio::task::spawn_blocking(hoard_agent::space::local_space).await {
+            Ok(Ok(report)) => json_payload(&report, |report| Payload::Space { report }),
+            Ok(Err(err)) => internal(err),
+            Err(err) => internal(err.into()),
+        }
+    }
+
+    async fn clear_conflicts(&self, save_id: Option<String>) -> Reply {
+        match tokio::task::spawn_blocking(move || {
+            hoard_agent::space::clear_conflicts(save_id.as_deref())
+        })
+        .await
+        {
+            Ok(Ok(freed_bytes)) => Reply::Ok(Payload::ConflictsCleared { freed_bytes }),
+            Ok(Err(err)) => internal(err),
+            Err(err) => internal(err.into()),
+        }
+    }
+
+    async fn get_version_caps(&self) -> Reply {
+        let Some(client) = self.engine.client() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        let auto_max = match client.get_max_versions(false).await {
+            Ok(v) => v,
+            Err(err) => return internal(err),
+        };
+        let manual_max = match client.get_max_versions(true).await {
+            Ok(v) => v,
+            Err(err) => return internal(err),
+        };
+        Reply::Ok(Payload::VersionCaps {
+            auto_max,
+            manual_max,
+        })
+    }
+
+    async fn set_max_versions(
+        &self,
+        max_versions: Option<i64>,
+        manual: bool,
+        dry_run: bool,
+    ) -> Reply {
+        let Some(client) = self.engine.client() else {
+            return Reply::Error(IpcError::EngineDown {
+                reason: self.engine.down_reason(),
+            });
+        };
+        if dry_run {
+            let Some(cap) = max_versions else {
+                return Reply::Ok(Payload::VersionCapPreview { would_delete: 0 });
+            };
+            return match client.preview_max_versions(cap, manual).await {
+                Ok(would_delete) => Reply::Ok(Payload::VersionCapPreview { would_delete }),
+                Err(err) => internal(err),
+            };
+        }
+        match client.set_max_versions(max_versions, manual).await {
+            Ok(()) => Reply::Ok(Payload::Ack),
+            Err(err) => internal(err),
         }
     }
 
@@ -782,6 +1613,25 @@ impl Daemon {
             message: format!("{err:#}"),
         })
     }
+}
+
+fn local_hostname() -> Option<String> {
+    if let Ok(name) = std::env::var("HOARD_DEVICE_NAME") {
+        let trimmed = name.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    if let Ok(raw) = std::fs::read_to_string("/etc/hostname") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    }
+    std::env::var("HOSTNAME")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// A self-hosted sign-in is the user's choice, which is what a hold waits for.

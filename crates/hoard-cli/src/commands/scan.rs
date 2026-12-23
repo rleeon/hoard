@@ -20,6 +20,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Result};
+use hoard_agent::catalog::SteamCloudFilter;
 use hoard_agent::detection::{self, Confidence, DetectedGame, DetectionReport};
 use hoard_agent::manifest::Os;
 use hoard_agent::state::CliState;
@@ -53,6 +54,8 @@ pub struct ScanGame {
     /// "we found 200 games" and the only question worth asking, namely which of
     /// them are not being backed up yet.
     pub tracked: bool,
+    /// The catalogue says Steam Cloud syncs this game too.
+    pub steam_cloud: bool,
 }
 
 #[derive(Serialize)]
@@ -88,6 +91,9 @@ pub struct ScanOut {
     /// JSON always wants the list, and getting the counts alone reads as "nothing
     /// found" rather than as "you didn't ask". Absent, not empty, when it
     /// genuinely was not produced, so an empty list means no games.
+    ///
+    /// `--steam-cloud` narrows this list and nothing else: the counts above are
+    /// the pass's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub games: Option<Vec<ScanGame>>,
 }
@@ -145,6 +151,7 @@ pub struct ExcludedOut {
     pub excluded: Vec<String>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     verbose: bool,
     deep: bool,
@@ -153,6 +160,7 @@ pub async fn run(
     exclude: Vec<String>,
     unexclude: Vec<String>,
     list_excluded: bool,
+    steam_cloud: Option<SteamCloudFilter>,
 ) -> Result<()> {
     // Managing discarded folders. It goes before the scan so that an `--exclude`
     // and the scan in the same invocation already reflect it.
@@ -193,7 +201,7 @@ pub async fn run(
     let (cli_state, _) = CliState::load_default()?;
 
     if let Some(folder) = folder {
-        return scan_folder(folder, &cli_state).await;
+        return scan_folder(folder, &cli_state, steam_cloud).await;
     }
 
     let start = Instant::now();
@@ -244,10 +252,12 @@ pub async fn run(
         needing_folder,
         excluded_added: exclude.clone(),
         excluded_removed: unexclude.clone(),
-        games: should_list_games(verbose, output::json()).then(|| {
+        // Asking to filter the list is asking to see it.
+        games: should_list_games(verbose || steam_cloud.is_some(), output::json()).then(|| {
             report
                 .games
                 .iter()
+                .filter(|g| keeps(steam_cloud, g))
                 .map(|g| scan_game(g, &cli_state))
                 .collect()
         }),
@@ -268,6 +278,13 @@ pub async fn run(
         }
 
         if let Some(games) = &out.games {
+            if let Some(filter) = steam_cloud {
+                let which = match filter {
+                    SteamCloudFilter::Hide => "without",
+                    SteamCloudFilter::Only => "with",
+                };
+                println!("  listed {which} Steam Cloud: {}", games.len());
+            }
             println!();
             print!("{}", render_table(games));
         }
@@ -291,7 +308,12 @@ fn scan_game(g: &DetectedGame, state: &CliState) -> ScanGame {
             .collect(),
         needs_folder: g.needs_folder,
         tracked: is_tracked(g, state),
+        steam_cloud: g.steam_cloud,
     }
+}
+
+fn keeps(filter: Option<SteamCloudFilter>, g: &DetectedGame) -> bool {
+    filter.is_none_or(|f| f.keeps(g.steam_cloud))
 }
 
 /// A game counts as tracked if a save points at one of its folders, or if one
@@ -328,7 +350,11 @@ pub struct FolderScanOut {
 
 /// `--folder`: the games inside one folder. Reads only; tracking one is
 /// `hoard track --path`.
-async fn scan_folder(folder: PathBuf, state: &CliState) -> Result<()> {
+async fn scan_folder(
+    folder: PathBuf,
+    state: &CliState,
+    steam_cloud: Option<SteamCloudFilter>,
+) -> Result<()> {
     if !folder.is_dir() {
         bail!("{} isn't a folder", folder.display());
     }
@@ -354,7 +380,11 @@ async fn scan_folder(folder: PathBuf, state: &CliState) -> Result<()> {
     };
     let out = FolderScanOut {
         folder: folder.display().to_string(),
-        games: games.iter().map(|g| scan_game(g, state)).collect(),
+        games: games
+            .iter()
+            .filter(|g| keeps(steam_cloud, g))
+            .map(|g| scan_game(g, state))
+            .collect(),
     };
     output::emit(&out, |out| {
         if out.games.is_empty() {
@@ -379,6 +409,7 @@ mod tests {
             paths: paths.iter().map(|p| (*p).to_string()).collect(),
             needs_folder: paths.is_empty(),
             tracked: false,
+            steam_cloud: false,
         }
     }
 

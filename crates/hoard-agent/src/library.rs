@@ -1372,7 +1372,27 @@ pub async fn add_to_tracking(client: &ApiClient, mut args: AddGameArgs) -> Resul
     let path = PathBuf::from(&args.local_path);
     let outcome = add_to_tracking_detected(client, args).await?;
     note_hand_picked(&slug, &path);
+    let handed = CliState::load_default().and_then(|(mut state, state_path)| {
+        if hand_over_to_user(&mut state, &path) {
+            state.save(&state_path)?;
+        }
+        Ok(())
+    });
+    if let Err(e) = handed {
+        tracing::warn!(error = %e, "couldn't record that the user chose an ai folder");
+    }
     Ok(outcome)
+}
+
+/// The user tracked `path` themselves: if the AI had tracked it before, it stops
+/// being the AI's, and nothing the model decides later takes it back. `true` when
+/// there was a mark to drop.
+fn hand_over_to_user(state: &mut CliState, path: &Path) -> bool {
+    if !state.is_ai_tracked(path) {
+        return false;
+    }
+    state.keep_ai_tracked(path);
+    true
 }
 
 /// The catalogue's slug for a game named in somebody's own words, so that two
@@ -2349,10 +2369,12 @@ where
     } else {
         crate::detection::detect_all(os, &state, progress).await?
     };
+    crate::ai_triage::judge::after_detection(&mut report, &state).await;
     // Ignored slugs go *after* the sweep, so the walker still uses their install
     // dirs when cross-referencing other games on the same volume.
     report.games.retain(|g| !state.is_ignored(&g.slug));
     apply_excluded_paths(&mut report, &state);
+    drop_other_machines_folders(&mut report);
     Ok(report)
 }
 
@@ -2556,6 +2578,100 @@ fn twin_merges(locals: &[&TrackedSave], orphans: &[&TrackedSave]) -> Vec<(Tracke
     out
 }
 
+// ---- another machine's folder, seen through its disk
+
+/// Folders found to be another machine's own save, for as long as the service
+/// runs: the next automatic pass after a restart finds them again.
+static OTHER_MACHINES_FOLDERS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Links to another machine's save are made on their own only on this system's
+/// disks. A folder on a network share or on a disk with another system on it is
+/// most likely that machine's own folder, and linking it would leave two machines
+/// syncing one physical folder. When it holds every file of the save's newest
+/// version it is that folder for sure, and it leaves the suggestions as well;
+/// otherwise it stays a suggestion, for the user to decide.
+async fn keep_own_disk_links(
+    client: &ApiClient,
+    adopt: Vec<(TrackedSave, PathBuf)>,
+) -> Vec<(TrackedSave, PathBuf)> {
+    let mut out = Vec::with_capacity(adopt.len());
+    for (orphan, path) in adopt {
+        let Some(disk) = crate::roots::foreign_disk(&path) else {
+            out.push((orphan, path));
+            continue;
+        };
+        let why = if mirrors_cloud_head(client, &orphan, &path).await {
+            if let Ok(mut known) = OTHER_MACHINES_FOLDERS.lock() {
+                if !known.contains(&path) {
+                    known.push(path.clone());
+                }
+            }
+            format!(
+                "ignored: on {}, it holds the same files as the save another machine uploaded, so it is that machine's own folder",
+                disk.describe()
+            )
+        } else {
+            format!(
+                "not linked on its own: on {}; left for the user to add",
+                disk.describe()
+            )
+        };
+        crate::detection::verdict::auto_track(&orphan.game_slug, &path, &why);
+    }
+    out
+}
+
+/// Takes out of the suggestions the folders [`keep_own_disk_links`] found to be
+/// another machine's.
+fn drop_other_machines_folders(report: &mut DetectionReport) {
+    let Ok(known) = OTHER_MACHINES_FOLDERS.lock() else {
+        return;
+    };
+    if known.is_empty() {
+        return;
+    }
+    report.games.retain_mut(|g| {
+        let had = g.found_paths.len();
+        g.found_paths.retain(|p| !known.contains(p));
+        g.path_confidences.truncate(g.found_paths.len());
+        had == 0 || !g.found_paths.is_empty()
+    });
+}
+
+/// Whether `path` holds the newest version of `orphan`: every file the server
+/// lists, at the size it lists. Sizes and not hashes, because a save folder can
+/// weigh gigabytes (Factorio's, 1.3 GB) and a different folder does not match a
+/// whole listing by chance. Any failure, a self-hosted server without the route
+/// included, answers no.
+async fn mirrors_cloud_head(client: &ApiClient, orphan: &TrackedSave, path: &Path) -> bool {
+    let Some(version) = orphan.cloud_version_num.filter(|v| *v > 0) else {
+        return false;
+    };
+    let Ok(manifest) = client
+        .cloud_version_manifest(&orphan.save_id, version, false)
+        .await
+    else {
+        return false;
+    };
+    let files: Vec<(String, i64)> = manifest
+        .files
+        .into_iter()
+        .map(|f| (f.relative_path, f.size_bytes))
+        .collect();
+    let root = path.to_path_buf();
+    tokio::task::spawn_blocking(move || holds_every_file(&root, &files))
+        .await
+        .unwrap_or(false)
+}
+
+fn holds_every_file(root: &Path, files: &[(String, i64)]) -> bool {
+    !files.is_empty()
+        && files.iter().all(|(rel, size)| {
+            std::fs::metadata(root.join(rel))
+                .is_ok_and(|m| m.is_file() && i64::try_from(m.len()).is_ok_and(|len| len == *size))
+        })
+}
+
 /// How an automatic pass went.
 #[derive(Debug, Default)]
 pub struct AutoTrackRun {
@@ -2563,8 +2679,9 @@ pub struct AutoTrackRun {
     pub tracked: usize,
     /// Folders for the engine to probe.
     pub probe: Vec<PathBuf>,
-    /// Duplicate rows the listing's self-heal dropped from `state.json`: the
-    /// engine has to hear about those too.
+    /// Rows dropped from `state.json` during the pass, the listing's self-heal
+    /// duplicates and the folders the AI took back: the engine has to hear about
+    /// those too.
     pub pruned: Vec<String>,
 }
 
@@ -2628,6 +2745,12 @@ pub async fn run_auto_track(
 ) -> Result<AutoTrackRun> {
     let (tracked, pruned) = list_tracked(client).await?;
     let (state, _) = CliState::load_default()?;
+    let ai_found: HashSet<PathBuf> = games
+        .iter()
+        .flat_map(|g| g.found_paths.iter().zip(&g.path_reasons))
+        .filter(|(_, r)| r.starts_with(crate::ai_triage::judge::AI_REASON_PREFIX))
+        .map(|(p, _)| p.clone())
+        .collect();
     let mut plan = plan_auto_track(games, tracked, &state);
     // A second folder of a save is detected like any other folder with saves in
     // it, and it is already spoken for.
@@ -2638,6 +2761,7 @@ pub async fn run_auto_track(
         plan.adopt.retain(|(_, p)| free(p));
         plan.probe.retain(|p| free(p));
     }
+    plan.adopt = keep_own_disk_links(client, plan.adopt).await;
     if let Some(cap) = auto_track_cap(client) {
         plan.track.retain(|g| {
             let path = &g.found_paths[0];
@@ -2662,10 +2786,14 @@ pub async fn run_auto_track(
         pruned,
     };
     let mut done = 0;
+    let mut by_ai: Vec<PathBuf> = Vec::new();
 
     for (orphan, path) in plan.adopt {
         phase(done, total);
         done += 1;
+        if ai_found.contains(&path) {
+            by_ai.push(path.clone());
+        }
         let args = AdoptArgs {
             save_id: orphan.save_id.clone(),
             game_slug: orphan.game_slug.clone(),
@@ -2706,14 +2834,53 @@ pub async fn run_auto_track(
             // anything else tracked.
             shared_processes: false,
         };
+        let ai = ai_found
+            .contains(&game.found_paths[0])
+            .then(|| game.found_paths[0].clone());
         match add_to_tracking_detected(client, args).await {
-            Ok(_) => run.tracked += 1,
+            Ok(_) => {
+                run.tracked += 1;
+                by_ai.extend(ai);
+            }
             Err(e) => {
                 tracing::warn!(slug = %game.slug, error = %e, "automatic scan: couldn't track game")
             }
         }
     }
+    ai_after_auto_track(by_ai, &mut run).await;
     Ok(run)
+}
+
+/// The AI's half of an automatic pass: marks what it just tracked as its own, and
+/// takes back those of its own folders it no longer reads as saves.
+async fn ai_after_auto_track(by_ai: Vec<PathBuf>, run: &mut AutoTrackRun) {
+    if !by_ai.is_empty() {
+        let marked = CliState::load_default().and_then(|(mut state, path)| {
+            for p in by_ai {
+                state.mark_ai_tracked(p);
+            }
+            state.save(&path)
+        });
+        if let Err(e) = marked {
+            tracing::warn!(error = %e, "ai detector: couldn't mark the folders it tracked");
+        }
+    }
+    let taken = tokio::task::spawn_blocking(|| {
+        let (state, _) = CliState::load_default()?;
+        let mut taken = Vec::new();
+        for (id, path) in crate::ai_triage::judge::untrack_candidates(&state) {
+            if crate::ai_triage::judge::take_back(&id, &path)? {
+                taken.push(id);
+            }
+        }
+        anyhow::Ok(taken)
+    })
+    .await;
+    match taken {
+        Ok(Ok(ids)) => run.pruned.extend(ids),
+        Ok(Err(e)) => tracing::warn!(error = %e, "ai detector: couldn't take back a folder"),
+        Err(e) => tracing::warn!(error = %e, "ai detector: take-back task failed"),
+    }
 }
 
 /// "Add from folder": the games inside ONE folder the user chose. It backs the
@@ -2740,7 +2907,7 @@ pub fn scan_folder(root: &Path) -> Result<Vec<DetectedGame>> {
         .ok()
         .map(|p| crate::correlation::CorrelationStore::load(&p))
         .unwrap_or_default();
-    Ok(crate::detection::discover_in_folder(root, &store, &known)
+    let games: Vec<DetectedGame> = crate::detection::discover_in_folder(root, &store, &known)
         .into_iter()
         .map(|a| DetectedGame {
             slug: a.slug,
@@ -2760,7 +2927,8 @@ pub fn scan_folder(root: &Path) -> Result<Vec<DetectedGame>> {
             steam_cloud: false,
             catalog_exact: Vec::new(),
         })
-        .collect())
+        .collect();
+    Ok(games)
 }
 
 /// What to do with a folder just detected on an automatic add.
@@ -3016,6 +3184,25 @@ pub async fn reconcile_with_server(client: &ApiClient) -> Result<Reconciliation>
         state.save(&path)?;
     }
     Ok(out)
+}
+
+/// Human-readable title for a slug: the catalogue's name when known, else the
+/// slug turned into words.
+pub fn display_name_for_slug(slug: &str) -> String {
+    if let Some(game) = crate::catalog::game(slug) {
+        return game.display_name;
+    }
+    slug.split('-')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 // ---- the server, when it answers
@@ -4571,6 +4758,37 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_folder_mirrors_a_version_only_with_every_file_at_its_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("slot1")).unwrap();
+        std::fs::write(tmp.path().join("slot1/world.zip"), vec![0u8; 300]).unwrap();
+        std::fs::write(tmp.path().join("settings.ini"), b"vsync=1").unwrap();
+        let listing = |files: &[(&str, i64)]| -> Vec<(String, i64)> {
+            files.iter().map(|(p, s)| (p.to_string(), *s)).collect()
+        };
+
+        assert!(super::holds_every_file(
+            tmp.path(),
+            &listing(&[("slot1/world.zip", 300), ("settings.ini", 7)])
+        ));
+        // A file the cloud left out (a log the filter skips) does not matter.
+        assert!(super::holds_every_file(
+            tmp.path(),
+            &listing(&[("slot1/world.zip", 300)])
+        ));
+        // One size off, one file missing, or nothing listed: not the same folder.
+        assert!(!super::holds_every_file(
+            tmp.path(),
+            &listing(&[("slot1/world.zip", 301)])
+        ));
+        assert!(!super::holds_every_file(
+            tmp.path(),
+            &listing(&[("slot1/world.zip", 300), ("slot2/world.zip", 300)])
+        ));
+        assert!(!super::holds_every_file(tmp.path(), &[]));
+    }
+
     /// The automatic add waits until there is something to keep. The four cases it
     /// decides, over real folders.
     #[test]
@@ -5483,6 +5701,24 @@ mod auto_declined_tests {
             allow_device_local: None,
             backup_on_close: None,
         }
+    }
+
+    /// A folder the AI tracked and the user then tracked themselves (after the AI
+    /// took it back, or on top of it) is the user's: the model may still warn about
+    /// it, never untrack it.
+    #[test]
+    fn a_folder_the_user_tracks_stops_being_the_ais() {
+        let mut state = CliState::default();
+        let ai = PathBuf::from("/saves/Factorio");
+        state.mark_ai_tracked(ai.clone());
+        assert!(!hand_over_to_user(&mut state, Path::new("/saves/Other")));
+        assert!(state.is_ai_tracked(&ai));
+        assert!(hand_over_to_user(&mut state, &ai));
+        assert!(!state.is_ai_tracked(&ai));
+        assert!(
+            !hand_over_to_user(&mut state, &ai),
+            "nothing left to hand over"
+        );
     }
 
     #[test]

@@ -110,6 +110,11 @@ tokio-tar = { package = "astral-tokio-tar", version = "0.7" }
 # Synchronous zstd for the embedded Ludusavi catalog. Already in the tree as
 # a transitive dep of async-compression, so this costs no extra build.
 zstd = "0.13"
+# Bit-exact deflate stream reconstruction fallback for HDF2 patches.
+zthaw-preflate = "0.7.6"
+# Bit-exact JPEG transcoding (`lepton-jpeg` blob encoding). Pinned to 0.5.8
+# because 0.5.9 bumps MSRV past our Linux toolchain.
+lepton_jpeg = "=0.5.8"
 
 # Time
 time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing", "macros"] }

@@ -30,6 +30,11 @@ impl R2Store {
         if cfg.endpoint.is_empty() || cfg.bucket.is_empty() {
             anyhow::bail!("cloud.r2.endpoint and cloud.r2.bucket are required");
         }
+        // The secret also keys the blob proxy's link signatures
+        // (`routes::blob_proxy`): an empty one would let anybody forge them.
+        if cfg.access_key_id.is_empty() || cfg.secret_access_key.is_empty() {
+            anyhow::bail!("cloud.r2.access_key_id and cloud.r2.secret_access_key are required");
+        }
         let inner = S3::connect(S3Params {
             endpoint: cfg.endpoint.clone(),
             bucket: cfg.bucket.clone(),
@@ -256,14 +261,83 @@ pub fn key_for_blob(user_id: uuid::Uuid, sha256: &str) -> String {
     format!("blobs/{user_id}/{shard}/{sha256}")
 }
 
+/// Variant object suffix for non-plain content-addressed blobs in R2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum VariantTag {
+    ZstdPatch,
+    InflatedV1,
+    InflatedV2,
+    LeptonJpeg,
+    V3Standalone,
+    V3Patch,
+}
+
+impl VariantTag {
+    pub fn as_tag(self) -> &'static str {
+        match self {
+            VariantTag::ZstdPatch => "zp",
+            VariantTag::InflatedV1 => "zpi",
+            VariantTag::InflatedV2 => "zpi2",
+            VariantTag::LeptonJpeg => "lep",
+            VariantTag::V3Standalone => "v3",
+            VariantTag::V3Patch => "vp3",
+        }
+    }
+
+    pub fn encoding(self) -> &'static str {
+        match self {
+            VariantTag::ZstdPatch => crate::patch::ENCODING,
+            VariantTag::InflatedV1 => crate::patch::INFLATED,
+            VariantTag::InflatedV2 => crate::patch::INFLATED_V2,
+            VariantTag::LeptonJpeg => crate::patch::LEPTON_JPEG,
+            VariantTag::V3Standalone => crate::patch::V3_STANDALONE,
+            VariantTag::V3Patch => crate::patch::V3_PATCH,
+        }
+    }
+
+    pub fn from_encoding(enc: Option<&str>, has_base: bool) -> Option<Self> {
+        match (enc, has_base) {
+            (Some(e), true) if e == crate::patch::INFLATED => Some(VariantTag::InflatedV1),
+            (Some(e), true) if e == crate::patch::INFLATED_V2 => Some(VariantTag::InflatedV2),
+            (Some(e), true) if e == crate::patch::V3_PATCH => Some(VariantTag::V3Patch),
+            (_, true) => Some(VariantTag::ZstdPatch),
+            (Some(e), false) if e == crate::patch::LEPTON_JPEG => Some(VariantTag::LeptonJpeg),
+            (Some(e), false) if e == crate::patch::V3_STANDALONE => Some(VariantTag::V3Standalone),
+            _ => None,
+        }
+    }
+}
+
 /// Where a patch of `sha256` against `base` lives: a key of its own per base
 /// and encoding. Two devices uploading the same new file at once, one whole
 /// and one as a patch, or against different bases, would otherwise write
 /// different bytes under one key, and the row can only describe one of them.
 pub fn key_for_patch(user_id: uuid::Uuid, sha256: &str, base: &str, inflated: bool) -> String {
+    let tag = if inflated {
+        VariantTag::InflatedV1
+    } else {
+        VariantTag::ZstdPatch
+    };
+    key_for_patch_tag(user_id, sha256, base, tag)
+}
+
+pub fn key_for_patch_tag(user_id: uuid::Uuid, sha256: &str, base: &str, tag: VariantTag) -> String {
     let shard = sha256.get(0..2).unwrap_or("00");
-    let tag = if inflated { "zpi" } else { "zp" };
-    format!("blobs/{user_id}/{shard}/{sha256}.{tag}.{base}")
+    format!("blobs/{user_id}/{shard}/{sha256}.{}.{base}", tag.as_tag())
+}
+
+/// Dedicated key for a `lepton-jpeg` blob so concurrent raw and lepton uploads
+/// of the same JPEG never clobber each other.
+pub fn key_for_lepton(user_id: uuid::Uuid, sha256: &str) -> String {
+    let shard = sha256.get(0..2).unwrap_or("00");
+    format!("blobs/{user_id}/{shard}/{sha256}.lep")
+}
+
+/// Dedicated key for a `hoard-v3` standalone blob so concurrent raw and v3
+/// uploads of the same content never clobber each other.
+pub fn key_for_v3(user_id: uuid::Uuid, sha256: &str) -> String {
+    let shard = sha256.get(0..2).unwrap_or("00");
+    format!("blobs/{user_id}/{shard}/{sha256}.v3")
 }
 
 /// The key a `cloud_blobs` row's bytes live under.
@@ -273,43 +347,75 @@ pub fn key_for_row(
     base: Option<&str>,
     encoding: Option<&str>,
 ) -> String {
-    match base {
-        Some(base) => key_for_patch(
-            user_id,
-            sha256,
-            base,
-            encoding == Some(crate::patch::INFLATED),
-        ),
-        None => key_for_blob(user_id, sha256),
+    match (base, encoding) {
+        (Some(base), enc) => {
+            let tag = VariantTag::from_encoding(enc, true).unwrap_or(VariantTag::ZstdPatch);
+            key_for_patch_tag(user_id, sha256, base, tag)
+        }
+        (None, Some(enc)) if enc == crate::patch::LEPTON_JPEG => key_for_lepton(user_id, sha256),
+        (None, Some(enc)) if enc == crate::patch::V3_STANDALONE => key_for_v3(user_id, sha256),
+        (None, _) => key_for_blob(user_id, sha256),
     }
 }
 
-/// A patch object, named back from its key (see [`key_for_patch`]).
+/// A variant object (patch, lepton-jpeg, or hoard-v3), named back from its R2 key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PatchKey {
     pub sha: String,
-    pub base: String,
-    pub inflated: bool,
+    pub base: Option<String>,
+    pub tag: VariantTag,
 }
 
 impl PatchKey {
     pub fn parse(name: &str) -> Option<Self> {
         let mut parts = name.split('.');
-        let (sha, tag, base) = (parts.next()?, parts.next()?, parts.next()?);
-        let inflated = match tag {
-            "zp" => false,
-            "zpi" => true,
+        let sha = parts.next()?;
+        let tag_str = parts.next()?;
+        if !is_valid_sha256(sha) {
+            return None;
+        }
+        if tag_str == "lep" {
+            return parts.next().is_none().then(|| Self {
+                sha: sha.to_string(),
+                base: None,
+                tag: VariantTag::LeptonJpeg,
+            });
+        }
+        if tag_str == "v3" {
+            return parts.next().is_none().then(|| Self {
+                sha: sha.to_string(),
+                base: None,
+                tag: VariantTag::V3Standalone,
+            });
+        }
+        let base = parts.next()?;
+        let tag = match tag_str {
+            "zp" => VariantTag::ZstdPatch,
+            "zpi" => VariantTag::InflatedV1,
+            "zpi2" => VariantTag::InflatedV2,
+            "vp3" => VariantTag::V3Patch,
             _ => return None,
         };
-        (parts.next().is_none() && is_valid_sha256(sha) && is_valid_sha256(base)).then(|| Self {
+        (parts.next().is_none() && is_valid_sha256(base)).then(|| Self {
             sha: sha.to_string(),
-            base: base.to_string(),
-            inflated,
+            base: Some(base.to_string()),
+            tag,
         })
     }
 
+    pub fn from_row(sha: String, base: Option<String>, encoding: Option<&str>) -> Option<Self> {
+        let tag = VariantTag::from_encoding(encoding, base.is_some())?;
+        Some(Self { sha, base, tag })
+    }
+
     pub fn key(&self, user_id: uuid::Uuid) -> String {
-        key_for_patch(user_id, &self.sha, &self.base, self.inflated)
+        match &self.base {
+            Some(base) => key_for_patch_tag(user_id, &self.sha, base, self.tag),
+            None => match self.tag {
+                VariantTag::V3Standalone => key_for_v3(user_id, &self.sha),
+                _ => key_for_lepton(user_id, &self.sha),
+            },
+        }
     }
 }
 
@@ -376,13 +482,30 @@ mod tests {
         let name = key.rsplit('/').next().unwrap();
         let parsed = PatchKey::parse(name).unwrap();
         assert_eq!(
-            (parsed.sha.as_str(), parsed.base.as_str(), parsed.inflated),
-            (sha, base.as_str(), true)
+            (parsed.sha.as_str(), parsed.base.as_deref(), parsed.tag),
+            (sha, Some(base.as_str()), VariantTag::InflatedV1)
         );
         assert_eq!(parsed.key(u), key);
         assert_eq!(
             key_for_row(u, sha, Some(&base), Some("zstd-patch")),
             key_for_patch(u, sha, &base, false)
+        );
+        assert_eq!(
+            key_for_row(u, sha, Some(&base), Some("zstd-patch-inflated-v2")),
+            format!("blobs/00000000-0000-0000-0000-000000000000/ae/{sha}.zpi2.{base}")
+        );
+        let parsed_v2 = PatchKey::parse(&format!("{sha}.zpi2.{base}")).unwrap();
+        assert_eq!(parsed_v2.tag, VariantTag::InflatedV2);
+        assert_eq!(
+            key_for_row(u, sha, None, Some("lepton-jpeg")),
+            format!("blobs/00000000-0000-0000-0000-000000000000/ae/{sha}.lep")
+        );
+        let parsed_lep = PatchKey::parse(&format!("{sha}.lep")).unwrap();
+        assert_eq!(parsed_lep.tag, VariantTag::LeptonJpeg);
+        assert_eq!(parsed_lep.base, None);
+        assert_eq!(
+            parsed_lep.key(u),
+            format!("blobs/00000000-0000-0000-0000-000000000000/ae/{sha}.lep")
         );
         assert_eq!(
             key_for_row(u, sha, None, Some("zstd")),
@@ -427,5 +550,34 @@ mod tests {
         assert!(!is_valid_sha256(&"g".repeat(64))); // non-hex
         assert!(!is_valid_sha256("../../etc/passwd"));
         assert!(!is_valid_sha256(""));
+    }
+
+    #[test]
+    fn v3_variant_keys_round_trip() {
+        let u = Uuid::nil();
+        let sha = "ae".repeat(32);
+        let base = "bb".repeat(32);
+        assert_eq!(
+            key_for_row(u, &sha, None, Some("hoard-v3")),
+            format!("blobs/00000000-0000-0000-0000-000000000000/ae/{sha}.v3")
+        );
+        let parsed_v3 = PatchKey::parse(&format!("{sha}.v3")).unwrap();
+        assert_eq!(parsed_v3.tag, VariantTag::V3Standalone);
+        assert_eq!(parsed_v3.base, None);
+        assert_eq!(
+            parsed_v3.key(u),
+            format!("blobs/00000000-0000-0000-0000-000000000000/ae/{sha}.v3")
+        );
+        assert_eq!(
+            key_for_row(u, &sha, Some(&base), Some("hoard-patch-v3")),
+            format!("blobs/00000000-0000-0000-0000-000000000000/ae/{sha}.vp3.{base}")
+        );
+        let parsed_vp3 = PatchKey::parse(&format!("{sha}.vp3.{base}")).unwrap();
+        assert_eq!(parsed_vp3.tag, VariantTag::V3Patch);
+        assert_eq!(parsed_vp3.base.as_deref(), Some(base.as_str()));
+        assert_eq!(
+            parsed_vp3.key(u),
+            format!("blobs/00000000-0000-0000-0000-000000000000/ae/{sha}.vp3.{base}")
+        );
     }
 }

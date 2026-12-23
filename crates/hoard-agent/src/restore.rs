@@ -1348,10 +1348,15 @@ where
                     }
                 }
 
-                let patch = file
-                    .encoding
-                    .as_deref()
-                    .filter(|e| [crate::delta::ENCODING, crate::delta::INFLATED].contains(e));
+                let patch = file.encoding.as_deref().filter(|e| {
+                    [
+                        crate::delta::ENCODING,
+                        crate::delta::INFLATED,
+                        crate::delta::INFLATED_V2,
+                        crate::delta::V3_PATCH,
+                    ]
+                    .contains(e)
+                });
                 if let Some(encoding) = patch {
                     fetch_patch(client, file, encoding, dest_path, store, patch_gate).await?;
                     let n = file.size_bytes.max(0) as u64;
@@ -1361,6 +1366,25 @@ where
                     if let (Some(base), Ok(mut kf)) = (&file.base_sha256, keyframes.lock()) {
                         kf.set(&file.relative_path, base);
                     }
+                    return Ok::<(u64, Origin), anyhow::Error>((n, Origin::Downloaded));
+                }
+
+                if file.encoding.as_deref() == Some(crate::delta::LEPTON_JPEG) {
+                    fetch_lepton(client, file, dest_path, patch_gate).await?;
+                    let n = file.size_bytes.max(0) as u64;
+                    let done = landed.fetch_add(n, Ordering::Relaxed) + n;
+                    progress(done, total);
+                    apply_manifest_mtime(file, dest_path);
+                    return Ok::<(u64, Origin), anyhow::Error>((n, Origin::Downloaded));
+                }
+
+                if file.encoding.as_deref() == Some(crate::delta::V3_STANDALONE) {
+                    fetch_v3_standalone(client, file, dest_path, store, &keyframes, patch_gate)
+                        .await?;
+                    let n = file.size_bytes.max(0) as u64;
+                    let done = landed.fetch_add(n, Ordering::Relaxed) + n;
+                    progress(done, total);
+                    apply_manifest_mtime(file, dest_path);
                     return Ok::<(u64, Origin), anyhow::Error>((n, Origin::Downloaded));
                 }
 
@@ -1436,10 +1460,10 @@ where
                                 kf.set(&file.relative_path, &file.sha256);
                             }
                         } else if let (Some(st), Some(_), false) = (store, &got, zstd) {
-                            // A zip comes down raw and is kept the same way.
+                            // A zip, gzip, or embedded-zlib save comes down raw and is kept the same way.
                             if (crate::bases::PATCH_MIN_BYTES..=crate::bases::PATCH_MAX_BYTES)
                                 .contains(&size)
-                                && crate::bases::is_zip(dest_path)
+                                && crate::bases::keeps_raw_base(dest_path)
                             {
                                 st.keep_file(&file.sha256, dest_path).await;
                                 if let Ok(mut kf) = keyframes.lock() {
@@ -1621,17 +1645,32 @@ async fn fetch_patch(
                 .as_ref()
                 .ok_or_else(|| anyhow!("{rel}: no way to fetch its base"))?;
             let packed = download_capped(client, url, crate::bases::PATCH_MAX_BYTES).await?;
-            let zstd = file.base_encoding.as_deref() == Some("zstd");
-            let raw = if zstd {
-                decode_capped(&packed, crate::bases::PATCH_MAX_BYTES)?
-            } else {
-                packed.clone()
+            let base_enc = file.base_encoding.as_deref();
+            let raw = match base_enc {
+                Some("zstd") => decode_capped(&packed, crate::bases::PATCH_MAX_BYTES)?,
+                Some(e) if e == crate::delta::V3_STANDALONE => {
+                    let cap = crate::bases::PATCH_MAX_BYTES as usize;
+                    let p = packed.clone();
+                    crate::ai::compress::worker::run(move || {
+                        hoard_deflate::v3::decode_v3_standalone(&p, cap)
+                    })
+                    .await??
+                }
+                Some(e) if e == crate::delta::LEPTON_JPEG => {
+                    let cap = crate::bases::PATCH_MAX_BYTES as usize;
+                    let p = packed.clone();
+                    crate::ai::compress::worker::run(move || {
+                        hoard_deflate::decode_lepton_jpeg(&p, cap)
+                    })
+                    .await??
+                }
+                _ => packed.clone(),
             };
             anyhow::ensure!(
                 hex::encode(Sha256::digest(&raw)) == base,
                 "{rel}: the downloaded base doesn't match its sha"
             );
-            match (zstd, store) {
+            match (base_enc == Some("zstd"), store) {
                 (true, Some(st)) => st.keep_bytes(&base, &packed),
                 (false, Some(st)) => st.keep_raw(&base, &raw),
                 _ => {}
@@ -1645,13 +1684,12 @@ async fn fetch_patch(
         .as_ref()
         .ok_or_else(|| anyhow!("manifest missing download URL for {rel}"))?;
     let patch = download_capped(client, url, size as u64 + (1 << 20)).await?;
-    let inflated = encoding == crate::delta::INFLATED;
-    let out = tokio::task::spawn_blocking(move || {
-        if inflated {
-            crate::delta::apply_inflated(&base_raw, &patch, size)
-        } else {
-            crate::delta::apply(&base_raw, &patch, size)
-        }
+    let encoding = encoding.to_string();
+    let out = crate::ai::compress::worker::run(move || match encoding.as_str() {
+        crate::delta::V3_PATCH => crate::delta::apply_v3_patch(&base_raw, &patch, size),
+        crate::delta::INFLATED_V2 => crate::delta::apply_inflated_v2(&base_raw, &patch, size),
+        crate::delta::INFLATED => crate::delta::apply_inflated(&base_raw, &patch, size),
+        _ => crate::delta::apply(&base_raw, &patch, size),
     })
     .await??;
     anyhow::ensure!(
@@ -1661,6 +1699,87 @@ async fn fetch_patch(
     tokio::fs::write(dest_path, &out)
         .await
         .with_context(|| format!("writing {}", dest_path.display()))?;
+    Ok(())
+}
+
+/// Download a `lepton-jpeg` blob, decode it bit-exactly back to the original
+/// JPEG, verify its SHA-256, and write it to `dest_path`.
+async fn fetch_lepton(
+    client: &ApiClient,
+    file: &crate::api::CloudManifestFile,
+    dest_path: &Path,
+    gate: &tokio::sync::Semaphore,
+) -> Result<()> {
+    let rel = &file.relative_path;
+    let size = file.size_bytes.max(0) as usize;
+    let _permit = gate.acquire().await?;
+    let url = file
+        .download
+        .as_ref()
+        .ok_or_else(|| anyhow!("manifest missing download URL for {rel}"))?;
+    let packed = download_capped(client, url, size as u64 + (1 << 20)).await?;
+    let out =
+        crate::ai::compress::worker::run(move || crate::delta::apply_lepton(&packed, size))
+            .await??;
+    anyhow::ensure!(
+        hex::encode(Sha256::digest(&out)) == file.sha256,
+        "{rel}: the decoded lepton file doesn't match its sha"
+    );
+    tokio::fs::write(dest_path, &out)
+        .await
+        .with_context(|| format!("writing {}", dest_path.display()))?;
+    Ok(())
+}
+
+/// Download a `hoard-v3` standalone blob, decode it bit-exactly back to the
+/// original file, verify its SHA-256, write it to `dest_path`, and keep a base
+/// copy in `BaseStore` when eligible so later uploads can patch against it.
+async fn fetch_v3_standalone(
+    client: &ApiClient,
+    file: &crate::api::CloudManifestFile,
+    dest_path: &Path,
+    store: Option<&crate::bases::BaseStore>,
+    keyframes: &std::sync::Mutex<crate::bases::Keyframes>,
+    gate: &tokio::sync::Semaphore,
+) -> Result<()> {
+    let rel = &file.relative_path;
+    let size = file.size_bytes.max(0) as usize;
+    let _permit = gate.acquire().await?;
+    let url = file
+        .download
+        .as_ref()
+        .ok_or_else(|| anyhow!("manifest missing download URL for {rel}"))?;
+    let packed = download_capped(client, url, size as u64 + (1 << 20)).await?;
+    let out =
+        crate::ai::compress::worker::run(move || crate::delta::apply_v3_standalone(&packed, size))
+            .await??;
+    anyhow::ensure!(
+        hex::encode(Sha256::digest(&out)) == file.sha256,
+        "{rel}: the decoded hoard-v3 file doesn't match its sha"
+    );
+    tokio::fs::write(dest_path, &out)
+        .await
+        .with_context(|| format!("writing {}", dest_path.display()))?;
+    let size_u64 = size as u64;
+    if let Some(st) = store {
+        if (crate::bases::PATCH_MIN_BYTES..=crate::bases::PATCH_MAX_BYTES).contains(&size_u64) {
+            st.keep_raw(&file.sha256, &out);
+            let p = dest_path.to_path_buf();
+            let sk = crate::ai::compress::worker::run(move || {
+                crate::bases::compute_cdc_sketch_file(&p)
+            })
+            .await
+            .ok()
+            .flatten();
+            if let Ok(mut kf) = keyframes.lock() {
+                if let Some((sketch, kind_tag)) = sk {
+                    kf.set_with_cdc(&file.relative_path, &file.sha256, sketch, size_u64, kind_tag);
+                } else {
+                    kf.set(&file.relative_path, &file.sha256);
+                }
+            }
+        }
+    }
     Ok(())
 }
 

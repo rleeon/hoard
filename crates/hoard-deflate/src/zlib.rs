@@ -176,28 +176,262 @@ pub fn deflate(
 }
 
 /// Whether `head`, the start of what `comp` inflates to, deflates at these
-/// settings to the start of `comp`. A wrong setting shows within the first
-/// block, so the whole stream never has to be inflated to rule it out.
+/// settings to the start of `comp`. Uses a tight 512-byte initial slice so
+/// wrong settings reject on the very first deflate block.
 /// `whole` when `head` is all of it.
 pub fn starts_like(head: &[u8], whole: bool, comp: &[u8], level: u8, mem: u8, wrap: Wrap) -> bool {
     let Some(mut d) = Deflater::new(level, mem, wrap) else {
         return false;
     };
     let mut at = 0usize;
-    let mut same = |piece: &[u8]| {
-        let ok = comp.get(at..at + piece.len()) == Some(piece);
-        at += piece.len();
-        ok
-    };
-    for piece in head.chunks(1 << 16) {
-        if !matches!(d.push(piece, false, &mut same), Ok(true)) {
+    for (idx, piece) in head.chunks(1 << 16).enumerate() {
+        let mut same = |out: &[u8]| {
+            let ok = comp.get(at..at + out.len()) == Some(out);
+            at += out.len();
+            ok
+        };
+        if !matches!(d.push_capped(piece, false, idx == 0, &mut same), Ok(true)) {
             return false;
         }
     }
     if whole {
-        return matches!(d.push(&[], true, &mut same), Ok(true)) && at == comp.len();
+        let tight = at < 512;
+        let mut same = |out: &[u8]| {
+            let ok = comp.get(at..at + out.len()) == Some(out);
+            at += out.len();
+            ok
+        };
+        return matches!(d.push_capped(&[], true, tight, &mut same), Ok(true)) && at == comp.len();
     }
     true
+}
+
+pub fn adler32(data: &[u8]) -> u32 {
+    const MOD: u32 = 65521;
+    let mut s1 = 1u32;
+    let mut s2 = 0u32;
+    for chunk in data.chunks(5552) {
+        for &b in chunk {
+            s1 += u32::from(b);
+            s2 += s1;
+        }
+        s1 %= MOD;
+        s2 %= MOD;
+    }
+    (s2 << 16) | s1
+}
+
+/// Standard IEEE CRC-32 computed via the statically linked zlib.
+pub fn crc32(data: &[u8]) -> u32 {
+    let mut crc = unsafe { z::crc32(0, std::ptr::null(), 0) };
+    for chunk in data.chunks(u32::MAX as usize / 2) {
+        // SAFETY: `chunk` is valid for `chunk.len()` bytes and fits in `c_uint`.
+        crc = unsafe { z::crc32(crc, chunk.as_ptr(), chunk.len() as c_uint) };
+    }
+    crc as u32
+}
+
+/// Reusable raw-deflate zlib state kept per thread so multi-entry ZIPs and
+/// embedded-zlib containers avoid allocating and freeing zlib's hash tables
+/// on every stream.
+struct RawZlibScratch {
+    inf: Option<Inflater>,
+    defs: [Option<Deflater>; 10],
+    io_buf: Vec<u8>,
+}
+
+impl RawZlibScratch {
+    fn new() -> Self {
+        Self {
+            inf: None,
+            defs: [None, None, None, None, None, None, None, None, None, None],
+            io_buf: vec![0u8; 64 * 1024],
+        }
+    }
+
+    fn inflate_raw_vec(&mut self, comp: &[u8], plain_limit: usize) -> Option<(usize, Vec<u8>)> {
+        if self.inf.is_none() {
+            let mut s = stream();
+            let rc = unsafe {
+                z::inflateInit2_(&mut *s, Wrap::Raw.window_bits(), z::zlibVersion(), STREAM_SIZE)
+            };
+            if rc != z::Z_OK {
+                return None;
+            }
+            self.inf = Some(Inflater(s));
+        }
+        let s = &mut *self.inf.as_mut()?.0;
+        if unsafe { z::inflateReset(s) } != z::Z_OK {
+            return None;
+        }
+        s.next_in = comp.as_ptr().cast_mut();
+        s.avail_in = c_uint::try_from(comp.len()).ok()?;
+        let mut out: Vec<u8> = Vec::new();
+        loop {
+            s.next_out = self.io_buf.as_mut_ptr();
+            s.avail_out = self.io_buf.len() as c_uint;
+            let rc = unsafe { z::inflate(s, z::Z_NO_FLUSH) };
+            let n = self.io_buf.len() - s.avail_out as usize;
+            if out.len().saturating_add(n) > plain_limit {
+                return None;
+            }
+            match rc {
+                z::Z_STREAM_END => {
+                    if out.is_empty() {
+                        let used = s.total_in as usize;
+                        if used < 16 || n < 16 {
+                            return None;
+                        }
+                        return Some((used, self.io_buf[..n].to_vec()));
+                    }
+                    out.extend_from_slice(&self.io_buf[..n]);
+                    break;
+                }
+                z::Z_OK => {
+                    if n > 0 {
+                        if out.is_empty() {
+                            out.reserve((n.saturating_mul(4)).min(plain_limit).min(1 << 20));
+                        }
+                        out.extend_from_slice(&self.io_buf[..n]);
+                    }
+                }
+                _ => return None,
+            }
+        }
+        let used = s.total_in as usize;
+        if used < 16 || out.len() < 16 {
+            return None;
+        }
+        Some((used, out))
+    }
+
+    fn deflate_raw_matches_exact(&mut self, plain: &[u8], target_comp: &[u8], level: u8) -> bool {
+        let idx = (level as usize).min(9);
+        if self.defs[idx].is_none() {
+            self.defs[idx] = Deflater::new(idx as u8, 8, Wrap::Raw);
+        }
+        let Some(def) = self.defs[idx].as_mut() else {
+            return false;
+        };
+        let s = &mut *def.0;
+        if unsafe { z::deflateReset(s) } != z::Z_OK {
+            return false;
+        }
+        let mut in_off = 0usize;
+        let mut out_off = 0usize;
+        loop {
+            let rem = &plain[in_off..];
+            let feed = rem.len().min(1 << 20);
+            let finish = in_off + feed >= plain.len();
+            s.next_in = rem.as_ptr().cast_mut();
+            s.avail_in = feed as c_uint;
+            let flush = if finish { z::Z_FINISH } else { z::Z_NO_FLUSH };
+            loop {
+                let cap = if out_off < 512 {
+                    512.min(self.io_buf.len())
+                } else {
+                    self.io_buf.len()
+                };
+                s.next_out = self.io_buf.as_mut_ptr();
+                s.avail_out = cap as c_uint;
+                let rc = unsafe { z::deflate(s, flush) };
+                let n = cap - s.avail_out as usize;
+                if out_off + n > target_comp.len()
+                    || target_comp[out_off..out_off + n] != self.io_buf[..n]
+                {
+                    return false;
+                }
+                out_off += n;
+                match rc {
+                    z::Z_STREAM_END => return out_off == target_comp.len(),
+                    z::Z_OK | z::Z_BUF_ERROR => {
+                        if !finish && s.avail_in == 0 && s.avail_out != 0 {
+                            break;
+                        }
+                        if rc == z::Z_BUF_ERROR && n == 0 {
+                            return false;
+                        }
+                    }
+                    _ => return false,
+                }
+            }
+            in_off += feed;
+            if finish {
+                return out_off == target_comp.len();
+            }
+        }
+    }
+
+    fn deflate_raw_to_vec(&mut self, plain: &[u8], level: u8) -> Result<Vec<u8>> {
+        let idx = (level as usize).min(9);
+        if self.defs[idx].is_none() {
+            self.defs[idx] = Deflater::new(idx as u8, 8, Wrap::Raw);
+        }
+        let Some(def) = self.defs[idx].as_mut() else {
+            bail!("bad deflate settings {level}/8");
+        };
+        let s = &mut *def.0;
+        if unsafe { z::deflateReset(s) } != z::Z_OK {
+            bail!("deflateReset failed");
+        }
+        let mut out = Vec::with_capacity(plain.len() / 2 + 64);
+        let mut in_off = 0usize;
+        loop {
+            let rem = &plain[in_off..];
+            let feed = rem.len().min(1 << 20);
+            let finish = in_off + feed >= plain.len();
+            s.next_in = rem.as_ptr().cast_mut();
+            s.avail_in = feed as c_uint;
+            let flush = if finish { z::Z_FINISH } else { z::Z_NO_FLUSH };
+            loop {
+                s.next_out = self.io_buf.as_mut_ptr();
+                s.avail_out = self.io_buf.len() as c_uint;
+                let rc = unsafe { z::deflate(s, flush) };
+                let n = self.io_buf.len() - s.avail_out as usize;
+                out.extend_from_slice(&self.io_buf[..n]);
+                match rc {
+                    z::Z_STREAM_END => return Ok(out),
+                    z::Z_OK | z::Z_BUF_ERROR => {
+                        if !finish && s.avail_in == 0 && s.avail_out != 0 {
+                            break;
+                        }
+                        if rc == z::Z_BUF_ERROR && n == 0 {
+                            bail!("deflate made no progress");
+                        }
+                    }
+                    rc => bail!("deflate failed ({rc})"),
+                }
+            }
+            in_off += feed;
+            if finish {
+                return Ok(out);
+            }
+        }
+    }
+}
+
+thread_local! {
+    static RAW_SCRATCH: std::cell::RefCell<RawZlibScratch> =
+        std::cell::RefCell::new(RawZlibScratch::new());
+}
+
+/// Inflate a raw deflate stream into a `Vec`, returning `(consumed, plaintext)`.
+pub fn inflate_raw_vec(comp: &[u8], plain_limit: usize) -> Option<(usize, Vec<u8>)> {
+    RAW_SCRATCH.with(|cell| cell.borrow_mut().inflate_raw_vec(comp, plain_limit))
+}
+
+/// Deflate `plain` as raw deflate at `(level, mem = 8)` and verify byte-for-byte
+/// equality with `target_comp`, aborting early on the first differing block.
+pub fn deflate_raw_matches_exact(plain: &[u8], target_comp: &[u8], level: u8) -> bool {
+    RAW_SCRATCH.with(|cell| {
+        cell.borrow_mut()
+            .deflate_raw_matches_exact(plain, target_comp, level)
+    })
+}
+
+/// Deflate `plain` as raw deflate at `(level, mem = 8)` into a `Vec`.
+pub fn deflate_raw_to_vec(plain: &[u8], level: u8) -> Result<Vec<u8>> {
+    RAW_SCRATCH.with(|cell| cell.borrow_mut().deflate_raw_to_vec(plain, level))
 }
 
 struct Deflater(Box<z::z_stream>);
@@ -229,17 +463,30 @@ impl Deflater {
         finish: bool,
         sink: &mut impl FnMut(&[u8]) -> bool,
     ) -> Result<bool> {
+        self.push_capped(raw, finish, false, sink)
+    }
+
+    fn push_capped(
+        &mut self,
+        raw: &[u8],
+        finish: bool,
+        tight_prefix: bool,
+        sink: &mut impl FnMut(&[u8]) -> bool,
+    ) -> Result<bool> {
         let s = &mut *self.0;
         s.next_in = raw.as_ptr().cast_mut();
         s.avail_in = c_uint::try_from(raw.len())?;
         let flush = if finish { z::Z_FINISH } else { z::Z_NO_FLUSH };
         let mut buf = vec![0u8; 1 << 16];
+        let mut first = tight_prefix;
         loop {
+            let cap = if first { 512 } else { buf.len() };
+            first = false;
             s.next_out = buf.as_mut_ptr();
-            s.avail_out = buf.len() as c_uint;
+            s.avail_out = cap as c_uint;
             // SAFETY: as in `inflate`.
             let rc = unsafe { z::deflate(s, flush) };
-            let n = buf.len() - s.avail_out as usize;
+            let n = cap - s.avail_out as usize;
             if !sink(&buf[..n]) {
                 return Ok(false);
             }

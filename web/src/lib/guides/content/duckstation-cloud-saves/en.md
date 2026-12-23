@@ -3,11 +3,11 @@ title: "DuckStation cloud saves: sync PS1 saves (PC & Deck)"
 description: "DuckStation has no built-in cloud saves. Sync PS1 memory cards automatically between PC and Steam Deck with version history: paths, card types and traps."
 order: 16.5
 published: 2026-11-30
-updated: 2026-11-30
+updated: 2026-12-23
 related: back-up-emulator-saves, pcsx2-cloud-saves, dolphin-cloud-saves, emudeck-cloud-saves, sync-saves-steam-deck-pc
 ---
 
-DuckStation doesn't sync saves on its own: your PS1 memory cards stay in a local folder on whichever machine you played on. [Hoard](/download) adds automatic cloud sync and version history on top. When you close DuckStation it backs up your `memcards` folder, brings the latest cards down on your other PCs and your Steam Deck, and keeps every earlier version so a bad save or wrong slot never ruins a run.
+DuckStation doesn't sync saves on its own: your PS1 memory cards stay in a local folder on whichever machine you played on. [Hoard](/download) adds automatic cloud sync and version history on top. Every time DuckStation writes to a card, it backs up your `memcards` folder, brings the latest cards down on your other PCs and your Steam Deck, and keeps every earlier version so a bad save or wrong slot never ruins a run.
 
 ## Where DuckStation keeps your saves
 
@@ -31,13 +31,13 @@ Whichever mode you pick, **use the same setting on every machine**. If your desk
 
 ## How syncing works day to day
 
-Play on your PC, save at a save point, and close DuckStation. Once the process exits and `memcards` goes quiet, Hoard uploads the changed `.mcd` files, compressed and checked with SHA-256. Next time you pick up your Steam Deck online, Hoard downloads the newer cards into the Deck's folder before you launch. Neither machine needs to be turned on at the same time.
+Play on your PC and save at a save point. Once `memcards` goes quiet, Hoard uploads the changed `.mcd` files, compressed and checked with SHA-256. Next time you pick up your Steam Deck online, Hoard downloads the newer cards into the Deck's folder before you launch. Neither machine needs to be turned on at the same time. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
 If you use Decky Loader on the Deck, [Hoard's Decky plugin](/download#decky) shows upload and restore notifications right inside Game Mode and adds a Manual Upload button.
 
 ## Traps worth knowing
 
-- **Close DuckStation, not only the game.** Hoard takes the end-of-session snapshot when the emulator closes so it never reads a half-written card. Suspending a Steam Deck leaves the process open, so close DuckStation before switching machines.
+- **Close DuckStation, not only the game.** The last write can happen on the way out, and Hoard never swaps a card while the emulator is still open. Suspending a Steam Deck leaves the process open, so close DuckStation before switching machines.
 - **Match disc regions.** NTSC-U (`SLUS`/`SCUS`), PAL (`SLES`/`SCES`) and NTSC-J (`SLPS`/`SCPS`) images use different game serials and will not load each other's per-game cards.
 - **Save states break across versions.** Files in `savestates/` are tied to a specific DuckStation build. Hoard syncs real memory cards by default; if you want states too, add `savestates/` manually and keep DuckStation on the same version on every device.
 
