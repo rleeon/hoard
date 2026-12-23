@@ -1659,5 +1659,21 @@
   "console.stop_forced": "強制終了シグナルを送信しました。",
   "console.stop_not_found": "このゲームの実行中プロセスが見つかりませんでした。",
   "console.stop_denied": "ゲームを終了できませんでした：アクセスが拒否されました（管理者権限またはアンチチートの可能性があります）。",
-  "tip.stop_game": "このゲームの終了を要求"
+  "tip.stop_game": "このゲームの終了を要求",
+  "many.pick": "{name} を選ぶ",
+  "many.picked": "{n, plural, other {# 本を選択中}}",
+  "many.remove": "外す…",
+  "many.all": "すべて",
+  "many.clear": "選択を解除",
+  "many.more": "ほか {n} 本",
+  "many.choose_title": "{n, plural, other {# 本のゲームをどこから外しますか？}}",
+  "many.machine_body": "このデバイスでのバックアップをやめます。クラウドのバージョンとディスク上のファイルはそのまま残ります。",
+  "many.progress": "{total} 件中 {done} 件",
+  "many.confirm_title": "{n, plural, other {# 本のゲームをクラウドから削除しますか？}}",
+  "many.confirm_body": "{n, plural, other {# 個のバージョン（{size}）が完全に削除されます。元に戻すことはできません。}}",
+  "many.confirm_note": "このデバイスでのバックアップも止まります。ディスク上のファイルには触れません。",
+  "many.confirm_action": "{n, plural, other {# 本を完全に削除}}",
+  "many.untracked_toast": "{n, plural, other {# 本のゲームはこのデバイスでバックアップされなくなりました。}}",
+  "many.deleted_toast": "{n, plural, other {# 本のゲームをクラウドから削除しました。}}",
+  "many.failed": "{n, plural, other {# 件失敗しました。{name}：{why}}}"
 }

@@ -1659,5 +1659,21 @@
   "console.stop_forced": "Force close signal sent.",
   "console.stop_not_found": "No running process was found for this game.",
   "console.stop_denied": "Could not close the game: access was denied (it may run as administrator or with anti-cheat).",
-  "tip.stop_game": "Ask this game to close"
+  "tip.stop_game": "Ask this game to close",
+  "many.pick": "Pick {name}",
+  "many.picked": "{n, plural, one {# picked} other {# picked}}",
+  "many.remove": "Remove…",
+  "many.all": "All",
+  "many.clear": "Pick none",
+  "many.more": "and {n} more",
+  "many.choose_title": "{n, plural, one {Where do you want to remove # game from?} other {Where do you want to remove # games from?}}",
+  "many.machine_body": "Hoard stops backing them up here. The versions in the cloud and the files on disk stay as they are.",
+  "many.progress": "{done} of {total}",
+  "many.confirm_title": "{n, plural, one {Delete # game from the cloud?} other {Delete # games from the cloud?}}",
+  "many.confirm_body": "{n, plural, one {# version ({size}) will be deleted forever. This cannot be undone.} other {# versions ({size}) will be deleted forever. This cannot be undone.}}",
+  "many.confirm_note": "This device will stop backing them up too. The files on disk are not touched.",
+  "many.confirm_action": "{n, plural, one {Delete # game forever} other {Delete # games forever}}",
+  "many.untracked_toast": "{n, plural, one {# game is no longer backed up on this device.} other {# games are no longer backed up on this device.}}",
+  "many.deleted_toast": "{n, plural, one {Deleted # game from the cloud.} other {Deleted # games from the cloud.}}",
+  "many.failed": "{n, plural, one {{name} failed: {why}} other {# failed. {name}: {why}}}"
 }

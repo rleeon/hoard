@@ -449,6 +449,16 @@ const STORES: Record<string, api.StoreGame> = {
           : { saves: tracked, server: true };
       case "list_local_saves":
         return tracked.filter((t) => !t.orphan).map((t) => ({ ...t, local_size_bytes: null }));
+      case "untrack_save": {
+        const t = tracked.find((s) => s.save_id === args.saveId);
+        if (t) Object.assign(t, { orphan: true, local_path: "", local_size_bytes: null, local_version_num: null });
+        return null;
+      }
+      case "delete_save_completely": {
+        const at = tracked.findIndex((s) => s.save_id === args.saveId);
+        if (at >= 0) tracked.splice(at, 1);
+        return null;
+      }
       case "set_save_paused": {
         const t = tracked.find((s) => s.save_id === args.saveId);
         if (t) t.paused = !!args.paused;

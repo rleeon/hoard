@@ -1337,6 +1337,41 @@ html[data-focus-look="deck"] {
   outline: calc(var(--u) * 2) solid color-mix(in oklab, var(--ink) 70%, transparent);
   outline-offset: calc(var(--u) * 2);
 }
+/* The box that picks a game along with others: only with the mouse over the
+   cover, and on the picked ones. Its hit area is bigger than what shows. */
+.cx-tpick {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  padding: calc(var(--u) * 8);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease-out;
+}
+.cx-grid.mouse .cx-tile:hover .cx-tpick,
+.cx-tpick.on {
+  opacity: 1;
+  pointer-events: auto;
+}
+.cx-tpick .cx-check {
+  width: calc(var(--u) * 26);
+  height: calc(var(--u) * 26);
+  border-color: #fff;
+  background: rgb(0 0 0 / 0.6);
+}
+.cx-tpick:hover .cx-check {
+  background: rgb(0 0 0 / 0.85);
+}
+.cx-tpick .cx-check[aria-checked="true"] {
+  background: var(--acc);
+  border-color: var(--acc);
+}
+.cx-tile.picked,
+.cx-tile.picked.sel:not([data-hot]) {
+  outline: calc(var(--u) * 2.5) solid var(--acc);
+  outline-offset: calc(var(--u) * 2);
+}
 /* While the wheel moves the grid (`Collection.svelte`, `onGridScroll`), and
    while the keys or a controller drive with the pointer resting on a cover
    (`nav-still`, `spatialNav.ts`): its hover read as a second chosen game. */
@@ -1386,6 +1421,12 @@ html[data-focus-look="mine"] .cx-grid {
 }
 .cx-grid.lit > .cx-tile:not([data-hot])::after {
   opacity: var(--focus-dim, var(--dim));
+}
+.cx-grid.lit > .cx-tile.picked:not([data-hot]) {
+  opacity: 1;
+}
+.cx-grid.lit > .cx-tile.picked:not([data-hot])::after {
+  opacity: 0.15;
 }
 /* The blend: lifted on a shadow, light on its top corner, and the halo of
    `.cx-glide` round it in place of a line. A black shadow alone is lost on the
@@ -1647,6 +1688,32 @@ html[data-focus-look="deck"] .cx-tile[data-hot]::before {
 .cx-pagein > * {
   position: relative;
   z-index: 1;
+}
+/* How many games are picked and what to do with them, over the page of the
+   open one and in sight however far it is scrolled. It takes no room: the page
+   under it stays where it was, unless a notice is what it would cover. */
+.cx-pagein > .cx-picked {
+  --h: calc(var(--u) * 58);
+  position: sticky;
+  top: calc(var(--u) * 8);
+  height: var(--h);
+  margin: 0 0 calc(var(--h) * -1) calc(var(--u) * 40);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 8);
+  width: max-content;
+  padding: 0 calc(var(--u) * 10) 0 calc(var(--u) * 22);
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  background: oklch(0.16 0 0 / 0.96);
+  box-shadow: 0 calc(var(--u) * 8) calc(var(--u) * 30) rgb(0 0 0 / 0.5);
+}
+.cx-pagein > .cx-picked:has(+ .cx-notice) {
+  margin-bottom: calc(var(--u) * 14);
+}
+.cx-picked b {
+  margin-right: calc(var(--u) * 10);
 }
 .cx-lim {
   display: inline-flex;

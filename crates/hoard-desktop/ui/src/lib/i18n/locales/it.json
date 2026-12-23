@@ -1659,5 +1659,21 @@
   "console.stop_forced": "Segnale di chiusura forzata inviato.",
   "console.stop_not_found": "Nessun processo attivo trovato per questo gioco.",
   "console.stop_denied": "Impossibile chiudere il gioco: accesso negato (potrebbe girare come amministratore o con anti-cheat).",
-  "tip.stop_game": "Chiedi al gioco di chiudersi"
+  "tip.stop_game": "Chiedi al gioco di chiudersi",
+  "many.pick": "Seleziona {name}",
+  "many.picked": "{n, plural, one {# selezionato} other {# selezionati}}",
+  "many.remove": "Rimuovi…",
+  "many.all": "Tutti",
+  "many.clear": "Deseleziona tutti",
+  "many.more": "e altri {n}",
+  "many.choose_title": "{n, plural, one {Da dove vuoi rimuovere # gioco?} other {Da dove vuoi rimuovere # giochi?}}",
+  "many.machine_body": "Hoard smette di farne il backup qui. Le versioni nel cloud e i file sul disco restano come sono.",
+  "many.progress": "{done} di {total}",
+  "many.confirm_title": "{n, plural, one {Eliminare # gioco dal cloud?} other {Eliminare # giochi dal cloud?}}",
+  "many.confirm_body": "{n, plural, one {# versione ({size}) verrà eliminata per sempre. Non si può annullare.} other {# versioni ({size}) verranno eliminate per sempre. Non si può annullare.}}",
+  "many.confirm_note": "Anche questo dispositivo smetterà di farne il backup. I file sul disco non vengono toccati.",
+  "many.confirm_action": "{n, plural, one {Elimina # gioco per sempre} other {Elimina # giochi per sempre}}",
+  "many.untracked_toast": "{n, plural, one {# gioco non viene più salvato su questo dispositivo.} other {# giochi non vengono più salvati su questo dispositivo.}}",
+  "many.deleted_toast": "{n, plural, one {# gioco eliminato dal cloud.} other {# giochi eliminati dal cloud.}}",
+  "many.failed": "{n, plural, one {{name} non riuscito: {why}} other {# non riusciti. {name}: {why}}}"
 }

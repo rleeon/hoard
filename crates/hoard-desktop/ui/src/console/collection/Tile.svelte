@@ -1,7 +1,12 @@
 <script lang="ts">
   /** One game in the grid: its cover, its state written on it, and a pin when
-   *  it is pinned. Focus moving onto it is what selects it (`Collection`). */
+   *  it is pinned. Focus moving onto it is what selects it (`Collection`).
+   *
+   *  The box that picks several (`PickedBar.svelte`) is the mouse's alone: it
+   *  shows while the pointer is over the cover, never on the one the arrows or a
+   *  controller lit, and stays on the picked ones. */
   import { Pin } from "@lucide/svelte";
+  import { _ } from "svelte-i18n";
   import Cover from "../../lib/components/Cover.svelte";
   import StateMark from "./StateMark.svelte";
   import type { ConsoleGame, GameState } from "./model";
@@ -12,16 +17,21 @@
     status,
     selected,
     pinned,
+    picked = false,
     now,
     onpick,
+    onbox,
   }: {
     game: ConsoleGame;
     name: string;
     status: GameState;
     selected: boolean;
     pinned: boolean;
+    picked?: boolean;
     now: number;
     onpick: () => void;
+    /** Missing for a game with nothing to take away. */
+    onbox?: () => void;
   } = $props();
 </script>
 
@@ -30,6 +40,7 @@
   tabindex="0"
   class="cx-tile"
   class:sel={selected}
+  class:picked
   data-tile
   data-nav-start={selected ? "" : undefined}
   data-slug={game.slug}
@@ -51,4 +62,20 @@
   />
   {#if pinned}<span class="pin"><Pin size="0.85em" /></span>{/if}
   <StateMark {status} {now} tile />
+  {#if onbox}
+    <button
+      type="button"
+      class="cx-tpick"
+      class:on={picked}
+      tabindex="-1"
+      data-nav-skip
+      role="checkbox"
+      aria-checked={picked}
+      aria-label={$_("many.pick", { values: { name } })}
+      onclick={(e) => {
+        e.stopPropagation();
+        onbox();
+      }}><span class="cx-check" aria-checked={picked} aria-hidden="true"></span></button
+    >
+  {/if}
 </div>

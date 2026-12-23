@@ -1659,5 +1659,21 @@
   "console.stop_forced": "已发送强制关闭信号。",
   "console.stop_not_found": "未找到该游戏正在运行的进程。",
   "console.stop_denied": "无法关闭游戏：拒绝访问（可能以管理员身份运行或启用了反作弊）。",
-  "tip.stop_game": "请求关闭此游戏"
+  "tip.stop_game": "请求关闭此游戏",
+  "many.pick": "选择 {name}",
+  "many.picked": "{n, plural, other {已选 # 个}}",
+  "many.remove": "移除…",
+  "many.all": "全部",
+  "many.clear": "取消选择",
+  "many.more": "以及另外 {n} 个",
+  "many.choose_title": "{n, plural, other {要从哪里移除这 # 个游戏？}}",
+  "many.machine_body": "Hoard 不再在本设备上备份它们。云端的版本和磁盘上的文件保持不变。",
+  "many.progress": "{done}/{total}",
+  "many.confirm_title": "{n, plural, other {从云端删除 # 个游戏？}}",
+  "many.confirm_body": "{n, plural, other {# 个版本（{size}）将被永久删除。此操作无法撤销。}}",
+  "many.confirm_note": "本设备也会停止备份它们。磁盘上的文件不会被改动。",
+  "many.confirm_action": "{n, plural, other {永久删除 # 个游戏}}",
+  "many.untracked_toast": "{n, plural, other {# 个游戏不再在本设备上备份。}}",
+  "many.deleted_toast": "{n, plural, other {已从云端删除 # 个游戏。}}",
+  "many.failed": "{n, plural, other {# 个失败。{name}：{why}}}"
 }

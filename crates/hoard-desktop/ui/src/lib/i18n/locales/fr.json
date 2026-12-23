@@ -1659,5 +1659,21 @@
   "console.stop_forced": "Signal de fermeture forcée envoyé.",
   "console.stop_not_found": "Aucun processus actif trouvé pour ce jeu.",
   "console.stop_denied": "Impossible de fermer le jeu : accès refusé (il s'exécute peut-être en administrateur ou avec un anti-triche).",
-  "tip.stop_game": "Demander la fermeture de ce jeu"
+  "tip.stop_game": "Demander la fermeture de ce jeu",
+  "many.pick": "Choisir {name}",
+  "many.picked": "{n, plural, one {# choisi} other {# choisis}}",
+  "many.remove": "Retirer…",
+  "many.all": "Tous",
+  "many.clear": "Tout désélectionner",
+  "many.more": "et {n} de plus",
+  "many.choose_title": "{n, plural, one {D'où voulez-vous retirer # jeu ?} other {D'où voulez-vous retirer # jeux ?}}",
+  "many.machine_body": "Hoard arrête de les sauvegarder ici. Les versions du cloud et les fichiers du disque restent tels quels.",
+  "many.progress": "{done} sur {total}",
+  "many.confirm_title": "{n, plural, one {Supprimer # jeu du cloud ?} other {Supprimer # jeux du cloud ?}}",
+  "many.confirm_body": "{n, plural, one {# version ({size}) sera supprimée pour toujours. Cette action est irréversible.} other {# versions ({size}) seront supprimées pour toujours. Cette action est irréversible.}}",
+  "many.confirm_note": "Cet appareil arrêtera aussi de les sauvegarder. Les fichiers du disque ne sont pas touchés.",
+  "many.confirm_action": "{n, plural, one {Supprimer # jeu pour toujours} other {Supprimer # jeux pour toujours}}",
+  "many.untracked_toast": "{n, plural, one {# jeu n'est plus sauvegardé sur cet appareil.} other {# jeux ne sont plus sauvegardés sur cet appareil.}}",
+  "many.deleted_toast": "{n, plural, one {# jeu supprimé du cloud.} other {# jeux supprimés du cloud.}}",
+  "many.failed": "{n, plural, one {Échec pour {name} : {why}} other {# échecs. {name} : {why}}}"
 }

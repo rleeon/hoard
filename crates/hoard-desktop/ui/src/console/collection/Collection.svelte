@@ -26,6 +26,7 @@
   import { comparePinned, pinPosition } from "../../lib/stores/pins.svelte";
   import { byKeys, navFocus, navMarked } from "../../lib/actions/spatialNav";
   import { prettifySlug } from "../../lib/utils/format";
+  import PickedBar from "./PickedBar.svelte";
   import Tile from "./Tile.svelte";
   import WaitingTile from "./WaitingTile.svelte";
   import { listCounts, listFilter, listOrder, listQuery } from "./view";
@@ -391,7 +392,10 @@
   // at: the game's page changes with a click, as before. The mouse had none of
   // it until 13-12-2026 («que el ratón también tenga animaciones»).
   let hovered = $state<HTMLElement | null>(null);
+  // A finger leaves the last cover it touched hovered: the box is for a mouse.
+  let mouse = $state(false);
   function onGridPointerMove(e: PointerEvent) {
+    mouse = e.pointerType === "mouse";
     // With the covers out of the pointer's reach (`nav-still`, `scrolling`)
     // the grid itself is the target, and nothing is under the pointer.
     const tile = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-tile]") : null;
@@ -472,7 +476,22 @@
     selected = tile.dataset.slug ?? selected;
   }
 
+  // ---- several at once
+  // Picked with the box on the cover (`Tile.svelte`). While any is, a click on
+  // a cover adds it or takes it out instead of opening its game.
+  let pickedSlugs = $state<string[]>([]);
+  const removable = (g: ConsoleGame) => !g.doubleOf && g.saves.length > 0;
+  const picked = $derived(games.filter((g) => pickedSlugs.includes(g.slug) && removable(g)));
+
+  function toggle(g: ConsoleGame) {
+    pickedSlugs = pickedSlugs.includes(g.slug) ? pickedSlugs.filter((s) => s !== g.slug) : [...pickedSlugs, g.slug];
+  }
+
   function pick(g: ConsoleGame) {
+    if (picked.length > 0 && removable(g)) {
+      toggle(g);
+      return;
+    }
     selected = g.slug;
     if (!byKeys()) return;
     // A on a cover goes into its page, onto the first thing it offers.
@@ -509,6 +528,7 @@
     class:scrolling
     class:lit
     class:resting
+    class:mouse
     data-tour="cx-grid"
     bind:this={grid}
     onscroll={onGridScroll}
@@ -540,8 +560,10 @@
         status={stateOf(g, $activity)}
         selected={g.slug === current?.slug}
         pinned={pinPosition(g.slug) > 0}
+        picked={pickedSlugs.includes(g.slug)}
         {now}
         onpick={() => pick(g)}
+        onbox={removable(g) ? () => toggle(g) : undefined}
       />
     {:else}
       {#if loaded && !waitingServer}
@@ -559,6 +581,19 @@
     data-tour="cx-page"
   >
     <div class="cx-pagein">
+      {#if picked.length > 0}
+        <PickedBar
+          games={picked}
+          {nameOf}
+          {versionCounts}
+          onAll={() => (pickedSlugs = [...new Set([...pickedSlugs, ...shown.filter(removable).map((g) => g.slug)])])}
+          onClear={() => (pickedSlugs = [])}
+          onRemoved={(gone) => {
+            pickedSlugs = pickedSlugs.filter((s) => !gone.includes(s));
+            void loadAll();
+          }}
+        />
+      {/if}
       <ServiceNotice />
       {#if warned.length > 0 && !warned.some((g) => g.slug === current?.slug)}
         <div class="cx-row warn cx-notice">

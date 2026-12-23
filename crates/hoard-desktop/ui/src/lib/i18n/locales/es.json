@@ -1659,5 +1659,21 @@
   "console.stop_forced": "Señal de cierre forzado enviada.",
   "console.stop_not_found": "No se encontró ningún proceso abierto de este juego.",
   "console.stop_denied": "No se pudo cerrar el juego: acceso denegado (puede ejecutarse como administrador o con anti-cheat).",
-  "tip.stop_game": "Pedir que se cierre este juego"
+  "tip.stop_game": "Pedir que se cierre este juego",
+  "many.pick": "Elegir {name}",
+  "many.picked": "{n, plural, one {# elegido} other {# elegidos}}",
+  "many.remove": "Quitar…",
+  "many.all": "Todos",
+  "many.clear": "No elegir ninguno",
+  "many.more": "y {n} más",
+  "many.choose_title": "{n, plural, one {¿De dónde quieres quitar # juego?} other {¿De dónde quieres quitar # juegos?}}",
+  "many.machine_body": "Hoard deja de copiarlos aquí. Las versiones de la nube y los archivos del disco se quedan como están.",
+  "many.progress": "{done} de {total}",
+  "many.confirm_title": "{n, plural, one {¿Borrar # juego de la nube?} other {¿Borrar # juegos de la nube?}}",
+  "many.confirm_body": "{n, plural, one {Se borra para siempre # versión ({size}). No se puede deshacer.} other {Se borran para siempre # versiones ({size}). No se puede deshacer.}}",
+  "many.confirm_note": "Este equipo también dejará de copiarlos. Los archivos del disco no se tocan.",
+  "many.confirm_action": "{n, plural, one {Borrar # juego para siempre} other {Borrar # juegos para siempre}}",
+  "many.untracked_toast": "{n, plural, one {# juego ya no se copia en este equipo.} other {# juegos ya no se copian en este equipo.}}",
+  "many.deleted_toast": "{n, plural, one {Se ha borrado # juego de la nube.} other {Se han borrado # juegos de la nube.}}",
+  "many.failed": "{n, plural, one {{name} ha fallado: {why}} other {# han fallado. {name}: {why}}}"
 }

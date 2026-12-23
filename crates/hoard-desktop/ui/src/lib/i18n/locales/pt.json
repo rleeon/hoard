@@ -1659,5 +1659,21 @@
   "console.stop_forced": "Sinal de encerramento forçado enviado.",
   "console.stop_not_found": "Nenhum processo em execução foi encontrado para este jogo.",
   "console.stop_denied": "Não foi possível fechar o jogo: acesso negado (pode estar a correr como administrador ou com anti-cheat).",
-  "tip.stop_game": "Pedir que este jogo feche"
+  "tip.stop_game": "Pedir que este jogo feche",
+  "many.pick": "Selecionar {name}",
+  "many.picked": "{n, plural, one {# selecionado} other {# selecionados}}",
+  "many.remove": "Remover…",
+  "many.all": "Todos",
+  "many.clear": "Desmarcar todos",
+  "many.more": "e mais {n}",
+  "many.choose_title": "{n, plural, one {De onde você quer remover # jogo?} other {De onde você quer remover # jogos?}}",
+  "many.machine_body": "O Hoard para de fazer backup deles aqui. As versões na nuvem e os arquivos no disco ficam como estão.",
+  "many.progress": "{done} de {total}",
+  "many.confirm_title": "{n, plural, one {Apagar # jogo da nuvem?} other {Apagar # jogos da nuvem?}}",
+  "many.confirm_body": "{n, plural, one {# versão ({size}) será apagada para sempre. Não dá para desfazer.} other {# versões ({size}) serão apagadas para sempre. Não dá para desfazer.}}",
+  "many.confirm_note": "Este dispositivo também para de fazer backup deles. Os arquivos no disco não são tocados.",
+  "many.confirm_action": "{n, plural, one {Apagar # jogo para sempre} other {Apagar # jogos para sempre}}",
+  "many.untracked_toast": "{n, plural, one {# jogo não tem mais backup neste dispositivo.} other {# jogos não têm mais backup neste dispositivo.}}",
+  "many.deleted_toast": "{n, plural, one {# jogo apagado da nuvem.} other {# jogos apagados da nuvem.}}",
+  "many.failed": "{n, plural, one {{name} falhou: {why}} other {# falharam. {name}: {why}}}"
 }
