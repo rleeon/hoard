@@ -875,6 +875,14 @@ pub fn validate_path_shape(local_path: &Path) -> Result<()> {
 /// still duplicate.
 fn validate_folder(local_path: &Path, except_save_ids: &[&str]) -> Result<()> {
     validate_path_shape(local_path)?;
+    // Half a path is read against whatever folder this process runs in, and the
+    // folder would be created there.
+    if !local_path.is_absolute() {
+        anyhow::bail!(
+            "{} isn't a full path. Write it from the start of the disk.",
+            local_path.display()
+        );
+    }
     if !local_path.exists() {
         // It does not exist yet, so a folder is assumed. A single-file save is
         // always added over a file that is already there (detection proposes it on
@@ -4172,6 +4180,15 @@ mod tests {
             "id-de-la-base-vieja"
         )
         .is_empty());
+    }
+
+    #[test]
+    fn half_a_path_is_refused_and_creates_nothing() {
+        for typed in ["hoard-half-a-path/Saves", "~/hoard-half-a-path"] {
+            let err = super::validate_folder(Path::new(typed), &[]).unwrap_err();
+            assert!(err.to_string().contains("isn't a full path"), "{err}");
+            assert!(!Path::new(typed).exists());
+        }
     }
 
     /// The aug-2026 case on the author's own machine: one game ended up pointed at

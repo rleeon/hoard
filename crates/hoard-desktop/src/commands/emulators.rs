@@ -6,6 +6,8 @@
 //! `#[tauri::command]`s that serve that data to the UI, plus the live process
 //! picker.
 
+use std::path::Path;
+
 use hoard_agent::emulators;
 use serde::Serialize;
 
@@ -35,6 +37,11 @@ pub struct EmulatorPreset {
 #[tauri::command]
 pub async fn list_emulator_presets() -> Result<Vec<EmulatorPreset>, String> {
     tokio::task::spawn_blocking(|| {
+        let retrobat: Vec<_> = hoard_agent::retrobat::installs()
+            .iter()
+            .flat_map(|r| r.save_folders())
+            .filter(|f| f.system.is_none())
+            .collect();
         emulators::CATALOG
             .iter()
             .map(|def| {
@@ -42,11 +49,22 @@ pub async fn list_emulator_presets() -> Result<Vec<EmulatorPreset>, String> {
                 // installed copy is the one their emulator opens by default and it
                 // should be the default here too.
                 let mut save_paths = emulators::resolve_save_paths(def);
-                for p in emulators::portable_save_paths(def) {
+                let in_retrobat = retrobat
+                    .iter()
+                    .filter(|f| f.def.id == def.id)
+                    .map(|f| f.path.clone());
+                for p in emulators::portable_save_paths(def)
+                    .into_iter()
+                    .chain(in_retrobat)
+                {
                     let s = p.to_string_lossy().into_owned();
                     if !save_paths.contains(&s) {
                         save_paths.push(s);
                     }
+                }
+                // The best guess is only for when there is nothing to show.
+                if save_paths.iter().any(|p| Path::new(p).is_dir()) {
+                    save_paths.retain(|p| Path::new(p).is_dir());
                 }
                 EmulatorPreset {
                     id: def.id,
@@ -87,11 +105,10 @@ pub async fn list_emulator_titles(
     let Some(layout) = emulators::find(&emulator_id).and_then(|d| d.title_layout) else {
         return Ok(Vec::new());
     };
-    let found = tokio::task::spawn_blocking(move || {
-        emulators::split_per_title(std::path::Path::new(&root), layout)
-    })
-    .await
-    .map_err(|e| format!("Couldn't read the emulator's games: {e}"))?;
+    let found =
+        tokio::task::spawn_blocking(move || emulators::split_per_title(Path::new(&root), layout))
+            .await
+            .map_err(|e| format!("Couldn't read the emulator's games: {e}"))?;
 
     Ok(found
         .into_iter()

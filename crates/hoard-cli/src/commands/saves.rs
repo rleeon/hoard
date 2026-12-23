@@ -233,7 +233,9 @@ pub async fn run(cmd: SaveCommand) -> Result<()> {
             reset,
         } => return files(id, include, exclude, auto, *reset).await,
         SaveCommand::Path { id, path } => {
-            library::set_local_path(id, path)?;
+            let path = std::path::absolute(path.trim())?;
+            let path = path.to_string_lossy();
+            library::set_local_path(id, &path)?;
             let applied = link::notify_reload().await;
             println!("path for {id} set to {path} ({applied})");
             return Ok(());

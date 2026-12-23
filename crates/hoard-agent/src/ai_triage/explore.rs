@@ -27,6 +27,8 @@ use super::features::{
     ROOT_SAVEDGAMES, ROOT_STEAMCLOUD,
 };
 use super::model::{Decision, ExplorerAction, TriageModel, TriageOutput};
+use crate::retrobat::RetroBat;
+use crate::steam_owner::{self, SteamOwner};
 
 // Cycle guard only; depth itself is a soft recommendation inside `decide_descend`.
 const SAFETY_MAX_DEPTH: usize = 24;
@@ -1287,6 +1289,7 @@ pub(crate) fn explore_machine(model: &TriageModel) -> ExploreOutcome {
         sandbox_root: None,
         visited_paths: HashSet::new(),
         unreal_appids: HashMap::new(),
+        retrobats: crate::retrobat::installs(),
         findings: Vec::new(),
         discarded: Vec::new(),
         visited_log: Some(Vec::new()),
@@ -2011,6 +2014,8 @@ struct Explorer<'a> {
     visited_paths: HashSet<PathBuf>,
     /// The Steam appid each Unreal project's log names, read once per project.
     unreal_appids: HashMap<PathBuf, Option<u64>>,
+    /// Their saves are the emulator rules' to find (`crate::retrobat`).
+    retrobats: Vec<RetroBat>,
     findings: Vec<ExploreFinding>,
     discarded: Vec<ExploreFinding>,
     /// Every folder the walk evaluated, only with `--all`.
@@ -2037,15 +2042,18 @@ impl<'a> Explorer<'a> {
         self.walk_children(&root.path, root, 1);
     }
 
-    /// The catalogue game an Unreal project's log names, for a folder inside its
-    /// `Saved`.
-    fn unreal_log_game(&mut self, dir: &Path) -> Option<GameMeta> {
-        let project = unreal_project_of(dir)?;
-        let appid = *self
-            .unreal_appids
-            .entry(project.clone())
-            .or_insert_with(|| unreal_log_appid(&project));
-        self.book.by_appid.get(&appid?).cloned()
+    /// The game Steam's appid gives a folder: the one the log of its Unreal project
+    /// names, or the one of the prefix it is in.
+    fn steam_owner(&mut self, dir: &Path, root: &ExploreRoot) -> Option<SteamOwner> {
+        let logged = unreal_project_of(dir).and_then(|project| {
+            *self
+                .unreal_appids
+                .entry(project.clone())
+                .or_insert_with(|| unreal_log_appid(&project))
+        });
+        logged
+            .and_then(steam_owner::by_log)
+            .or_else(|| root.context_appid.and_then(steam_owner::by_prefix))
     }
 
     fn walk_children(&mut self, dir: &Path, root: &ExploreRoot, depth: usize) {
@@ -2105,6 +2113,9 @@ impl<'a> Explorer<'a> {
             }
 
             let path = entry.path();
+            if self.retrobats.iter().any(|r| r.owns(&path)) {
+                continue;
+            }
             if !self.visited_paths.insert(path.clone()) {
                 continue;
             }
@@ -2153,16 +2164,29 @@ impl<'a> Explorer<'a> {
             );
             // An Unreal game keeps its saves under its project name, which is often not
             // its title: Age of Darkness writes `AppData\Local\Achilles\Saved`, and the
-            // catalogue has another game called Achilles. The game's own log says which
-            // Steam game it is, and that beats a name that only happens to match.
-            if !cat_match.is_strong_catalog {
-                if let Some(meta) = self.unreal_log_game(&path) {
-                    cat_match = CatalogMatch {
-                        slug: meta.slug,
-                        is_exact: false,
-                        from_catalog: true,
-                        is_strong_catalog: true,
-                    };
+            // catalogue has another game called Achilles. It may even be the folder the
+            // catalogue lists for another game (`steam_owner`). The appid says which
+            // game it is, and that beats a name that only happens to match.
+            let by_folder_name = !lookup_key.starts_with("<gamedir>/")
+                && (cat_match.is_exact || !cat_match.is_strong_catalog);
+            if by_folder_name {
+                if let Some(owner) = self.steam_owner(&path, root) {
+                    let lists_it_too = self
+                        .book
+                        .by_slug_templates
+                        .get(&owner.slug)
+                        .is_some_and(|t| t.contains(&lookup_key));
+                    if !cat_match.is_strong_catalog
+                        || owner.outranks(&cat_match.slug) && !lists_it_too
+                    {
+                        cat_match = CatalogMatch {
+                            slug: owner.slug,
+                            // Still a folder the catalogue knows as a save, whoever's.
+                            is_exact: cat_match.is_exact,
+                            from_catalog: true,
+                            is_strong_catalog: true,
+                        };
+                    }
                 }
             }
 
@@ -2474,6 +2498,11 @@ fn unreal_project_of(dir: &Path) -> Option<PathBuf> {
 /// How much of a log is read. The online subsystem says its appid during startup:
 /// 6 KB in on Age of Darkness, 143 KB on Satisfactory, after its plugin list.
 const UNREAL_LOG_HEAD: u64 = 512 * 1024;
+
+/// The Steam appid of the Unreal project `dir` is in, read from its log.
+pub(crate) fn unreal_app_id_of(dir: &Path) -> Option<u64> {
+    unreal_log_appid(&unreal_project_of(dir)?)
+}
 
 /// The Steam appid an Unreal project's log names (`LogOnline: STEAM: [AppId: 1426450]`).
 /// The project's own log first, then any other one but the embedded browser's.
@@ -2879,6 +2908,116 @@ mod tests {
         );
         assert_eq!(unreal_log_appid(&project), Some(1426450));
         assert_eq!(unreal_project_of(&tmp.path().join("Achilles/Config")), None);
+    }
+
+    /// Walks one save root of a made-up machine with the model that ships. `disk` is
+    /// that machine's `C:\` or `/`.
+    fn walk_made_up(
+        os_kind: u8,
+        disk: &Path,
+        root: &Path,
+        appid: Option<u64>,
+        retrobats: Vec<RetroBat>,
+    ) -> Vec<(String, String, Decision)> {
+        let model = crate::ai_triage::active_model();
+        let book = CatalogBook::from_catalog(os_kind);
+        let mut explorer = Explorer {
+            model: &model,
+            book: &book,
+            os_kind,
+            sandbox_root: Some(disk.to_path_buf()),
+            visited_paths: HashSet::new(),
+            unreal_appids: HashMap::new(),
+            retrobats,
+            findings: Vec::new(),
+            discarded: Vec::new(),
+            visited_log: None,
+            stats: ExploreStats::default(),
+        };
+        explorer.walk_root(&ExploreRoot {
+            path: root.to_path_buf(),
+            dangerous: false,
+            context_appid: appid,
+            context_game: None,
+            install_root: None,
+        });
+        prune_redundant_reviews(&mut explorer.findings);
+        explorer
+            .findings
+            .iter()
+            .map(|f| {
+                let rel = f.path.strip_prefix(root).unwrap();
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                (f.slug.clone(), rel, f.decision)
+            })
+            .collect()
+    }
+
+    /// Two games keep their saves in `Lollipop\Saved`: Lollipop Chainsaw RePOP, which
+    /// is the one the catalogue lists there, and Vampire: The Masquerade - Justice.
+    #[test]
+    fn the_appid_tells_apart_two_games_that_share_a_folder() {
+        let lollipop = hoard_manifest::ludusavi::find_by_slug("lollipop-chainsaw-repop")
+            .and_then(|e| e.steam_app_id)
+            .expect("in the catalogue");
+        let make = |local: &Path, appid: Option<u64>| {
+            let saved = local.join("Lollipop/Saved");
+            fs::create_dir_all(saved.join("SaveGames")).unwrap();
+            let mut save = b"GVAS".to_vec();
+            save.extend((0..60_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8));
+            fs::write(saved.join("SaveGames/SaveSlot0.sav"), save).unwrap();
+            if let Some(id) = appid {
+                fs::create_dir_all(saved.join("Logs")).unwrap();
+                let line = format!("LogOnline: STEAM: [AppId: {id}] Client API initialized 1\n");
+                fs::write(saved.join("Logs/Lollipop.log"), line).unwrap();
+            }
+        };
+        let found = |slug: &str| {
+            let saves = "Lollipop/Saved/SaveGames".to_string();
+            vec![(slug.to_string(), saves, Decision::Track)]
+        };
+
+        for (appid, slug) in [
+            (Some(2_431_700), "vampire-the-masquerade-justice"),
+            (Some(lollipop), "lollipop-chainsaw-repop"),
+            (None, "lollipop-chainsaw-repop"),
+        ] {
+            let disk = tempfile::tempdir().unwrap();
+            let local = disk.path().join("Users/me/AppData/Local");
+            make(&local, appid);
+            let got = walk_made_up(OS_WINDOWS, disk.path(), &local, None, Vec::new());
+            assert_eq!(got, found(slug), "Windows, log says {appid:?}");
+
+            let Some(id) = appid else { continue };
+            let disk = tempfile::tempdir().unwrap();
+            let local = disk.path().join(format!(
+                "home/deck/.local/share/Steam/steamapps/compatdata/{id}/pfx/drive_c/users/steamuser/AppData/Local"
+            ));
+            make(&local, None);
+            let got = walk_made_up(OS_LINUX, disk.path(), &local, Some(id), Vec::new());
+            assert_eq!(got, found(slug), "Proton prefix {id}");
+        }
+    }
+
+    #[test]
+    fn a_retrobat_is_left_to_the_emulator_rules() {
+        let disk = tempfile::tempdir().unwrap();
+        let games = disk.path().join("Games");
+        let dir = games.join("RetroBat");
+        fs::create_dir_all(dir.join("emulationstation")).unwrap();
+        let cfg = dir.join("emulationstation/emulatorLauncher.cfg");
+        fs::write(cfg, "saves=.\\..\\saves\n").unwrap();
+        for save in ["snes/Chrono Trigger.srm", "gba/Emerald.srm"] {
+            let save = dir.join("saves").join(save);
+            fs::create_dir_all(save.parent().unwrap()).unwrap();
+            fs::write(save, vec![7u8; 8192]).unwrap();
+        }
+        let walk = |retrobats| walk_made_up(OS_WINDOWS, disk.path(), &games, None, retrobats);
+        assert!(
+            !walk(Vec::new()).is_empty(),
+            "the model takes the tree for a save, which is why it is kept out"
+        );
+        assert_eq!(walk(vec![RetroBat::at(&dir).unwrap()]), Vec::new());
     }
 
     #[test]

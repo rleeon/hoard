@@ -366,6 +366,8 @@ fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
         });
         let known = facts.get(&slug);
         let entry = hoard_manifest::ludusavi::find_by_slug(&slug);
+        // A game Steam names and the catalogue does not list.
+        let owner = crate::steam_owner::of_folder(&list[0].path).filter(|o| o.slug == slug);
         let confidence_of = |f: &ExploreFinding| {
             if f.decision == Decision::Track {
                 Confidence::High
@@ -376,6 +378,7 @@ fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
         let display_name = known
             .map(|g| g.display_name.clone())
             .or_else(|| entry.map(|e| e.display_name.clone()))
+            .or_else(|| owner.as_ref().map(|o| o.display_name.clone()))
             .or_else(|| title_of(list[0]))
             .unwrap_or_else(|| title_from_folder(&list[0].path));
         games.push(DetectedGame {
@@ -399,7 +402,8 @@ fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
                 .unwrap_or(DetectionSource::FilesystemHeuristic),
             steam_app_id: known
                 .and_then(|g| g.steam_app_id)
-                .or_else(|| entry.and_then(|e| e.steam_app_id)),
+                .or_else(|| entry.and_then(|e| e.steam_app_id))
+                .or_else(|| owner.map(|o| o.app_id)),
             install_dir: known.and_then(|g| g.install_dir.clone()),
             needs_folder: false,
             steam_cloud: known.is_some_and(|g| g.steam_cloud),
