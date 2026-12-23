@@ -39,6 +39,7 @@
   import {
     buildGames,
     countByKind,
+    keepsFilter,
     isGameRunning,
     padLibrary,
     sortGames,
@@ -117,7 +118,23 @@
     const r = real(g);
     return $customNames[r.slug] ?? r.catalogName ?? prettifySlug(r.slug);
   };
-  const counts = $derived(countByKind(games));
+  // Which of the games Steam Cloud keeps, for the "No store cloud" filter: one
+  // question to the service for the whole list, again only when the list of
+  // games changes, not on each reload of the same games.
+  let storeCloud = $state<Set<string> | null>(null);
+  const slugList = $derived([...new Set(games.map((g) => g.slug))].sort().join("\n"));
+  $effect(() => {
+    const slugs = slugList ? slugList.split("\n") : [];
+    let alive = true;
+    api
+      .steamCloudGames(slugs)
+      .then((found) => alive && (storeCloud = new Set(found)))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  });
+  const counts = $derived(countByKind(games, storeCloud));
   $effect(() => listCounts.set(counts));
   const fold = (s: string) =>
     s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
@@ -130,7 +147,7 @@
     g.slug.includes(query);
   const shown = $derived(
     sortGames(
-      ($listFilter === "all" ? games : games.filter((g) => g.kind === $listFilter)).filter(matchesQuery),
+      games.filter((g) => keepsFilter(g, $listFilter, storeCloud) && matchesQuery(g)),
       $listOrder,
       nameOf,
       comparePinned,

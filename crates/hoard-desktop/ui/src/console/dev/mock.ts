@@ -59,6 +59,7 @@ function install(): void {
     ["plan-b-terraform", 4320, 1, 30.4, 0],
     ["sid-meier-s-civilization-vii", 30240, 26, 210, 71],
   ];
+  const STEAM_CLOUD = ["elden-ring", "stardew-valley", "hades", "celeste", "cyberpunk-2077", "satisfactory", "fallout-4"];
   const CLOUD: Seed[] = [
     ["anno-1800", 20160, 33, 640, 88],
     ["victoria-3", 43200, 14, 120, 52],
@@ -863,6 +864,18 @@ const STORES: Record<string, api.StoreGame> = {
       case "set_conflict_retention":
         prefs.conflict_retention_days = Number(args.days);
         return prefs;
+      // Steam Cloud by the catalogue for six of them; its mark seen in the
+      // folder for two, so the page shows both wordings.
+      case "steam_cloud_games":
+        return (args.slugs as string[]).filter((s) => STEAM_CLOUD.includes(s));
+      case "game_cloud": {
+        const slug = String(args.slug);
+        const steam = STEAM_CLOUD.includes(slug);
+        const seen = ["elden-ring", "hades"].includes(slug)
+          ? tracked.filter((t) => t.game_slug === slug).map((t) => t.local_path)
+          : [];
+        return { steam, steam_seen: seen };
+      }
       case "game_launch":
         return gameLaunch(String(args.slug));
       case "set_game_launch":

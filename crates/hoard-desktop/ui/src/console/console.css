@@ -2298,6 +2298,55 @@ button.cx-vname:hover > span {
 .cx-row.danger .rt {
   color: var(--red);
 }
+/* ---- a row that opens: the line itself is the button, the choice sits under it */
+.cx-row.cx-fold {
+  display: block;
+  padding: 0;
+}
+.cx-fold-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  width: 100%;
+  padding: calc(var(--u) * 15) calc(var(--u) * 20) calc(var(--u) * 15) calc(var(--u) * 24);
+  border: 0;
+  border-radius: var(--r-row);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cx-fold-state {
+  color: var(--ink3);
+  font-size: calc(var(--u) * 13);
+  font-weight: 800;
+}
+.cx-fold-chev {
+  margin-left: auto;
+  color: var(--ink3);
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.cx-fold.open .cx-fold-chev {
+  transform: rotate(180deg);
+}
+.cx-fold-body {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 14);
+  margin: 0 calc(var(--u) * 20) 0 calc(var(--u) * 24);
+  padding: calc(var(--u) * 14) 0 calc(var(--u) * 15);
+  border-top: 1px solid var(--line);
+}
+.cx-fold-body .rd {
+  flex: 1;
+  margin-top: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-fold-chev {
+    transition: none;
+  }
+}
 /* A notice's icon sits beside its title. The base styles draw an icon as a
    block, which put it on a line of its own above the words. */
 .cx-notice .rt {

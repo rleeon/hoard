@@ -2196,3 +2196,20 @@ export function feedbackLogsPreview(): Promise<string> {
 export function feedbackServerLogsPreview(): Promise<string> {
   return invoke<string>("feedback_server_logs_preview");
 }
+
+/** Which other cloud keeps one game's saves (`hoard games cloud`). */
+export type GameCloud = {
+  /** The catalogue says Steam Cloud syncs the game. */
+  steam: boolean;
+  /** Tracked folders where Steam left its mark: it syncs them on this machine. */
+  steam_seen: string[];
+};
+
+export function gameCloud(slug: string): Promise<GameCloud> {
+  return invoke<GameCloud>("game_cloud", { slug });
+}
+
+/** The slugs among `slugs` that Steam Cloud syncs (`hoard games steam-cloud`). */
+export function steamCloudGames(slugs: string[]): Promise<string[]> {
+  return invoke<string[]>("steam_cloud_games", { slugs });
+}

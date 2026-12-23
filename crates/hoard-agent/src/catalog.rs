@@ -5,8 +5,10 @@
 //! desktop that meets an older service still refreshes on its own, through these
 //! same functions.
 
-use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -145,21 +147,96 @@ pub fn steam_app_id(slug: &str) -> Option<u64> {
     hoard_manifest::ludusavi::find_by_slug(slug).and_then(|e| e.steam_app_id)
 }
 
-/// The catalogue says Steam Cloud already syncs this game. A slug it does not
-/// know (a folder picked by hand, an emulator) is `false`.
-pub fn steam_cloud(slug: &str) -> bool {
-    hoard_manifest::ludusavi::find_by_slug(slug).is_some_and(|e| e.cloud_steam)
+/// How long [`SteamHere::now`] answers from memory. Finding the libraries sweeps
+/// the disks, and the Library and every game's page ask.
+const STEAM_HERE_FOR: Duration = Duration::from_secs(60);
+
+/// The games Steam itself has on this machine: the ones it installed, and the
+/// ones whose cloud copy it keeps a record of, which outlives an uninstall.
+///
+/// The catalogue's Steam Cloud flag is about the Steam edition of a game. Alone
+/// it also said yes to a copy from anywhere else, which Steam never saw and does
+/// not sync (Horizon Zero Dawn on a Windows machine, 20-12-2026).
+#[derive(Debug, Default)]
+pub struct SteamHere {
+    apps: HashSet<u64>,
 }
 
-/// The slugs among `slugs` that [`steam_cloud`] says yes to, once each and
-/// sorted. The Library asks for all its games in one go: only a detected game
-/// carries the flag, and tracked, cloud-only and played ones would otherwise
-/// cost a question each.
+impl SteamHere {
+    /// Blocking: it may sweep the disks for Steam libraries.
+    pub fn now() -> Arc<Self> {
+        static LAST: Mutex<Option<(Instant, Arc<SteamHere>)>> = Mutex::new(None);
+        let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, here)) = last.as_ref() {
+            if at.elapsed() < STEAM_HERE_FOR {
+                return here.clone();
+            }
+        }
+        let libraries = crate::steam::detect_steam_libraries(crate::manifest::Os::current());
+        let here = Arc::new(Self::in_libraries(&libraries));
+        *last = Some((Instant::now(), here.clone()));
+        here
+    }
+
+    fn in_libraries(libraries: &[PathBuf]) -> Self {
+        let mut apps: HashSet<u64> = crate::steam::list_installed_steam_games_in(libraries)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|app| app.app_id)
+            .collect();
+        for account in crate::steam::steam_user_dirs(libraries).unwrap_or_default() {
+            apps.extend(cloud_records(&account));
+        }
+        Self { apps }
+    }
+
+    /// Steam Cloud syncs this game here: the catalogue says it can, and Steam
+    /// has the game. A slug the catalogue does not know (a folder picked by
+    /// hand, an emulator) is `false`.
+    pub fn syncs(&self, slug: &str) -> bool {
+        hoard_manifest::ludusavi::find_by_slug(slug).is_some_and(|e| {
+            e.cloud_steam
+                && e.steam_app_id
+                    .iter()
+                    .chain(&e.steam_extra_ids)
+                    .any(|id| self.apps.contains(id))
+        })
+    }
+}
+
+/// The apps one account's `userdata` has a cloud record for:
+/// `<appid>/remotecache.vdf`, where Steam lists the files it synced.
+fn cloud_records(account: &Path) -> Vec<u64> {
+    let Ok(entries) = std::fs::read_dir(account) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| e.path().join("remotecache.vdf").is_file())
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect()
+}
+
+/// The slugs among `slugs` that Steam Cloud syncs on this machine, once each and
+/// sorted: [`SteamHere::syncs`], or its mark in a tracked folder. The Library
+/// asks for all its games in one go: only a detected game carries the flag, and
+/// tracked, cloud-only and played ones would otherwise cost a question each.
 pub fn steam_cloud_slugs<S: AsRef<str>>(slugs: &[S]) -> Vec<String> {
+    let steam = SteamHere::now();
+    let state = crate::state::CliState::load_default().map(|(state, _)| state);
+    let marked = |slug: &str| {
+        state.as_ref().is_ok_and(|state| {
+            state
+                .saves
+                .values()
+                .filter(|s| s.game_slug == slug)
+                .any(|s| !steam_autocloud_folders(std::slice::from_ref(&s.local_path)).is_empty())
+        })
+    };
     slugs
         .iter()
         .map(AsRef::as_ref)
-        .filter(|slug| steam_cloud(slug))
+        .filter(|slug| steam.syncs(slug) || marked(slug))
         .map(str::to_owned)
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -169,8 +246,8 @@ pub fn steam_cloud_slugs<S: AsRef<str>>(slugs: &[S]) -> Vec<String> {
 /// What Steam leaves at the root of every folder its Auto-Cloud syncs.
 const STEAM_AUTOCLOUD_MARK: &str = "steam_autocloud.vdf";
 
-/// Which other cloud keeps this game's saves, for its page: the catalogue's word
-/// and, stronger, the tracked folders where Steam left its mark.
+/// Which other cloud keeps this game's saves, for its page: Steam has the game
+/// here and, stronger, the tracked folders where it left its mark.
 pub fn game_cloud(slug: &str) -> hoard_core::ipc::GameCloud {
     let folders: Vec<PathBuf> = crate::state::CliState::load_default()
         .map(|(state, _)| {
@@ -183,7 +260,7 @@ pub fn game_cloud(slug: &str) -> hoard_core::ipc::GameCloud {
         })
         .unwrap_or_default();
     hoard_core::ipc::GameCloud {
-        steam: steam_cloud(slug),
+        steam: SteamHere::now().syncs(slug),
         steam_seen: steam_autocloud_folders(&folders)
             .into_iter()
             .map(|p| p.to_string_lossy().into_owned())
@@ -236,9 +313,9 @@ pub fn steam_autocloud_folders(folders: &[PathBuf]) -> Vec<PathBuf> {
 /// The Library's Steam Cloud filter, asked for in Hoard-help: people want to see
 /// which games have no copy anywhere but this machine.
 ///
-/// It only narrows a list. The flag is the catalogue's word and can be wrong for
-/// one game (Steam Cloud switched off for it, an entry out of date), so nothing
-/// that tracks, backs up or restores reads it.
+/// It only narrows a list. The flag can be wrong for one game (Steam Cloud
+/// switched off for it, a catalogue entry out of date), so nothing that tracks,
+/// backs up or restores reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SteamCloudFilter {
@@ -629,7 +706,38 @@ mod art_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{steam_autocloud_folders, SteamCloudFilter, STEAM_AUTOCLOUD_MARK};
+    use super::{steam_autocloud_folders, SteamCloudFilter, SteamHere, STEAM_AUTOCLOUD_MARK};
+
+    /// The catalogue's flag is about the Steam edition: a copy Steam never saw
+    /// is not in Steam Cloud, installed from elsewhere or not.
+    #[test]
+    fn steam_cloud_needs_steam_to_have_the_game() {
+        const HORIZON: &str = "horizon-zero-dawn";
+        let lib = tempfile::tempdir().unwrap();
+        let libs = [lib.path().to_path_buf()];
+        let steamapps = lib.path().join("steamapps");
+        let account = lib.path().join("userdata/1");
+        std::fs::create_dir_all(&steamapps).unwrap();
+        // Without the record, a folder in `userdata` is only screenshots or
+        // settings.
+        std::fs::create_dir_all(account.join("1151640")).unwrap();
+        assert!(!SteamHere::in_libraries(&libs).syncs(HORIZON));
+
+        let record = account.join("1151640/remotecache.vdf");
+        std::fs::write(&record, "").unwrap();
+        assert!(SteamHere::in_libraries(&libs).syncs(HORIZON), "uninstalled");
+        std::fs::remove_file(record).unwrap();
+
+        std::fs::write(
+            steamapps.join("appmanifest_1151640.acf"),
+            r#""AppState" { "appid" "1151640" "name" "Horizon Zero Dawn" "installdir" "Horizon Zero Dawn" }"#,
+        )
+        .unwrap();
+        let here = SteamHere::in_libraries(&libs);
+        assert!(here.syncs(HORIZON), "installed");
+        assert!(!here.syncs("elden-ring"));
+        assert!(!here.syncs("a-folder-picked-by-hand"));
+    }
 
     /// Steam marks the root it syncs: the folder itself, the one above it or one
     /// below it count; a sibling's mark does not.

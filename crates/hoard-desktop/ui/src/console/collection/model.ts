@@ -274,7 +274,15 @@ export function wantsAttention(s: GameState): boolean {
 
 /** `played`: hours on every device, the same number the game's page shows. */
 export type Order = "recent" | "played" | "size" | "name";
-export type Filter = "all" | Kind;
+/** `no_store_cloud`: the games no store cloud keeps (Steam Cloud, by the
+ *  catalogue), asked for in Hoard-help. Games without saves are not in it. */
+export type Filter = "all" | Kind | "no_store_cloud";
+
+export function keepsFilter(g: ConsoleGame, filter: Filter, storeCloud: ReadonlySet<string> | null): boolean {
+  if (filter === "all") return true;
+  if (filter === "no_store_cloud") return g.kind !== "played" && !(storeCloud?.has(g.slug) ?? false);
+  return g.kind === filter;
+}
 
 /** The last thing that happened to a game, in epoch ms: a backup or a session.
  *  A detection that never became anything has neither and sinks. */
@@ -309,9 +317,12 @@ export function sortGames(
   );
 }
 
-export function countByKind(games: ConsoleGame[]): Record<Filter, number> {
-  const c: Record<Filter, number> = { all: games.length, tracked: 0, cloud: 0, detected: 0, played: 0 };
-  for (const g of games) c[g.kind]++;
+export function countByKind(games: ConsoleGame[], storeCloud: ReadonlySet<string> | null = null): Record<Filter, number> {
+  const c: Record<Filter, number> = { all: games.length, tracked: 0, cloud: 0, detected: 0, played: 0, no_store_cloud: 0 };
+  for (const g of games) {
+    c[g.kind]++;
+    if (keepsFilter(g, "no_store_cloud", storeCloud)) c.no_store_cloud++;
+  }
   return c;
 }
 

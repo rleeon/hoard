@@ -18,7 +18,7 @@
 use std::time::Duration;
 
 use hoard_agent::catalog::{self, CatalogStatus, CatalogUpdate};
-use hoard_core::ipc::{ArtMatch, GameFacts, Payload, Request};
+use hoard_core::ipc::{ArtMatch, GameCloud, GameFacts, Payload, Request};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::AppState;
@@ -115,6 +115,57 @@ pub async fn game_facts(state: &AppState, slug: &str) -> GameFacts {
     tokio::task::spawn_blocking(move || catalog::facts(&slug))
         .await
         .unwrap_or_default()
+}
+
+/// Which other cloud keeps one game's saves, for its page (`hoard games cloud`).
+#[tauri::command]
+pub async fn game_cloud(state: State<'_, AppState>, slug: String) -> Result<GameCloud, String> {
+    if state.daemon.owns_detection().await {
+        match state
+            .daemon
+            .request(Request::GameCloud { slug: slug.clone() })
+            .await
+        {
+            Ok(Payload::GameCloud(cloud)) => return Ok(cloud),
+            Ok(other) => tracing::warn!(?other, "unexpected answer about a game's cloud"),
+            Err(e) => tracing::warn!(
+                error = %format!("{e:#}"),
+                slug,
+                "couldn't ask the service about a game's cloud; looking here"
+            ),
+        }
+    }
+    tokio::task::spawn_blocking(move || catalog::game_cloud(&slug))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// The slugs among `slugs` that Steam Cloud syncs, for the Library's filter
+/// (`hoard games steam-cloud`). One question for the whole list.
+#[tauri::command]
+pub async fn steam_cloud_games(
+    state: State<'_, AppState>,
+    slugs: Vec<String>,
+) -> Result<Vec<String>, String> {
+    if state.daemon.owns_detection().await {
+        match state
+            .daemon
+            .request(Request::SteamCloudGames {
+                slugs: slugs.clone(),
+            })
+            .await
+        {
+            Ok(Payload::SteamCloudGames { slugs }) => return Ok(slugs),
+            Ok(other) => tracing::warn!(?other, "unexpected answer about Steam Cloud"),
+            Err(e) => tracing::warn!(
+                error = %format!("{e:#}"),
+                "couldn't ask the service which games have Steam Cloud; reading the catalogue here"
+            ),
+        }
+    }
+    tokio::task::spawn_blocking(move || catalog::steam_cloud_slugs(&slugs))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// The catalogue's games for a name, for picking art (`Request::ArtSearch`).

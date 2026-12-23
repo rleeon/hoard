@@ -144,7 +144,7 @@ pub struct DetectedGame {
     /// hold no save at all (see `drop_folders_without_saves`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs_folder: bool,
-    /// The catalog says this game supports Steam Cloud.
+    /// Steam Cloud syncs this game here ([`crate::catalog::SteamHere`]).
     ///
     /// **Informational only.** It is deliberately not an input to confidence,
     /// ordering, or auto-track: plenty of people want a second copy precisely
@@ -1195,6 +1195,7 @@ where
     {
         let catalog_by_slug: HashMap<&str, &LudusaviEntry> =
             catalog.iter().map(|e| (e.slug.as_str(), e)).collect();
+        let steam_here = crate::catalog::SteamHere::now();
         for (slug, game) in by_slug.iter_mut() {
             let entry = catalog_by_slug.get(slug.as_str());
             if game.steam_app_id.is_none() {
@@ -1205,7 +1206,7 @@ where
             // An informational note, nothing more. It is filled in here and never
             // read again: it neither sorts, nor scores, nor changes auto-track. The
             // UI draws it and that is all.
-            game.steam_cloud = entry.is_some_and(|e| e.cloud_steam);
+            game.steam_cloud = steam_here.syncs(slug);
         }
     }
 

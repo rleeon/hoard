@@ -3,7 +3,7 @@
    *  Collection is open. */
   import { onDestroy, tick } from "svelte";
   import { _ } from "svelte-i18n";
-  import { ArrowDownWideNarrow, Check, ChevronLeft, ChevronRight, Cloud, Gamepad2, Plus, Search, X } from "@lucide/svelte";
+  import { ArrowDownWideNarrow, Check, ChevronLeft, ChevronRight, Cloud, CloudOff, Gamepad2, Plus, Search, X } from "@lucide/svelte";
   import type { Filter, Order } from "./model";
   import { byKeys, navFocus } from "../../lib/actions/spatialNav";
   import { typeHere } from "../../lib/stores/keyboard";
@@ -16,6 +16,7 @@
     { id: "detected", key: "console.filter_detected", icon: Plus },
     { id: "cloud", key: "console.filter_cloud", icon: Cloud },
     { id: "played", key: "console.filter_played", icon: Gamepad2 },
+    { id: "no_store_cloud", key: "console.filter_no_store_cloud", icon: CloudOff },
   ];
 
   const IDS = FILTERS.map((f) => f.id);

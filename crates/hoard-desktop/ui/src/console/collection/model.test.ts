@@ -304,7 +304,10 @@ describe("countByKind", () => {
       played: [{ slug: "d", display_name: "D", excluded: true }],
       playtime: null,
     });
-    expect(countByKind(games)).toEqual({ all: 4, tracked: 1, cloud: 1, detected: 1, played: 1 });
+    expect(countByKind(games)).toEqual({ all: 4, tracked: 1, cloud: 1, detected: 1, played: 1, no_store_cloud: 3 });
+    // A game Steam Cloud keeps leaves the count; one without saves was never in it.
+    const steam = new Set([games.find((g) => g.kind === "tracked")!.slug]);
+    expect(countByKind(games, steam).no_store_cloud).toBe(2);
   });
 });
 

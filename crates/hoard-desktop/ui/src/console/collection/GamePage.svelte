@@ -15,6 +15,8 @@
   import { _ } from "svelte-i18n";
   import PathLink from "../../lib/components/PathLink.svelte";
   import {
+    ChevronDown,
+    Cloud,
     CloudOff,
     Download,
     ExternalLink,
@@ -249,6 +251,31 @@
     void slug;
     if (kind === "tracked") untrack(() => void refreshMirrors(false));
   });
+  // ---- another cloud that keeps the game (Steam Cloud)
+  // Asked once per game page; "Sólo Steam" is the folders' pause, so the choice
+  // shown is read off `paused` on every reload and never stored twice.
+  let otherCloud = $state<api.GameCloud | null>(null);
+  let otherCloudOpen = $state(false);
+  $effect(() => {
+    const of = slug;
+    otherCloud = null;
+    otherCloudOpen = false;
+    if (kind !== "tracked") return;
+    let alive = true;
+    api
+      .gameCloud(of)
+      .then((c) => alive && (otherCloud = c))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  });
+  const steamKeeps = $derived(!!otherCloud && (otherCloud.steam || otherCloud.steam_seen.length > 0));
+  const steamOnly = $derived(game.saves.length > 0 && game.saves.every((s) => s.paused));
+  const keptVersions = $derived(game.saves.reduce((n, s) => n + (versionCounts[s.save_id] ?? 0), 0));
+  const writeSteamOnly = (only: boolean) =>
+    Promise.all(game.saves.map((s) => api.setSavePaused(s.save_id, only))).then(() => onChanged(), failed);
+
   function mirrorText(f: MirrorFolder): string {
     return f.keep ? $_("second_folder.status_copying") : $_(`second_folder.status_${f.status}`);
   }
@@ -1047,6 +1074,50 @@
             >
           </div>
         </div>
+        {#if steamKeeps && otherCloud}
+          {@const only = sw.shown("steam-only", steamOnly)}
+          <div class="cx-grp">{$_("console.game_cloud")}</div>
+          <div class="cx-row cx-fold" class:open={otherCloudOpen}>
+            <button
+              type="button"
+              class="cx-fold-head"
+              aria-expanded={otherCloudOpen}
+              onclick={() => (otherCloudOpen = !otherCloudOpen)}
+            >
+              <Cloud size="1.1em" />
+              <span class="rt">{$_("console.steam_cloud_title")}</span>
+              <span class="cx-fold-state"
+                >· {$_(only ? "console.steam_cloud_state_only" : "console.steam_cloud_state_both")}</span
+              >
+              <ChevronDown size="1.05em" class="cx-fold-chev" />
+            </button>
+            {#if otherCloudOpen}
+              <div class="cx-fold-body">
+                <div class="rd">
+                  {$_(otherCloud.steam_seen.length > 0 ? "console.steam_cloud_seen" : "console.steam_cloud_catalog")}
+                  {keptVersions > 1
+                    ? $_("console.steam_cloud_why_n", { values: { n: keptVersions } })
+                    : $_("console.steam_cloud_why")}
+                  {#if only}{$_("console.steam_cloud_only_desc")}{/if}
+                </div>
+                <div class="cx-seg" role="group" use:glide use:sw.follow={["steam-only", steamOnly]}>
+                  <button
+                    type="button"
+                    aria-pressed={!only}
+                    onclick={() => only && sw.press("steam-only", steamOnly, writeSteamOnly)}
+                    >{$_("console.steam_cloud_both")}</button
+                  >
+                  <button
+                    type="button"
+                    aria-pressed={only}
+                    onclick={() => !only && sw.press("steam-only", steamOnly, writeSteamOnly)}
+                    >{$_("console.steam_cloud_only")}</button
+                  >
+                </div>
+              </div>
+            {/if}
+          </div>
+        {/if}
       {:else if game.kind === "cloud"}
         <div class="cx-grp">{$_("console.cloud_title")}</div>
         {#each game.saves as s (s.save_id)}
