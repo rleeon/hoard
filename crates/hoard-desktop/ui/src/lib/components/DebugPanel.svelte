@@ -42,6 +42,7 @@
     debugPanelOpen,
     debugPlanPreview,
     debugTourRequest,
+    debugWelcomeRequest,
     debugTourStep,
     debugUpdateGate,
     type GatePreview,
@@ -199,6 +200,7 @@
     // onboarding
     onboarding: "bienvenida",
     "replay the tour from the start": "repetir el tour desde el principio",
+    "the welcome window of 2.0": "la ventana de bienvenida de la 2.0",
     "welcome, step by step": "bienvenida, paso a paso",
     language: "idioma",
     choose: "elegir",
@@ -469,6 +471,11 @@
     toApp();
     debugTourStep.set(k);
     debugTourRequest.update((n) => n + 1);
+  }
+
+  function showWelcome() {
+    toApp();
+    debugWelcomeRequest.update((n) => n + 1);
   }
 
   function showPlan(ev: PlanEvent) {
@@ -1163,6 +1170,13 @@
         onclick={replayTour}
       >
         {tr("replay the tour from the start")}
+      </button>
+      <button
+        type="button"
+        class="mb-1 w-full rounded border border-zinc-700 px-2 py-1 hover:border-violet-400 hover:text-violet-200"
+        onclick={showWelcome}
+      >
+        {tr("the welcome window of 2.0")}
       </button>
       <span class="mb-1 block text-zinc-500">{tr("the tour, step")}</span>
       <div class="mb-2 flex gap-1">

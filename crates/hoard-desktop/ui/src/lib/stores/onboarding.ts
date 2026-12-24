@@ -18,6 +18,11 @@ const KEY_URL = "url";
  *  different server, but stays quiet on ordinary relaunches of the same
  *  session. Cleared on forget/logout/delete so reconnecting shows it again. */
 const KEY_TOUR_SEEN = "tour_seen_for";
+/** The version whose welcome window (`console/Welcome.svelte`) has been closed on
+ *  this machine. Not per account, and signing out leaves it alone: it tells what is
+ *  new in the app, not who you are. */
+const KEY_WELCOME_SEEN = "welcome_seen";
+const WELCOME = "2.0";
 
 /** Routes that make up the wizard, in order.
  *
@@ -94,6 +99,15 @@ export async function markTourSeen(sig: string): Promise<void> {
  *  account/server, replays it. Called from forget-server / logout / delete. */
 export async function clearTourSeen(): Promise<void> {
   await store.delete(KEY_TOUR_SEEN);
+  await store.save();
+}
+
+export async function loadWelcomeSeen(): Promise<boolean> {
+  return (await store.get<string>(KEY_WELCOME_SEEN)) === WELCOME;
+}
+
+export async function markWelcomeSeen(): Promise<void> {
+  await store.set(KEY_WELCOME_SEEN, WELCOME);
   await store.save();
 }
 

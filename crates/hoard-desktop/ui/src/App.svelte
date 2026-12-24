@@ -41,7 +41,14 @@
   import NotificationsPanel from "./lib/components/NotificationsPanel.svelte";
   import { initServerNotifications } from "./lib/stores/notifications";
   import { tagOs } from "./lib/os";
-  import { loadTourSeen, markTourSeen } from "./lib/stores/onboarding";
+  import {
+    loadTourSeen,
+    loadWelcomeSeen,
+    markTourSeen,
+    markWelcomeSeen,
+  } from "./lib/stores/onboarding";
+  import Welcome from "./console/Welcome.svelte";
+  import { welcomePages, type WelcomePage } from "./console/welcome";
   import UpdateConfirmModal from "./lib/components/UpdateConfirmModal.svelte";
   import ErrorDialog from "./lib/components/ErrorDialog.svelte";
   import UpdateGate from "./lib/components/UpdateGate.svelte";
@@ -81,6 +88,7 @@
     debugDeviceLimit,
     debugPanelOpen,
     debugTourRequest,
+    debugWelcomeRequest,
     restoreSurfaces,
     restoreStage,
     restoreType,
@@ -110,7 +118,7 @@
   import { backUpEverything, followTrayBackup } from "./lib/stores/trayBackup";
   import type { BackupAllItem } from "./lib/api";
   import { track } from "./lib/stores/telemetry";
-  import { prefs, hydratePrefs } from "./lib/stores/prefs";
+  import { changePrefs, prefs, hydratePrefs } from "./lib/stores/prefs";
   import { initHotkey, overGame } from "./lib/stores/hotkey";
   import { hydratePins } from "./lib/stores/pins.svelte";
   import {
@@ -210,6 +218,7 @@
     lastSigChecked = sig;
     void loadTourSeen().then((seen) => {
       if (seen !== sig) showTour = true;
+      else void openWelcome();
     });
   });
   // Consumed on sight: a dev reload remounts this component with the store
@@ -224,6 +233,29 @@
     showTour = false;
     if (tourSig) await markTourSeen(tourSig);
   }
+
+  // What 2.0 brings, once per machine. Never on the start that shows the tour: somebody
+  // new gets the tour then and this the next time, not one window after the other.
+  let welcome = $state<WelcomePage[]>([]);
+  async function openWelcome() {
+    if (!$prefs) await hydratePrefs();
+    welcome = welcomePages({
+      seen: await loadWelcomeSeen(),
+      cloud: !!$cloud.account,
+      told: $prefs?.ai_notice_seen ?? false,
+    });
+  }
+  function closeWelcome(told: boolean) {
+    welcome = [];
+    markWelcomeSeen().catch((e) => console.warn("welcome not kept:", e));
+    if (told) changePrefs(api.markAiNoticeSeen).catch((e) => console.warn("notice not kept:", e));
+  }
+  $effect(() => {
+    if ($debugWelcomeRequest > 0) {
+      welcome = welcomePages({ seen: false, cloud: true, told: false });
+      debugWelcomeRequest.set(0);
+    }
+  });
 
   // ---- tour
   // Each step can name a route to show behind it; the console's all live on
@@ -685,6 +717,10 @@
 {#if isConsoleRoute && !$cloud.account?.deleted_at}
   <ProThanksModal open={$planEvent === "thanks"} onClose={dismissPlanEvent} />
   <ProFarewellModal open={$planEvent === "farewell"} onClose={dismissPlanEvent} />
+  <!-- After whatever else is up, and never over a game. -->
+  {#if welcome.length > 0 && !showTour && !$overGame && $planEvent === null}
+    <Welcome pages={welcome} onClose={closeWelcome} />
+  {/if}
 {/if}
 
 <!-- Bottom-right stack. The storage banner rides above the activity panel and

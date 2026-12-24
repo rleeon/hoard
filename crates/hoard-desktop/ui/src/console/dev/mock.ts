@@ -265,7 +265,7 @@ function install(): void {
  *  hand, and a download that moves 90 MB per look. */
 let mockAi = {
   every_minutes: 1440,
-  saves_mode: "detector",
+  saves_mode: query.has("welcome") ? "judge" : "detector",
   saves_build: 202612173,
   process_enabled: true,
   process_build: 202612172,
@@ -360,8 +360,8 @@ const STORES: Record<string, api.StoreGame> = {
     autostart: true,
     start_minimised: false,
     seen_tray_hint: true,
-    anonymous_telemetry: false,
-    ai_notice_seen: false,
+    anonymous_telemetry: query.has("welcome") && !query.has("nodiag"),
+    ai_notice_seen: !query.has("welcome"),
     wrapple_telemetry: true,
     language: null,
     auto_restore: true,
@@ -404,7 +404,11 @@ const STORES: Record<string, api.StoreGame> = {
 
   const caps = { auto: 20 as number | null, manual: 5 as number | null };
   // The tour is already seen for this made-up account unless asked for.
-  const store = new Map<string, unknown>(query.has("tour") ? [] : [["tour_seen_for", "cloud:mock"]]);
+  // So is the welcome window, unless `?welcome`.
+  const store = new Map<string, unknown>([
+    ...(query.has("tour") ? [] : [["tour_seen_for", query.has("selfhosted") ? "self:http://192.168.1.20:8080#mock" : "cloud:mock"] as const]),
+    ...(query.has("welcome") ? [] : [["welcome_seen", "2.0"] as const]),
+  ]);
 
   // Pictures picked in the shop, by cover key (`|bg` for a background), drawn
   // from Steam the way Rust would draw the downloaded copy.

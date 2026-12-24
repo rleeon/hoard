@@ -172,6 +172,9 @@ export const debugDeviceLimit = writable<{
 /** Bumped from the panel to start the guided tour again from its first step. */
 export const debugTourRequest = writable(0);
 
+/** Bumped from the panel to open the 2.0 welcome window again, with every page. */
+export const debugWelcomeRequest = writable(0);
+
 /** Set from the panel to land the tour on one step, an index into its whole
  *  list; `TourOverlay` reads it and clears it. */
 export const debugTourStep = writable<number | null>(null);
