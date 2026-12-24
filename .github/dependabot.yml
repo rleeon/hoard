@@ -42,6 +42,10 @@ updates:
         versions: [">=7"]
       - dependency-name: "notify-debouncer-mini"
         versions: [">=0.5"]
+      # 0.40 makes `System::new` and friends return a `Result`: eleven files to
+      # change for the same process list.
+      - dependency-name: "sysinfo"
+        versions: [">=0.40"]
 
   - package-ecosystem: "npm"
     directories:
@@ -64,6 +68,13 @@ updates:
         versions: [">=2.13.0"]
       - dependency-name: "@tauri-apps/plugin-dialog"
         versions: [">=2.9.0"]
+      # 5.62 deprecates `use:`, `{@const}` and `class:`, which the app and the
+      # web still use all over. Drop this once they have moved over.
+      - dependency-name: "svelte"
+        versions: [">=5.62.0"]
+      # Abandoned for `@lucide/svelte`, and 1.x drops the GitHub mark we show.
+      - dependency-name: "lucide-svelte"
+        versions: [">=1.0.0"]
 
   - package-ecosystem: "docker"
     directories:
