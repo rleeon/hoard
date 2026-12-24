@@ -51,7 +51,7 @@ notify-rust = { workspace = true }
 # The XDG portals' client. It is only used inside a Flatpak, where starting at login
 # cannot go through systemd: `background` is the only
 # interfaz sancionada para pedirlo, y el resto de portales no se compilan.
-ashpd = { version = "0.13", default-features = false, features = [
+ashpd = { version = "0.14", default-features = false, features = [
     "tokio",
     "background",
 ] }
