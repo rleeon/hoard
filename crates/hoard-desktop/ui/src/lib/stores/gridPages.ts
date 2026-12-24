@@ -18,6 +18,19 @@ export function keepPage(grid: string, key: string, page: number): void {
   kept.set(grid, { key, page });
 }
 
+// The shelf open in each grid (an emulator's games, `utils/shelves.ts`), for the
+// same reason: back from a game's history the user is still among its games.
+const open = new Map<string, string>();
+
+export function keptShelf(grid: string): string | null {
+  return open.get(grid) ?? null;
+}
+
+export function keepShelf(grid: string, id: string | null): void {
+  if (id === null) open.delete(grid);
+  else open.set(grid, id);
+}
+
 export function pageCount(total: number, size: number): number {
   return Math.max(1, Math.ceil(total / size));
 }

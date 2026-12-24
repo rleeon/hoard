@@ -12,9 +12,12 @@
  * (the previous behaviour). Setting an empty name deletes the override, which
  * reverts the card to the auto-detected name.
  */
-import { writable } from "svelte/store";
+import { derived, writable } from "svelte/store";
 
 import { LazyStore } from "@tauri-apps/plugin-store";
+
+import type { Shelf } from "../api";
+import { prettifySlug } from "../utils/format";
 
 const STORE_FILE = "game_names.json";
 const KEY = "overrides";
@@ -50,3 +53,50 @@ export async function setGameName(slug: string, name: string): Promise<void> {
   await store.set(KEY, next);
   await store.save();
 }
+
+/** An emulator's game with its console behind: "Chrono Trigger (SNES)". */
+export function shelvedName(shelf: Shelf): string {
+  return `${shelf.title} (${shelf.name})`;
+}
+
+/** What the emulators' games are called, by slug. Theirs says where the save is
+ *  kept (`emu-retroarch-snes-chrono-trigger`), and the name comes with the
+ *  tracked list. */
+const shelfNames = writable<Record<string, string>>({});
+
+export function rememberShelves(
+  saves: { game_slug: string; shelf?: Shelf | null }[],
+): void {
+  shelfNames.update((known) => {
+    const next = { ...known };
+    let changed = false;
+    for (const { game_slug, shelf } of saves) {
+      if (!shelf) continue;
+      const name = shelvedName(shelf);
+      if (next[game_slug] === name) continue;
+      next[game_slug] = name;
+      changed = true;
+    }
+    return changed ? next : known;
+  });
+}
+
+/** What to call a game on screen: the user's own name for it if they set one,
+ *  its console's, else the prettified slug. One rule for the cards and the
+ *  panels, so they never disagree about what a game is called. It holds for the
+ *  other machines too: the override is this device's way of naming a slug, and
+ *  the slug is the same everywhere. */
+export const gameName = derived(
+  [customNames, shelfNames],
+  ([$custom, $shelf]) =>
+    (slug: string): string =>
+      $custom[slug] ?? $shelf[slug] ?? prettifySlug(slug),
+);
+
+/** {@link gameName} without the user's own: what clearing it goes back to. */
+export const automaticName = derived(
+  shelfNames,
+  ($shelf) =>
+    (slug: string): string =>
+      $shelf[slug] ?? prettifySlug(slug),
+);

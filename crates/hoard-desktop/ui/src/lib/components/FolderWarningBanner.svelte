@@ -10,8 +10,7 @@
    */
   import { FolderX, ArrowRight } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
-  import { customNames } from "../stores/gameNames";
-  import { prettifySlug } from "../utils/format";
+  import { gameName } from "../stores/gameNames";
   import { dismiss, isDismissed } from "../stores/dismissedWarnings.svelte";
 
   import Button from "./Button.svelte";
@@ -70,7 +69,7 @@
       <p class="font-medium">
         {$_("folderkind.title", {
           values: {
-            game: $customNames[w.game_slug] ?? prettifySlug(w.game_slug),
+            game: $gameName(w.game_slug),
           },
         })}
       </p>

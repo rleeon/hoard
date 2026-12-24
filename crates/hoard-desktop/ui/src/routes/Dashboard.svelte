@@ -35,6 +35,8 @@
   import Input from "../lib/components/Input.svelte";
   import Modal from "../lib/components/Modal.svelte";
   import SaveGameCard from "../lib/components/SaveGameCard.svelte";
+  import ShelfHeader from "../lib/components/ShelfHeader.svelte";
+  import ShelfTile from "../lib/components/ShelfTile.svelte";
   import WarningsTray from "../lib/components/WarningsTray.svelte";
   import * as api from "../lib/api";
   import type {
@@ -44,17 +46,21 @@
     LinkWarning,
     FolderWarning,
     LearnWarning,
+    MissingFolder,
     TrackedSave,
   } from "../lib/api";
   import { auth, refreshQuota } from "../lib/stores/auth";
   import { signOutEverything } from "../lib/stores/session";
   import { storageGamesCloud } from "../lib/stores/cloud";
-  import { comparePinned } from "../lib/stores/pins.svelte";
+  import { comparePinned, pinPosition } from "../lib/stores/pins.svelte";
   import Select from "../lib/components/Select.svelte";
   import { activity, status } from "../lib/stores/agent";
   import {
     customNames,
+    automaticName,
+    gameName,
     hydrateGameNames,
+    rememberShelves,
     setGameName,
   } from "../lib/stores/gameNames";
   import {
@@ -68,15 +74,22 @@
   } from "../lib/stores/coverAspect.svelte";
   import { toastError, toastSuccess } from "../lib/stores/toasts";
   import { perfCount, perfIsOff } from "../lib/stores/perf";
-  import { keepPage, keptPage, pageCount } from "../lib/stores/gridPages";
+  import {
+    keepPage,
+    keepShelf,
+    keptPage,
+    keptShelf,
+    pageCount,
+  } from "../lib/stores/gridPages";
   import {
     formatBytes,
     fmtDateTime,
     fmtRelativeTime,
-    prettifySlug,
   } from "../lib/utils/format";
+  import { settleOn, shelfKey, shelve, type Row } from "../lib/utils/shelves";
 
   let saves = $state<TrackedSave[]>([]);
+  $effect(() => rememberShelves(saves));
   let loading = $state(true);
   let signingOut = $state(false);
   let now = $state(Date.now());
@@ -140,22 +153,59 @@
     return arr;
   });
 
+  // ---- shelves
+  // An emulator's games are one tile that opens onto their cards
+  // (`utils/shelves.ts`): a RetroArch folder brings hundreds. It stands where the
+  // first of them would, so the one played last keeps it at the front.
+  let openShelfId = $state(keptShelf("dashboard"));
+  const shelfSaves = $derived(
+    openShelfId === null ? [] : sortedSaves.filter((s) => s.shelf?.id === openShelfId),
+  );
+  // Nothing left on it (all deleted): back to every game.
+  const openShelf = $derived(shelfSaves[0]?.shelf ?? null);
+
+  const rows = $derived.by((): Row<TrackedSave>[] =>
+    openShelf
+      ? shelfSaves.map((item) => ({ kind: "item", item }))
+      : shelve(
+          sortedSaves,
+          (s) => ({ slug: s.game_slug, shelf: s.shelf }),
+          (slug) => pinPosition(slug) > 0,
+        ),
+  );
+
+  function goShelf(id: string | null) {
+    const from = openShelfId;
+    openShelfId = id;
+    keepShelf("dashboard", id);
+    void settleOn(
+      id === null && from !== null
+        ? `[data-nav-key="${CSS.escape(shelfKey(from))}"]`
+        : "[data-nav-back]",
+    );
+  }
+
   // ---- pages
   // 36 tiles: the pager and 35 games. 36 fills every row at 2, 3, 4 and 6
   // columns, and the card size moves the count. Only the page on screen is
   // mounted, covers and version counts included.
   const PAGE_SIZE = 35;
-  let page = $derived(keptPage("dashboard", sortBy));
-  const pages = $derived(pageCount(sortedSaves.length, PAGE_SIZE));
+  // An open shelf has pages of its own, and leaves the games on the one they were.
+  const pageGrid = $derived(openShelf ? shelfKey(openShelf.id) : "dashboard");
+  let page = $derived(keptPage(pageGrid, sortBy));
+  const pages = $derived(pageCount(rows.length, PAGE_SIZE));
   // A delete can take the last page away from under it.
   const pageIndex = $derived(Math.min(page, pages - 1));
+  const pageRows = $derived(
+    rows.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE),
+  );
   const pageSaves = $derived(
-    sortedSaves.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE),
+    pageRows.flatMap((r) => (r.kind === "item" ? [r.item] : [])),
   );
 
   function goPage(n: number) {
     page = n;
-    keepPage("dashboard", sortBy, n);
+    keepPage(pageGrid, sortBy, n);
   }
 
   // Slugs tracked more than once (two folders of the same game): the card
@@ -297,6 +347,7 @@
   let linkWarnings = $state<LinkWarning[]>([]);
   let folderWarnings = $state<FolderWarning[]>([]);
   let learnWarnings = $state<LearnWarning[]>([]);
+  let missingFolders = $state<MissingFolder[]>([]);
 
   async function loadMirrorWarnings() {
     try {
@@ -305,6 +356,7 @@
       linkWarnings = report?.link_warnings ?? [];
       folderWarnings = report?.folder_warnings ?? [];
       learnWarnings = report?.learn_warnings ?? [];
+      missingFolders = report?.missing_folders ?? [];
     } catch {
       // No cache yet (first run) or unreadable: nothing to warn about that we
       // can prove, so stay quiet rather than guess.
@@ -312,6 +364,7 @@
       linkWarnings = [];
       folderWarnings = [];
       learnWarnings = [];
+      missingFolders = [];
     }
   }
 
@@ -396,15 +449,16 @@
     if (saves.length === 0) return "0";
     return seen ? String(sum) : "…";
   });
-  const lastBackupAt = $derived.by(() => {
+  function lastBackupOf(of: TrackedSave[]): string | null {
     let best: string | null = null;
-    for (const s of saves) {
+    for (const s of of) {
       if (s.last_backup_at && (!best || s.last_backup_at > best)) {
         best = s.last_backup_at;
       }
     }
     return best;
-  });
+  }
+  const lastBackupAt = $derived(lastBackupOf(saves));
 
   // Per-user "max versions per save" cap. `null` = unlimited. Edited right
   // here in the panel (explicit user request: not in Settings). A numeric
@@ -720,7 +774,7 @@
     s.cloud_version_num != null || s.total_size_bytes > 0;
 
   function nameOf(s: TrackedSave): string {
-    return $customNames[s.game_slug] ?? prettifySlug(s.game_slug);
+    return $gameName(s.game_slug);
   }
 
   function askDelete(save: TrackedSave) {
@@ -824,12 +878,13 @@
   <!-- Above the offline banner on purpose: the service being down is a
        transient the user already knows about, while syncing the wrong folder
        has been quietly costing them quota for weeks. -->
-  {#if !loading && mirrorWarnings.length + linkWarnings.length + folderWarnings.length + learnWarnings.length > 0}
+  {#if !loading && mirrorWarnings.length + linkWarnings.length + folderWarnings.length + learnWarnings.length + missingFolders.length > 0}
     <WarningsTray
       mirror={mirrorWarnings}
       links={linkWarnings}
       folders={folderWarnings}
       learn={learnWarnings}
+      missing={missingFolders}
       {footprints}
       onMirrorFixed={async () => {
         saves = await api.listTrackedSaves();
@@ -937,11 +992,18 @@
     <!-- Ya no hay selector de forma de carátula: el tamaño y el encuadre se
          arrastran desde la esquina de cualquier tarjeta, como en la
          biblioteca. -->
-    <div class="mb-5 flex justify-end">
+    <div class="mb-5 flex flex-wrap items-center gap-x-5 gap-y-3">
+      {#if openShelf}
+        <ShelfHeader
+          shelf={openShelf}
+          games={new Set(shelfSaves.map((s) => s.game_slug)).size}
+          onBack={() => goShelf(null)}
+        />
+      {/if}
       <div
         data-nav-layer
         tabindex="-1"
-        class="flex flex-wrap items-center justify-end gap-x-5 gap-y-3 rounded-lg"
+        class="ml-auto flex flex-wrap items-center justify-end gap-x-5 gap-y-3 rounded-lg"
       >
         <div class="flex items-center gap-2 text-xs text-zinc-400">
           <span class="text-zinc-500">{$_("dashboard.sort_label")}</span>
@@ -1063,32 +1125,61 @@
           {pages}
           onPage={goPage}
           size={PAGE_SIZE}
-          total={sortedSaves.length}
+          total={rows.length}
           peek={(n) =>
-            sortedSaves
-              .slice(n * PAGE_SIZE, n * PAGE_SIZE + 3)
-              .map((s) => ({ slug: s.game_slug, name: s.game_slug }))}
+            rows.slice(n * PAGE_SIZE, n * PAGE_SIZE + 3).map((r) => {
+              const s = r.kind === "item" ? r.item : r.group.items[0];
+              return { slug: s.game_slug, name: s.game_slug };
+            })}
         />
       {/if}
-      {#each pageSaves as save, i (save.save_id)}
-        <SaveGameCard
-          {save}
-          navStart={i === 0}
-          {now}
-          versions={versionCounts[save.save_id]}
-          footprintBytes={footprintsLoaded
-            ? (footprints[save.save_id] ?? null)
-            : undefined}
-          agentRunning={$status.running}
-          showLabel={dupSlugs.has(save.game_slug)}
-          aspect={coverAspect()}
-          onRename={askRename}
-          onBackup={backupNow}
-          onTogglePause={togglePause}
-          onHistory={(s) => push(`/history/${s.save_id}`)}
-          removing={!!removing[save.save_id]}
-          onDelete={askDelete}
-        />
+      {#each pageRows as row, i (row.kind === "item" ? row.item.save_id : shelfKey(row.group.shelf.id))}
+        {#if row.kind === "shelf"}
+          {@const { shelf, items, games } = row.group}
+          {@const last = lastBackupOf(items)}
+          <ShelfTile
+            {shelf}
+            {games}
+            covers={items.map((s) => ({
+              slug: s.game_slug,
+              name: s.shelf?.title ?? s.game_slug,
+            }))}
+            shape="poster"
+            aspect={coverAspect()}
+            navStart={i === 0}
+            onOpen={() => goShelf(shelf.id)}
+          >
+            {#if last}
+              <p
+                class="mt-auto flex items-center gap-1.5 pt-3 text-xs text-zinc-500"
+                title={$fmtDateTime(last)}
+              >
+                <Clock size={12} class="shrink-0" />
+                {$fmtRelativeTime(last, now)}
+              </p>
+            {/if}
+          </ShelfTile>
+        {:else}
+          {@const save = row.item}
+          <SaveGameCard
+            {save}
+            navStart={i === 0}
+            {now}
+            versions={versionCounts[save.save_id]}
+            footprintBytes={footprintsLoaded
+              ? (footprints[save.save_id] ?? null)
+              : undefined}
+            agentRunning={$status.running}
+            showLabel={dupSlugs.has(save.game_slug)}
+            aspect={coverAspect()}
+            onRename={askRename}
+            onBackup={backupNow}
+            onTogglePause={togglePause}
+            onHistory={(s) => push(`/history/${s.save_id}`)}
+            removing={!!removing[save.save_id]}
+            onDelete={askDelete}
+          />
+        {/if}
       {/each}
     </div>
   {/if}
@@ -1154,7 +1245,7 @@
   </p>
   <Input
     bind:value={renameDraft}
-    placeholder={renameTarget ? prettifySlug(renameTarget.game_slug) : ""}
+    placeholder={renameTarget ? $automaticName(renameTarget.game_slug) : ""}
     disabled={renaming}
     onkeydown={(e) => {
       if (e.key === "Enter" && !renaming) void confirmRename();

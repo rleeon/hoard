@@ -71,8 +71,9 @@
   let chosenTitles = $state<Set<string>>(new Set());
   let scanningTitles = $state(false);
   let scannedTitles = $state(false);
-  // The name the user gives each title, by path. The folder is named with the
-  // console's id (`0100152000022000`) and there is no way to translate it: the
+  // The name the user gives each title, by path. Where the files are named after
+  // the game (RetroArch, PCSX2's cards) it comes filled in. A console's folder is
+  // named with its id (`0100152000022000`) and there is no way to translate it: the
   // manifest Hoard uses is Steam's and knows nothing about the Switch. So it is
   // asked, once, at the only moment the user has the list in front of them and knows
   // which is which.
@@ -157,6 +158,9 @@
       // All ticked: somebody looking for their games wants them, and unticking is
       // faster than ticking ten.
       chosenTitles = new Set(titles.map((t) => t.path));
+      titleNames = Object.fromEntries(
+        titles.flatMap((t) => (t.name ? [[t.path, t.name]] : [])),
+      );
       scannedTitles = true;
     } catch (e) {
       toastError(typeof e === "string" ? e : (e as Error).message);
@@ -318,8 +322,8 @@
         for (const t of picked) {
           const named = (titleNames[t.path] ?? "").trim();
           last = await addGameToTracking({
-            // The id, not the name: it is what both machines call the same.
-            game_slug: `${slug}-${t.title_id.toLowerCase()}`,
+            // Made from the id, not the name: it is what both machines call the same.
+            game_slug: t.slug,
             local_path: t.path,
             display_name: named ? named : `${display} — ${t.title_id}`,
             preset: backupOnly ? "backup_only" : undefined,

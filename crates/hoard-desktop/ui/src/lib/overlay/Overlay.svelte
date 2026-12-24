@@ -44,6 +44,7 @@
   import * as api from "../api";
   import type { AgentSlotStatus, TrackedSave } from "../api";
   import { status } from "../stores/agent";
+  import { shelvedName } from "../stores/gameNames";
   import {
     activityFeed,
     adoptCloud,
@@ -477,7 +478,9 @@
               {@const behind = isBehind(s)}
               <li class="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 py-2">
                 <div class="flex items-baseline justify-between gap-2">
-                  <span class="min-w-0 truncate font-medium">{s.game_slug}</span>
+                  <span class="min-w-0 truncate font-medium"
+                    >{s.shelf ? shelvedName(s.shelf) : s.game_slug}</span
+                  >
                   {#if playing}
                     <span class="shrink-0 text-emerald-300" style="font-size: 0.75em;"
                       >{$_("overlay.save_playing")}</span

@@ -156,6 +156,32 @@ export type DetectionReport = {
   link_warnings?: LinkWarning[];
   folder_warnings?: FolderWarning[];
   learn_warnings?: LearnWarning[];
+  missing_folders?: MissingFolder[];
+  /** By slug, the emulator or console a detected game is one of many of. */
+  shelves?: Record<string, Shelf>;
+};
+
+/** The emulator or console a game is one of many of (`emulators::shelf_of`),
+ *  so a hundred cartridges are one tile to open and not a hundred. */
+export type Shelf = {
+  id: string;
+  /** "SNES", "Eden". */
+  name: string;
+  /** The game, without the console's name behind. */
+  title: string;
+};
+
+/** A folder with tracked saves in it that no longer exists, its drive being
+ *  there. One for the folder, whatever the number of games in it. */
+export type MissingFolder = {
+  folder: string;
+  saves: {
+    save_id: string;
+    game_slug: string;
+    label: string;
+    /** Where detection finds the game now, when it does. */
+    suggested_path: string | null;
+  }[];
 };
 
 /** A tracked folder that holds the whole game: the backup learns which of its
@@ -386,6 +412,8 @@ export type TrackedSave = {
   /** When this save backs up: once its game closes (`true`), each time the
    *  game saves (`false`), or as Settings says (absent / `null`). */
   backup_on_close?: boolean | null;
+  /** Absent for a game that is not an emulator's. */
+  shelf?: Shelf | null;
 };
 
 /** Run a full auto-detection sweep. Subscribe to `library://scan-progress`
@@ -512,9 +540,13 @@ export interface EmulatorPreset {
 
 /** One game found inside an emulator's save tree. */
 export interface EmulatorTitle {
-  /** Title id as the folder names it: the one thing both installs call the
-   *  same. */
+  /** What the game is tracked under. */
+  slug: string;
+  /** What the game goes by in its slug: the title id as the folder names it, or
+   *  the key of its files' name. The one thing both installs call the same. */
   title_id: string;
+  /** What the files call the game, where the emulator names them after it. */
+  name: string | null;
   path: string;
 }
 

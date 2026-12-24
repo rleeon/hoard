@@ -19,7 +19,8 @@
  * one too, so going up never lands straight on its star or its close button. A page marked
  * `data-nav-page` is left, at any edge or with Escape, for its own entry in the
  * sidebar, and Enter on that entry goes back in. A page with no entry (a game's
- * history) has its way back marked `data-nav-back`, and Escape lands there.
+ * history), or with something open in it (an emulator's shelf), has its way back
+ * marked `data-nav-back`, and Escape lands there.
  * Enter that opens another page lands on that page's start.
  *
  * A dialog opened from the keys takes the arrows in at once, on its way out
@@ -134,9 +135,12 @@ function currentPage(): Element | null {
   return document.querySelector("main [data-nav-page]");
 }
 
-/** One level above a page's layers: its sidebar entry, or its own way back. */
+/** One level above a page's layers: its own way back (a game's history, an open
+ *  shelf on the Panel), then its sidebar entry. */
 function pageBack(): HTMLElement | null {
-  return sidebarEntry() ?? currentPage()?.querySelector<HTMLElement>("[data-nav-back]") ?? null;
+  const own = currentPage()?.querySelector<HTMLElement>("[data-nav-back]") ?? null;
+  const entry = sidebarEntry();
+  return own && (own !== document.activeElement || !entry) ? own : entry;
 }
 
 /** Where coming into a page in layers lands: back where the arrows last were

@@ -52,6 +52,7 @@
   import Input from "../lib/components/Input.svelte";
   import Cover from "../lib/components/Cover.svelte";
   import Select from "../lib/components/Select.svelte";
+  import { shelvedName } from "../lib/stores/gameNames";
   import { prefs } from "../lib/stores/prefs";
   import * as api from "../lib/api";
   import { NEEDS_DESTINATION } from "../lib/api";
@@ -606,6 +607,11 @@
     }
   }
 
+  /** An emulator's game by its name: its slug says where the save is kept. */
+  const title = $derived(
+    save?.shelf ? shelvedName(save.shelf) : (save?.game_slug ?? ""),
+  );
+
   async function reactivate() {
     if (!save || reactivating) return;
     reactivating = true;
@@ -613,7 +619,7 @@
       await reactivateAndRefresh(saveId);
       toastSuccess(
         $_("archived.reactivated_toast", {
-          values: { name: save.game_slug },
+          values: { name: title },
         }),
       );
       await hydrate();
@@ -792,7 +798,7 @@
                  keeps the initial as its fallback for games with no art. -->
             <Cover
               slug={save.game_slug}
-              name={save.game_slug}
+              name={title}
               class="h-11 w-11 shrink-0 rounded-xl"
               px={44}
               initialClass="text-lg"
@@ -800,7 +806,7 @@
             <h1
               class="font-display min-w-0 truncate text-[28px] leading-tight font-semibold tracking-[-0.02em] text-zinc-50"
             >
-              {save.game_slug}
+              {title}
             </h1>
             <span
               class="shrink-0 rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[11px] text-zinc-400 ring-1 ring-inset ring-white/[0.06]"

@@ -17,7 +17,7 @@
    */
   import { AlertTriangle, ArrowRight, Archive } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
-  import { customNames } from "../stores/gameNames";
+  import { gameName } from "../stores/gameNames";
   import {
     dismiss as dismissWarning,
     isDismissed,
@@ -114,7 +114,7 @@
       <p class="font-medium">
         {$_("mirror.title", {
           values: {
-            game: $customNames[w.game_slug] ?? prettifySlug(w.game_slug),
+            game: $gameName(w.game_slug),
           },
         })}
       </p>

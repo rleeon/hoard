@@ -54,6 +54,7 @@
     DetectionSource,
     PlaytimeGameInfo,
     ScanProgress,
+    Shelf,
     TrackedSave,
   } from "../lib/api";
   import { toastError, toastSuccess } from "../lib/stores/toasts";
@@ -71,17 +72,34 @@
   } from "../lib/stores/agent";
   import CardResizeHandle from "../lib/components/CardResizeHandle.svelte";
   import GridPager from "../lib/components/GridPager.svelte";
+  import ShelfHeader from "../lib/components/ShelfHeader.svelte";
+  import ShelfTile from "../lib/components/ShelfTile.svelte";
   import Select from "../lib/components/Select.svelte";
   import PinButton from "../lib/components/PinButton.svelte";
   import SaveMirrors from "../lib/components/SaveMirrors.svelte";
   import MirrorDialogs from "../lib/components/MirrorDialogs.svelte";
   import { askAddMirror, isMirrorFolder, refreshMirrors } from "../lib/stores/mirrors.svelte";
-  import { comparePinned } from "../lib/stores/pins.svelte";
-  import { keepPage, keptPage, pageCount } from "../lib/stores/gridPages";
+  import { comparePinned, pinPosition } from "../lib/stores/pins.svelte";
+  import { rememberShelves, shelvedName } from "../lib/stores/gameNames";
+  import {
+    keepPage,
+    keepShelf,
+    keptPage,
+    keptShelf,
+    pageCount,
+  } from "../lib/stores/gridPages";
+  import {
+    settleOn,
+    shelfKey,
+    shelve,
+    type Row,
+    type ShelfGroup,
+  } from "../lib/utils/shelves";
   import { fmtDate, fmtNumber } from "../lib/utils/format";
 
   let report = $state<DetectionReport | null>(null);
   let tracked = $state<TrackedSave[]>([]);
+  $effect(() => rememberShelves(tracked));
   // Manual-track dialog (game or emulator by hand) and the folder-scan dialog,
   // both independent of the auto-detection flow.
   let emulatorModalOpen = $state(false);
@@ -116,6 +134,8 @@
    *  the slug, exactly as the list rendered before. */
   function displayName(slug: string): string {
     if (!isEmu(slug)) return slug;
+    const shelf = tracked.find((t) => t.game_slug === slug)?.shelf;
+    if (shelf) return shelvedName(shelf);
     const id = slug.slice(4);
     if (EMU_NAMES[id]) return EMU_NAMES[id];
     return id
@@ -658,7 +678,7 @@
       report = await api.cachedDetection();
       toastSuccess(
         $_("library.manual_path_cleared", {
-          values: { name: save.game_slug },
+          values: { name: displayName(save.game_slug) },
         }),
       );
     } catch (e) {
@@ -675,13 +695,15 @@
   async function confirmUntrack() {
     if (!untrackTarget) return;
     const target = untrackTarget;
+    // Taken before the row goes, since the name comes with it.
+    const name = displayName(target.game_slug);
     untracking = true;
     try {
       await api.untrackSave(target.save_id);
       tracked = tracked.filter((t) => t.save_id !== target.save_id);
       toastSuccess(
         $_("library.untracked_toast", {
-          values: { name: target.game_slug },
+          values: { name },
         }),
       );
       untrackTarget = null;
@@ -703,6 +725,7 @@
   async function confirmDelete() {
     if (!deleteTarget) return;
     const target = deleteTarget;
+    const name = displayName(target.game_slug);
     deleting = true;
     try {
       await api.deleteSaveCompletely(target.save_id);
@@ -711,7 +734,7 @@
       tracked = await api.listTrackedSaves();
       toastSuccess(
         $_("library.deleted_toast", {
-          values: { name: target.game_slug },
+          values: { name },
         }),
       );
       deleteTarget = null;
@@ -884,7 +907,7 @@
       });
       tracked = await api.listTrackedSaves();
       toastSuccess(
-        $_("library.now_linked", { values: { name: orphan.game_slug } }),
+        $_("library.now_linked", { values: { name: displayName(orphan.game_slug) } }),
       );
     } catch (e) {
       toastError(typeof e === "string" ? e : (e as Error).message);
@@ -1029,6 +1052,8 @@
     /** Saves watched on THIS machine for that game (there can be several: one game
      *  with two folders tracked). */
     saves: TrackedSave[];
+    /** The emulator or console it is one of many of. */
+    shelf: Shelf | null;
   };
 
   /** The bar's chip: the watched ones only, or everything there is. */
@@ -1069,6 +1094,7 @@
         appId: g.steam_app_id,
         game: g,
         saves: savesBySlug.get(g.slug) ?? [],
+        shelf: savesBySlug.get(g.slug)?.[0]?.shelf ?? report?.shelves?.[g.slug] ?? null,
       });
     }
 
@@ -1090,6 +1116,7 @@
         appId: appIdBySlug.get(slug) ?? null,
         game: null,
         saves,
+        shelf: saves[0]?.shelf ?? null,
       });
     }
 
@@ -1113,6 +1140,121 @@
     onlyTracked ? allEntries.filter((e) => e.saves.length > 0) : allEntries,
   );
 
+  // ---- shelves
+  // An emulator's games are one tile that opens onto them (`utils/shelves.ts`):
+  // a RetroArch folder brings hundreds. A search looks for a game, so it shows
+  // the ones it finds and not the shelf they are on.
+  let openShelfId = $state(keptShelf("library"));
+  const shelfEntries = $derived(
+    openShelfId === null ? [] : entries.filter((e) => e.shelf?.id === openShelfId),
+  );
+  // Nothing left on it (untracked, filtered out): back to all of them.
+  const openShelf = $derived(shelfEntries[0]?.shelf ?? null);
+
+  const rows = $derived.by((): Row<LibraryEntry>[] => {
+    if (openShelf) return shelfEntries.map((item) => ({ kind: "item", item }));
+    if (search.trim()) return entries.map((item) => ({ kind: "item", item }));
+    // By the shelf's name and not by its first game's, in the order of the games:
+    // pinned, watched, the rest.
+    const place = (r: Row<LibraryEntry>) =>
+      r.kind === "item"
+        ? { slug: r.item.slug, watched: r.item.saves.length > 0, name: r.item.name }
+        : {
+            slug: "",
+            watched: r.group.items.some((e) => e.saves.length > 0),
+            name: r.group.shelf.name,
+          };
+    return shelve(
+      entries,
+      (e) => e,
+      (slug) => pinPosition(slug) > 0,
+    ).sort((x, y) => {
+      const [a, b] = [place(x), place(y)];
+      return (
+        comparePinned(a.slug, b.slug) ||
+        Number(b.watched) - Number(a.watched) ||
+        a.name.localeCompare(b.name)
+      );
+    });
+  });
+
+  function goShelf(id: string | null) {
+    const from = openShelfId;
+    openShelfId = id;
+    keepShelf("library", id);
+    void settleOn(
+      id === null && from !== null
+        ? `[data-nav-key="${CSS.escape(shelfKey(from))}"]`
+        : "[data-nav-back]",
+    );
+  }
+
+  /** The games of a shelf there is something to start backing up of. */
+  function untrackedOf(items: LibraryEntry[]): LibraryEntry[] {
+    return items.filter(
+      (e) => e.game && e.saves.length === 0 && untrackedPaths(e.game).length > 0,
+    );
+  }
+
+  let trackingAll = $state<{ id: string; done: number; total: number } | null>(null);
+
+  /** Tracks every game of a shelf that isn't yet, each as a save of its own and
+   *  at the folder detection likes best, as the "+" on its card would. */
+  async function trackAll(shelf: Shelf, items: LibraryEntry[]) {
+    const todo = untrackedOf(items);
+    if (trackingAll || todo.length === 0) return;
+    trackingAll = { id: shelf.id, done: 0, total: todo.length };
+    let failed = 0;
+    let reason = "";
+    for (const { game } of todo) {
+      if (!game) continue;
+      const path = untrackedPaths(game)[0].path;
+      const orphan = orphanForSlug(game.slug);
+      try {
+        if (orphan) {
+          await api.adoptSave({
+            save_id: orphan.save_id,
+            game_slug: orphan.game_slug,
+            label: orphan.label,
+            local_path: path,
+          });
+        } else {
+          await api.addGameToTracking({
+            game_slug: game.slug,
+            local_path: path,
+            slot: 1,
+            display_name: game.display_name,
+            steam_app_id: game.steam_app_id,
+          });
+        }
+      } catch (e) {
+        failed += 1;
+        reason = typeof e === "string" ? e : (e as Error).message;
+      }
+      trackingAll = { ...trackingAll, done: trackingAll.done + 1 };
+    }
+    // The list once at the end: asking for it after each of a hundred games is a
+    // hundred walks of the disk.
+    try {
+      tracked = await api.listTrackedSaves();
+    } catch (e) {
+      reason ||= typeof e === "string" ? e : (e as Error).message;
+    }
+    trackingAll = null;
+    if (failed > 0) {
+      toastError(
+        $_("shelf.track_failed", { values: { count: failed, error: reason } }),
+      );
+    }
+    if (failed < todo.length) {
+      toastSuccess(
+        $_("shelf.tracked_toast", {
+          values: { count: todo.length - failed, name: shelf.name },
+        }),
+      );
+    }
+  }
+
   // ---- pages
   // 36 tiles: the pager, 34 games and the deep scan. 36 fills every row at 2,
   // 3, 4 and 6 columns, and the card size moves the count.
@@ -1120,17 +1262,19 @@
   const listKey = $derived(
     [onlyTracked, confidenceFilter, sourceFilter, search.trim().toLowerCase()].join("|"),
   );
-  let page = $derived(keptPage("library", listKey));
-  const pages = $derived(pageCount(entries.length, PAGE_SIZE));
+  // An open shelf has pages of its own, and leaves the list on the one it was.
+  const pageGrid = $derived(openShelf ? shelfKey(openShelf.id) : "library");
+  let page = $derived(keptPage(pageGrid, listKey));
+  const pages = $derived(pageCount(rows.length, PAGE_SIZE));
   // A rescan or an untrack can take the last page away from under it.
   const pageIndex = $derived(Math.min(page, pages - 1));
-  const pageEntries = $derived(
-    entries.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE),
+  const pageRows = $derived(
+    rows.slice(pageIndex * PAGE_SIZE, (pageIndex + 1) * PAGE_SIZE),
   );
 
   function goPage(n: number) {
     page = n;
-    keepPage("library", listKey, n);
+    keepPage(pageGrid, listKey, n);
   }
 
   // The cloud saves with no folder here, the same way: a library from another
@@ -1251,6 +1395,70 @@
     </button>
   {/snippet}
 
+  {#snippet trackAllButton(shelf: Shelf, items: LibraryEntry[])}
+    {@const left = untrackedOf(items).length}
+    {@const busy = trackingAll?.id === shelf.id ? trackingAll : null}
+    {#if left > 0 || busy}
+      <Button
+        variant="outline"
+        class="!px-2.5 !py-1.5 !text-xs"
+        disabled={trackingAll !== null}
+        loading={busy !== null}
+        onclick={() => trackAll(shelf, items)}
+      >
+        {#if busy}
+          {$_("shelf.tracking", { values: { done: busy.done, total: busy.total } })}
+        {:else}
+          <Plus size={13} data-anim="pop" />
+          {$_("shelf.track_all", { values: { count: left } })}
+        {/if}
+      </Button>
+    {/if}
+  {/snippet}
+
+  {#snippet shelfTile(group: ShelfGroup<LibraryEntry>, first: boolean)}
+    {@const watched = group.items.filter((e) => e.saves.length > 0)}
+    {@const size = watched
+      .flatMap((e) => e.saves)
+      .reduce((sum, s) => sum + (s.local_size_bytes ?? 0), 0)}
+    <ShelfTile
+      shelf={group.shelf}
+      games={group.games}
+      covers={group.items}
+      shape="square"
+      tracked={watched.length > 0}
+      navStart={first}
+      onOpen={() => goShelf(group.shelf.id)}
+    >
+      {#if watched.length > 0}
+        <div
+          class="mx-3 mb-2 flex items-center justify-between gap-2 rounded-lg bg-emerald-500/[0.06] p-2.5 text-[11px] text-emerald-300 ring-1 ring-inset ring-emerald-500/20"
+        >
+          <span class="flex min-w-0 items-center gap-1.5">
+            <span class="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400"></span>
+            <span class="truncate">
+              {$_("shelf.backed_up", {
+                values: { tracked: watched.length, count: group.games },
+              })}
+            </span>
+          </span>
+          {#if size > 0}
+            <span
+              class="inline-flex shrink-0 items-center gap-1 text-[10px] tabular-nums text-zinc-400"
+              title={$_("library.size_local_title")}
+            >
+              <HardDrive size={10} class="shrink-0 text-zinc-500" />
+              {fmtBytes(size)}
+            </span>
+          {/if}
+        </div>
+      {/if}
+      <div class="mt-auto flex p-3 pt-1">
+        {@render trackAllButton(group.shelf, group.items)}
+      </div>
+    </ShelfTile>
+  {/snippet}
+
   <!-- Una sola rejilla: monitorizados y detectados en la misma lista, con los
        primeros arriba. Ver el bloque "Rejilla única" del <script>. -->
   {#if report || localSaves.length > 0}
@@ -1329,6 +1537,18 @@
       {/if}
     </div>
 
+    {#if openShelf}
+      <div class="mb-4">
+        <ShelfHeader
+          shelf={openShelf}
+          games={shelfEntries.length}
+          onBack={() => goShelf(null)}
+        >
+          {@render trackAllButton(openShelf, shelfEntries)}
+        </ShelfHeader>
+      </div>
+    {/if}
+
     {#if entries.length === 0}
       <Card class={report ? "" : "mb-6"}>
         <div class="py-12 text-center text-sm text-zinc-400">
@@ -1363,15 +1583,21 @@
             {pages}
             onPage={goPage}
             size={PAGE_SIZE}
-            total={entries.length}
+            total={rows.length}
             shape="square"
             peek={(n) =>
-              entries
-                .slice(n * PAGE_SIZE, n * PAGE_SIZE + 3)
-                .map((e) => ({ appId: e.appId, slug: e.slug, name: e.name }))}
+              rows.slice(n * PAGE_SIZE, n * PAGE_SIZE + 3).map((r) => {
+                const e = r.kind === "item" ? r.item : r.group.items[0];
+                return { appId: e.appId, slug: e.slug, name: e.name };
+              })}
           />
         {/if}
-        {#each pageEntries as entry, i (entry.slug)}
+        {#each pageRows as row, i (row.kind === "item" ? row.item.slug : shelfKey(row.group.shelf.id))}
+          {#if row.kind === "shelf"}
+            {@render shelfTile(row.group, i === 0)}
+          {:else}
+          {@const entry = row.item}
+          {@const title = openShelf && entry.shelf ? entry.shelf.title : entry.name}
           {@const isTracked = entry.saves.length > 0}
           {@const pending = entry.game ? untrackedPaths(entry.game) : []}
           {@const expanded = expandedPaths.has(entry.slug)}
@@ -1418,7 +1644,7 @@
                 </div>
                 <div class="min-w-0">
                   <h3 class="truncate text-sm font-medium text-zinc-100" title={entry.name}>
-                    {entry.name}
+                    {title}
                   </h3>
                   <p class="truncate text-xs text-zinc-500" title={entry.slug}>
                     {entry.slug}
@@ -1789,8 +2015,9 @@
               </div>
             {/if}
           </div>
+          {/if}
         {/each}
-        {#if report}
+        {#if report && !openShelf}
           {@render deepScanTile()}
         {/if}
       </div>
@@ -1858,7 +2085,7 @@
               <Cover
                 appId={appIdBySlug.get(save.game_slug) ?? null}
                 slug={save.game_slug}
-                name={save.game_slug}
+                name={displayName(save.game_slug)}
                 class="h-9 w-9 shrink-0 rounded-lg"
                 px={36}
                 fallback="outline"
@@ -1870,7 +2097,7 @@
                     class="truncate text-sm font-medium text-zinc-100"
                     title={save.game_slug}
                   >
-                    {save.game_slug}
+                    {displayName(save.game_slug)}
                   </p>
                   <div class="flex shrink-0 items-center gap-0.5">
                     <button
@@ -2160,7 +2387,7 @@
   <Modal
     open={untrackTarget !== null}
     title={$_("library.untrack_confirm_title", {
-      values: { name: untrackTarget?.game_slug ?? "" },
+      values: { name: displayName(untrackTarget?.game_slug ?? "") },
     })}
     onClose={() => {
       if (!untracking) untrackTarget = null;
@@ -2198,7 +2425,7 @@
   <Modal
     open={deleteTarget !== null}
     title={$_("library.delete_confirm_title", {
-      values: { name: deleteTarget?.game_slug ?? "" },
+      values: { name: displayName(deleteTarget?.game_slug ?? "") },
     })}
     onClose={() => {
       if (!deleting) deleteTarget = null;
@@ -2207,7 +2434,7 @@
   >
     <p class="text-sm text-zinc-300">
       {$_("library.delete_confirm_body", {
-        values: { name: deleteTarget?.game_slug ?? "" },
+        values: { name: displayName(deleteTarget?.game_slug ?? "") },
       })}
     </p>
     {#snippet footer()}
@@ -2303,7 +2530,7 @@
   <Modal
     open={renameTarget !== null}
     title={$_("library.rename_modal_title", {
-      values: { name: renameTarget?.game_slug ?? "" },
+      values: { name: displayName(renameTarget?.game_slug ?? "") },
     })}
     onClose={() => {
       if (!renaming) renameTarget = null;

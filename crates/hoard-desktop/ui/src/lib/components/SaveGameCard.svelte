@@ -46,12 +46,11 @@
     SQUARE,
   } from "../stores/coverAspect.svelte";
   import { activity } from "../stores/agent";
-  import { customNames } from "../stores/gameNames";
+  import { gameName } from "../stores/gameNames";
   import {
     formatBytes,
     fmtDateTime,
     fmtRelativeTime,
-    prettifySlug,
   } from "../utils/format";
 
   let {
@@ -127,7 +126,7 @@
   /** The visible name: the user's per-device override when set, otherwise a
    *  prettified slug. The slug itself never changes, it's the sync key. */
   const displayName = $derived(
-    $customNames[save.game_slug] ?? prettifySlug(save.game_slug),
+    $gameName(save.game_slug),
   );
 
   /**

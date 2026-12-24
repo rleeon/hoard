@@ -15,8 +15,7 @@
   import { auth } from "../stores/auth";
   import { cloud } from "../stores/cloud";
   import { remoteDevices, refreshDevices } from "../stores/devices";
-  import { customNames, hydrateGameNames } from "../stores/gameNames";
-  import { prettifySlug } from "../utils/format";
+  import { gameName, hydrateGameNames } from "../stores/gameNames";
   import { Gamepad2, Server } from "@lucide/svelte";
   import OsLogo from "./OsLogo.svelte";
 
@@ -71,7 +70,7 @@
       if (prev === undefined || since < prev) bySlug.set(slug, since);
     }
     return [...bySlug]
-      .map(([slug, since]) => ({ name: gameName(slug), since }))
+      .map(([slug, since]) => ({ name: $gameName(slug), since }))
       .sort((a, b) => b.since - a.since);
   });
 
@@ -87,15 +86,6 @@
       default:
         return { key: "unknown", name: "" };
     }
-  }
-
-  /** What to call a game on screen. Same rule as the Library cards: the
-   *  user's own name for it if they set one, the prettified slug otherwise,
-   *  so the panel and the cards never disagree about what a game is called.
-   *  It applies to the other machines too: the override is this device's way
-   *  of naming a slug, and the slug is the same everywhere. */
-  function gameName(slug: string): string {
-    return $customNames[slug] ?? prettifySlug(slug);
   }
 
   function fmtElapsed(since: number): string {
@@ -148,7 +138,7 @@
         games: (d.playing ?? []).map((g) => {
           const since = g.since ? Date.parse(g.since) : NaN;
           return {
-            name: gameName(g.slug),
+            name: $gameName(g.slug),
             since: Number.isNaN(since) ? undefined : since,
           };
         }),

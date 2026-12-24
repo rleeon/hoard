@@ -18,14 +18,22 @@
   import LearnWarningBanner from "./LearnWarningBanner.svelte";
   import LinkWarningBanner from "./LinkWarningBanner.svelte";
   import MirrorWarningBanner from "./MirrorWarningBanner.svelte";
+  import MissingFolderBanner from "./MissingFolderBanner.svelte";
   import { glow } from "../actions/glow";
-  import type { FolderWarning, LearnWarning, LinkWarning, MirrorWarning } from "../api";
+  import type {
+    FolderWarning,
+    LearnWarning,
+    LinkWarning,
+    MirrorWarning,
+    MissingFolder,
+  } from "../api";
 
   type Props = {
     mirror: MirrorWarning[];
     links: LinkWarning[];
     folders: FolderWarning[];
     learn?: LearnWarning[];
+    missing?: MissingFolder[];
     footprints?: Record<string, number>;
     onMirrorFixed?: () => void;
     onFolderFixed?: () => void;
@@ -36,6 +44,7 @@
     links,
     folders,
     learn = [],
+    missing = [],
     footprints = {},
     onMirrorFixed,
     onFolderFixed,
@@ -49,7 +58,10 @@
   let shownLinks = $state(0);
   let shownFolders = $state(0);
   let shownLearn = $state(0);
-  const count = $derived(shownMirror + shownLinks + shownFolders + shownLearn);
+  let shownMissing = $state(0);
+  const count = $derived(
+    shownMissing + shownMirror + shownLinks + shownFolders + shownLearn,
+  );
 
   // Pixel heights rather than `grid-template-rows: 0fr -> 1fr`: WebKitGTK does
   // not interpolate grid tracks, so the tray jumped open there and only the fade
@@ -121,6 +133,13 @@
     <div bind:this={inner}>
       <div class="warnings-tray-body px-2.5 pb-1.5 pt-1" class:is-open={open}>
         <div>
+          <!-- First: the others are about what gets copied, and this one about
+               nothing being. -->
+          <MissingFolderBanner
+            warnings={missing}
+            onFixed={onFolderFixed}
+            bind:shown={shownMissing}
+          />
           <MirrorWarningBanner
             warnings={mirror}
             {footprints}

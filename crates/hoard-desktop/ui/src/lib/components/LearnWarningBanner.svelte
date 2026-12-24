@@ -10,8 +10,7 @@
    */
   import { FileCheck2, Hourglass } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
-  import { customNames } from "../stores/gameNames";
-  import { prettifySlug } from "../utils/format";
+  import { gameName } from "../stores/gameNames";
   import { dismiss, isDismissed } from "../stores/dismissedWarnings.svelte";
   import Button from "./Button.svelte";
   import { glow } from "../actions/glow";
@@ -32,7 +31,7 @@
 </script>
 
 {#each visible as w (w.save_id)}
-  {@const game = $customNames[w.game_slug] ?? prettifySlug(w.game_slug)}
+  {@const game = $gameName(w.game_slug)}
   <div
     use:glow
     class="glow tray-card mb-2 flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-[13px] last:mb-0 hover:-translate-y-0.5 {w.waiting
