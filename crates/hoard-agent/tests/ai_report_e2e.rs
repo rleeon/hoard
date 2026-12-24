@@ -115,7 +115,8 @@ fn look_around(rt: &tokio::runtime::Runtime, exe: &Path, pid: u32, saves: &Path)
 
 #[test]
 fn ai_decisions_travel_only_after_a_yes_and_without_a_name() {
-    let tmp = tempfile::tempdir().unwrap();
+    // Not the system's temp folder: Ariadne never looks for saves in there.
+    let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
     let home = tmp.path().join("marta");
     let saves = home.join(".local/share/StardewValley/Saves/Marta_999");
     let game = home.join("Games/Celeste");
