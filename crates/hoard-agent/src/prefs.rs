@@ -136,13 +136,13 @@ pub struct Prefs {
     #[serde(default)]
     pub anonymous_telemetry: bool,
 
-    /// Whether what the local AI models decide is sent to Hoard: the folders,
-    /// programs and files they look at, with their path and a listing of the folder
-    /// (`ai::report`). `None` is "never asked", and nothing goes out until somebody
-    /// says yes: it says far more about a person than the diagnostics above, which
-    /// are on from the start.
+    /// Whether this machine has been told that the switch above also covers what the
+    /// local AI models decide: folders, programs and files, with their path and a
+    /// listing of the folder (`ai::report`). The switch is on from the start and most
+    /// people never read it, so those rows wait until the welcome window, or the
+    /// switch's own text, has been in front of somebody.
     #[serde(default)]
-    pub ai_telemetry: Option<bool>,
+    pub ai_notice_seen: bool,
 
     /// When `true`, this machine ships its playtime breakdown (day, game,
     /// seconds) to the account's server so Wrapple can show real hours merged
@@ -415,7 +415,7 @@ impl Default for Prefs {
             // seconds. NOTE: the payload carries a device fingerprint, and the consent
             // copy must say so (it's diagnostics, not anonymous counters).
             anonymous_telemetry: true,
-            ai_telemetry: None,
+            ai_notice_seen: false,
             // Default on: Wrapple is the whole reason the playtime store
             // exists, and a recap that is empty until the user hunts for a
             // switch reads as broken. Off means "send nothing", never "tell
@@ -442,10 +442,11 @@ impl Default for Prefs {
     }
 }
 
-/// Whether the person agreed to send what the AI models decide. Read from the file
-/// each time, so a no counts within seconds; an unreadable file is a no.
+/// Whether what the AI models decide may be sent: diagnostics are on and the notice
+/// has been seen. Read from the file each time, so a no counts within seconds; an
+/// unreadable file is a no.
 pub(crate) fn shares_ai_decisions() -> bool {
-    Prefs::load_default().is_ok_and(|(p, _)| p.ai_telemetry == Some(true))
+    Prefs::load_default().is_ok_and(|(p, _)| p.anonymous_telemetry && p.ai_notice_seen)
 }
 
 /// The user-facing operating modes. This is a *derived view* over the
@@ -672,17 +673,27 @@ impl Prefs {
         self.notify_on_update = current.notify_on_update;
     }
 
-    /// Leaves the answer about the AI models' decisions as `current` has it, for the
-    /// same reason: a window opened before a no must not turn it back into a yes.
-    /// [`Prefs::answer_ai_share`] is the one that changes it.
-    pub fn keep_ai_answer(&mut self, current: &Prefs) {
-        self.ai_telemetry = current.ai_telemetry;
+    /// Keeps the AI notice as `current` has it, for the same reason. Turning
+    /// diagnostics on by hand counts as seeing it: the switch says what it sends.
+    pub fn keep_ai_notice(&mut self, current: &Prefs) {
+        let turned_on = self.anonymous_telemetry && !current.anonymous_telemetry;
+        self.ai_notice_seen = current.ai_notice_seen || turned_on;
     }
 
-    /// Writes what the person answered. The service reads it from the file.
-    pub fn answer_ai_share(yes: bool) -> Result<Self> {
+    /// The welcome window has been read. The service picks it up from the file.
+    pub fn mark_ai_notice_seen() -> Result<Self> {
         let (mut prefs, path) = Self::load_for_cli_edit()?;
-        prefs.ai_telemetry = Some(yes);
+        prefs.ai_notice_seen = true;
+        prefs.save(&path)?;
+        crate::ai::report::answer_changed();
+        Ok(prefs)
+    }
+
+    /// The diagnostics switch, for somebody who has just read what it sends.
+    pub fn set_diagnostics(on: bool) -> Result<Self> {
+        let (mut prefs, path) = Self::load_for_cli_edit()?;
+        prefs.anonymous_telemetry = on;
+        prefs.ai_notice_seen |= on;
         prefs.save(&path)?;
         crate::ai::report::answer_changed();
         Ok(prefs)

@@ -25,8 +25,8 @@ pub enum ConfigCommand {
     /// mode's timers: detection.scan_interval (how often it looks for new games,
     /// 1m to 1h) and detection.backup_interval (how often it re-checks every save
     /// for changes, 5m to 24h). Times are `90s`, `10m`, `2h` or seconds. And
-    /// ai.share (`on` or `off`): send Hoard what the AI models decide, with paths
-    /// and folder listings
+    /// diagnostics (`on` or `off`): send the app's warnings and errors and, with
+    /// Hoard One, what the AI models decide, with paths and folder listings
     Set { key: String, value: String },
     /// Print the path of the config file (whether it exists or not)
     Path,
@@ -90,11 +90,11 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                 fmt_interval(prefs.automatic_backup_interval_secs)
             );
             println!(
-                "ai.share = \"{}\"",
-                match prefs.ai_telemetry {
-                    Some(true) => "on",
-                    Some(false) => "off",
-                    None => "not asked",
+                "diagnostics = \"{}\"",
+                if prefs.anonymous_telemetry {
+                    "on"
+                } else {
+                    "off"
                 }
             );
         }
@@ -107,8 +107,8 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
         ConfigCommand::Set { key, value } if key == "conflicts.retention_days" => {
             set_conflict_retention(&value).await?;
         }
-        ConfigCommand::Set { key, value } if key == "ai.share" => {
-            set_ai_share(&value)?;
+        ConfigCommand::Set { key, value } if key == "diagnostics" => {
+            set_diagnostics(&value)?;
         }
         ConfigCommand::Set { key, value } if key == "sync.mode" => {
             set_sync_mode(&value).await?;
@@ -136,7 +136,7 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                 other => bail!(
                     "unknown key: {other} (supported: server.url, sync.mode, detection.auto, \
                      backup.when, backup.wait, conflicts.retention_days, \
-                     detection.scan_interval, detection.backup_interval, ai.share)"
+                     detection.scan_interval, detection.backup_interval, diagnostics)"
                 ),
             }
             cfg.save(&path)?;
@@ -257,16 +257,15 @@ async fn set_backup_wait(value: &str) -> Result<()> {
     Ok(())
 }
 
-/// `ai.share`: the switch in Settings › Privacy. The service reads it from the file.
-fn set_ai_share(value: &str) -> Result<()> {
+/// `diagnostics`: the switch in Settings › Privacy. The service reads it from the file.
+fn set_diagnostics(value: &str) -> Result<()> {
     let on = match value {
         "on" => true,
         "off" => false,
-        other => bail!("ai.share is `on` or `off`, not `{other}`"),
+        other => bail!("diagnostics is `on` or `off`, not `{other}`"),
     };
-    Prefs::answer_ai_share(on)?;
-    let said = if on { "sent to Hoard" } else { "not sent" };
-    println!("what the AI models decide is {said}");
+    Prefs::set_diagnostics(on)?;
+    println!("diagnostics {value}");
     Ok(())
 }
 

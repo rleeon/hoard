@@ -44,11 +44,10 @@ pub async fn set_notification_switch(
         .map_err(|e| format!("{e:#}"))
 }
 
-/// The answer to "may Hoard see what the AI models decide". Its own command, so
-/// that no save of the whole object can change it.
+/// The welcome window, which tells what the AI models send, has been read.
 #[tauri::command]
-pub fn set_ai_share(yes: bool) -> Result<(), String> {
-    Prefs::answer_ai_share(yes)
+pub fn mark_ai_notice_seen() -> Result<(), String> {
+    Prefs::mark_ai_notice_seen()
         .map(|_| ())
         .map_err(|e| format!("{e:#}"))
 }
@@ -74,7 +73,7 @@ pub async fn save_prefs(
     let prev = Prefs::load(&path).ok();
     if let Some(current) = &prev {
         prefs.keep_notification_switches(current);
-        prefs.keep_ai_answer(current);
+        prefs.keep_ai_notice(current);
     }
     prefs.save(&path).map_err(|e| e.to_string())?;
 

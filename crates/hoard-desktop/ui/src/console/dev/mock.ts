@@ -361,7 +361,7 @@ const STORES: Record<string, api.StoreGame> = {
     start_minimised: false,
     seen_tray_hint: true,
     anonymous_telemetry: false,
-    ai_telemetry: null,
+    ai_notice_seen: false,
     wrapple_telemetry: true,
     language: null,
     auto_restore: true,
@@ -486,8 +486,8 @@ const STORES: Record<string, api.StoreGame> = {
       case "save_prefs":
         Object.assign(prefs, args.prefs);
         return prefs;
-      case "set_ai_share":
-        prefs.ai_telemetry = Boolean(args.yes);
+      case "mark_ai_notice_seen":
+        prefs.ai_notice_seen = true;
         return null;
       case "set_notification_switch": {
         const field = {

@@ -136,11 +136,11 @@ fn ai_decisions_travel_only_after_a_yes_and_without_a_name() {
     std::env::set_var("XDG_CACHE_HOME", home.join(".cache"));
     std::env::set_var("HOARD_PROFILE", format!("ai-report-{}", std::process::id()));
 
-    let mut prefs = Prefs {
+    let prefs = Prefs {
         anonymous_telemetry: true,
         ..Default::default()
     };
-    assert_eq!(prefs.ai_telemetry, None);
+    assert!(!prefs.ai_notice_seen);
     let path = Prefs::default_path().unwrap();
     prefs.save(&path).unwrap();
 
@@ -168,10 +168,7 @@ fn ai_decisions_travel_only_after_a_yes_and_without_a_name() {
     look_around(&rt, &exe, child.id(), &saves);
     let before = ai_rows(&rx, Duration::from_secs(4), |_| false);
 
-    // Diagnostics off from here: the two answers do not speak for each other.
-    prefs.anonymous_telemetry = false;
-    prefs.save(&path).unwrap();
-    Prefs::answer_ai_share(true).unwrap();
+    Prefs::mark_ai_notice_seen().unwrap();
     let has = |rows: &[Value], what: &str| rows.iter().any(|r| r["what"] == what);
     let mut rows = Vec::new();
     for _ in 0..6 {
@@ -185,14 +182,14 @@ fn ai_decisions_travel_only_after_a_yes_and_without_a_name() {
     }
     rows.extend(ai_rows(&rx, Duration::from_secs(6), |_| false));
 
-    Prefs::answer_ai_share(false).unwrap();
+    Prefs::set_diagnostics(false).unwrap();
     std::fs::create_dir_all(home.join(".local/share/Terraria/Players")).unwrap();
     look_around(&rt, &exe, child.id(), &home.join(".local/share/Terraria"));
     let after = ai_rows(&rx, Duration::from_secs(6), |_| false);
     let _ = child.kill();
     let _ = child.wait();
 
-    assert!(before.is_empty(), "sent before a yes: {before:?}");
+    assert!(before.is_empty(), "sent before the notice: {before:?}");
     assert!(after.is_empty(), "sent after a no: {after:?}");
     for r in &rows {
         eprintln!("{r}");

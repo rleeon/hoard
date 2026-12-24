@@ -108,7 +108,7 @@ static AI_TX: OnceLock<SyncSender<LogEntry>> = OnceLock::new();
 static SHIPS_AI: AtomicBool = AtomicBool::new(false);
 
 /// Whether a decision queued now would leave: the server of this session stores them
-/// and the shipper has already read the person's yes. Asking the prefs file alone is
+/// and the shipper has already read that the person shares them. Asking the prefs file alone is
 /// not enough: for the seconds until the shipper looks again it still drops them, and
 /// whoever queued them believes they went.
 pub(crate) fn ships_ai() -> bool {
@@ -393,7 +393,8 @@ struct Policy {
     cloud: bool,
     /// The server stores what the AI models decide.
     takes_ai: bool,
-    sharing: Sharing,
+    /// The person shares it ([`crate::prefs::shares_ai_decisions`]).
+    shares_ai: bool,
 }
 
 fn drain_loop(rx: Receiver<LogEntry>) {
@@ -475,7 +476,10 @@ fn drain_loop(rx: Receiver<LogEntry>) {
             // Re-validate roughly every loop; if the session vanished, the
             // token rotated, or the user opted out mid-run, drop back to the
             // outer loop to re-resolve (which then backs off).
-            if !session_matches(&policy) || Sharing::now() != policy.sharing {
+            if !session_matches(&policy)
+                || !telemetry_enabled()
+                || crate::prefs::shares_ai_decisions() != policy.shares_ai
+            {
                 break;
             }
         }
@@ -500,12 +504,9 @@ fn collect_batch(
     carry: &mut Option<LogEntry>,
 ) -> BatchResult {
     let keep = |e: &LogEntry| {
-        let agreed = if is_ai(e) {
-            policy.sharing.ai && policy.takes_ai
-        } else {
-            policy.sharing.diagnostics
-        };
-        agreed && ships_at(e, policy.min_rank) && (policy.cloud || !cloud_only(e))
+        (!is_ai(e) || (policy.takes_ai && policy.shares_ai))
+            && ships_at(e, policy.min_rank)
+            && (policy.cloud || !cloud_only(e))
     };
     let first = match carry.take() {
         Some(e) => e,
@@ -600,8 +601,7 @@ impl Held {
 async fn resolve_policy(client: &reqwest::Client) -> Option<Policy> {
     SHIPS_AI.store(false, Ordering::Relaxed);
     // Respect the user's opt-out first: no session probe, no shipping.
-    let sharing = Sharing::now();
-    if !sharing.diagnostics && !sharing.ai {
+    if !telemetry_enabled() {
         return None;
     }
     let (base, token) = current_session()?;
@@ -623,32 +623,16 @@ async fn resolve_policy(client: &reqwest::Client) -> Option<Policy> {
     let path = if cloud { "/v1/cloud/logs" } else { "/v1/logs" };
 
     let takes_ai = cloud && health.ai_decisions;
-    SHIPS_AI.store(takes_ai && sharing.ai, Ordering::Relaxed);
+    let shares_ai = crate::prefs::shares_ai_decisions();
+    SHIPS_AI.store(takes_ai && shares_ai, Ordering::Relaxed);
     Some(Policy {
         url: format!("{base}{path}"),
         token,
         min_rank,
         cloud,
         takes_ai,
-        sharing,
+        shares_ai,
     })
-}
-
-/// The two things a person can say yes to here, each on its own: diagnostics, and
-/// what the AI models decide.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Sharing {
-    diagnostics: bool,
-    ai: bool,
-}
-
-impl Sharing {
-    fn now() -> Self {
-        Self {
-            diagnostics: telemetry_enabled(),
-            ai: crate::prefs::shares_ai_decisions(),
-        }
-    }
 }
 
 /// Which server and which credential we are shipping with right now:
@@ -835,7 +819,7 @@ mod tests {
         }
     }
 
-    fn batch_for(cloud: bool, sharing: Sharing) -> Vec<String> {
+    fn batch_for(cloud: bool, shares_ai: bool) -> Vec<String> {
         let (tx, rx) = sync_channel::<LogEntry>(8);
         tx.send(entry("info", hoard_core::wire::EVENT_TARGET))
             .unwrap();
@@ -848,7 +832,7 @@ mod tests {
             min_rank: 3,
             cloud,
             takes_ai: cloud,
-            sharing,
+            shares_ai,
         };
         let mut carry = None;
         match collect_batch(&rx, &policy, &mut carry) {
@@ -887,34 +871,21 @@ mod tests {
     /// screens is not something to send it.
     #[test]
     fn product_events_only_go_to_cloud() {
-        let usual = Sharing {
-            diagnostics: true,
-            ai: false,
-        };
         assert_eq!(
-            batch_for(true, usual),
+            batch_for(true, false),
             vec![hoard_core::wire::EVENT_TARGET, "hoard_agent::agent"]
         );
-        assert_eq!(batch_for(false, usual), vec!["hoard_agent::agent"]);
+        assert_eq!(batch_for(false, false), vec!["hoard_agent::agent"]);
     }
 
-    /// Two questions, two answers: neither yes speaks for the other, and what the
-    /// models decide never reaches somebody's own server.
+    /// What the models decide waits for its notice, and never reaches somebody's own
+    /// server.
     #[test]
-    fn ai_decisions_need_their_own_yes() {
+    fn ai_decisions_wait_for_the_notice() {
         use hoard_core::wire::AI_TARGET;
-        let only_ai = Sharing {
-            diagnostics: false,
-            ai: true,
-        };
-        assert_eq!(batch_for(true, only_ai), vec![AI_TARGET]);
-        assert!(batch_for(false, only_ai).is_empty());
-        let both = Sharing {
-            diagnostics: true,
-            ai: true,
-        };
-        assert!(batch_for(true, both).contains(&AI_TARGET.to_string()));
-        assert_eq!(batch_for(false, both), vec!["hoard_agent::agent"]);
+        assert!(!batch_for(true, false).contains(&AI_TARGET.to_string()));
+        assert!(batch_for(true, true).contains(&AI_TARGET.to_string()));
+        assert_eq!(batch_for(false, true), vec!["hoard_agent::agent"]);
     }
 
     /// Reading the session for a batch logs a line when the keyring refuses; on

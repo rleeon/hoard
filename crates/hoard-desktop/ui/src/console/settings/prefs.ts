@@ -27,8 +27,6 @@ export async function setPref(field: keyof api.Prefs, value: boolean): Promise<v
     const notification = NOTIFICATION_SWITCHES[field];
     if (notification) {
       await changePrefs(() => api.setNotificationSwitch(notification, value));
-    } else if (field === "ai_telemetry") {
-      await changePrefs(() => api.setAiShare(value));
     } else if (field === "autostart") {
       const got = await changePrefs(() => api.setAutostart(value));
       if (got !== value) toastError(t("settings.autostart_rejected"));

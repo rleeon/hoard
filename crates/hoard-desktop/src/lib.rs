@@ -346,7 +346,7 @@ pub fn run() {
             commands::prefs::get_prefs,
             commands::prefs::save_prefs,
             commands::prefs::set_notification_switch,
-            commands::prefs::set_ai_share,
+            commands::prefs::mark_ai_notice_seen,
             commands::prefs::set_autostart,
             commands::prefs::is_autostart_enabled,
             commands::prefs::app_autostart_available,

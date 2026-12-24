@@ -5,8 +5,8 @@
 //! because a path alone does not tell a save folder from a cache. Names, sizes and
 //! dates; never what a file holds.
 //!
-//! Nothing here runs until the person said yes (`prefs.ai_telemetry`), and it only
-//! goes to Hoard One: a self-hosted server never gets it. The OS user's name, Steam
+//! It goes with the diagnostics switch, once this machine has shown what that covers
+//! (`prefs.ai_notice_seen`), and only to Hoard One: a self-hosted server never gets it. The OS user's name, Steam
 //! ids and e-mail addresses are masked before a row leaves this module, and a folder
 //! the user excluded is never listed.
 
@@ -51,7 +51,7 @@ pub(crate) fn answer_changed() {
     *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// Whether decisions are being collected: the person said yes, the session is a
+/// Whether decisions are being collected: the person shares them, the session is a
 /// Hoard One one and that server takes them.
 pub fn sharing() -> bool {
     if cfg!(test) || !crate::logship::ships_ai() {
