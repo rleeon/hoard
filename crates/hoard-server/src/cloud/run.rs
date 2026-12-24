@@ -250,6 +250,7 @@ pub async fn run(cfg: Config) -> Result<()> {
         // them is decided inside each function.
         .route("/v1/admin/rpc/{name}", post(admin_routes::rpc))
         .route("/v1/admin/feedback/file", post(feedback_routes::admin_file))
+        .route("/v1/admin/ai/answer", post(admin_routes::ai_answer))
         .route(
             "/v1/cloud/playtime",
             get(playtime_routes::aggregate).post(playtime_routes::upload),
