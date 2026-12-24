@@ -895,6 +895,9 @@ mod tests {
     /// A CrossOver bottle, a Whisky one in its own folder (also on its list) and a
     /// Whisky one made elsewhere, found only through the list; a folder without
     /// `drive_c` is not a bottle, and Linux's launchers are not asked on a Mac.
+    /// Unix only: Whisky's list holds `file:///` URLs, and a Windows temp folder
+    /// has no path that fits in one.
+    #[cfg(unix)]
     #[test]
     fn mac_bottles_come_from_crossover_and_whisky() {
         let tmp = tempfile::tempdir().unwrap();
