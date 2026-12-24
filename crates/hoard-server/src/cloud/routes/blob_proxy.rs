@@ -1,4 +1,4 @@
-//! `/v1/cloud/blob/:token`: decompressing download proxy for blobs the
+//! `/v1/cloud/blob/{token}`: decompressing download proxy for blobs the
 //! compression sweep rewrote as zstd (`cloud::compress`).
 //!
 //! Clients treat download URLs as opaque: `version_manifest` hands them a

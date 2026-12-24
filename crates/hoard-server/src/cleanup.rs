@@ -421,7 +421,7 @@ pub(crate) struct ReleasedSave {
 /// alike, ahead of the `DELETE FROM saves` whose cascade takes the rows that
 /// say what they were.
 ///
-/// `DELETE /v1/saves/:id` used to go straight to that cascade. The snapshots
+/// `DELETE /v1/saves/{id}` used to go straight to that cascade. The snapshots
 /// went, their `snapshot_files` went, and the `blobs` and `chunks` rows stayed
 /// at the refcount they had: bytes nothing pointed at any more, that no purge
 /// would ever reach, still counted against the user's quota.

@@ -9,7 +9,7 @@
 //!
 //! Two entry points:
 //! - [`require_feature`]: mutating; used by content endpoints and by
-//!   `POST /v1/cloud/features/:feature/activate` (the client calls it the
+//!   `POST /v1/cloud/features/{feature}/activate` (the client calls it the
 //!   first time the user *opens* the feature's page, so the trial clock starts
 //!   at first view, not at signup). Idempotent; also acts as a backstop so a
 //!   content endpoint can never be consumed without a running window.

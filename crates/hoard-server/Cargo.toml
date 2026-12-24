@@ -48,11 +48,12 @@ hoard-deflate = { path = "../hoard-deflate" }
 tokio = { workspace = true }
 axum = { workspace = true }
 tower-http = { workspace = true }
-# Per-IP request rate limiting (GovernorLayer). 0.4 tracks the axum 0.7 line;
+# Per-IP request rate limiting (GovernorLayer). 0.8 tracks the axum 0.8 line;
 # `governor` is its underlying limiter, named directly only to spell out the
-# layer's middleware type in `ratelimit.rs`.
-tower_governor = "0.4"
-governor = "0.6"
+# layer's middleware type in `ratelimit.rs`. Its default features bring all of
+# tonic in for gRPC, which we do not serve.
+tower_governor = { version = "0.8", default-features = false, features = ["axum"] }
+governor = "0.10"
 sqlx = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -96,7 +97,7 @@ aws-sdk-s3 = { version = "1", optional = true, default-features = false, feature
 aws-config = { version = "1", optional = true }
 aws-credential-types = { version = "1", optional = true }
 aws-smithy-runtime-api = { version = "1", optional = true }
-jsonwebtoken = { version = "10", features = ["aws_lc_rs"] }
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
 hmac = { version = "0.13", optional = true }
 # Polar webhooks use Standard Webhooks: base64-encoded HMAC-SHA256 over
 # `id.timestamp.body`.

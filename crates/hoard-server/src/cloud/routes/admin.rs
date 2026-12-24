@@ -1,4 +1,4 @@
-//! The admin panel's three metrics functions, over the API.
+//! The admin panel's functions, over the API.
 //!
 //! `tools/admin-dashboard.html` used to call them through Supabase's REST layer
 //! (`/rest/v1/rpc/...`), which only reaches a database Supabase hosts. This does
@@ -20,12 +20,13 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-const FUNCTIONS: [&str; 5] = [
+const FUNCTIONS: [&str; 6] = [
     "admin_metrics",
     "admin_metrics_extra",
     "admin_metrics_screen",
     "admin_feedback",
     "admin_product_events",
+    "admin_ai",
 ];
 
 // ---- metrics cache
@@ -67,7 +68,7 @@ fn json_response(json: String, age: Duration) -> Response {
         .into_response()
 }
 
-/// `POST /v1/admin/rpc/:name`. Errors keep the SQLSTATE in `code` the way the
+/// `POST /v1/admin/rpc/{name}`. Errors keep the SQLSTATE in `code` the way the
 /// REST layer did, because the panel tells a timeout (57014, worth a retry)
 /// from a refusal by reading it.
 pub async fn rpc(
@@ -113,6 +114,18 @@ pub async fn rpc(
 /// the route checks it against [`FUNCTIONS`] first.
 #[doc(hidden)]
 pub async fn call_as(pool: &PgPool, user_id: Uuid, func: &str) -> Result<String, sqlx::Error> {
+    let mut tx = begin_as(pool, user_id).await?;
+    let json: String = sqlx::query_scalar(&format!("SELECT public.{func}()::text"))
+        .fetch_one(&mut *tx)
+        .await?;
+    tx.rollback().await?;
+    Ok(json)
+}
+
+async fn begin_as(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
     let mut tx = pool.begin().await?;
     // `true` makes the setting local to this transaction. The connection goes
     // back to a pool the rest of the server shares, and no other query should
@@ -122,9 +135,58 @@ pub async fn call_as(pool: &PgPool, user_id: Uuid, func: &str) -> Result<String,
         .bind(&claims)
         .execute(&mut *tx)
         .await?;
-    let json: String = sqlx::query_scalar(&format!("SELECT public.{func}()::text"))
+    Ok(tx)
+}
+
+// ---- answers about what the local AI models decided
+
+#[derive(serde::Deserialize)]
+pub struct AiAnswer {
+    pub subject: String,
+    /// `None` takes the answer back.
+    pub answer: Option<String>,
+}
+
+/// `POST /v1/admin/ai/answer`. Written down for the score and for training; it
+/// changes nothing on anybody's machine.
+pub async fn ai_answer(
+    State(state): State<CloudState>,
+    Extension(user): Extension<CloudUser>,
+    Json(req): Json<AiAnswer>,
+) -> Result<StatusCode, CloudError> {
+    if !matches!(req.answer.as_deref(), None | Some("yes" | "no" | "unsure")) {
+        return Err(CloudError::BadRequest("no such answer".into()));
+    }
+    match answer_as(
+        &state.pool,
+        user.user_id,
+        &req.subject,
+        req.answer.as_deref(),
+    )
+    .await
+    {
+        Ok(true) => Ok(StatusCode::NO_CONTENT),
+        Ok(false) => Err(CloudError::NotFound("no such decision")),
+        Err(e) => match e.as_database_error().and_then(|d| d.code()).as_deref() {
+            Some("42501") => Err(CloudError::Forbidden("not authorized")),
+            _ => Err(e.into()),
+        },
+    }
+}
+
+#[doc(hidden)]
+pub async fn answer_as(
+    pool: &PgPool,
+    user_id: Uuid,
+    subject: &str,
+    answer: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = begin_as(pool, user_id).await?;
+    let found: bool = sqlx::query_scalar("SELECT public.admin_ai_answer($1, $2)")
+        .bind(subject)
+        .bind(answer)
         .fetch_one(&mut *tx)
         .await?;
-    tx.rollback().await?;
-    Ok(json)
+    tx.commit().await?;
+    Ok(found)
 }

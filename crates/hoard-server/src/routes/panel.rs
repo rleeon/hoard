@@ -86,7 +86,7 @@ pub async fn js() -> Response {
     asset(PANEL_JS, "text/javascript; charset=utf-8", false)
 }
 
-/// `GET /panel/i18n/:lang`
+/// `GET /panel/i18n/{lang}`
 ///
 /// Unauthenticated on purpose: the login screen is translated too, and it is
 /// the one screen that by definition has no session yet.

@@ -193,7 +193,7 @@ pub async fn list(
     Ok(Json(DeviceListOut { devices }))
 }
 
-// ---- DELETE /v1/devices/:id
+// ---- DELETE /v1/devices/{id}
 
 /// Forget a machine. It only deletes the census: the versions it uploaded stay
 /// where they are and its `device_name` in the history is untouched, because that

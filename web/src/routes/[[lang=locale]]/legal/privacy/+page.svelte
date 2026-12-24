@@ -74,10 +74,13 @@
         Las instantáneas de partidas que subes, los nombres y slugs de los juegos, las
         etiquetas que les pongas, y por cada versión: tamaño, hash SHA-256, marca de tiempo y
         el <strong>nombre y el identificador del dispositivo</strong> desde el que se creó, para
-        que el historial pueda decirte de qué equipo salió cada copia. Las rutas de las
-        carpetas de guardado se conservan en tu equipo; al servidor sólo llega la ruta cuando
-        es necesaria para restaurar, y los segmentos que identifican tu perfil de usuario se
-        sustituyen antes de salir.
+        que el historial pueda decirte de qué equipo salió cada copia.
+      </p>
+      <p>
+        También guardamos <strong>en qué carpeta tiene cada partida cada uno de tus
+        dispositivos</strong>, y qué versión tiene, para enseñártelo en los demás. Tu carpeta
+        personal, donde aparece tu nombre de usuario, se sustituye por «~» antes de salir de tu
+        equipo.
       </p>
 
       <h3>1.3. Tiempo de juego</h3>
@@ -90,7 +93,7 @@
 
       <h3>1.4. Diagnóstico y telemetría de producto (desactivable)</h3>
       <p>
-        Si mantienes activada la opción <strong>"Compartir diagnósticos anónimos"</strong> de
+        Si mantienes activada la opción <strong>"Enviar diagnóstico"</strong> de
         los ajustes de la aplicación —viene <strong>activada por defecto</strong> y puedes
         apagarla en cualquier momento, con efecto inmediato— la aplicación nos envía:
       </p>
@@ -117,6 +120,14 @@
           <strong>Uso de la aplicación</strong> (sólo con Hoard One): el día en que abres la
           aplicación, cuándo restauras una copia a mano, qué pantallas del plan Pro abres y desde
           dónde, y si el pago llegó a abrirse. Nunca se envía a un servidor propio.
+        </li>
+        <li>
+          <strong>Decisiones de las IAs</strong> (sólo con Hoard One, mientras las afinamos): qué
+          carpetas, programas abiertos y archivos miraron los tres modelos que funcionan en tu
+          equipo, y qué decidió cada uno, con la ruta y la lista de lo que hay en la carpeta
+          (nombres, tamaños y fechas). Sirve para corregirlos y entrenarlos. Nunca enviamos el
+          contenido de tus archivos. Tu nombre de usuario, tu identificador de Steam y los
+          correos se tapan antes de salir de tu equipo. Se borra a los 90 días.
         </li>
       </ul>
       <p>
@@ -250,6 +261,8 @@
           <tr><td>Logs técnicos de la API (IP, agente de usuario)</td><td>Hasta 30 días</td></tr>
           <tr><td>Eventos de diagnóstico de la aplicación</td><td>14 días</td></tr>
           <tr><td>Telemetría de producto (detección y uso de Screen)</td><td>180 días</td></tr>
+          <tr><td>Decisiones de las IAs</td><td>90 días</td></tr>
+          <tr><td>En qué carpeta tiene cada partida cada dispositivo</td><td>Hasta que desvinculas el dispositivo o eliminas la partida</td></tr>
           <tr><td>Uso de la aplicación e hitos de la cuenta</td><td>2 años, o hasta que borres la cuenta</td></tr>
           <tr><td>Registro de avisos enviados por correo</td><td>Hasta que se resuelve lo que los motivó; el de la limpieza automática, 14 días después del último; el de dispositivo nuevo, un día, y tu decisión de no recibirlo, mientras exista la cuenta</td></tr>
           <tr><td>Fecha en que rechazaste las ofertas</td><td>Mientras exista la cuenta</td></tr>
@@ -379,9 +392,12 @@
         The save snapshots you upload, game names and slugs, any labels you add, and per
         version: size, SHA-256 hash, timestamp and the
         <strong>name and identifier of the device</strong> it was created on, so your history
-        can tell you which machine each copy came from. Save folder paths stay on your machine;
-        the server only receives a path where it is needed to restore, and segments identifying
-        your user profile are replaced before they leave.
+        can tell you which machine each copy came from.
+      </p>
+      <p>
+        We also keep <strong>which folder each of your devices has each save in</strong>, and
+        which version it has, to show it on the others. Your home folder, where your username
+        appears, is replaced with “~” before it leaves your machine.
       </p>
 
       <h3>1.3. Playtime</h3>
@@ -395,7 +411,7 @@
 
       <h3>1.4. Diagnostics and product telemetry (switchable)</h3>
       <p>
-        If you keep the <strong>"Share anonymous diagnostics"</strong> setting on — it is
+        If you keep the <strong>"Send diagnostics"</strong> setting on — it is
         <strong>on by default</strong> and you can turn it off at any time, with immediate
         effect — the application sends us:
       </p>
@@ -420,6 +436,14 @@
           <strong>App usage</strong> (Hoard One only): the day you open the application, when
           you restore a copy by hand, which Pro plan screens you open and from where, and whether
           the payment page was reached. It is never sent to a server of your own.
+        </li>
+        <li>
+          <strong>AI decisions</strong> (Hoard One only, while we tune them): which folders, open
+          programs and files the three models that run on your machine looked at, and what each
+          one decided, with the path and a list of what is in the folder (names, sizes and
+          dates). It is used to correct and train them. We never send the contents of your files.
+          Your username, your Steam ID and any email addresses are masked before leaving your
+          machine. Deleted after 90 days.
         </li>
       </ul>
       <p>
@@ -548,6 +572,8 @@
           <tr><td>API technical logs (IP, user agent)</td><td>Up to 30 days</td></tr>
           <tr><td>Application diagnostic events</td><td>14 days</td></tr>
           <tr><td>Product telemetry (detection and Screen usage)</td><td>180 days</td></tr>
+          <tr><td>AI decisions</td><td>90 days</td></tr>
+          <tr><td>Which folder each device has each save in</td><td>Until you unlink the device or delete the save</td></tr>
           <tr><td>App usage and account milestones</td><td>2 years, or until you delete the account</td></tr>
           <tr><td>Record of email notices sent</td><td>Until what caused them is resolved; the cleanup one, 14 days after the last; the new device one, a day, and your choice not to receive it, for as long as the account exists</td></tr>
           <tr><td>Date you refused offers</td><td>For as long as the account exists</td></tr>

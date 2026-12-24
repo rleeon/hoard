@@ -1,4 +1,4 @@
-//! `/v1/cloud/obj/:token`: the bucket's side of the links
+//! `/v1/cloud/obj/{token}`: the bucket's side of the links
 //! [`crate::cloud::blob_dir`] mints. Public, because the token is the whole
 //! credential, as a signature is in an R2 link.
 

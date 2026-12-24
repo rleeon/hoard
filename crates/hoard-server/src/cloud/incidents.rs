@@ -153,7 +153,7 @@ pub fn classify(method: &Method, route: &str) -> Kind {
     if *method == Method::DELETE {
         return Kind::Delete;
     }
-    // `…/versions/:version/commit` and `…/versions/:version/cas/commit` both
+    // `…/versions/{version}/commit` and `…/versions/{version}/cas/commit` both
     // end in `/commit`.
     if route == "/v1/cloud/cas/init"
         || (route == "/v1/cloud/saves" && *method == Method::POST)
@@ -182,7 +182,7 @@ pub fn classify(method: &Method, route: &str) -> Kind {
 /// route added later is covered without anyone having to remember.
 pub async fn track(req: Request, next: Next) -> Response {
     let method = req.method().clone();
-    // The template (`/v1/cloud/saves/:save_id`), not the concrete path: it is
+    // The template (`/v1/cloud/saves/{save_id}`), not the concrete path: it is
     // what classifies, and it keeps ids out of a line posted to Discord.
     // Cloning it is a refcount bump, so the happy path allocates nothing.
     let route = req.extensions().get::<MatchedPath>().cloned();
@@ -245,10 +245,10 @@ mod tests {
     fn routes_sort_into_the_right_kind() {
         use Kind::*;
         let cases = [
-            (Method::DELETE, "/v1/cloud/saves/:save_id", Delete),
+            (Method::DELETE, "/v1/cloud/saves/{save_id}", Delete),
             (
                 Method::DELETE,
-                "/v1/cloud/saves/:save_id/versions/:version",
+                "/v1/cloud/saves/{save_id}/versions/{version}",
                 Delete,
             ),
             (Method::DELETE, "/v1/me", Delete),
@@ -256,31 +256,31 @@ mod tests {
             (Method::POST, "/v1/cloud/saves", Upload),
             (
                 Method::POST,
-                "/v1/cloud/saves/:save_id/versions/:version/commit",
+                "/v1/cloud/saves/{save_id}/versions/{version}/commit",
                 Upload,
             ),
             (
                 Method::POST,
-                "/v1/cloud/saves/:save_id/versions/:version/cas/commit",
+                "/v1/cloud/saves/{save_id}/versions/{version}/cas/commit",
                 Upload,
             ),
             (Method::GET, "/v1/cloud/sync", Download),
-            (Method::GET, "/v1/cloud/blob/:token", Download),
-            (Method::GET, "/v1/cloud/obj/:token", Download),
-            (Method::PUT, "/v1/cloud/obj/:token", Upload),
+            (Method::GET, "/v1/cloud/blob/{token}", Download),
+            (Method::GET, "/v1/cloud/obj/{token}", Download),
+            (Method::PUT, "/v1/cloud/obj/{token}", Upload),
             (
                 Method::GET,
-                "/v1/cloud/saves/:save_id/versions/:version/download",
+                "/v1/cloud/saves/{save_id}/versions/{version}/download",
                 Download,
             ),
             (
                 Method::GET,
-                "/v1/cloud/saves/:save_id/versions/:version/manifest",
+                "/v1/cloud/saves/{save_id}/versions/{version}/manifest",
                 Download,
             ),
-            (Method::PATCH, "/v1/cloud/saves/:save_id", Other),
+            (Method::PATCH, "/v1/cloud/saves/{save_id}", Other),
             (Method::POST, "/v1/presence/heartbeat", Other),
-            (Method::GET, "/v1/cloud/saves/:save_id/versions", Other),
+            (Method::GET, "/v1/cloud/saves/{save_id}/versions", Other),
         ];
         for (m, route, want) in cases {
             assert_eq!(classify(&m, route), want, "{m} {route}");
@@ -302,7 +302,7 @@ mod tests {
 
         let app = Router::new()
             .route(
-                "/v1/cloud/saves/:save_id",
+                "/v1/cloud/saves/{save_id}",
                 delete(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
             )
             .route(
@@ -335,7 +335,7 @@ mod tests {
         assert_eq!(after.count(Kind::Delete), before.count(Kind::Delete) + 1);
         assert_eq!(after.count(Kind::Upload), before.count(Kind::Upload));
         let (_, what) = after.last[Kind::Delete as usize].clone().unwrap();
-        assert_eq!(what, "DELETE /v1/cloud/saves/:save_id → 500");
+        assert_eq!(what, "DELETE /v1/cloud/saves/{save_id} → 500");
         assert!(!what.contains("abc-123"));
     }
 }

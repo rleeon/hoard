@@ -267,7 +267,7 @@ pub async fn reactivate_save(
 
 // ---- http handlers
 
-/// `POST /v1/cloud/saves/:save_id/archive`
+/// `POST /v1/cloud/saves/{save_id}/archive`
 pub async fn archive_handler(
     State(state): State<CloudState>,
     Extension(user): Extension<CloudUser>,
@@ -277,7 +277,7 @@ pub async fn archive_handler(
     Ok(Json(out).into_response())
 }
 
-/// `POST /v1/cloud/saves/:save_id/reactivate`
+/// `POST /v1/cloud/saves/{save_id}/reactivate`
 pub async fn reactivate_handler(
     State(state): State<CloudState>,
     Extension(user): Extension<CloudUser>,

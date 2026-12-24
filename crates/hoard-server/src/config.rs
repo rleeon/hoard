@@ -768,7 +768,7 @@ fn default_discord_poll_secs() -> u64 {
 /// Background blob-compression sweep settings. Purely server-side: clients
 /// keep uploading raw bytes to presigned PUTs and keep receiving raw bytes
 /// on download (compressed blobs are served through the decompressing
-/// `/v1/cloud/blob/:token` proxy instead of a direct presigned GET).
+/// `/v1/cloud/blob/{token}` proxy instead of a direct presigned GET).
 /// Deliberately undocumented in the example config: it is internal storage
 /// maintenance, not an operator feature; override via
 /// `HOARD__CLOUD__COMPRESSION__*` env vars if ever needed.

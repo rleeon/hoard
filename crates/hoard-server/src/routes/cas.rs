@@ -221,7 +221,7 @@ fn validate_manifest(files: &[CasFile]) -> Result<(), ApiError> {
     Ok(())
 }
 
-// ---- POST /v1/saves/:save_id/cas/init
+// ---- POST /v1/saves/{save_id}/cas/init
 
 pub async fn init(
     State(state): State<Arc<ServerState>>,
@@ -518,7 +518,7 @@ pub(crate) fn blob_gone(sha: &str) -> ApiError {
     )
 }
 
-// ---- PUT /v1/cas/blobs/:upload_id/:sha256
+// ---- PUT /v1/cas/blobs/{upload_id}/{sha256}
 
 /// How much body we swallow as a courtesy before answering an error, while the
 /// client is still writing.
@@ -1007,7 +1007,7 @@ async fn apply_staged_patch(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ---- PUT /v1/cas/blobs/:upload_id/:sha256/parts/:index
+// ---- PUT /v1/cas/blobs/{upload_id}/{sha256}/parts/{index}
 
 /// One piece of a large blob upload. Written atomically inside the upload's
 /// staging folder so retrying a single part on a dropped connection never
@@ -1118,7 +1118,7 @@ pub async fn upload_blob_part(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ---- POST /v1/cas/blobs/:upload_id/:sha256/complete
+// ---- POST /v1/cas/blobs/{upload_id}/{sha256}/complete
 
 /// Stream part files sequentially so assembly opens one file descriptor at a
 /// time and never buffers a whole blob in memory.
@@ -1445,7 +1445,7 @@ pub async fn complete_blob_parts(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ---- POST /v1/saves/:save_id/cas/commit
+// ---- POST /v1/saves/{save_id}/cas/commit
 
 /// An object placed into the store during this request, so it can be undone if
 /// the transaction never commits.

@@ -93,7 +93,7 @@ fn clip(s: Option<String>, max: usize) -> Option<String> {
 /// `POST /v1/feedback`
 pub async fn create(
     State(state): State<CloudState>,
-    peer: Option<ConnectInfo<SocketAddr>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: HeaderMap,
     Json(body): Json<FeedbackCreate>,
 ) -> Result<Response, CloudError> {
@@ -123,7 +123,7 @@ pub async fn create(
 
     let ip_hash = feedback::sha256_hex(&origin(
         &headers,
-        peer.map(|c| c.0),
+        peer.map(|Extension(c)| c.0),
         state.config.server.rate_limit.client_ip_header.as_deref(),
     ));
     let recent = feedback::recent(&state.pool, &ip_hash).await?;
@@ -206,7 +206,7 @@ async fn pending(state: &CloudState, id: Uuid, headers: &HeaderMap) -> Result<()
         .ok_or(CloudError::NotFound("no open report with that token"))
 }
 
-/// `PUT /v1/feedback/:id/files/:idx`, the raw file as the body. Sending the same
+/// `PUT /v1/feedback/{id}/files/{idx}`, the raw file as the body. Sending the same
 /// index again replaces it, which is what a retry after a dropped connection
 /// needs.
 pub async fn upload(
@@ -253,7 +253,7 @@ pub async fn upload(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// `POST /v1/feedback/:id/complete`
+/// `POST /v1/feedback/{id}/complete`
 pub async fn complete(
     State(state): State<CloudState>,
     Path(id): Path<Uuid>,

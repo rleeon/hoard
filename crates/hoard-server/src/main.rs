@@ -359,7 +359,7 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
         .route("/v1/admin/overview", get(admin_routes::overview))
         .route("/v1/admin/users", post(admin_routes::create_user))
         .route(
-            "/v1/admin/users/:id",
+            "/v1/admin/users/{id}",
             axum::routing::patch(admin_routes::patch_user).delete(admin_routes::delete_user),
         )
         .route(
@@ -367,15 +367,18 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
             get(admin_routes::tokens).post(admin_routes::create_token),
         )
         .route(
-            "/v1/admin/tokens/:id/revoke",
+            "/v1/admin/tokens/{id}/revoke",
             post(admin_routes::revoke_token),
         )
         .route("/v1/admin/logs", get(admin_routes::logs))
         .route("/v1/admin/server-log", get(admin_routes::server_log))
         // Games
         .route("/v1/games", get(game_routes::list))
-        .route("/v1/games/:slug", get(game_routes::get_one))
-        .route("/v1/games/:slug/known-paths", get(game_routes::known_paths))
+        .route("/v1/games/{slug}", get(game_routes::get_one))
+        .route(
+            "/v1/games/{slug}/known-paths",
+            get(game_routes::known_paths),
+        )
         .route("/v1/manifest/version", get(game_routes::manifest_version))
         // Playtime mirror (hoard-wrapple recap source in self-hosted mode).
         .route(
@@ -388,36 +391,36 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
             get(save_routes::list).post(save_routes::create),
         )
         .route(
-            "/v1/saves/:id",
+            "/v1/saves/{id}",
             get(save_routes::get_one)
                 .patch(save_routes::patch)
                 .delete(save_routes::delete),
         )
         // Snapshots
         .route(
-            "/v1/saves/:save_id/snapshots",
+            "/v1/saves/{save_id}/snapshots",
             get(snap_routes::list).post(snap_routes::create),
         )
         .route(
-            "/v1/saves/:save_id/snapshots/:version",
+            "/v1/saves/{save_id}/snapshots/{version}",
             get(snap_routes::detail)
                 .patch(snap_routes::mark)
                 .delete(snap_routes::soft_delete),
         )
         .route(
-            "/v1/saves/:save_id/snapshots/:version/download",
+            "/v1/saves/{save_id}/snapshots/{version}/download",
             get(snap_routes::download),
         )
         .route(
-            "/v1/saves/:save_id/snapshots/:version/restore",
+            "/v1/saves/{save_id}/snapshots/{version}/restore",
             post(snap_routes::restore),
         )
         // Content-addressed upload: declare the manifest, upload only the
         // missing blobs, commit (see `routes::cas`). The multipart above stays
         // for clients that do not advertise it; `/v1/health` has carried
         // `cas: true` since 1.1.3.
-        .route("/v1/saves/:save_id/cas/init", post(cas_routes::init))
-        .route("/v1/saves/:save_id/cas/commit", post(cas_routes::commit))
+        .route("/v1/saves/{save_id}/cas/init", post(cas_routes::init))
+        .route("/v1/saves/{save_id}/cas/commit", post(cas_routes::commit))
         // The blob PUT lives in `blob_upload` below: it is the one route that
         // does not go through the per-IP limiter.
         // Censo de dispositivos + presencia en vivo (ver `routes::devices`).
@@ -425,7 +428,7 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
         // so there are not two protocols for one thing.
         .route("/v1/devices", get(device_routes::list))
         .route(
-            "/v1/devices/:id",
+            "/v1/devices/{id}",
             axum::routing::delete(device_routes::delete),
         )
         .route("/v1/presence/heartbeat", post(device_routes::heartbeat))
@@ -438,7 +441,7 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
         ))
         .layer(middleware::from_fn_with_state(pool.clone(), require_auth));
 
-    // `PUT /v1/cas/blobs/:upload_id/:sha256`, held apart from the router above
+    // `PUT /v1/cas/blobs/{upload_id}/{sha256}`, held apart from the router above
     // so the per-IP limiter does **not** cover it. Outside the `:save_id` tree
     // on purpose: a blob belongs to the user, not to one save, and the same
     // content can end up referenced by several.
@@ -460,15 +463,15 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
     // What actually needs braking (login, panel, polling) stays inside.
     let blob_upload = Router::new()
         .route(
-            "/v1/cas/blobs/:upload_id/:sha256",
+            "/v1/cas/blobs/{upload_id}/{sha256}",
             axum::routing::put(cas_routes::upload_blob),
         )
         .route(
-            "/v1/cas/blobs/:upload_id/:sha256/parts/:index",
+            "/v1/cas/blobs/{upload_id}/{sha256}/parts/{index}",
             axum::routing::put(cas_routes::upload_blob_part),
         )
         .route(
-            "/v1/cas/blobs/:upload_id/:sha256/complete",
+            "/v1/cas/blobs/{upload_id}/{sha256}/complete",
             axum::routing::post(cas_routes::complete_blob_parts),
         )
         .layer(axum::extract::DefaultBodyLimit::max(
@@ -529,7 +532,7 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
             .route("/panel", get(panel_routes::index))
             .route("/panel/panel.css", get(panel_routes::css))
             .route("/panel/panel.js", get(panel_routes::js))
-            .route("/panel/i18n/:lang", get(panel_routes::i18n))
+            .route("/panel/i18n/{lang}", get(panel_routes::i18n))
             .route("/panel/auth/config", get(session_routes::auth_config));
         if cfg.panel.password_login {
             public = public.route("/v1/auth/login", post(session_routes::login));

@@ -51,7 +51,7 @@ notify-rust = { workspace = true }
 # The XDG portals' client. It is only used inside a Flatpak, where starting at login
 # cannot go through systemd: `background` is the only
 # interfaz sancionada para pedirlo, y el resto de portales no se compilan.
-ashpd = { version = "0.13", default-features = false, features = [
+ashpd = { version = "0.14", default-features = false, features = [
     "tokio",
     "background",
 ] }
@@ -64,7 +64,7 @@ ashpd = { version = "0.13", default-features = false, features = [
 # The Run entry under HKCU that starts the service at logon when the Task
 # Scheduler won't take a task (see `autostart::platform`).
 winreg = { workspace = true }
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",

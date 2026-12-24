@@ -22,7 +22,7 @@ tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 time = { version = "0.3", features = ["serde", "formatting", "macros"] }
 uuid = { workspace = true }
-rpassword = "7"
+rpassword = "8"
 regex = { workspace = true }
 reqwest = { workspace = true }
 serde_yaml = { workspace = true }

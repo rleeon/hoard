@@ -155,7 +155,7 @@ fn warn_untrusted_forwarder(peer: IpAddr) {
 pub fn layer(
     cfg: &RateLimitConfig,
     trusted: &TrustedProxies,
-) -> Option<GovernorLayer<ClientKey, NoOpMiddleware>> {
+) -> Option<GovernorLayer<ClientKey, NoOpMiddleware, axum::body::Body>> {
     if !cfg.enabled {
         return None;
     }
@@ -189,7 +189,7 @@ pub fn layer(
         }
     });
 
-    Some(GovernorLayer { config: conf })
+    Some(GovernorLayer::new(conf))
 }
 
 /// Mount the limiter over `app` and **then** merge `exempt`, which therefore
@@ -201,7 +201,7 @@ pub fn layer(
 /// puts the exempt route back under the limiter, and nothing fails or warns.
 /// This way that mistake has a test that catches it.
 ///
-/// `exempt`'s only tenant is `PUT /v1/cas/blobs/:upload_id/:sha256`; the why is
+/// `exempt`'s only tenant is `PUT /v1/cas/blobs/{upload_id}/{sha256}`; the why is
 /// in `main.rs`, where it is built.
 pub fn apply(
     cfg: &RateLimitConfig,
@@ -446,7 +446,7 @@ mod tests {
 
     fn app_under_test() -> Router {
         let limited = Router::new().route("/v1/saves", get(|| async { "ok" }));
-        let exempt = Router::new().route("/v1/cas/blobs/:id/:sha", put(|| async { "ok" }));
+        let exempt = Router::new().route("/v1/cas/blobs/{id}/{sha}", put(|| async { "ok" }));
         apply(
             &one_request_only(),
             &TrustedProxies::default(),

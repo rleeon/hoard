@@ -151,7 +151,7 @@ pub async fn run(cfg: Config) -> Result<()> {
             "/v1/devices",
             get(me::list_devices).route_layer(guarded("devices")),
         )
-        // Presence keepalive for the Eye panel. Lives off the `/devices/:id`
+        // Presence keepalive for the Eye panel. Lives off the `/devices/{id}`
         // param path on purpose: matchit 0.7 (axum 0.7) panics on a static
         // segment colliding with a param at the same position, the same caveat
         // as `/saves/cas` below.
@@ -159,7 +159,7 @@ pub async fn run(cfg: Config) -> Result<()> {
             "/v1/presence/heartbeat",
             post(me::heartbeat).route_layer(guarded("heartbeat")),
         )
-        .route("/v1/devices/:id", axum::routing::delete(me::delete_device))
+        .route("/v1/devices/{id}", axum::routing::delete(me::delete_device))
         .route(
             "/v1/device-saves",
             get(device_saves::others)
@@ -174,7 +174,7 @@ pub async fn run(cfg: Config) -> Result<()> {
             get(notification_routes::list).route_layer(guarded("notifications")),
         )
         .route(
-            "/v1/notifications/:id/dismiss",
+            "/v1/notifications/{id}/dismiss",
             post(notification_routes::dismiss),
         )
         .route("/v1/cloud/checkout", post(checkout::create_checkout))
@@ -183,59 +183,59 @@ pub async fn run(cfg: Config) -> Result<()> {
         .route("/v1/cloud/device/approve", post(device_routes::approve))
         .route("/v1/cloud/entitlements", get(ent_routes::get_entitlements))
         .route(
-            "/v1/cloud/features/:feature/activate",
+            "/v1/cloud/features/{feature}/activate",
             post(ent_routes::activate_feature),
         )
         .route("/v1/cloud/saves", post(saves::legacy_upload_gone))
-        // Content-addressed init lives off the `/saves/:save_id` param path on
+        // Content-addressed init lives off the `/saves/{save_id}` param path on
         // purpose: matchit 0.7 (axum 0.7) panics on a static `/saves/cas`
         // colliding with the `:save_id` param at the same position.
         .route("/v1/cloud/cas/init", post(saves::cas_init))
         .route(
-            "/v1/cloud/saves/:save_id",
+            "/v1/cloud/saves/{save_id}",
             axum::routing::delete(saves::delete_save).patch(saves::rename_save),
         )
         // "Caja negra": archive a game to free quota immediately (frozen,
         // downloadable for 7 days, then purged), and reactivate it (re-upload
         // from local) after upgrading.
         .route(
-            "/v1/cloud/saves/:save_id/archive",
+            "/v1/cloud/saves/{save_id}/archive",
             post(archive::archive_handler),
         )
         .route(
-            "/v1/cloud/saves/:save_id/reactivate",
+            "/v1/cloud/saves/{save_id}/reactivate",
             post(archive::reactivate_handler),
         )
         // Per-game freeable footprint + quota figures, for the "free space"
         // dialog.
         .route("/v1/cloud/storage/games", get(archive::storage_games))
         .route(
-            "/v1/cloud/saves/:save_id/versions",
+            "/v1/cloud/saves/{save_id}/versions",
             get(saves::list_versions),
         )
         .route("/v1/cloud/version-counts", get(saves::version_counts))
         .route(
-            "/v1/cloud/saves/:save_id/max-versions",
+            "/v1/cloud/saves/{save_id}/max-versions",
             get(saves::get_save_max_versions).put(saves::set_save_max_versions),
         )
         .route(
-            "/v1/cloud/saves/:save_id/versions/:version",
+            "/v1/cloud/saves/{save_id}/versions/{version}",
             axum::routing::delete(saves::delete_version).patch(saves::mark_version),
         )
         .route(
-            "/v1/cloud/saves/:save_id/versions/:version/commit",
+            "/v1/cloud/saves/{save_id}/versions/{version}/commit",
             post(saves::legacy_upload_gone),
         )
         .route(
-            "/v1/cloud/saves/:save_id/versions/:version/cas/commit",
+            "/v1/cloud/saves/{save_id}/versions/{version}/cas/commit",
             post(saves::cas_commit),
         )
         .route(
-            "/v1/cloud/saves/:save_id/versions/:version/manifest",
+            "/v1/cloud/saves/{save_id}/versions/{version}/manifest",
             get(saves::version_manifest),
         )
         .route(
-            "/v1/cloud/saves/:save_id/versions/:version/download",
+            "/v1/cloud/saves/{save_id}/versions/{version}/download",
             get(saves::download),
         )
         .route(
@@ -248,8 +248,9 @@ pub async fn run(cfg: Config) -> Result<()> {
         .route("/v1/events", get(event_routes::stream))
         // The admin panel's metrics functions. Whether the caller may read
         // them is decided inside each function.
-        .route("/v1/admin/rpc/:name", post(admin_routes::rpc))
+        .route("/v1/admin/rpc/{name}", post(admin_routes::rpc))
         .route("/v1/admin/feedback/file", post(feedback_routes::admin_file))
+        .route("/v1/admin/ai/answer", post(admin_routes::ai_answer))
         .route(
             "/v1/cloud/playtime",
             get(playtime_routes::aggregate).post(playtime_routes::upload),
@@ -283,7 +284,7 @@ pub async fn run(cfg: Config) -> Result<()> {
         .route("/v1/cloud/device/poll", post(device_routes::poll))
         // Decompressing blob download proxy: the HMAC token in the path is
         // the auth, same trust model as a presigned URL.
-        .route("/v1/cloud/blob/:token", get(blob_proxy::download))
+        .route("/v1/cloud/blob/{token}", get(blob_proxy::download))
         // Stop one repeating service email, from the link inside it. The token
         // in the body is the credential, same trust model as the blob proxy
         // above: asking someone in their mail client to sign in first would
@@ -299,10 +300,13 @@ pub async fn run(cfg: Config) -> Result<()> {
         // here. The token, when there is one, is read inside `create`.
         .route("/v1/feedback", post(feedback_routes::create))
         .route(
-            "/v1/feedback/:id/files/:idx",
+            "/v1/feedback/{id}/files/{idx}",
             axum::routing::put(feedback_routes::upload).layer(DefaultBodyLimit::disable()),
         )
-        .route("/v1/feedback/:id/complete", post(feedback_routes::complete))
+        .route(
+            "/v1/feedback/{id}/complete",
+            post(feedback_routes::complete),
+        )
         // Health is *also* available unauthed in cloud mode so Fly can probe it.
         .route("/v1/health", get(cloud_health));
 
@@ -399,7 +403,7 @@ pub async fn run(cfg: Config) -> Result<()> {
     // a blob can be gigabytes, and it streams to disk without being held.
     let mut objects = Router::new()
         .route(
-            "/v1/cloud/obj/:token",
+            "/v1/cloud/obj/{token}",
             get(blob_dir_routes::get).put(blob_dir_routes::put),
         )
         .with_state(state.clone())
@@ -710,7 +714,7 @@ struct HealthBody {
     blob_patch: bool,
     /// Client-side encodings this server accepts and stores verbatim.
     blob_encodings: Vec<String>,
-    /// Saves carry a cap of their own (`/v1/cloud/saves/:id/max-versions`),
+    /// Saves carry a cap of their own (`/v1/cloud/saves/{id}/max-versions`),
     /// and one created by an app that sends `initial_version_cap` starts there
     /// once `cloud.save_version_cap_default` is on.
     /// The app shows the control only when this is here.

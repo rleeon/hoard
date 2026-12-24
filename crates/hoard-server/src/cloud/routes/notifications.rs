@@ -1,6 +1,6 @@
 //! Operator broadcast messages for the desktop's bell panel.
 //!
-//! `GET /v1/notifications` lists them; `POST /v1/notifications/:id/dismiss`
+//! `GET /v1/notifications` lists them; `POST /v1/notifications/{id}/dismiss`
 //! records a per-user dismissal. Rows are inserted exclusively via direct SQL
 //! with the service role (`tools/send-notification.sh`), never through HTTP,
 //! so the only possible sender is the operator. The `notifications` table has
@@ -164,7 +164,7 @@ pub async fn list(
     Ok(Json(NotificationListOut { notifications }))
 }
 
-/// `POST /v1/notifications/:id/dismiss`, record a per-user dismissal so the
+/// `POST /v1/notifications/{id}/dismiss`, record a per-user dismissal so the
 /// broadcast is never re-delivered to that user (on any device or after a
 /// reinstall). Idempotent: `ON CONFLICT DO NOTHING` makes re-dismissing the
 /// same broadcast a no-op. A `notification_id` that doesn't exist trips the
