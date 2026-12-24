@@ -44,6 +44,15 @@ pub async fn set_notification_switch(
         .map_err(|e| format!("{e:#}"))
 }
 
+/// The answer to "may Hoard see what the AI models decide". Its own command, so
+/// that no save of the whole object can change it.
+#[tauri::command]
+pub fn set_ai_share(yes: bool) -> Result<(), String> {
+    Prefs::answer_ai_share(yes)
+        .map(|_| ())
+        .map_err(|e| format!("{e:#}"))
+}
+
 /// Persist a new prefs object. We replace wholesale rather than merging
 /// individual fields: the form on the frontend always submits the full
 /// object so there's nothing to lose, and partial-update semantics tend to
@@ -65,6 +74,7 @@ pub async fn save_prefs(
     let prev = Prefs::load(&path).ok();
     if let Some(current) = &prev {
         prefs.keep_notification_switches(current);
+        prefs.keep_ai_answer(current);
     }
     prefs.save(&path).map_err(|e| e.to_string())?;
 

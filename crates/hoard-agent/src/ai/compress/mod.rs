@@ -584,6 +584,15 @@ pub(crate) fn record_outcome(
     hint_raw: Option<(u8, u8)>,
     hint_zlib: Option<(u8, u8)>,
 ) {
+    super::report::file(&super::report::File {
+        save_id,
+        rel,
+        size_bytes,
+        tried: attempted.as_str(),
+        used: succeeded.as_str(),
+        ratio,
+        magic_tag,
+    });
     let ext = file_ext(rel);
     let _ = with_memory(|mem| {
         mem.record_outcome(

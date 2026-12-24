@@ -44,6 +44,7 @@ fn body(status: &str, uptime_secs: u64) -> Health {
         version: env!("CARGO_PKG_VERSION").to_string(),
         uptime_secs,
         log_min_level: Some("debug".to_string()),
+        ai_decisions: false,
         mode: None,
         cas: true,
         devices: true,

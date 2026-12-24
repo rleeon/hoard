@@ -1081,6 +1081,10 @@ export type Prefs = {
   start_minimised: boolean;
   seen_tray_hint: boolean;
   anonymous_telemetry: boolean;
+  /** Whether what the AI models decide is sent to Hoard, with paths and folder
+   *  listings. `null` is "never asked", and nothing is sent until it is `true`:
+   *  whatever asks the question writes the answer here. */
+  ai_telemetry: boolean | null;
   /** When `true`, this machine ships its playtime breakdown so Wrapple can
    *  show real hours merged across the account's devices. Off means nothing
    *  leaves the machine and the recap has nothing to read, the local store
@@ -1242,6 +1246,11 @@ export type NotificationSwitch =
   | "restore_problems"
   | "game_activity"
   | "updates";
+
+/** The answer to "may Hoard see what the AI models decide". */
+export function setAiShare(yes: boolean): Promise<void> {
+  return invoke("set_ai_share", { yes });
+}
 
 export function setNotificationSwitch(
   notificationSwitch: NotificationSwitch,

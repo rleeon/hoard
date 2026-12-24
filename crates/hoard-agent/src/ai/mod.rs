@@ -7,4 +7,5 @@
 pub mod channel;
 pub mod compress;
 pub mod process;
+pub(crate) mod report;
 pub mod writer;

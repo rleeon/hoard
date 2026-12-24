@@ -5,9 +5,11 @@
 //! one below-normal-priority OS thread so active games never lose frame time
 //! and peak memory never multiplies across parallel workers.
 
+use std::cell::Cell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::OnceLock;
+use std::time::Instant;
 
 use anyhow::{anyhow, Result};
 use tokio::sync::oneshot;
@@ -17,6 +19,15 @@ type Job = Box<dyn FnOnce() + Send + 'static>;
 const QUEUE_CAPACITY: usize = 64;
 
 static WORKER_TX: OnceLock<SyncSender<Job>> = OnceLock::new();
+
+thread_local! {
+    static JOB_STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// How long the job on this thread has been going, `None` off the worker.
+pub(crate) fn elapsed_ms() -> Option<u64> {
+    JOB_STARTED.get().map(|at| at.elapsed().as_millis() as u64)
+}
 
 fn worker_tx() -> &'static SyncSender<Job> {
     WORKER_TX.get_or_init(|| {
@@ -73,6 +84,7 @@ where
 {
     let (res_tx, res_rx) = oneshot::channel();
     let job: Job = Box::new(move || {
+        JOB_STARTED.set(Some(Instant::now()));
         let out = catch_unwind(AssertUnwindSafe(f));
         let _ = res_tx.send(out);
     });

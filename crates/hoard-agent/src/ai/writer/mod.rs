@@ -120,7 +120,12 @@ pub fn judge(exe: &Path, dir: &Path, save_name: &str) -> Option<WriterVerdict> {
     let book = ludusavi::is_loaded();
     let key = (exe.to_path_buf(), dir.to_path_buf(), save_name.to_string());
     let asked = ASKED.get_or_init(Default::default);
-    if let Some(v) = asked.lock().ok().and_then(|m| m.get(&key).copied()) {
+    let share = |v: &WriterVerdict| {
+        crate::ai::report::writer(exe, dir, save_name, format!("{:?}", v.fit), v.p, build_id())
+    };
+    let known = asked.lock().ok().and_then(|m| m.get(&key).copied());
+    if let Some(v) = known {
+        share(&v);
         return Some(v);
     }
     let v = ask(exe, dir, save_name, book);
@@ -147,6 +152,7 @@ pub fn judge(exe: &Path, dir: &Path, save_name: &str) -> Option<WriterVerdict> {
         }
         m.insert(key, v);
     }
+    share(&v);
     Some(v)
 }
 

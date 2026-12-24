@@ -138,6 +138,15 @@
     desc={$_("settings.telemetry_desc")}
     tip={$_("tip.telemetry")}
   />
+  <!-- Only Hoard One takes these: on somebody's own server nothing is sent. -->
+  {#if $cloud.account}
+    <Toggle
+      field="ai_telemetry"
+      title={$_("settings.ai_share_label")}
+      desc={$_("settings.ai_share_desc")}
+      tip={$_("tip.telemetry")}
+    />
+  {/if}
   <Toggle
     field="wrapple_telemetry"
     title={$_("settings.wrapple_telemetry_label")}

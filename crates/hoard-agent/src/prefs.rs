@@ -136,6 +136,14 @@ pub struct Prefs {
     #[serde(default)]
     pub anonymous_telemetry: bool,
 
+    /// Whether what the local AI models decide is sent to Hoard: the folders,
+    /// programs and files they look at, with their path and a listing of the folder
+    /// (`ai::report`). `None` is "never asked", and nothing goes out until somebody
+    /// says yes: it says far more about a person than the diagnostics above, which
+    /// are on from the start.
+    #[serde(default)]
+    pub ai_telemetry: Option<bool>,
+
     /// When `true`, this machine ships its playtime breakdown (day, game,
     /// seconds) to the account's server so Wrapple can show real hours merged
     /// across devices. When `false` nothing leaves the machine: the local
@@ -407,6 +415,7 @@ impl Default for Prefs {
             // seconds. NOTE: the payload carries a device fingerprint, and the consent
             // copy must say so (it's diagnostics, not anonymous counters).
             anonymous_telemetry: true,
+            ai_telemetry: None,
             // Default on: Wrapple is the whole reason the playtime store
             // exists, and a recap that is empty until the user hunts for a
             // switch reads as broken. Off means "send nothing", never "tell
@@ -431,6 +440,12 @@ impl Default for Prefs {
             steamgriddb_key: None,
         }
     }
+}
+
+/// Whether the person agreed to send what the AI models decide. Read from the file
+/// each time, so a no counts within seconds; an unreadable file is a no.
+pub(crate) fn shares_ai_decisions() -> bool {
+    Prefs::load_default().is_ok_and(|(p, _)| p.ai_telemetry == Some(true))
 }
 
 /// The user-facing operating modes. This is a *derived view* over the
@@ -655,6 +670,22 @@ impl Prefs {
         self.notify_on_restore_failure = current.notify_on_restore_failure;
         self.notify_on_game_activity = current.notify_on_game_activity;
         self.notify_on_update = current.notify_on_update;
+    }
+
+    /// Leaves the answer about the AI models' decisions as `current` has it, for the
+    /// same reason: a window opened before a no must not turn it back into a yes.
+    /// [`Prefs::answer_ai_share`] is the one that changes it.
+    pub fn keep_ai_answer(&mut self, current: &Prefs) {
+        self.ai_telemetry = current.ai_telemetry;
+    }
+
+    /// Writes what the person answered. The service reads it from the file.
+    pub fn answer_ai_share(yes: bool) -> Result<Self> {
+        let (mut prefs, path) = Self::load_for_cli_edit()?;
+        prefs.ai_telemetry = Some(yes);
+        prefs.save(&path)?;
+        crate::ai::report::answer_changed();
+        Ok(prefs)
     }
 
     /// Convenience that picks the standard path automatically.

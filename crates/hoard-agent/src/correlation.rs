@@ -507,7 +507,11 @@ pub fn is_game_like_live(
         Verdict::NonGame => false,
         Verdict::Uncertain => is_game_like(name, exe),
     };
-    watch::held(pid.as_u32(), proc.start_time(), now)
+    let held = watch::held(pid.as_u32(), proc.start_time(), now);
+    if let Some(exe) = exe.filter(|_| held) {
+        crate::ai::report::game_running(name, exe);
+    }
+    held
 }
 
 /// Which of the live game processes wrote `dir`, when one can be named. The models

@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::ai::channel::SavesMode;
+use crate::ai::report;
 use crate::detection::{paths_overlap, Confidence, DetectedGame, DetectionReport, DetectionSource};
 use crate::state::{CliState, SaveState};
 
@@ -102,19 +103,28 @@ pub async fn after_detection(report: &mut DetectionReport, state: &CliState) {
     let games = report.games.clone();
     let tracked: Vec<PathBuf> = state.saves.values().map(|s| s.local_path.clone()).collect();
     if mode == SavesMode::Judge {
-        if reporting {
+        if reporting || report::sharing() {
             // Never in the way of the scan: the comparison goes out on its own.
             tokio::task::spawn_blocking(move || {
-                report_walk(mode, &games, &tracked, &walk(JUDGE_REUSE, &excluded))
+                let walked = walk(JUDGE_REUSE, &excluded);
+                if reporting {
+                    report_walk(mode, &games, &tracked, &walked);
+                }
+                share_walk(mode, &games, tracked, walked);
             });
         }
         return;
     }
     match tokio::task::spawn_blocking(move || walk(DETECTOR_REUSE, &excluded)).await {
         Ok(outcome) => {
-            if reporting {
+            if reporting || report::sharing() {
                 let walked = Arc::clone(&outcome);
-                tokio::task::spawn_blocking(move || report_walk(mode, &games, &tracked, &walked));
+                tokio::task::spawn_blocking(move || {
+                    if reporting {
+                        report_walk(mode, &games, &tracked, &walked);
+                    }
+                    share_walk(mode, &games, tracked, walked);
+                });
             }
             replace_candidates(report, &outcome);
         }
@@ -132,6 +142,22 @@ pub(crate) fn last_verdict(path: &Path) -> Option<SeenFolder> {
 }
 
 // ---- the report
+
+/// Hands the walk to [`report`], with what the heuristic had found by itself.
+fn share_walk(
+    mode: SavesMode,
+    games: &[DetectedGame],
+    tracked: Vec<PathBuf>,
+    outcome: Arc<ExploreOutcome>,
+) {
+    let hoard = games
+        .iter()
+        .filter(|g| !g.needs_folder)
+        .flat_map(|g| g.found_paths.iter().map(|p| (g.slug.clone(), p.clone())))
+        .collect();
+    let build = super::active_model().build_id;
+    report::walk(outcome, hoard, tracked, build, mode.as_str());
+}
 
 /// Compares one walk with the heuristic's games and the tracked folders. The
 /// heuristic's games are the ones it found before the detector replaced them.

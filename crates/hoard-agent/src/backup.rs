@@ -3379,6 +3379,20 @@ async fn make_v3_standalone_for(save_id: &str, f: &UploadFile, sha: &str) -> Opt
                 v3.hint_raw,
                 v3.hint_zlib,
             );
+        } else {
+            crate::ai::report::file(&crate::ai::report::File {
+                save_id: &save_id,
+                rel: &rel,
+                size_bytes,
+                tried: "HOARD_V3",
+                used: if v3.struct_bin_won.is_some() {
+                    "STRUCT_BIN"
+                } else {
+                    "HOARD_V3"
+                },
+                ratio: v3.blob.len() as f32 / raw.len().max(1) as f32,
+                magic_tag,
+            });
         }
         Ok(Some(v3.blob))
     })

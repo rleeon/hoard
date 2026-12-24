@@ -80,6 +80,7 @@ async function hydrateNow(): Promise<void> {
       start_minimised: true,
       seen_tray_hint: false,
       anonymous_telemetry: true,
+      ai_telemetry: null,
       wrapple_telemetry: true,
       language: null,
       auto_restore: false,

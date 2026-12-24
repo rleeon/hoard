@@ -178,7 +178,23 @@ pub fn decide_sysinfo(
         mem_bytes: resident_bytes(pid.as_u32()).unwrap_or_else(|| proc.memory()),
         age_after_boot_secs: (started > 0 && boot > 0).then(|| started.saturating_sub(boot)),
     };
-    decide(&live)
+    let decision = decide(&live);
+    if let Some(d) = decision.as_ref().filter(|_| super::report::sharing()) {
+        super::report::process(
+            &super::report::Process {
+                name,
+                exe,
+                parent: parent.as_deref(),
+                cpu_pct: live.cpu_pct,
+                mem_bytes: live.mem_bytes,
+                age_secs: proc.run_time(),
+                lists: crate::correlation::is_game_like(name, Some(exe)),
+            },
+            d,
+            active_build_id(),
+        );
+    }
+    decision
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]

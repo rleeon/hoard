@@ -73,6 +73,9 @@ pub struct Health {
     /// and stops sending.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_min_level: Option<String>,
+    /// The log route stores what the local AI models decided ([`AI_TARGET`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_decisions: bool,
     /// `"cloud"` on the SaaS deployment, absent self-hosted. Selects the
     /// namespace: `/v1/cloud/*` or `/v1/saves`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -753,17 +756,33 @@ pub const SCREEN_TARGET: &str = "hoard::screen";
 /// log into `product_events` instead of storing them as lines.
 pub const EVENT_TARGET: &str = "hoard::event";
 
+/// The `target` of what the local AI models decided
+/// (`hoard_agent::ai::report`): one row per folder, process or file, with a
+/// listing of the folder. Cloud only, sent once the person said yes, and kept 90
+/// days. A server that takes them says so in `/v1/health` (`ai_decisions`).
+pub const AI_TARGET: &str = "hoard::ai";
+
 /// Targets that travel whatever their level.
 ///
 /// All are INFO and all have to reach Cloud, whose minimum is WARN. They are
 /// listed here, in the contract, so adding one does not mean editing client
 /// and server separately, which is exactly how this broke the first time.
-pub const EXEMPT_TARGETS: [&str; 3] = [TELEMETRY_TARGET, SCREEN_TARGET, EVENT_TARGET];
+pub const EXEMPT_TARGETS: [&str; 4] = [TELEMETRY_TARGET, SCREEN_TARGET, EVENT_TARGET, AI_TARGET];
 
 /// Whether this line may only go to Cloud. A self-hosted server is somebody's
 /// own machine, and nothing about how they use Hoard is its business or ours.
 pub fn cloud_only(entry: &LogEntry) -> bool {
+    is_event(entry) || is_ai(entry)
+}
+
+/// A product event, which never becomes a log line.
+pub fn is_event(entry: &LogEntry) -> bool {
     entry.target.as_deref() == Some(EVENT_TARGET)
+}
+
+/// A decision of the local AI models ([`AI_TARGET`]).
+pub fn is_ai(entry: &LogEntry) -> bool {
+    entry.target.as_deref() == Some(AI_TARGET)
 }
 
 /// The Terms version the client asks people to accept, exactly as the website
@@ -978,6 +997,9 @@ mod tests {
         assert!(ships_at(&entry("info", EVENT_TARGET), CLOUD_MIN_RANK));
         assert!(cloud_only(&entry("info", EVENT_TARGET)));
         assert!(!cloud_only(&entry("info", TELEMETRY_TARGET)));
+        assert!(ships_at(&entry("info", AI_TARGET), CLOUD_MIN_RANK));
+        assert!(cloud_only(&entry("info", AI_TARGET)));
+        assert!(!is_event(&entry("info", AI_TARGET)));
         // A target that merely looks like ours does not slip through.
         assert!(!ships_at(
             &entry("info", "hoard::screenshot"),

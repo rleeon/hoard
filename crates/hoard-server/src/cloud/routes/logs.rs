@@ -26,7 +26,7 @@ use crate::cloud::auth::CloudUser;
 use crate::cloud::errors::CloudError;
 use crate::cloud::state::CloudState;
 use crate::routes::logs::MAX_BATCH_ENTRIES;
-use hoard_core::wire::{cloud_only, ships_at, LogBatch, LogIngestResponse, CLOUD_MIN_RANK};
+use hoard_core::wire::{is_event, ships_at, LogBatch, LogIngestResponse, CLOUD_MIN_RANK};
 
 pub async fn ingest(
     State(state): State<CloudState>,
@@ -63,7 +63,7 @@ pub async fn ingest(
         &batch.entries,
     )
     .await;
-    for entry in batch.entries.iter().filter(|e| !cloud_only(e)) {
+    for entry in batch.entries.iter().filter(|e| !is_event(e)) {
         let level = entry.level.trim().to_ascii_lowercase();
         if !ships_at(entry, CLOUD_MIN_RANK) {
             continue; // defense in depth: never store below WARN in cloud

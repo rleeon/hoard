@@ -199,7 +199,7 @@ pub async fn ingest_app_events(
     entries: &[LogEntry],
 ) -> usize {
     let mut taken = 0usize;
-    for entry in entries.iter().filter(|e| hoard_core::wire::cloud_only(e)) {
+    for entry in entries.iter().filter(|e| hoard_core::wire::is_event(e)) {
         taken += 1;
         if taken > MAX_APP_EVENTS_PER_BATCH {
             continue;
