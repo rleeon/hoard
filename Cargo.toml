@@ -137,7 +137,7 @@ regex = "1"
 strsim = "0.11"
 
 # Process & filesystem watching (Phase 4)
-sysinfo = { version = "0.32", default-features = false, features = ["system"] }
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 # Held at 6. From 7 on, Linux also reports a file being opened, and the
 # debouncer hands us only the path: our own backup reading the folder would
 # look like the game writing to it, and wake the engine for another round.
