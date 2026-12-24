@@ -209,7 +209,7 @@ fn forget_stale(dir: &Path) {
 }
 
 fn cache_path(root: &Path) -> Option<PathBuf> {
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root = crate::gamefiles::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let key = hex::encode(Sha256::digest(root.to_string_lossy().as_bytes()));
     Some(
         crate::config::CliConfig::cache_dir()

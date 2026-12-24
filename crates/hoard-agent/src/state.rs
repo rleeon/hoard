@@ -598,6 +598,16 @@ impl CliState {
         self.ignored_slugs.contains(slug)
     }
 
+    /// [`Self::is_ignored`] for a game found at `path`. An emulator the user ignored
+    /// when it was one save, or a console of it, is all of its games.
+    pub fn is_ignored_at(&self, slug: &str, path: &Path) -> bool {
+        self.is_ignored(slug)
+            || (!self.ignored_slugs.is_empty()
+                && crate::emulators::whole_folders_of(slug, path)
+                    .iter()
+                    .any(|(whole, _)| self.is_ignored(whole)))
+    }
+
     /// Persistently blacklist a detected slug. After this call any
     /// `list_detected_games` invocation drops the row before returning it to
     /// the UI. Idempotent: re-adding an existing slug is a no-op.
@@ -661,10 +671,17 @@ impl CliState {
             .any(|p| crate::detection::paths_overlap(path, p))
     }
 
-    /// The user tracked `path` themselves: automatic mode may keep it again.
+    /// The user tracked `path` themselves: automatic mode may keep it again. One
+    /// game of a folder they took out says nothing about the others in it.
     pub fn forget_auto_declined(&mut self, path: &Path) {
-        self.auto_declined
-            .retain(|p| !crate::detection::paths_overlap(path, p));
+        let one_game = crate::gamefiles::GameFiles::of(path).is_some();
+        self.auto_declined.retain(|p| {
+            if one_game {
+                !same_folder(p, path)
+            } else {
+                !crate::detection::paths_overlap(path, p)
+            }
+        });
     }
 
     pub fn mark_ai_tracked(&mut self, path: PathBuf) {
@@ -1099,6 +1116,16 @@ mod tests {
         assert!(loaded.is_auto_declined(Path::new("/home/u/Game/Saved")));
         // Added by hand: automatic mode may keep it again.
         loaded.forget_auto_declined(Path::new("/home/u/Game/Saved/SaveGames"));
+        assert!(loaded.auto_declined.is_empty());
+
+        // Adding one game by hand leaves the rest of its console declined.
+        let snes = Path::new("/saves/snes");
+        loaded.decline_auto_track(snes.to_path_buf());
+        loaded.forget_auto_declined(&snes.join("Mario.*"));
+        assert!(loaded.is_auto_declined(&snes.join("Yoshi.*")));
+        loaded.forget_auto_declined(snes);
+        loaded.decline_auto_track(snes.join("Mario.*"));
+        loaded.forget_auto_declined(&snes.join("Mario.*"));
         assert!(loaded.auto_declined.is_empty());
     }
 

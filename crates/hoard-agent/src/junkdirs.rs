@@ -486,6 +486,9 @@ pub fn blocked_roots(os: Os) -> HashSet<PathBuf> {
 /// profile, and on Windows it blows up on the first legacy junction
 /// (`AppData\Local\Application Data`, which points at its own parent).
 pub fn dangerous_sync_root(path: &Path) -> Option<String> {
+    // One game's files are looked for all over the folder they share, so it is
+    // that folder that must not be somebody's whole profile.
+    let path = crate::gamefiles::folder_of(path);
     let raw = path.to_string_lossy();
     let trimmed = raw.trim();
     if trimmed.is_empty() {

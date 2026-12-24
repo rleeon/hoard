@@ -18,6 +18,7 @@
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+use crate::gamefiles::{self, GameFiles};
 use crate::junkdirs;
 use crate::library;
 use crate::state::{CliState, SaveState};
@@ -135,7 +136,7 @@ pub fn diagnose_with(
             continue;
         }
 
-        if !path.exists() {
+        if !gamefiles::folder_of(path).exists() {
             out.push(base(
                 FindingCode::MissingFolder,
                 Severity::Error,
@@ -155,17 +156,27 @@ pub fn diagnose_with(
         // versions and is empty *now* is a folder that lost its contents, and
         // telling that user to untrack would throw away the history that is the
         // only remaining copy.
-        if path.is_dir() && is_empty_dir(path) {
+        let game = GameFiles::of(path);
+        let is_empty = match &game {
+            Some(game) => game.is_empty(),
+            None => path.is_dir() && is_empty_dir(path),
+        };
+        if is_empty {
+            let what = match &game {
+                Some(game) => format!("There is no file of {} in its folder", game.name),
+                None => "The folder is empty".to_string(),
+            };
             let (detail, command) = match s.last_version_num {
                 None => (
-                    "The folder is tracked but empty, and this save has never \
-                     produced a version: nothing here has ever been backed up."
-                        .to_string(),
+                    format!(
+                        "{what}, and this save has never produced a version: \
+                         nothing here has ever been backed up."
+                    ),
                     format!("hoard save untrack {save_id}"),
                 ),
                 Some(v) => (
                     format!(
-                        "The folder is empty now, but this save has {v} stored \
+                        "{what} now, but this save has {v} stored \
                          version(s). The game may be uninstalled or the files moved; \
                          the cloud copy is currently the only one."
                     ),
@@ -316,7 +327,7 @@ fn is_empty_dir(p: &Path) -> bool {
 fn paths_equal(a: &Path, b: &Path) -> bool {
     // Compare canonically when both resolve (symlinks, `..`, case on Windows);
     // fall back to the literal path when they don't.
-    match (a.canonicalize(), b.canonicalize()) {
+    match (gamefiles::canonicalize(a), gamefiles::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,
         _ => a == b,
     }

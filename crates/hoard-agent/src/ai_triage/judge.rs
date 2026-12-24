@@ -697,6 +697,8 @@ mod tests {
             link_warnings: Vec::new(),
             folder_warnings: Vec::new(),
             learn_warnings: Vec::new(),
+            missing_folders: Vec::new(),
+            shelves: Default::default(),
         }
     }
 

@@ -27,6 +27,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use hoard_core::ids::{slugify, MAX_SLUG_LEN};
+
+use crate::gamefiles::{self, GameFiles};
 use crate::manifest::Os;
 use crate::pathexpand::expand_path;
 
@@ -49,6 +52,11 @@ pub enum TitleLayout {
     /// `.../content/<xuid>/<title-id>/00000001/`, Xenia. The xuid is the profile's
     /// and made up on each install; profile zero holds the DLC every profile shares.
     XeniaContent,
+    /// `<root>/<game>.srm`: no folder per game, every game's files loose in one and
+    /// named after the ROM. Each game is its files ([`crate::gamefiles`]). Unlike the
+    /// shapes above, a root this one does not fit is still a save and is offered
+    /// whole: a PCSX2 whose two cards every game shares.
+    NamedFiles,
 }
 
 /// A catalogue entry. Kept separate from the type that goes over the wire so the
@@ -95,7 +103,7 @@ pub const CATALOG: &[EmulatorDef] = &[
             "<xdgConfig>/PCSX2/memcards",
             "<home>/.var/app/net.pcsx2.PCSX2/config/PCSX2/memcards",
         ],
-        title_layout: None,
+        title_layout: Some(TitleLayout::NamedFiles),
     },
     EmulatorDef {
         id: "rpcs3",
@@ -134,7 +142,7 @@ pub const CATALOG: &[EmulatorDef] = &[
             "<home>/.var/app/org.duckstation.DuckStation/data/duckstation/memcards",
             "<home>/.var/app/org.duckstation.DuckStation/config/duckstation/memcards",
         ],
-        title_layout: None,
+        title_layout: Some(TitleLayout::NamedFiles),
     },
     EmulatorDef {
         id: "shadps4",
@@ -375,7 +383,7 @@ pub const CATALOG: &[EmulatorDef] = &[
             // `retroarch.cfg` points the saves.
             "<home>/Emulation/saves/retroarch/saves",
         ],
-        title_layout: None,
+        title_layout: Some(TitleLayout::NamedFiles),
     },
     // RetroArch keeps its states in a folder of their own, next to `saves/`, and
     // players want them synced as much as the saves (asked for on Discord with
@@ -395,7 +403,7 @@ pub const CATALOG: &[EmulatorDef] = &[
             "<home>/.var/app/org.libretro.RetroArch/config/retroarch/states",
             "<home>/Emulation/saves/retroarch/states",
         ],
-        title_layout: None,
+        title_layout: Some(TitleLayout::NamedFiles),
     },
     EmulatorDef {
         id: "mgba",
@@ -532,33 +540,36 @@ pub(crate) fn expand_under(dir: &Path, tail: &str) -> Vec<PathBuf> {
 /// Flatpak's config at `~/Emulation/saves/retroarch/saves`. Only the folders
 /// that exist come back, resolved through links.
 pub fn configured_save_dirs() -> Vec<(&'static str, PathBuf)> {
-    let os = Os::current();
     let mut out: Vec<(&'static str, PathBuf)> = Vec::new();
-    for tmpl in RETROARCH_CONFIGS {
-        for cfg in expand_path(tmpl, os) {
-            let Ok(text) = std::fs::read_to_string(&cfg) else {
+    for (cfg_dir, text) in retroarch_configs() {
+        for (id, key) in [
+            ("retroarch", "savefile_directory"),
+            ("retroarch-states", "savestate_directory"),
+        ] {
+            let Some(dir) = retroarch_dir(&text, key, &cfg_dir) else {
                 continue;
             };
-            let Some(cfg_dir) = cfg.parent() else {
+            let Ok(real) = dir.canonicalize() else {
                 continue;
             };
-            for (id, key) in [
-                ("retroarch", "savefile_directory"),
-                ("retroarch-states", "savestate_directory"),
-            ] {
-                let Some(dir) = retroarch_dir(&text, key, cfg_dir) else {
-                    continue;
-                };
-                let Ok(real) = dir.canonicalize() else {
-                    continue;
-                };
-                if real.is_dir() && !out.iter().any(|(_, p)| p == &real) {
-                    out.push((id, real));
-                }
+            if real.is_dir() && !out.iter().any(|(_, p)| p == &real) {
+                out.push((id, real));
             }
         }
     }
     out
+}
+
+/// Every `retroarch.cfg` in its usual places, with the folder it is in.
+pub(crate) fn retroarch_configs() -> Vec<(PathBuf, String)> {
+    RETROARCH_CONFIGS
+        .iter()
+        .flat_map(|tmpl| expand_path(tmpl, Os::current()))
+        .filter_map(|cfg| {
+            let text = std::fs::read_to_string(&cfg).ok()?;
+            Some((cfg.parent()?.to_path_buf(), text))
+        })
+        .collect()
 }
 
 /// Where RetroArch's config file lives on each platform: the native build, the
@@ -570,16 +581,21 @@ const RETROARCH_CONFIGS: &[&str] = &[
     "<home>/Library/Application Support/RetroArch/config/retroarch.cfg",
 ];
 
+/// One setting out of a `retroarch.cfg`.
+pub(crate) fn retroarch_setting<'c>(cfg: &'c str, wanted: &str) -> Option<&'c str> {
+    cfg.lines().find_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        (key.trim() == wanted).then(|| value.trim().trim_matches('"'))
+    })
+}
+
 /// A folder setting (`savefile_directory`, `savestate_directory`) out of a
 /// `retroarch.cfg`. `default` (or nothing) means RetroArch's own folder, which
 /// the templates already cover. A leading `~` is the home folder and a leading
 /// `:` the application folder, which for the portable builds that use it is
 /// where the config sits.
-fn retroarch_dir(cfg: &str, wanted: &str, cfg_dir: &Path) -> Option<PathBuf> {
-    let value = cfg.lines().find_map(|line| {
-        let (key, value) = line.split_once('=')?;
-        (key.trim() == wanted).then(|| value.trim().trim_matches('"').to_string())
-    })?;
+pub(crate) fn retroarch_dir(cfg: &str, wanted: &str, cfg_dir: &Path) -> Option<PathBuf> {
+    let value = retroarch_setting(cfg, wanted)?;
     if value.is_empty() || value == "default" {
         return None;
     }
@@ -744,9 +760,12 @@ pub(crate) fn portable_saves_in(root: &Path, def: &EmulatorDef) -> Vec<PathBuf> 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TitleSave {
     /// The title's identifier exactly as the folder names it (16 hex on Switch,
-    /// `<hi>/<lo>` on 3DS). It is the only thing both installs call the same.
+    /// `<hi>/<lo>` on 3DS). It is the only thing both installs call the same. For a
+    /// game known by the name of its files, the end of its slug.
     pub title_id: String,
     pub path: PathBuf,
+    /// The game's name, when the emulator's files give one away.
+    pub name: Option<String>,
 }
 
 /// Is this name a Switch title id? Sixteen hexadecimal digits. Matching by shape
@@ -803,7 +822,377 @@ pub fn split_per_title(root: &Path, layout: TitleLayout) -> Vec<TitleSave> {
         TitleLayout::Citra3ds => split_citra_sdmc(root),
         TitleLayout::WiiNand => split_wii_nand(root),
         TitleLayout::XeniaContent => split_xenia_content(root),
+        TitleLayout::NamedFiles => split_named_files(root),
     }
+}
+
+/// The games of a folder where they lie loose, each one its files.
+///
+/// RetroArch can also sort them into a folder per core or per console. Then each
+/// of those is the shared folder, and its name goes into the id: the same game can
+/// be in two of them. A folder in there with no file named after a game (the PSP
+/// core's `PSP/SAVEDATA`) is a title of its own, whole.
+fn split_named_files(root: &Path) -> Vec<TitleSave> {
+    let loose = gamefiles::games_loose_in(root);
+    let mut out: Vec<TitleSave> = loose
+        .iter()
+        .map(|name| named_title(root, None, name, &loose))
+        .collect();
+    let here: HashSet<String> = loose.iter().map(|n| gamefiles::game_key(n)).collect();
+    for dir in read_dirs(root) {
+        let Some(folder) = dir.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if gamefiles::is_save_file(folder) {
+            continue;
+        }
+        if gamefiles::has_named_saves(&dir) {
+            let names = system_titles(&dir, folder);
+            // One already found above takes its files in here along.
+            out.extend(
+                names.into_iter().filter(|t| {
+                    GameFiles::of(&t.path).is_none_or(|game| !here.contains(game.key()))
+                }),
+            );
+        } else if has_any_file(&dir) {
+            out.push(TitleSave {
+                title_id: folder.to_string(),
+                path: dir.clone(),
+                name: None,
+            });
+        }
+    }
+    // Folders alone are what the root looks like with nothing to tell apart in it.
+    if out.iter().all(|t| t.name.is_none()) {
+        return Vec::new();
+    }
+    out
+}
+
+/// The games in the folder a console (or a core) has to itself, `saves/snes`.
+pub(crate) fn system_titles(dir: &Path, system: &str) -> Vec<TitleSave> {
+    let names = gamefiles::games_in(dir);
+    if names.is_empty() {
+        return vec![TitleSave {
+            title_id: system.to_string(),
+            path: dir.to_path_buf(),
+            name: None,
+        }];
+    }
+    names
+        .iter()
+        .map(|name| named_title(dir, Some(system), name, &names))
+        .collect()
+}
+
+/// `beside` is every name in the folder: two versions of a ROM keep the tags that
+/// tell them apart.
+fn named_title(dir: &Path, system: Option<&str>, name: &str, beside: &[String]) -> TitleSave {
+    let game = GameFiles::new(dir, name);
+    let short = gamefiles::title_of(name);
+    let alone = beside
+        .iter()
+        .filter(|other| gamefiles::title_of(other).eq_ignore_ascii_case(short))
+        .count()
+        == 1;
+    let shown = if alone { short } else { name };
+    TitleSave {
+        title_id: named_title_id(system, &game),
+        path: game.path(),
+        name: Some(match system {
+            Some(system) => format!("{shown} ({})", system_name(system)),
+            None => shown.to_string(),
+        }),
+    }
+}
+
+/// The end of the slug of a game known by its files, in the folder of `system` or
+/// loose in the emulator's own.
+pub(crate) fn named_title_id(system: Option<&str>, game: &GameFiles) -> String {
+    match system {
+        Some(system) => format!("{}-{}", gamefiles::folder_key(system), game.key()),
+        None => game.key().to_string(),
+    }
+}
+
+/// The slug one of `def`'s titles is tracked under.
+pub fn title_slug(def: &EmulatorDef, title_id: &str) -> String {
+    let start = format!("emu-{}-", def.id);
+    let title = gamefiles::shortened(&slugify(title_id), MAX_SLUG_LEN - start.len());
+    format!("{start}{title}")
+}
+
+/// The saves that take the game at `path` in along with others, by slug, and the
+/// folder of each: its console's kept whole (`emu-retroarch-snes`), and the whole
+/// emulator (`emu-retroarch`). It is how they were all kept before each game had a
+/// save of its own. Empty for a save that is a folder already.
+pub fn whole_folders_of(slug: &str, path: &Path) -> Vec<(String, PathBuf)> {
+    let (Some(game), Some((def, title))) = (GameFiles::of(path), of_slug(slug)) else {
+        return Vec::new();
+    };
+    let emulator = format!("emu-{}", def.id);
+    if title == game.key() {
+        return vec![(emulator, game.folder)];
+    }
+    let mut out = Vec::new();
+    if let Some(system) = game.folder.file_name().and_then(|n| n.to_str()) {
+        out.push((title_slug(def, system), game.folder.clone()));
+    }
+    if let Some(root) = game.folder.parent() {
+        out.push((emulator, root.to_path_buf()));
+    }
+    out
+}
+
+/// What people call the consoles whose saves have a folder each, by the name
+/// EmulationStation's front ends (RetroBat, EmuDeck, RetroDECK) give it. RetroArch
+/// goes by the ROM's folder, which is the same one.
+const SYSTEMS: &[(&str, &str)] = &[
+    ("3do", "3DO"),
+    ("amiga", "Amiga"),
+    ("amiga1200", "Amiga 1200"),
+    ("amiga500", "Amiga 500"),
+    ("amigacd32", "Amiga CD32"),
+    ("amstradcpc", "Amstrad CPC"),
+    ("arcade", "Arcade"),
+    ("atari2600", "Atari 2600"),
+    ("atari5200", "Atari 5200"),
+    ("atari7800", "Atari 7800"),
+    ("atarilynx", "Atari Lynx"),
+    ("atarist", "Atari ST"),
+    ("c64", "Commodore 64"),
+    ("colecovision", "ColecoVision"),
+    ("cps1", "CPS-1"),
+    ("cps2", "CPS-2"),
+    ("cps3", "CPS-3"),
+    ("dos", "DOS"),
+    ("dreamcast", "Dreamcast"),
+    ("famicom", "Famicom"),
+    ("fbneo", "FinalBurn Neo"),
+    ("fds", "Famicom Disk System"),
+    ("gamegear", "Game Gear"),
+    ("gb", "Game Boy"),
+    ("gba", "GBA"),
+    ("gbc", "Game Boy Color"),
+    ("genesis", "Genesis"),
+    ("intellivision", "Intellivision"),
+    ("jaguar", "Atari Jaguar"),
+    ("lynx", "Atari Lynx"),
+    ("mame", "MAME"),
+    ("mastersystem", "Master System"),
+    ("megacd", "Mega-CD"),
+    ("megadrive", "Mega Drive"),
+    ("msx", "MSX"),
+    ("msx1", "MSX"),
+    ("msx2", "MSX2"),
+    ("n64", "Nintendo 64"),
+    ("n64dd", "Nintendo 64DD"),
+    ("naomi", "NAOMI"),
+    ("nds", "Nintendo DS"),
+    ("neogeo", "Neo Geo"),
+    ("neogeocd", "Neo Geo CD"),
+    ("nes", "NES"),
+    ("ngp", "Neo Geo Pocket"),
+    ("ngpc", "Neo Geo Pocket Color"),
+    ("pc98", "PC-98"),
+    ("pcengine", "PC Engine"),
+    ("pcenginecd", "PC Engine CD"),
+    ("pcfx", "PC-FX"),
+    ("pokemini", "Pokémon Mini"),
+    ("ps2", "PlayStation 2"),
+    ("psp", "PSP"),
+    ("psx", "PlayStation"),
+    ("satellaview", "Satellaview"),
+    ("saturn", "Saturn"),
+    ("sega32x", "Sega 32X"),
+    ("segacd", "Sega CD"),
+    ("sfc", "Super Famicom"),
+    ("sg-1000", "SG-1000"),
+    ("sgb", "Super Game Boy"),
+    ("snes", "SNES"),
+    ("supergrafx", "SuperGrafx"),
+    ("tg16", "TurboGrafx-16"),
+    ("tg-cd", "TurboGrafx-CD"),
+    ("vectrex", "Vectrex"),
+    ("virtualboy", "Virtual Boy"),
+    ("wonderswan", "WonderSwan"),
+    ("wonderswancolor", "WonderSwan Color"),
+    ("wswan", "WonderSwan"),
+    ("wswanc", "WonderSwan Color"),
+    ("x68000", "X68000"),
+    ("zxspectrum", "ZX Spectrum"),
+];
+
+/// `SNES` for `snes`; a folder that is no console's (a core's) keeps its name.
+pub(crate) fn system_name(folder: &str) -> &str {
+    SYSTEMS
+        .iter()
+        .find(|(id, _)| id.eq_ignore_ascii_case(folder))
+        .map_or(folder, |(_, name)| name)
+}
+
+/// The console at the start of a title, `snes` in `snes-chrono-trigger`, and the
+/// game after it.
+pub(crate) fn split_system(title: &str) -> Option<(&'static str, &str)> {
+    SYSTEMS
+        .iter()
+        .filter_map(|(id, _)| Some((*id, title.strip_prefix(id)?.strip_prefix('-')?)))
+        .filter(|(_, game)| !game.is_empty())
+        .max_by_key(|(id, _)| id.len())
+}
+
+/// The emulator an `emu-<id>` or `emu-<id>-<title>` slug is of, and its title, empty
+/// for a save that is the emulator's whole folder.
+pub fn of_slug(slug: &str) -> Option<(&'static EmulatorDef, &str)> {
+    let rest = slug.strip_prefix("emu-")?;
+    CATALOG
+        .iter()
+        .filter_map(|def| {
+            let title = rest.strip_prefix(def.id)?;
+            let title = if title.is_empty() {
+                title
+            } else {
+                title.strip_prefix('-')?
+            };
+            Some((def, title))
+        })
+        // `retroarch-states` before `retroarch`.
+        .max_by_key(|(def, _)| def.id.len())
+}
+
+/// Where a list keeps an emulator's save, so that hundreds of games are one row to
+/// open and not hundreds of rows.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Shelf {
+    /// `retroarch-snes`, `eden`.
+    pub id: String,
+    /// "SNES", "Eden".
+    pub name: String,
+    /// The game on it, without the console's name behind.
+    pub title: String,
+}
+
+/// The shelf of the save `slug`, tracked or found at `path`. `None` for a game that
+/// is no emulator's, and for an emulator kept as one save.
+///
+/// Hoard gives an emulator's games no name of their own once tracked, only the
+/// slug, so the title is read off the files where they have it.
+pub fn shelf_of(slug: &str, path: Option<&Path>) -> Option<Shelf> {
+    let (def, title) = of_slug(slug)?;
+    if title.is_empty() {
+        return None;
+    }
+    let game = path.and_then(GameFiles::of);
+    // "NES Remix" loose in RetroArch's own folder is not on the NES's shelf: the
+    // files say how much of the slug is the game.
+    let in_system = split_system(title).filter(|(_, rest)| {
+        def.title_layout == Some(TitleLayout::NamedFiles)
+            && game.as_ref().is_none_or(|g| g.key() == *rest)
+    });
+    let (id, name, title) = match in_system {
+        Some((system, game)) => (
+            format!("{}-{system}", def.id),
+            // The states have a folder of their own, and a shelf too.
+            match def.id {
+                "retroarch-states" => format!("{} (RetroArch States)", system_name(system)),
+                _ => system_name(system).to_string(),
+            },
+            game,
+        ),
+        _ => (def.id.to_string(), def.display_name.to_string(), title),
+    };
+    let title = match &game {
+        Some(game) => gamefiles::title_of(&game.name).to_string(),
+        None => crate::library::words_of(title),
+    };
+    Some(Shelf { id, name, title })
+}
+
+/// The title of `slug` when somebody points at `folder` for it and that may not be
+/// where it goes: a game known by its files, or a console's folder. `None` when what
+/// they picked is the save as it stands.
+fn title_to_place<'a>(slug: &'a str, folder: &Path) -> Option<&'a str> {
+    if GameFiles::of(folder).is_some() || folder.is_file() {
+        return None;
+    }
+    let (def, title) = of_slug(slug)?;
+    let by_files = def.title_layout == Some(TitleLayout::NamedFiles) && !title.is_empty();
+    (by_files && !is_called(folder, def, slug)).then_some(title)
+}
+
+/// Whether `folder` kept whole would be `slug`, by its name.
+fn is_called(folder: &Path, def: &EmulatorDef, slug: &str) -> bool {
+    folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| title_slug(def, name) == slug)
+}
+
+/// Whether [`home_in`] has to find out what the game's files are called.
+pub(crate) fn needs_a_name(slug: &str, folder: &Path) -> bool {
+    title_to_place(slug, folder).is_some_and(|title| !is_system(title))
+}
+
+/// The path to track `slug` at when somebody points at `folder`.
+///
+/// For a game that is its files in a shared folder, picking the folder means "its
+/// files are in here", and taking it at its word would hand that game every other
+/// one's saves. `version` is the files of a version of the save, where there is one:
+/// they have the name. Without them the slug has it, but only behind the name of
+/// the folder the game was in on the machine that made it.
+///
+/// `None` when there is no telling. A name made up here matches no file, and the
+/// save would sit there doing nothing.
+pub fn home_in(slug: &str, folder: &Path, version: &[String]) -> Option<PathBuf> {
+    let (Some(title), Some((def, _))) = (title_to_place(slug, folder), of_slug(slug)) else {
+        return Some(folder.to_path_buf());
+    };
+    let at = |name: &str| Some(GameFiles::new(folder, name).path());
+    let is_system = is_system(title);
+    if let Some(name) = gamefiles::name_in_version(title, version).filter(|_| !is_system) {
+        return at(&name);
+    }
+    // A save that is a folder, picked by the one above it.
+    let below = read_dirs(folder);
+    if let Some(dir) = below.into_iter().find(|dir| is_called(dir, def, slug)) {
+        return Some(dir);
+    }
+    if is_system {
+        return Some(folder.to_path_buf());
+    }
+    let here = gamefiles::games_in(folder);
+    if let Some(name) = here.iter().find(|n| gamefiles::game_key(n) == title) {
+        return at(name);
+    }
+    folder
+        .file_name()
+        .and_then(|name| {
+            let own = gamefiles::folder_key(name.to_str()?);
+            title.strip_prefix(own.as_str())?.strip_prefix('-')
+        })
+        .filter(|game| !game.is_empty())
+        .or_else(|| split_system(title).map(|(_, game)| game))
+        .and_then(at)
+}
+
+/// Whether `slug` is a save of something in the folder `whole` is: a game of the
+/// console, a console of the emulator. RetroArch's states are another emulator here,
+/// though its id starts the same.
+pub(crate) fn is_part_of(slug: &str, whole: &str) -> bool {
+    let (Some((def, title)), Some((whole_def, system))) = (of_slug(slug), of_slug(whole)) else {
+        return false;
+    };
+    if def.id != whole_def.id || title.is_empty() {
+        return false;
+    }
+    system.is_empty()
+        || title
+            .strip_prefix(gamefiles::folder_key(system).as_str())
+            .is_some_and(|game| game.starts_with('-'))
+}
+
+fn is_system(title: &str) -> bool {
+    SYSTEMS.iter().any(|(id, _)| *id == title)
 }
 
 /// `<root>/<account>/<profile-uuid>/<title-id>/`. Two opaque levels and then the
@@ -820,6 +1209,7 @@ fn split_switch_nand(root: &Path) -> Vec<TitleSave> {
                 out.push(TitleSave {
                     title_id: name.to_string(),
                     path: level2.clone(),
+                    name: None,
                 });
                 continue;
             }
@@ -832,6 +1222,7 @@ fn split_switch_nand(root: &Path) -> Vec<TitleSave> {
                     out.push(TitleSave {
                         title_id: name.to_string(),
                         path: level3,
+                        name: None,
                     });
                 }
             }
@@ -868,6 +1259,7 @@ fn split_citra_sdmc(root: &Path) -> Vec<TitleSave> {
                     out.push(TitleSave {
                         title_id: format!("{hi_name}{lo_name}"),
                         path: data,
+                        name: None,
                     });
                 }
             }
@@ -900,6 +1292,7 @@ fn split_wii_nand(root: &Path) -> Vec<TitleSave> {
             out.push(TitleSave {
                 title_id: format!("{hi}{lo_name}"),
                 path: data,
+                name: None,
             });
         }
     }
@@ -927,6 +1320,7 @@ fn split_xenia_content(root: &Path) -> Vec<TitleSave> {
                 out.push(TitleSave {
                     title_id: id.to_string(),
                     path: title.clone(),
+                    name: None,
                 });
             }
         }
@@ -1043,12 +1437,15 @@ fn segment_matches(have: &str, want: &str) -> bool {
 /// save; see [`split_per_title`].
 pub fn titles_in(def: &EmulatorDef, root: &Path) -> Vec<TitleSave> {
     if let Some(layout) = def.title_layout {
-        return split_per_title(root, layout);
+        let titles = split_per_title(root, layout);
+        if layout != TitleLayout::NamedFiles || !titles.is_empty() {
+            return titles;
+        }
     }
     // With no known layout, the generic shape: one folder per title and nothing
     // loose at the root. `has_direct_file` is the line that separates a container
-    // from a real save: RetroArch leaves its `.srm` files loose in `saves/`, so
-    // that folder IS the save and there is nothing to split.
+    // from a real save: PCSX2 leaves its two cards loose in `memcards/`, so that
+    // folder IS the save and there is nothing to split.
     if has_direct_file(root) {
         return Vec::new();
     }
@@ -1063,10 +1460,18 @@ pub fn titles_in(def: &EmulatorDef, root: &Path) -> Vec<TitleSave> {
         out.push(TitleSave {
             title_id: name.to_string(),
             path: dir.clone(),
+            name: None,
         });
     }
     out.sort_by(|a, b| a.title_id.cmp(&b.title_id));
     out
+}
+
+/// Whether a root nothing could be split out of is a save itself, to be offered
+/// whole. Never with a known layout, where a loose file is the console's own (the
+/// `sd.raw` older Dolphin builds keep in the Wii NAND).
+pub(crate) fn kept_whole(def: &EmulatorDef) -> bool {
+    matches!(def.title_layout, None | Some(TitleLayout::NamedFiles))
 }
 
 /// `true` if the root holds files of **its own**, without descending. Tells the
@@ -1127,6 +1532,7 @@ mod tests {
             vec![TitleSave {
                 title_id: "4D5307E6".into(),
                 path: root.join("E03000004A2B8C11/4D5307E6"),
+                name: None,
             }]
         );
     }
@@ -1319,22 +1725,231 @@ mod tests {
         );
     }
 
-    /// The other half: a root with the files loose inside is NOT a container.
-    /// RetroArch leaves its `.srm` files in `saves/`, so that folder IS the save
-    /// and splitting it would destroy it.
+    fn put(path: PathBuf) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"x").unwrap();
+    }
+
+    /// The other half: a root whose loose files are named after no game is NOT a
+    /// container. PCSX2 leaves its two cards in `memcards/`, every game's saves in
+    /// both, so that folder IS the save and splitting it would destroy it.
     #[test]
     fn a_flat_save_root_is_not_a_container() {
         let tmp = tempdir().unwrap();
-        let root = tmp.path().join("saves");
-        fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("Chrono Trigger.srm"), b"x").unwrap();
-        let retroarch = find("retroarch").unwrap();
+        let root = tmp.path().join("memcards");
+        put(root.join("Mcd001.ps2"));
+        put(root.join("Mcd002.ps2"));
+        let pcsx2 = find("pcsx2").unwrap();
 
         assert!(has_direct_file(&root));
         assert!(
-            titles_in(retroarch, &root).is_empty(),
+            titles_in(pcsx2, &root).is_empty(),
             "no titles to split: the saves are the files"
         );
+    }
+
+    /// Loose files, folders per console and a core that keeps a tree of its own,
+    /// all in one RetroArch.
+    #[test]
+    fn files_named_after_a_game_are_one_title_each() {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path().join("saves");
+        for file in [
+            "Chrono Trigger (USA).srm",
+            "Chrono Trigger (Japan).srm",
+            "Dr. Mario.srm",
+            "gba/Metroid Fusion.srm",
+            // The states of a game whose save is loose in the root.
+            "Snes9x/Dr. Mario.state",
+            "PPSSPP/PSP/SAVEDATA/ULUS10041/DATA.BIN",
+        ] {
+            put(root.join(file));
+        }
+        let titles: Vec<_> = titles_in(find("retroarch").unwrap(), &root)
+            .into_iter()
+            .map(|t| {
+                let rel = t
+                    .path
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                (t.title_id, t.name, rel)
+            })
+            .collect();
+        let title = |id: &str, name: Option<&str>, rel: &str| {
+            (id.to_string(), name.map(str::to_string), rel.to_string())
+        };
+        assert_eq!(
+            titles,
+            [
+                // Two versions of one game keep what tells them apart.
+                title(
+                    "chrono-trigger-japan",
+                    Some("Chrono Trigger (Japan)"),
+                    "Chrono Trigger (Japan).*"
+                ),
+                title(
+                    "chrono-trigger-usa",
+                    Some("Chrono Trigger (USA)"),
+                    "Chrono Trigger (USA).*"
+                ),
+                title("dr-mario", Some("Dr. Mario"), "Dr. Mario.*"),
+                title("PPSSPP", None, "PPSSPP"),
+                title(
+                    "gba-metroid-fusion",
+                    Some("Metroid Fusion (GBA)"),
+                    "gba/Metroid Fusion.*"
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_slug_says_which_shelf_a_game_is_on() {
+        let shelf = |slug: &str, path: Option<&str>| {
+            shelf_of(slug, path.map(Path::new)).map(|s| (s.id, s.name, s.title))
+        };
+        let row = |a: &str, b: &str, c: &str| Some((a.into(), b.into(), c.into()));
+        let snes = "emu-retroarch-snes-chrono-trigger-usa";
+        assert_eq!(
+            shelf(snes, Some("/saves/snes/Chrono Trigger (USA).*")),
+            row("retroarch-snes", "SNES", "Chrono Trigger")
+        );
+        // Only in the cloud, there is no file to take the name from.
+        assert_eq!(
+            shelf(snes, None),
+            row("retroarch-snes", "SNES", "Chrono Trigger Usa")
+        );
+        assert_eq!(
+            shelf("emu-retroarch-nes-remix", Some("/saves/NES Remix.*")),
+            row("retroarch", "RetroArch", "NES Remix")
+        );
+        assert_eq!(
+            shelf("emu-rpcs3-blus30443", Some("/savedata/BLUS30443")),
+            row("rpcs3", "RPCS3", "Blus30443")
+        );
+        // An emulator kept whole, and a game that is no emulator's.
+        assert_eq!(shelf("emu-retroarch", None), None);
+        assert_eq!(shelf("chrono-trigger", None), None);
+    }
+
+    /// Picking the console's folder for one of its games must not hand that game
+    /// the folder.
+    #[test]
+    fn a_picked_folder_becomes_the_games_files_in_it() {
+        let tmp = tempdir().unwrap();
+        let snes = tmp.path().join("snes");
+        fs::create_dir_all(&snes).unwrap();
+        let home = |slug: &str, folder: &Path| home_in(slug, folder, &[]).unwrap();
+        let chrono = snes.join("chrono-trigger.*");
+        assert_eq!(home("emu-retroarch-snes-chrono-trigger", &snes), chrono);
+        // Already the game's files, or another machine's name for the folder.
+        assert_eq!(home("emu-retroarch-snes-chrono-trigger", &chrono), chrono);
+        let other = tmp.path().join("Super Nintendo");
+        assert_eq!(
+            home("emu-retroarch-snes-chrono-trigger", &other),
+            other.join("chrono-trigger.*")
+        );
+        // Whole folders stay whole.
+        for slug in ["emu-retroarch-snes", "emu-retroarch", "chrono-trigger"] {
+            assert_eq!(home(slug, &snes), snes, "{slug}");
+        }
+        // Picked by the folder above, it is still the folder, or that game's files.
+        assert_eq!(home("emu-retroarch-snes", tmp.path()), snes);
+        assert_eq!(home("emu-retroarch-snes", &other), other);
+        let ff7 = tmp.path().join("Final Fantasy VII");
+        fs::create_dir_all(&ff7).unwrap();
+        let slug = "emu-retroarch-final-fantasy-vii";
+        assert_eq!(home(slug, tmp.path()), ff7);
+        assert_eq!(
+            home_in(slug, tmp.path(), &["Final Fantasy VII.srm".to_string()]),
+            Some(tmp.path().join("Final Fantasy VII.*"))
+        );
+        let title = tmp.path().join("BLUS30443");
+        assert_eq!(home("emu-rpcs3-blus30443", &title), title);
+    }
+
+    /// The slug does not say where the core's name ends and the game's begins. The
+    /// files of a version do, and without them a guess is worse than asking.
+    #[test]
+    fn a_games_name_is_read_off_its_files_and_not_guessed() {
+        let tmp = tempdir().unwrap();
+        let saves = tmp.path().join("saves");
+        fs::create_dir_all(&saves).unwrap();
+        let version = ["Chrono Trigger (USA).srm".to_string()];
+        let snes9x = "emu-retroarch-snes9x-chrono-trigger-usa";
+        assert_eq!(
+            home_in(snes9x, &saves, &version),
+            Some(saves.join("Chrono Trigger (USA).*"))
+        );
+        assert_eq!(home_in(snes9x, &saves, &[]), None);
+        let own = tmp.path().join("Snes9x");
+        assert_eq!(
+            home_in(snes9x, &own, &[]),
+            Some(own.join("chrono-trigger-usa.*"))
+        );
+        // Loose in RetroArch's folder, and "nes" is not its console.
+        let remix = "emu-retroarch-nes-remix";
+        assert_eq!(
+            home_in(remix, &saves, &["states/NES Remix.state".to_string()]),
+            Some(saves.join("NES Remix.*"))
+        );
+        fs::write(saves.join("NES Remix.srm"), b"x").unwrap();
+        assert_eq!(home_in(remix, &saves, &[]), Some(saves.join("NES Remix.*")));
+    }
+
+    /// A playlist's name for the console and a No-Intro name for the game are more
+    /// than a slug holds, and one that does not fit cannot be tracked at all.
+    #[test]
+    fn every_games_slug_fits() {
+        let folder = "Nintendo - Super Nintendo Entertainment System";
+        let link = "Legend of Zelda, The - A Link to the Past (USA)";
+        for name in [link.to_string(), format!("{link} {link}")] {
+            let game = GameFiles::new(&Path::new("/saves").join(folder), &name);
+            for def in CATALOG {
+                let title = named_title_id(Some(folder), &game);
+                let slug = title_slug(def, &title);
+                assert!(slug.ends_with(game.key()), "{slug}");
+                assert!(hoard_core::ids::GameSlug::parse(&slug).is_ok(), "{slug}");
+            }
+        }
+        let def = find("retroarch").unwrap();
+        assert_eq!(
+            title_slug(def, "MAME 2003-Plus"),
+            "emu-retroarch-mame-2003-plus"
+        );
+    }
+
+    #[test]
+    fn a_game_knows_the_folders_that_would_take_it_in() {
+        let of = |slug: &str, path: &str| whole_folders_of(slug, Path::new(path));
+        let row = |slug: &str, folder: &str| (slug.to_string(), PathBuf::from(folder));
+        assert_eq!(
+            of("emu-retroarch-snes-mario", "/saves/snes/Mario.*"),
+            [
+                row("emu-retroarch-snes", "/saves/snes"),
+                row("emu-retroarch", "/saves")
+            ]
+        );
+        assert_eq!(
+            of("emu-retroarch-nes-remix", "/saves/NES Remix.*"),
+            [row("emu-retroarch", "/saves")]
+        );
+        assert!(of("emu-retroarch-snes", "/saves/snes").is_empty());
+        assert!(of("celeste", "/saves/Celeste").is_empty());
+
+        for (slug, whole, part) in [
+            ("emu-retroarch-snes-mario", "emu-retroarch-snes", true),
+            ("emu-retroarch-snes-mario", "emu-retroarch", true),
+            ("emu-retroarch-snes", "emu-retroarch", true),
+            ("emu-retroarch-snes", "emu-retroarch-snes", false),
+            ("emu-retroarch-snes9x-mario", "emu-retroarch-snes", false),
+            ("emu-retroarch-states", "emu-retroarch", false),
+            ("emu-retroarch-states-mario", "emu-retroarch", false),
+        ] {
+            assert_eq!(is_part_of(slug, whole), part, "{slug} in {whole}");
+        }
     }
 
     #[test]

@@ -17,6 +17,8 @@ use crate::agent::{dir_size_bytes, WatchedSave};
 use crate::api::ApiClient;
 use crate::config::CliConfig;
 use crate::detection::{verdict, Confidence, DetectedGame, DetectionReport};
+use crate::emulators::{self, Shelf};
+use crate::gamefiles::{self, GameFiles};
 use crate::junkdirs;
 use crate::manifest::Os;
 use crate::presets::{self, SavePolicy};
@@ -85,6 +87,10 @@ pub struct TrackedSave {
     /// See [`crate::state::SaveState::backup_on_close`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup_on_close: Option<bool>,
+    /// The emulator or console this game is one of many of, so the lists can keep
+    /// those under one row. `None` for any other game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shelf: Option<Shelf>,
 }
 
 /// Args para [`add_to_tracking`].
@@ -390,11 +396,26 @@ pub fn local_detection(
     game_slug: &str,
     tracked_paths: &[PathBuf],
 ) -> LocalDetection {
+    let mut paths = cached
+        .map(|c| detected_paths_in(&c.report, game_slug))
+        .unwrap_or_default();
+    if let (true, Some(cached)) = (paths.is_empty(), cached) {
+        paths = kept_whole_in(&cached.report.games, game_slug);
+    }
+    // No save of it here yet, but the game may be.
+    if paths.is_empty() && crate::roms::answers_for(game_slug) {
+        paths.extend(
+            crate::roms::homes()
+                .remove(game_slug)
+                .map(|path| DetectedPath {
+                    path,
+                    confidence: Confidence::Medium,
+                }),
+        );
+    }
     LocalDetection {
         game_slug: game_slug.to_string(),
-        paths: cached
-            .map(|c| detected_paths_in(&c.report, game_slug))
-            .unwrap_or_default(),
+        paths,
         candidates: cached
             .map(|c| link_candidates(&c.report, game_slug, tracked_paths))
             .unwrap_or_default(),
@@ -659,7 +680,13 @@ pub fn derive_playtime_saves(
 /// two ways and comparing the strings would read two spellings of one folder as two
 /// folders. Only normalised on Windows: a backslash is a legal character in a Unix
 /// filename, and folding it there would merge folders that really are different.
+///
+/// One game's files are the same whichever way the name is written: detection
+/// has it from the disk and a link from another machine's slug.
 fn folder_key(p: &Path) -> String {
+    if let Some(game) = GameFiles::of(p) {
+        return format!("{}/{}.*", folder_key(&game.folder), game.key());
+    }
     let raw = p.to_string_lossy();
     let s = if cfg!(windows) {
         raw.replace('\\', "/").to_lowercase()
@@ -857,7 +884,8 @@ pub fn validate_path_shape(local_path: &Path) -> Result<()> {
         );
     }
     if let Ok(state_dir) = CliConfig::state_dir() {
-        if local_path.starts_with(&state_dir) || state_dir.starts_with(local_path) {
+        let folder = gamefiles::folder_of(local_path);
+        if folder.starts_with(&state_dir) || state_dir.starts_with(&folder) {
             anyhow::bail!(
                 "Refusing to use {}: that's Hoard's own data folder.",
                 local_path.display()
@@ -883,13 +911,15 @@ fn validate_folder(local_path: &Path, except_save_ids: &[&str]) -> Result<()> {
             local_path.display()
         );
     }
-    if !local_path.exists() {
+    // What can be missing of one game's files is the folder they share.
+    let folder = gamefiles::folder_of(local_path);
+    if !folder.exists() {
         // It does not exist yet, so a folder is assumed. A single-file save is
         // always added over a file that is already there (detection proposes it on
         // finding it), so there is no ambiguity here.
-        std::fs::create_dir_all(local_path)
-            .with_context(|| format!("Couldn't create {}", local_path.display()))?;
-    } else if !local_path.is_dir() && !local_path.is_file() {
+        std::fs::create_dir_all(&folder)
+            .with_context(|| format!("Couldn't create {}", folder.display()))?;
+    } else if !gamefiles::can_be_read(local_path) {
         anyhow::bail!("{} isn't a folder or a file.", local_path.display());
     }
     if let Ok((state, _)) = CliState::load_default() {
@@ -1485,13 +1515,17 @@ pub async fn add_to_tracking_detected(
         .map(|n| slots::label_for(n, args.name.as_deref()))
         .or_else(|| args.label.clone())
         .unwrap_or_else(|| slots::label_for(slots::SAVES, args.name.as_deref()));
-    let pinned_processes = args.processes.clone().unwrap_or_default();
+    let mut pinned_processes = args.processes.clone().unwrap_or_default();
+    let mut shared_processes = args.shared_processes;
     let preset_name: Option<String> = args
         .preset
         .clone()
         .or_else(|| presets::builtin_preset_for(&args.game_slug).map(str::to_string));
 
-    let local_path = PathBuf::from(&args.local_path);
+    let local_path = home_for(client, None, &args.game_slug, Path::new(&args.local_path)).await?;
+    if pinned_processes.is_empty() {
+        (pinned_processes, shared_processes) = emulator_processes(&args.game_slug, &local_path);
+    }
     // Re-adding the SAME (game, label) is a legitimate flow (re-track,
     // re-onboarding, a re-add by detection) and reuses the existing row further
     // down; it only has to fail when the folder belongs to ANOTHER save.
@@ -1577,7 +1611,7 @@ pub async fn add_to_tracking_detected(
                 preset: preset_name.clone(),
                 set_hash: None,
                 processes: pinned_processes.clone(),
-                shared_processes: args.shared_processes,
+                shared_processes,
                 allow_device_local: None,
                 backup_on_close: None,
             },
@@ -1593,12 +1627,13 @@ pub async fn add_to_tracking_detected(
             local_path.clone(),
             preset_name.as_deref(),
             pinned_processes.clone(),
-            args.shared_processes,
+            shared_processes,
             None,
             None,
         );
         return Ok(TrackOutcome {
             tracked: TrackedSave {
+                shelf: emulators::shelf_of(&args.game_slug, Some(&local_path)),
                 save_id,
                 game_slug: args.game_slug,
                 name: slots::name_of(&label).map(str::to_string),
@@ -1680,7 +1715,7 @@ pub async fn add_to_tracking_detected(
             preset: preset_name.clone(),
             set_hash: None,
             processes: pinned_processes.clone(),
-            shared_processes: args.shared_processes,
+            shared_processes,
             allow_device_local: None,
             backup_on_close: None,
         },
@@ -1696,13 +1731,14 @@ pub async fn add_to_tracking_detected(
         local_path.clone(),
         preset_name.as_deref(),
         pinned_processes.clone(),
-        args.shared_processes,
+        shared_processes,
         None,
         None,
     );
 
     Ok(TrackOutcome {
         tracked: TrackedSave {
+            shelf: emulators::shelf_of(save.game_slug.as_str(), Some(&local_path)),
             save_id: save.id.into_inner(),
             game_slug: save.game_slug.into_inner(),
             name: slots::name_of(&save.label).map(str::to_string),
@@ -1727,6 +1763,18 @@ pub async fn add_to_tracking_detected(
     })
 }
 
+/// The programs that write a game's files in a shared folder, and that they are not
+/// that game's alone: with RetroArch open, the one being played is the one whose
+/// files change. Nothing for any other save, whose processes come from its slug.
+fn emulator_processes(slug: &str, path: &Path) -> (Vec<String>, bool) {
+    match emulators::of_slug(slug) {
+        Some((def, _)) if GameFiles::of(path).is_some() => {
+            (def.processes.iter().map(|p| p.to_string()).collect(), true)
+        }
+        _ => (Vec::new(), false),
+    }
+}
+
 /// Adopts (links) a cloud save from another machine: it associates a local folder on
 /// THIS machine with the existing `save_id` rather than minting a new one. It leaves
 /// the version cursor open so the on-add auto-restore pulls the latest snapshot. The
@@ -1735,10 +1783,16 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
     // Same door, same guard: adopting a cloud row is still how a bad slug
     // enters this machine's state.
     reject_degenerate_slug(&args.game_slug)?;
-    // The session has to exist (the caller already built `client`); there is no
-    // server call here, since the cloud row already exists.
-    let _ = client;
-    let local_path = PathBuf::from(&args.local_path);
+    // The cloud row already exists, so the server is only asked for what a game kept
+    // as its files is called.
+    let local_path = home_for(
+        client,
+        Some(&args.save_id),
+        &args.game_slug,
+        Path::new(&args.local_path),
+    )
+    .await?;
+    let (processes, shared_processes) = emulator_processes(&args.game_slug, &local_path);
     // Adopting is repointing a save that already exists in the cloud: overlapping
     // with itself is not a "one folder, one game" conflict.
     //
@@ -1788,8 +1842,8 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
             paused: false,
             preset: preset.clone(),
             set_hash: None,
-            processes: Vec::new(),
-            shared_processes: false,
+            processes: processes.clone(),
+            shared_processes,
             allow_device_local: None,
             backup_on_close: None,
         },
@@ -1804,14 +1858,15 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
         args.label.clone(),
         local_path.clone(),
         preset.as_deref(),
-        Vec::new(),
-        false,
+        processes,
+        shared_processes,
         None,
         None,
     );
 
     Ok(TrackOutcome {
         tracked: TrackedSave {
+            shelf: emulators::shelf_of(&args.game_slug, Some(&local_path)),
             save_id: args.save_id,
             game_slug: args.game_slug,
             name: slots::name_of(&args.label).map(str::to_string),
@@ -1886,7 +1941,9 @@ fn restore_twin(
 /// and the sync service would have backed that folder up into its history.
 pub struct HomeForRestore {
     save_id: String,
-    local_path: PathBuf,
+    /// Where the files go. Not always the folder that was picked: a game that
+    /// shares its folder with others is only its own files in it.
+    pub local_path: PathBuf,
     /// Set when the save is new to this machine; `None` repoints its row.
     adopt: Option<AdoptArgs>,
     /// Where the server files the save. The restore needs them before the row
@@ -1922,6 +1979,7 @@ pub async fn plan_home_for_restore(
     validate_path_shape(local_path)?;
     let (state, _) = CliState::load_default()?;
     if let Some(row) = state.saves.get(save_id) {
+        let local_path = &*moved_home(&row.local_path, local_path);
         if let Some(other) = conflicting_save(&state, local_path, &[save_id]) {
             return Err(folder_taken(other, local_path));
         }
@@ -1936,6 +1994,7 @@ pub async fn plan_home_for_restore(
 
     let (game_slug, label) = server_name_of(client, save_id).await?;
     reject_degenerate_slug(&game_slug)?;
+    let local_path = &*home_for(client, Some(save_id), &game_slug, local_path).await?;
     restore_twin(&state, save_id, &game_slug, &label, local_path)?;
     Ok(HomeForRestore {
         save_id: save_id.to_string(),
@@ -2003,6 +2062,67 @@ fn record_synced(save_id: &str, version: i64, set_hash: &str) -> Result<()> {
 
 /// The `(game_slug, label)` the server files a save under. Cloud mounts no
 /// `GET /v1/saves/:id`, so there it comes out of the sync manifest.
+/// The path to track `game_slug` at when the user says it is in `folder`
+/// ([`emulators::home_in`]). `save_id` is its save on the server, if it has one: a
+/// version of it says what the game's files are called.
+async fn home_for(
+    client: &ApiClient,
+    save_id: Option<&str>,
+    game_slug: &str,
+    folder: &Path,
+) -> Result<PathBuf> {
+    let mut version = Vec::new();
+    if let Some(save_id) = save_id.filter(|_| emulators::needs_a_name(game_slug, folder)) {
+        match files_of_latest(client, save_id).await {
+            Ok(files) => version = files,
+            Err(e) => tracing::info!(
+                save_id,
+                error = %format!("{e:#}"),
+                "library: no version to read the game's name off"
+            ),
+        }
+    }
+    emulators::home_in(game_slug, folder, &version).with_context(|| {
+        format!(
+            "Couldn't tell which files in {} are this game's. Pick the folder of its console or core.",
+            folder.display()
+        )
+    })
+}
+
+async fn files_of_latest(client: &ApiClient, save_id: &str) -> Result<Vec<String>> {
+    let version = crate::restore::resolve_version(client, save_id, None).await?;
+    let files = crate::preview::remote_files(client, save_id, version).await?;
+    Ok(files.into_iter().map(|f| f.relative_path).collect())
+}
+
+/// Where the files of `save_id` are when the user backs it up from `path` instead of
+/// from its own folder. `remember` says the save is to stay there, and then the path
+/// cannot be another one's.
+pub async fn source_for_backup(
+    client: &ApiClient,
+    save_id: &str,
+    path: &Path,
+    remember: bool,
+) -> Result<PathBuf> {
+    let (state, _) = CliState::load_default()?;
+    let source = match state.saves.get(save_id) {
+        Some(row) => moved_home(&row.local_path, path),
+        None => match server_name_of(client, save_id).await {
+            Ok((slug, _)) => home_for(client, Some(save_id), &slug, path).await?,
+            // The upload is what says there is no such save.
+            Err(_) => path.to_path_buf(),
+        },
+    };
+    if remember {
+        let real = gamefiles::canonicalize(&source).unwrap_or_else(|_| source.clone());
+        if let Some(other) = conflicting_save(&state, &real, &[save_id]) {
+            return Err(folder_taken(other, &real));
+        }
+    }
+    Ok(source)
+}
+
 async fn server_name_of(client: &ApiClient, save_id: &str) -> Result<(String, String)> {
     if client.is_cloud().await {
         let manifest = client.cloud_sync().await?;
@@ -2022,15 +2142,22 @@ fn format_optional_time(t: Option<OffsetDateTime>) -> Option<String> {
     t.and_then(|x| x.format(&Rfc3339).ok())
 }
 
-/// Fills in each non-orphan row's `local_size_bytes` by walking its folder (metadata
-/// only). Orphans are left `None`.
-fn fill_local_sizes(out: &mut [TrackedSave]) {
+/// The shelf of a row. A cloud-only one has no path to read its game's name off.
+fn shelf_for(slug: &str, local_path: &str) -> Option<Shelf> {
+    let path = (!local_path.is_empty()).then(|| Path::new(local_path));
+    emulators::shelf_of(slug, path)
+}
+
+/// Fills in what only this machine's disk tells of each row: its shelf, and the
+/// size of its folder (metadata only), which an orphan does not have.
+fn fill_from_disk(out: &mut [TrackedSave]) {
     for t in out.iter_mut() {
+        t.shelf = shelf_for(&t.game_slug, &t.local_path);
         if t.orphan || t.local_path.is_empty() {
             continue;
         }
         let p = Path::new(&t.local_path);
-        if p.is_dir() {
+        if gamefiles::folder_of(p).is_dir() {
             t.local_size_bytes = Some(dir_size_bytes(p) as i64);
         }
     }
@@ -2090,6 +2217,14 @@ fn prune_poisoned_rows(state: &mut CliState) -> Vec<String> {
 
 // ---- detection and automatic mode, as the service runs them
 
+/// Takes the games the user ignored out of a report.
+pub fn drop_ignored(report: &mut DetectionReport, state: &CliState) {
+    report.games.retain(|g| match g.found_paths.first() {
+        Some(path) => !state.is_ignored_at(&g.slug, path),
+        None => !state.is_ignored(&g.slug),
+    });
+}
+
 /// A detection sweep with the user's choices applied: the games they ignored left
 /// out, and the folders they discarded. `deep` is the Library's slow button, never
 /// the timer.
@@ -2107,7 +2242,7 @@ where
     crate::ai_triage::judge::after_detection(&mut report, &state).await;
     // Ignored slugs go *after* the sweep, so the walker still uses their install
     // dirs when cross-referencing other games on the same volume.
-    report.games.retain(|g| !state.is_ignored(&g.slug));
+    drop_ignored(&mut report, &state);
     apply_excluded_paths(&mut report, &state);
     drop_other_machines_folders(&mut report);
     Ok(report)
@@ -2183,13 +2318,31 @@ pub fn plan_auto_track(
     // one save ends up tracked twice under two paths.
     let mut tracked_real: Vec<PathBuf> = tracked_paths
         .iter()
-        .filter_map(|p| p.canonicalize().ok())
+        .filter_map(|p| gamefiles::canonicalize(p).ok())
         .collect();
 
     let mut plan = AutoTrackPlan::default();
     for (orphan, path) in twins {
         orphans_by_slug.retain(|_, o| o.save_id != orphan.save_id);
         plan.adopt.push((orphan, path));
+    }
+    let whole = whole_folder_links(
+        &games,
+        &tracked_paths,
+        &tracked_real,
+        state,
+        &orphans_by_slug,
+    );
+    for (orphan, folder) in whole {
+        verdict::auto_track(
+            &orphan.game_slug,
+            &folder,
+            "linked to the save another machine uploaded, which holds every game in the folder",
+        );
+        orphans_by_slug.remove(&orphan.game_slug);
+        tracked_real.extend(std::fs::canonicalize(&folder));
+        tracked_paths.push(folder.clone());
+        plan.adopt.push((orphan, folder));
     }
     for g in games {
         if tracked_slugs.contains(&g.slug) || g.found_paths.is_empty() {
@@ -2203,7 +2356,7 @@ pub fn plan_auto_track(
             );
             continue;
         }
-        let real = g.found_paths[0].canonicalize().ok();
+        let real = gamefiles::canonicalize(&g.found_paths[0]).ok();
         // The SAME folder already tracked under ANOTHER slug is not tracked again.
         // A phase-4 discovery's name comes out of the correlation's attribution, and
         // that attribution changes between scans (ChatGPT, then opencode, then code
@@ -2270,6 +2423,152 @@ pub fn plan_auto_track(
         }
     }
     plan
+}
+
+/// The folders another machine keeps whole, where one of the games in them was
+/// played here. A machine set up before every game had a save of its own goes on with
+/// the one it had, and this one joins it: a save per game started here would be a
+/// second history of the same games, and neither machine would see the other's.
+///
+/// Not once some game of the folder has a save of its own, here or in the cloud:
+/// there the change is made. Nor where the user said no to one of them, as the folder
+/// would bring it back.
+fn whole_folder_links(
+    games: &[DetectedGame],
+    tracked_paths: &[PathBuf],
+    tracked_real: &[PathBuf],
+    state: &CliState,
+    orphans: &std::collections::HashMap<String, TrackedSave>,
+) -> Vec<(TrackedSave, PathBuf)> {
+    use crate::detection::paths_overlap;
+
+    let refused = |slug: &str, folder: &Path| {
+        let ignored = &state.ignored_slugs;
+        ignored.iter().any(|s| emulators::is_part_of(s, slug))
+            || state
+                .excluded_paths
+                .iter()
+                .any(|p| paths_overlap(p, folder))
+            || state.is_auto_declined(folder)
+    };
+    let mut out: Vec<(TrackedSave, PathBuf)> = Vec::new();
+    for g in games.iter().filter(|g| g.confidence == Confidence::High) {
+        let Some(path) = g.found_paths.first() else {
+            continue;
+        };
+        for (slug, folder) in emulators::whole_folders_of(&g.slug, path) {
+            let Some(orphan) = orphans.get(&slug) else {
+                continue;
+            };
+            // Links resolved too, as for any other find (see `plan_auto_track`).
+            let real = std::fs::canonicalize(&folder).unwrap_or_else(|_| folder.clone());
+            let taken = tracked_paths.iter().any(|t| paths_overlap(t, &folder))
+                || tracked_real.iter().any(|t| paths_overlap(t, &real))
+                || out.iter().any(|(o, _)| o.save_id == orphan.save_id);
+            if !taken
+                && holds_only(&slug, &folder)
+                && !refused(&slug, &folder)
+                && !orphans.keys().any(|s| emulators::is_part_of(s, &slug))
+            {
+                out.push((orphan.clone(), folder));
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Whether `folder` can be linked to `slug`, one of [`emulators::whole_folders_of`]
+/// its games. A folder of consoles has to be known as that emulator's: RetroBat's
+/// `saves` has every emulator's in it, and is not RetroArch's.
+fn holds_only(slug: &str, folder: &Path) -> bool {
+    emulators::of_slug(slug).is_some_and(|(def, title)| {
+        !title.is_empty() || emulators::save_root_at(folder).is_some_and(|at| at.id == def.id)
+    })
+}
+
+/// Where `game_slug`, a folder of games another machine keeps whole, is here:
+/// detection only has the games in it.
+fn kept_whole_in(games: &[DetectedGame], game_slug: &str) -> Vec<DetectedPath> {
+    let mut out: Vec<DetectedPath> = Vec::new();
+    for g in games {
+        for (slug, path) in g
+            .found_paths
+            .iter()
+            .flat_map(|path| emulators::whole_folders_of(&g.slug, path))
+        {
+            if slug == game_slug
+                && holds_only(&slug, &path)
+                && !out.iter().any(|known| known.path == path)
+            {
+                out.push(DetectedPath {
+                    path,
+                    confidence: Confidence::Medium,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The saves from other machines whose game is here, going by its ROM
+/// ([`crate::roms`]). It takes no local save for it, which is the point: a new
+/// machine gets the save before the game is first played on it. The rest stay in
+/// the cloud.
+fn plan_rom_links(
+    orphans: Vec<TrackedSave>,
+    plan: &AutoTrackPlan,
+    state: &CliState,
+    homes: &crate::roms::Homes,
+) -> Vec<(TrackedSave, PathBuf)> {
+    let mut by_slug: std::collections::BTreeMap<String, TrackedSave> = Default::default();
+    for orphan in orphans {
+        let slug = &orphan.game_slug;
+        if !homes.contains_key(slug)
+            || state.is_ignored_at(slug, &homes[slug])
+            || state.saves.values().any(|row| row.game_slug == *slug)
+            || plan.adopt.iter().any(|(o, _)| o.game_slug == *slug)
+            || plan.track.iter().any(|g| g.slug == *slug)
+        {
+            continue;
+        }
+        match by_slug.get(slug) {
+            Some(kept) if kept.label == "main" => {}
+            _ => {
+                by_slug.insert(slug.clone(), orphan);
+            }
+        }
+    }
+    let mut taken: Vec<PathBuf> = state
+        .saves
+        .values()
+        .map(|row| row.local_path.clone())
+        .chain(plan.adopt.iter().map(|(_, path)| path.clone()))
+        .chain(plan.track.iter().map(|g| g.found_paths[0].clone()))
+        .filter_map(|path| gamefiles::canonicalize(&path).ok())
+        .collect();
+    let mut out = Vec::new();
+    for (slug, orphan) in by_slug {
+        let path = &homes[&slug];
+        let real = gamefiles::canonicalize(path).unwrap_or_else(|_| path.clone());
+        if state.is_auto_declined(path)
+            || state.is_path_excluded(path)
+            || state.is_path_excluded(&real)
+            || taken
+                .iter()
+                .any(|t| crate::detection::paths_overlap(t, &real))
+        {
+            continue;
+        }
+        verdict::auto_track(
+            &slug,
+            path,
+            "linked to the save another machine uploaded: the game's ROM is here",
+        );
+        taken.push(real);
+        out.push((orphan, path.clone()));
+    }
+    out
 }
 
 /// This machine's saves that have a twin elsewhere: the same game and slot
@@ -2393,7 +2692,7 @@ async fn mirrors_cloud_head(client: &ApiClient, orphan: &TrackedSave, path: &Pat
         .into_iter()
         .map(|f| (f.relative_path, f.size_bytes))
         .collect();
-    let root = path.to_path_buf();
+    let root = gamefiles::folder_of(path).into_owned();
     tokio::task::spawn_blocking(move || holds_every_file(&root, &files))
         .await
         .unwrap_or(false)
@@ -2486,7 +2785,18 @@ pub async fn run_auto_track(
         .filter(|(_, r)| r.starts_with(crate::ai_triage::judge::AI_REASON_PREFIX))
         .map(|(p, _)| p.clone())
         .collect();
+    let orphans: Vec<TrackedSave> = tracked.iter().filter(|t| t.orphan).cloned().collect();
     let mut plan = plan_auto_track(games, tracked, &state);
+    if orphans
+        .iter()
+        .any(|o| crate::roms::answers_for(&o.game_slug))
+    {
+        let homes = tokio::task::spawn_blocking(crate::roms::homes)
+            .await
+            .unwrap_or_default();
+        let links = plan_rom_links(orphans, &plan, &state, &homes);
+        plan.adopt.extend(links);
+    }
     // A second folder of a save is detected like any other folder with saves in
     // it, and it is already spoken for.
     let taken = crate::mirror::claimed_folders();
@@ -2709,6 +3019,9 @@ fn dir_has_any_file(root: &Path) -> bool {
 
     if root.is_file() {
         return true;
+    }
+    if let Some(game) = GameFiles::of(root) {
+        return !game.files().is_empty();
     }
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     let mut seen = 0usize;
@@ -2947,9 +3260,10 @@ pub fn local_tracked_saves() -> Result<Vec<TrackedSave>> {
             preset: st.preset.clone(),
             allow_device_local: st.allow_device_local,
             backup_on_close: st.backup_on_close,
+            shelf: None,
         });
     }
-    fill_local_sizes(&mut out);
+    fill_from_disk(&mut out);
     out.sort_by(|a, b| {
         a.game_slug
             .cmp(&b.game_slug)
@@ -2964,6 +3278,14 @@ pub fn display_name_for_slug(slug: &str) -> String {
     if let Some(game) = crate::catalog::game(slug) {
         return game.display_name;
     }
+    if let Some(shelf) = crate::emulators::shelf_of(slug, None) {
+        return format!("{} ({})", shelf.title, shelf.name);
+    }
+    words_of(slug)
+}
+
+/// `chrono-trigger` as "Chrono Trigger".
+pub(crate) fn words_of(slug: &str) -> String {
     slug.split('-')
         .filter(|w| !w.is_empty())
         .map(|w| {
@@ -2993,7 +3315,7 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
         // with a local folder.
         let score = |id: &str, local: &Path| -> u8 {
             let in_manifest = manifest.saves.iter().any(|e| e.save_id == id) as u8;
-            let exists = local.exists() as u8;
+            let exists = gamefiles::can_be_read(local) as u8;
             in_manifest * 2 + exists
         };
         // Walked in id ORDER: a HashMap's is not, so on a tie every listing pruned
@@ -3088,6 +3410,7 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 preset: st.preset.clone(),
                 allow_device_local: st.allow_device_local,
                 backup_on_close: st.backup_on_close,
+                shelf: None,
             });
         }
 
@@ -3115,9 +3438,10 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 preset: None,
                 allow_device_local: None,
                 backup_on_close: None,
+                shelf: None,
             });
         }
-        fill_local_sizes(&mut out);
+        fill_from_disk(&mut out);
         return Ok((out, detached));
     }
 
@@ -3168,6 +3492,7 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 preset: st.preset.clone(),
                 allow_device_local: st.allow_device_local,
                 backup_on_close: st.backup_on_close,
+                shelf: None,
             }),
             None => out.push(TrackedSave {
                 save_id: s.id.into_inner(),
@@ -3186,10 +3511,11 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 preset: None,
                 allow_device_local: None,
                 backup_on_close: None,
+                shelf: None,
             }),
         }
     }
-    fill_local_sizes(&mut out);
+    fill_from_disk(&mut out);
     Ok((out, detached))
 }
 
@@ -3318,6 +3644,7 @@ pub async fn rename_label(
 
     Ok((
         TrackedSave {
+            shelf: shelf_for(updated.game_slug.as_str(), &local_path_string),
             save_id: updated.id.into_inner(),
             game_slug: updated.game_slug.into_inner(),
             name: slots::name_of(&updated.label).map(str::to_string),
@@ -3676,6 +4003,17 @@ pub fn set_file_rules(
     })
 }
 
+/// Where a save tracked at `from` goes when the user points it at `to`. For one
+/// game's files that is a folder, and the save is still that game's files in it.
+fn moved_home(from: &Path, to: &Path) -> PathBuf {
+    match GameFiles::of(from) {
+        Some(game) if GameFiles::of(to).is_none() && !to.is_file() => {
+            GameFiles::new(to, &game.name).path()
+        }
+        _ => to.to_path_buf(),
+    }
+}
+
 /// Changes a save's local path (the user moved the folder: reinstalled on another
 /// disk, went from Steam to GOG). It creates the folder when missing and reseats the
 /// watcher on the new location.
@@ -3684,9 +4022,13 @@ pub fn set_local_path(save_id: &str, new_path: &str) -> Result<LiveReseat> {
     if path_buf.as_os_str().is_empty() {
         anyhow::bail!("Path can't be empty.");
     }
+    let (mut cli_state, path) = CliState::load_default()?;
+    let path_buf = match cli_state.saves.get(save_id) {
+        Some(row) => moved_home(&row.local_path, &path_buf),
+        None => path_buf,
+    };
     validate_folder(&path_buf, &[save_id])?;
 
-    let (mut cli_state, path) = CliState::load_default()?;
     let entry = cli_state
         .saves
         .get_mut(save_id)
@@ -4133,6 +4475,8 @@ mod tests {
             link_warnings: Vec::new(),
             folder_warnings: Vec::new(),
             learn_warnings: Vec::new(),
+            missing_folders: Vec::new(),
+            shelves: Default::default(),
         }
     }
 
@@ -4694,6 +5038,8 @@ mod tests {
             link_warnings: Vec::new(),
             folder_warnings: Vec::new(),
             learn_warnings: Vec::new(),
+            missing_folders: Vec::new(),
+            shelves: Default::default(),
         }
     }
 
@@ -4926,6 +5272,8 @@ mod tests {
             link_warnings: Vec::new(),
             folder_warnings: Vec::new(),
             learn_warnings: Vec::new(),
+            missing_folders: Vec::new(),
+            shelves: Default::default(),
         }
     }
 
@@ -5037,6 +5385,7 @@ mod twin_tests {
             preset: None,
             allow_device_local: None,
             backup_on_close: None,
+            shelf: None,
         }
     }
 
@@ -5117,7 +5466,170 @@ mod auto_declined_tests {
             preset: None,
             allow_device_local: None,
             backup_on_close: None,
+            shelf: None,
         }
+    }
+
+    fn here(slug: &str, local_path: PathBuf) -> crate::state::SaveState {
+        crate::state::SaveState {
+            local_path,
+            game_slug: slug.to_string(),
+            label: "main".to_string(),
+            last_backup_at: None,
+            last_version_num: None,
+            paused: false,
+            preset: None,
+            allow_device_local: None,
+            backup_on_close: None,
+            set_hash: None,
+            processes: Vec::new(),
+            shared_processes: false,
+        }
+    }
+
+    /// Another machine's saves come here with the game: the one whose ROM is here is
+    /// linked, though it has no save here yet, and the one without stays in the cloud.
+    #[test]
+    fn a_cloud_save_is_linked_where_its_rom_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let snes = tmp.path().join("snes");
+        std::fs::create_dir_all(&snes).unwrap();
+        let path = |name: &str| GameFiles::new(&snes, name).path();
+        let slug = |key: &str| format!("emu-retroarch-snes-{key}");
+        let homes = crate::roms::Homes::from([
+            (slug("mario"), path("Mario")),
+            (slug("yoshi"), path("Yoshi")),
+            (slug("zelda"), path("Zelda")),
+        ]);
+        let mut state = CliState::default();
+        state
+            .saves
+            .insert("z-here".into(), here(&slug("zelda"), path("Zelda")));
+        state.decline_auto_track(path("Yoshi"));
+
+        let cloud = vec![
+            orphan("m", &slug("mario")),
+            orphan("k", &slug("mario-kart")),
+            orphan("y", &slug("yoshi")),
+            orphan("z", &slug("zelda")),
+        ];
+        let links = |state: &CliState| {
+            plan_rom_links(cloud.clone(), &AutoTrackPlan::default(), state, &homes)
+                .into_iter()
+                .map(|(o, p)| (o.save_id, p))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(links(&state), [("m".to_string(), path("Mario"))]);
+        state.add_excluded_path(snes.clone());
+        assert!(links(&state).is_empty());
+    }
+
+    /// Another machine still keeps the console whole: the first game played here joins
+    /// that save instead of starting one of its own, and takes the others along.
+    #[test]
+    fn a_folder_another_machine_keeps_whole_is_joined() {
+        let tmp = tempfile::tempdir().unwrap();
+        let snes = tmp.path().join("snes");
+        std::fs::create_dir_all(&snes).unwrap();
+        for file in ["Mario.srm", "Yoshi.srm"] {
+            std::fs::write(snes.join(file), b"x").unwrap();
+        }
+        let game = |key: &str, name: &str| {
+            let path = GameFiles::new(&snes, name).path();
+            high(&format!("emu-retroarch-snes-{key}"), &path)
+        };
+        let games = || vec![game("mario", "Mario"), game("yoshi", "Yoshi")];
+        let plan = |cloud: Vec<TrackedSave>, state: &CliState| {
+            let plan = plan_auto_track(games(), cloud, state);
+            let linked: Vec<_> = plan
+                .adopt
+                .into_iter()
+                .map(|(o, p)| (o.save_id, p))
+                .collect();
+            (linked, plan.track.len())
+        };
+        let whole = || orphan("w", "emu-retroarch-snes");
+        let mut state = CliState::default();
+        assert_eq!(
+            plan(vec![whole()], &state),
+            (vec![("w".to_string(), snes.clone())], 0)
+        );
+        // Once some game of it has a save of its own, each one does.
+        let split = orphan("m", "emu-retroarch-snes-mario");
+        assert_eq!(
+            plan(vec![whole(), split], &state),
+            (
+                vec![("m".to_string(), GameFiles::new(&snes, "Mario").path())],
+                1
+            )
+        );
+        // RetroArch's states are a folder of their own, and say nothing of this one.
+        let states = orphan("s", "emu-retroarch-states");
+        assert_eq!(plan(vec![whole(), states], &state).0.len(), 1);
+        // A game the user does not want would come along.
+        let mut without = CliState::default();
+        without.add_ignored_slug("emu-retroarch-snes-metroid".into());
+        assert!(plan(vec![whole()], &without).0.is_empty());
+        let mut without = CliState::default();
+        without.add_excluded_path(GameFiles::new(&snes, "Metroid").path());
+        assert!(plan(vec![whole()], &without).0.is_empty());
+        // One of them is tracked, by a path that reaches the folder through a link.
+        #[cfg(unix)]
+        {
+            let link = tmp.path().join("emudeck");
+            std::os::unix::fs::symlink(&snes, &link).unwrap();
+            let row = TrackedSave {
+                local_path: link.join("Zelda.*").to_string_lossy().into_owned(),
+                orphan: false,
+                ..orphan("z", "emu-retroarch-snes-zelda")
+            };
+            assert!(plan(vec![whole(), row], &state).0.is_empty());
+        }
+        // This folder's parent is not known to be RetroArch's.
+        assert_eq!(
+            plan(vec![orphan("r", "emu-retroarch")], &state),
+            (vec![], 2)
+        );
+
+        // Linked by hand, the folder is on offer too.
+        let offered = kept_whole_in(&games(), "emu-retroarch-snes");
+        assert_eq!(offered.len(), 1);
+        assert_eq!(offered[0].path, snes);
+        assert!(kept_whole_in(&games(), "emu-retroarch").is_empty());
+
+        // Ignored as one save, ignored as its games.
+        let mario = GameFiles::new(&snes, "Mario").path();
+        state.add_ignored_slug("emu-retroarch-snes".into());
+        assert!(state.is_ignored_at("emu-retroarch-snes-mario", &mario));
+        assert!(!state.is_ignored_at("emu-retroarch-nes-mario", &tmp.path().join("nes/Mario.*")));
+    }
+
+    /// The games of one folder are different saves; the folder itself and one of
+    /// its games are not.
+    #[test]
+    fn two_games_of_one_folder_do_not_clash() {
+        let snes = Path::new("/saves/snes");
+        let game = |name: &str| GameFiles::new(snes, name).path();
+        let mut state = CliState::default();
+        let row = here("emu-retroarch-snes-mario", game("Mario"));
+        state.saves.insert("mario".into(), row);
+        assert!(conflicting_save(&state, &game("Mario Kart"), &[]).is_none());
+        assert!(conflicting_save(&state, &game("Mario"), &[]).is_some());
+        assert!(conflicting_save(&state, snes, &[]).is_some());
+        assert!(conflicting_save(&state, &snes.join("Mario.srm"), &[]).is_some());
+        assert_ne!(folder_key(&game("Mario")), folder_key(&game("Mario Kart")));
+    }
+
+    #[test]
+    fn a_game_moves_to_another_folder_as_its_files() {
+        let from = GameFiles::new(Path::new("/saves/snes"), "Mario").path();
+        let to = Path::new("/other/snes");
+        assert_eq!(moved_home(&from, to), to.join("Mario.*"));
+        assert_eq!(moved_home(&from, &to.join("Luigi.*")), to.join("Luigi.*"));
+        assert_eq!(moved_home(Path::new("/saves/celeste"), to), to);
+        let (processes, shared) = emulator_processes("emu-retroarch-snes-mario", &from);
+        assert!(shared && processes.iter().any(|p| p == "retroarch"));
+        assert!(emulator_processes("emu-rpcs3-blus30443", to).0.is_empty());
     }
 
     /// A folder the AI tracked and the user then tracked themselves (after the AI

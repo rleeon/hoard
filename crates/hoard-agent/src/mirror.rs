@@ -320,6 +320,9 @@ fn check_new_folder(state: &CliState, store: &Store, save_id: &str, folder: &Pat
     if save.local_path.is_file() {
         anyhow::bail!("A save that is a single file can't have a second folder.");
     }
+    if crate::gamefiles::GameFiles::of(&save.local_path).is_some() {
+        anyhow::bail!("A game that shares its folder with others can't have a second folder.");
+    }
     if !folder.is_dir() {
         anyhow::bail!("{} isn't a folder.", folder.display());
     }

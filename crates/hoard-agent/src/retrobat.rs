@@ -16,6 +16,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::detection::path_is_inside;
 use crate::emulators::{self, EmulatorDef, TitleLayout};
+use crate::gamefiles;
 use crate::manifest::Os;
 
 /// Where each emulator's saves are, below `saves`. A `*` is an account or a fork.
@@ -46,13 +47,6 @@ const SHARED_SWITCH: &str = "switch/user/save";
 /// it. Never tracked whole.
 const CONSOLE_DISKS: &[&str] = &[
     "ps3", "ps4", "psvita", "gamecube", "wii", "wiiu", "3ds", "switch", "xbox", "xbox360",
-];
-
-/// What a cartridge or a memory card is saved as, by RetroArch's cores and by the
-/// emulators that share its folder.
-const CARTRIDGE_EXTS: &[&str] = &[
-    "srm", "sav", "saveram", "dsv", "eep", "fla", "sra", "mpk", "rtc", "mcr", "mcd", "ps2", "brm",
-    "bkr", "bcr", "nv", "nvr", "hi", "fs",
 ];
 
 /// A RetroBat on this machine.
@@ -185,6 +179,18 @@ impl RetroBat {
         whole(&mut out, true);
         out
     }
+
+    /// The emulators' own folders inside `dir`, a console's, with saves in them that
+    /// no game's name is on: PPSSPP's `SAVEDATA` next to loose cartridge saves.
+    pub fn unnamed_folders_in(&self, dir: &Path) -> Vec<SaveFolder> {
+        let mut out = Vec::new();
+        for (id, tail) in EMULATOR_FOLDERS {
+            let mut found = emulators::expand_under(&self.saves, tail);
+            found.retain(|path| path_is_inside(path, dir) && !gamefiles::has_named_saves(path));
+            add_roots(&mut out, id, found);
+        }
+        out
+    }
 }
 
 fn switch_forks() -> impl Iterator<Item = &'static EmulatorDef> {
@@ -212,11 +218,8 @@ fn add_roots(out: &mut Vec<SaveFolder>, id: &str, found: Vec<PathBuf>) {
 /// folders down, where some emulators keep theirs (`n64/sram`) and the states go
 /// (`snes/libretro.snes9x`).
 fn holds_saves(dir: &Path, deep: bool) -> bool {
-    let is_save = |name: &str| {
-        let name = name.to_lowercase();
-        let ext = name.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("");
-        CARTRIDGE_EXTS.contains(&ext) || (deep && name.contains(".state"))
-    };
+    let is_save =
+        |name: &str| gamefiles::is_cartridge_save(name) || (deep && gamefiles::is_save_file(name));
     let loose = |dir: &Path| {
         std::fs::read_dir(dir).is_ok_and(|entries| {
             entries.flatten().any(|e| {

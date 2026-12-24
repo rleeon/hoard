@@ -25,6 +25,7 @@ use crate::api::{
     ApiClient, ApiError, CasCommit, CasCompleteBlob, CasFile, CasInit, CloudCasFileEntry,
     CloudCasInit, CloudCasMissingBlob, PutOutcome, RateLimitKind, Snapshot,
 };
+use crate::gamefiles::{self, GameFiles};
 use crate::junkdirs;
 use crate::state::{CliState, SaveState};
 use hoard_core::ids::SaveId;
@@ -1100,16 +1101,25 @@ pub(crate) struct Narrowing<'a> {
     learned: Option<crate::learned::Folder>,
     /// The user's ticks in the "File types" panel ([`crate::filerules`]).
     rules: fileclass::FileRules,
+    /// The save is one game's files in a shared folder, and nothing else there
+    /// is its business ([`crate::gamefiles`]).
+    game: Option<GameFiles>,
 }
 
 impl<'a> Narrowing<'a> {
+    /// `root` is the save's path as it is tracked, not the folder behind it:
+    /// that is what says whether the save is one game's files.
     pub(crate) fn of(root: &Path, filter: &'a SourceFilter) -> Self {
-        let kind = if filter.narrow_non_saves {
+        let game = GameFiles::of(root);
+        // The two guesses about what a folder is are for a folder tracked whole.
+        // A game's files were already told apart by name.
+        let narrow = filter.narrow_non_saves && game.is_none();
+        let kind = if narrow {
             junkdirs::folder_kind(root)
         } else {
             None
         };
-        let learned = if filter.narrow_non_saves && filter.learn {
+        let learned = if narrow && filter.learn {
             // A walk during a session, or just after, learns first: the backup
             // taken mid-session then carries what the game just wrote.
             crate::learned::catch_up(root, &filter.shields);
@@ -1139,6 +1149,7 @@ impl<'a> Narrowing<'a> {
             shields: &filter.shields,
             learned,
             rules,
+            game,
         }
     }
 
@@ -1154,10 +1165,19 @@ impl<'a> Narrowing<'a> {
     /// the classifier backs up, or what the user ticked. A ticked type still
     /// never brings back a telemetry folder.
     pub(crate) fn backs_up(&self, rel: &str) -> bool {
+        if self.is_another_games(rel) {
+            return false;
+        }
         match self.rules.verdict(rel) {
             Some(v) => v,
             None => fileclass::classify(rel, self.shields).is_backed_up(),
         }
+    }
+
+    /// Whether the file belongs to some other game of a shared folder. No rule
+    /// brings it back: it is not this save's to copy or to write.
+    fn is_another_games(&self, rel: &str) -> bool {
+        self.game.as_ref().is_some_and(|game| !game.matches(rel))
     }
 
     /// Why the automatic narrowing leaves a file out, `None` when it keeps it.
@@ -1183,6 +1203,9 @@ impl<'a> Narrowing<'a> {
     /// against a UE game whose saves were in `Saved/SaveGames`) or leave a
     /// sibling out (Inscryption's `SaveFile-Backup.gwsave`).
     pub(crate) fn keeps(&self, rel: &str, size: u64) -> bool {
+        if self.is_another_games(rel) {
+            return false;
+        }
         // A file taken out by hand wins over everything, the catalogue and the
         // user's own type rule too; the type rule wins over the rest.
         if self
@@ -1265,7 +1288,7 @@ pub fn walk_source(root: &Path, filter: &SourceFilter) -> Result<Vec<UploadFile>
     }
 
     walk_narrowed(
-        root,
+        &gamefiles::folder_of(root),
         Narrowing::of(root, filter),
         crate::filerules::mark_source,
     )
@@ -1466,12 +1489,11 @@ async fn upload_directory_with<F>(
 where
     F: Fn(u64, u64) + Send + Sync,
 {
-    let source = source
-        .canonicalize()
+    let source = gamefiles::canonicalize(source)
         .with_context(|| format!("source path does not exist: {}", source.display()))?;
     // A folder or a single file; anything else (a socket, a device) is not a
     // save.
-    if !source.is_dir() && !source.is_file() {
+    if !gamefiles::can_be_read(&source) {
         bail!("source must be a folder or a file: {}", source.display());
     }
 
@@ -4362,10 +4384,9 @@ where
         }
         .into());
     }
-    let canonical = source
-        .canonicalize()
+    let canonical = gamefiles::canonicalize(source)
         .with_context(|| format!("source path does not exist: {}", source.display()))?;
-    if !canonical.is_dir() && !canonical.is_file() {
+    if !gamefiles::can_be_read(&canonical) {
         bail!("source must be a folder or a file: {}", canonical.display());
     }
     // And again over the resolved path: an innocent symlink can point at the whole
@@ -4580,6 +4601,36 @@ mod tests {
 
     fn rels(files: &[UploadFile]) -> Vec<String> {
         files.iter().map(|f| f.relative_path.clone()).collect()
+    }
+
+    #[test]
+    fn one_game_of_a_shared_folder_uploads_its_files_and_no_others() {
+        let tmp = tempfile::tempdir().unwrap();
+        let snes = tmp.path().join("snes");
+        for rel in [
+            "Mario.srm",
+            "Mario Kart.srm",
+            "libretro.snes9x/Mario.state1",
+            "libretro.snes9x/Mario Kart.state1",
+        ] {
+            let p = snes.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, rel).unwrap();
+        }
+        let mario = GameFiles::new(&snes, "Mario").path();
+        // The paths are the folder's, so another machine puts them back in place.
+        assert_eq!(
+            rels(&walk_source(&mario, &SourceFilter::default()).unwrap()),
+            ["Mario.srm", "libretro.snes9x/Mario.state1"]
+        );
+        // Another game saving is no change to this one.
+        let signature =
+            || compute_set_signature(&walk_source(&mario, &SourceFilter::default()).unwrap());
+        let before = signature();
+        std::fs::write(snes.join("Mario Kart.srm"), "a new lap").unwrap();
+        assert_eq!(signature(), before);
+        std::fs::write(snes.join("Mario.srm"), "a new life").unwrap();
+        assert_ne!(signature(), before);
     }
 
     #[test]

@@ -85,9 +85,14 @@ pub async fn list_emulator_presets() -> Result<Vec<EmulatorPreset>, String> {
 /// A game found inside a console's save tree.
 #[derive(Debug, Clone, Serialize)]
 pub struct EmulatorTitle {
-    /// The title's id exactly as the folder names it. It is the only thing two
+    /// What the game is tracked under.
+    pub slug: String,
+    /// What the game goes by in its slug: the title's id exactly as the folder names
+    /// it, or the key made from the name of its files. It is the only thing two
     /// different installs call the same.
     pub title_id: String,
+    /// What the files call the game, where the emulator names them after it.
+    pub name: Option<String>,
     pub path: String,
 }
 
@@ -102,7 +107,10 @@ pub async fn list_emulator_titles(
     emulator_id: String,
     root: String,
 ) -> Result<Vec<EmulatorTitle>, String> {
-    let Some(layout) = emulators::find(&emulator_id).and_then(|d| d.title_layout) else {
+    let Some(def) = emulators::find(&emulator_id) else {
+        return Ok(Vec::new());
+    };
+    let Some(layout) = def.title_layout else {
         return Ok(Vec::new());
     };
     let found =
@@ -113,7 +121,9 @@ pub async fn list_emulator_titles(
     Ok(found
         .into_iter()
         .map(|t| EmulatorTitle {
+            slug: emulators::title_slug(def, &t.title_id),
             title_id: t.title_id,
+            name: t.name,
             path: t.path.to_string_lossy().into_owned(),
         })
         .collect())

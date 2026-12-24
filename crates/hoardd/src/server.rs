@@ -939,23 +939,18 @@ impl Daemon {
         let mut hold = RestoreHold::take(&self.engine, &save_id).await;
         let result = async {
             let mut safety_version = None;
-            if backup_first && local_path.exists() {
-                let any_files = std::fs::read_dir(&local_path)
-                    .map(|mut it| it.any(|e| e.is_ok()))
-                    .unwrap_or(false);
-                if any_files {
-                    safety_version = Some(
-                        hoard_agent::restore::upload_safety_copy(
-                            &client,
-                            &save_id,
-                            &game_slug,
-                            &label,
-                            &local_path,
-                            |_, _| {},
-                        )
-                        .await?,
-                    );
-                }
+            if backup_first && hoard_agent::gamefiles::has_files(&local_path) {
+                safety_version = Some(
+                    hoard_agent::restore::upload_safety_copy(
+                        &client,
+                        &save_id,
+                        &game_slug,
+                        &label,
+                        &local_path,
+                        |_, _| {},
+                    )
+                    .await?,
+                );
             }
 
             let slug_for_gate = game_slug.clone();
@@ -1041,7 +1036,7 @@ impl Daemon {
                 return Ok(serde_json::Value::Null);
             };
             if let Ok((state, _)) = hoard_agent::state::CliState::load_default() {
-                cached.report.games.retain(|g| !state.is_ignored(&g.slug));
+                hoard_agent::library::drop_ignored(&mut cached.report, &state);
                 hoard_agent::library::apply_excluded_paths(&mut cached.report, &state);
             }
             Ok(serde_json::to_value(&cached.report)?)

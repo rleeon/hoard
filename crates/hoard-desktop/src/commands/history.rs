@@ -187,7 +187,13 @@ pub async fn preview_restore(
 ) -> Result<hoard_agent::preview::RestorePreview, String> {
     let client = current_client(&app, &state).await?;
     let dest: PathBuf = match destination_override.as_deref().map(str::trim) {
-        Some(raw) if !raw.is_empty() => PathBuf::from(raw),
+        // As the restore itself would take it. A folder it is going to refuse is
+        // compared as it is: the refusal belongs to the restore.
+        Some(raw) if !raw.is_empty() => {
+            hoard_agent::library::plan_home_for_restore(&client, &save_id, Path::new(raw))
+                .await
+                .map_or_else(|_| PathBuf::from(raw), |home| home.local_path)
+        }
         _ => {
             let (cli_state, _) = CliState::load_default().map_err(|e| e.to_string())?;
             cli_state
@@ -459,12 +465,12 @@ pub async fn restore_snapshot(
         if p.exists() && !p.is_dir() {
             return Err(format!("{} isn't a folder.", p.display()));
         }
-        home = Some(
-            hoard_agent::library::plan_home_for_restore(&client, &save_id, &p)
-                .await
-                .map_err(pretty_error)?,
-        );
-        p
+        let plan = hoard_agent::library::plan_home_for_restore(&client, &save_id, &p)
+            .await
+            .map_err(pretty_error)?;
+        let dest = plan.local_path.clone();
+        home = Some(plan);
+        dest
     } else {
         cli_state
             .saves
@@ -494,38 +500,32 @@ pub async fn restore_snapshot(
     // 1) Optional pre-restore backup. Done synchronously so the user can be
     //    sure the safety net exists before we start overwriting files.
     let mut safety_version = None;
-    if backup_first && local_path.exists() {
-        // Walk the directory; if it's empty, skip the pre-backup, since there's
-        // nothing to preserve and `upload_directory` would fail with a
-        // "no files found" error which would confuse the user.
-        let any_files = std::fs::read_dir(&local_path)
-            .map(|mut it| it.any(|e| e.is_ok()))
-            .unwrap_or(false);
-        if any_files {
-            emit_phase(&app, &save_id, version, RestorePhase::PreBackup, 0, 0);
-            let progress = |uploaded, total| {
-                emit_phase(
-                    &app,
-                    &save_id,
-                    version,
-                    RestorePhase::PreBackup,
-                    uploaded,
-                    total,
-                )
-            };
-            safety_version = Some(
-                restore::upload_safety_copy(
-                    &client,
-                    &save_id,
-                    &game_slug,
-                    &label,
-                    &local_path,
-                    progress,
-                )
-                .await
-                .map_err(pretty_error)?,
-            );
-        }
+    // Nothing there yet means nothing to preserve, and `upload_directory` would
+    // fail with a "no files found" error which would confuse the user.
+    if backup_first && hoard_agent::gamefiles::has_files(&local_path) {
+        emit_phase(&app, &save_id, version, RestorePhase::PreBackup, 0, 0);
+        let progress = |uploaded, total| {
+            emit_phase(
+                &app,
+                &save_id,
+                version,
+                RestorePhase::PreBackup,
+                uploaded,
+                total,
+            )
+        };
+        safety_version = Some(
+            restore::upload_safety_copy(
+                &client,
+                &save_id,
+                &game_slug,
+                &label,
+                &local_path,
+                progress,
+            )
+            .await
+            .map_err(pretty_error)?,
+        );
     }
 
     // The shields go by game, and `restore_gate` reads the game from the row,

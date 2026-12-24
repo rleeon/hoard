@@ -331,7 +331,8 @@ fn mount_containers(os: Os) -> &'static [&'static str] {
 /// does anything outside the containers or deeper in them.
 #[cfg(not(windows))]
 pub fn volume_offline(path: &Path) -> bool {
-    volume_offline_under(path, mount_containers(Os::current()), is_mount_point)
+    let folder = crate::gamefiles::folder_of(path);
+    volume_offline_under(&folder, mount_containers(Os::current()), is_mount_point)
 }
 
 /// A mounted drive has its own device; an empty folder left where one was
@@ -448,7 +449,8 @@ pub fn foreign_disk(path: &Path) -> Option<ForeignDisk> {
 
 #[cfg(not(windows))]
 pub fn foreign_disk(path: &Path) -> Option<ForeignDisk> {
-    let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let path = crate::gamefiles::folder_of(path);
+    let path = path.canonicalize().unwrap_or_else(|_| path.into_owned());
     let (mount_point, fstype) = mount_of(&path)?;
     if is_network_fs(&fstype) {
         return Some(ForeignDisk::Network);

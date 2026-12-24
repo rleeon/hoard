@@ -216,7 +216,7 @@ pub async fn run(
         };
         // The same edge filters the desktop applies, so the bench reflects what the
         // user sees rather than a different list.
-        report.games.retain(|g| !cli_state.is_ignored(&g.slug));
+        hoard_agent::library::drop_ignored(&mut report, &cli_state);
         hoard_agent::library::apply_excluded_paths(&mut report, &cli_state);
         report
     };

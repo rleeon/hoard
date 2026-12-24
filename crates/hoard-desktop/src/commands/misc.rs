@@ -130,7 +130,8 @@ fn site_of(url: &str) -> &str {
 /// from History landed.
 #[tauri::command]
 pub async fn open_folder(path: String) -> Result<(), String> {
-    let path = std::path::PathBuf::from(path);
+    // One game's files in a shared folder are shown by opening that folder.
+    let path = hoard_agent::gamefiles::folder_of(std::path::Path::new(&path)).into_owned();
     // A folder and nothing else: an opener handed a file runs it.
     if !path.is_dir() {
         return Err(format!("{} isn't a folder", path.display()));

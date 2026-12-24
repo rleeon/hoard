@@ -18,6 +18,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio_util::io::StreamReader;
 
 use crate::api::{ApiClient, SnapshotDetail, SnapshotFile};
+use crate::gamefiles::{self, GameFiles};
 use hoard_core::ids::Sha256 as Sha256Hex;
 use hoard_core::kernel::fileclass::RestoreGate;
 
@@ -894,10 +895,17 @@ fn ensure_single_file_shape<S: AsRef<str>>(dest: &Path, names: &[S]) -> Result<(
 /// unless the caller said so. A single-file save that exists needs the same
 /// permission: it is exactly what gets replaced.
 fn ensure_may_write(dest: &Path, single_file: bool, force: bool) -> Result<()> {
-    if force || !dest.exists() {
+    if force {
         return Ok(());
     }
-    if !single_file && std::fs::read_dir(dest)?.next().is_none() {
+    let empty = match GameFiles::of(dest) {
+        // The other games in the folder are not in the way: nothing of theirs
+        // is written.
+        Some(game) => game.is_empty(),
+        None if !dest.exists() => true,
+        None => !single_file && std::fs::read_dir(dest)?.next().is_none(),
+    };
+    if empty {
         return Ok(());
     }
     bail!(
@@ -1028,7 +1036,7 @@ async fn build_reuse_index(
     wanted_sizes: &HashSet<u64>,
     shields: &[String],
 ) -> ReuseIndex {
-    if wanted_sizes.is_empty() || !dir.exists() {
+    if wanted_sizes.is_empty() || !gamefiles::can_be_read(dir) {
         // An empty or missing destination: no index, everything downloads, which is
         // the pre-dedup behaviour, bit for bit.
         return ReuseIndex::new();
@@ -2117,7 +2125,12 @@ where
 /// the same on both machines even when their contents differ.
 pub(crate) fn misrooted_snapshot(target: &Path, staged: &Path) -> Option<String> {
     const BUDGET: usize = 20_000;
-    let local = relative_files(target, BUDGET);
+    let game = GameFiles::of(target);
+    let target = &*gamefiles::folder_of(target);
+    let mut local = relative_files(target, BUDGET);
+    if let Some(game) = game {
+        local.retain(|rel| game.matches(rel));
+    }
     if local.is_empty() {
         return None;
     }
@@ -2278,7 +2291,8 @@ fn new_staging_dir_in(root: Option<&Path>) -> Result<tempfile::TempDir> {
 /// The staging folder must not sit inside the folder being restored: the
 /// watcher would see the download as the user's own writes.
 fn ensure_outside(staging: &Path, dest: &Path) -> Result<()> {
-    let dest = std::fs::canonicalize(dest).unwrap_or_else(|_| dest.to_path_buf());
+    let dest = gamefiles::folder_of(dest);
+    let dest = std::fs::canonicalize(&dest).unwrap_or_else(|_| dest.to_path_buf());
     let staging = std::fs::canonicalize(staging).unwrap_or_else(|_| staging.to_path_buf());
     if staging.starts_with(&dest) {
         bail!(
@@ -2347,7 +2361,9 @@ enum Undo {
 /// old file or the new one, whole. If any file cannot be placed (a game
 /// holding it open on Windows, a full disk, a folder where the version has a
 /// file) the ones already placed are put back and the error says so. Files the
-/// folder has and the version does not are left alone, as they always were.
+/// folder has and the version does not are left alone, as they always were. When
+/// `dest` is one game's files in a shared folder, so are the ones the version has
+/// and are not that game's.
 ///
 /// Blocking IO throughout: it runs on `spawn_blocking`.
 fn place_staged(
@@ -2373,6 +2389,23 @@ fn place_staged(
             );
         }
     }
+    if let Some(game) = GameFiles::of(dest) {
+        let before = staged.len();
+        staged.retain(|rel| game.matches(&rel.to_string_lossy().replace('\\', "/")));
+        if staged.is_empty() && before > 0 {
+            bail!(
+                "none of the {before} file(s) in this version is called {}; nothing was written",
+                game.name
+            );
+        }
+        if staged.len() < before {
+            tracing::info!(
+                dest = %dest.display(),
+                skipped = before - staged.len(),
+                "restore: left other games' files in this version alone"
+            );
+        }
+    }
     let names: Vec<String> = staged
         .iter()
         .map(|p| p.to_string_lossy().replace('\\', "/"))
@@ -2384,7 +2417,7 @@ fn place_staged(
             _ => PathBuf::from("."),
         }
     } else {
-        dest.to_path_buf()
+        gamefiles::folder_of(dest).into_owned()
     };
 
     // Planned in full before anything moves, so the cheap refusals cost nothing.
@@ -3241,6 +3274,35 @@ mod tests {
 
         place_staged(&staging, &dest, false, &tmp.path().join("kept2"), None).unwrap();
         assert_eq!(std::fs::read(dest.join("Game.exe")).unwrap(), b"old build");
+    }
+
+    /// A version from when the folder was tracked whole holds every game's saves.
+    /// Only the one restored is written.
+    #[test]
+    fn one_game_of_a_shared_folder_gets_its_files_back_and_no_others() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dest, staging, kept) = folder_and_version(
+            tmp.path(),
+            &[
+                ("Mario.srm", b"today", b"last week"),
+                ("Mario Kart.srm", b"today", b"last week"),
+            ],
+        );
+        let mario = GameFiles::new(&dest, "Mario").path();
+        ensure_may_write(&dest.join("Yoshi.*"), false, false).unwrap();
+        assert!(ensure_may_write(&mario, false, false).is_err());
+
+        let placed = place_staged(&staging, &mario, false, &kept, None).unwrap();
+        assert_eq!((placed.replaced, placed.created), (1, 0));
+        assert_eq!(std::fs::read(dest.join("Mario.srm")).unwrap(), b"last week");
+        assert_eq!(
+            std::fs::read(dest.join("Mario Kart.srm")).unwrap(),
+            b"today"
+        );
+
+        let yoshi = GameFiles::new(&dest, "Yoshi").path();
+        let err = place_staged(&staging, &yoshi, false, &kept, None).unwrap_err();
+        assert!(err.to_string().contains("nothing was written"), "{err}");
     }
 
     #[test]

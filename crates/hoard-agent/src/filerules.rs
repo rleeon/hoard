@@ -19,6 +19,8 @@ use anyhow::Result;
 use hoard_core::kernel::fileclass::{self, FileClass, FileRules};
 use serde::{Deserialize, Serialize};
 
+use crate::gamefiles::{self, GameFiles};
+
 /// Files a folder is listed with at most. Only the panel walks this way.
 const MAX_FILES: usize = 200_000;
 
@@ -29,7 +31,7 @@ struct Record {
 }
 
 fn key(root: &Path) -> String {
-    std::fs::canonicalize(root)
+    crate::gamefiles::canonicalize(root)
         .unwrap_or_else(|_| root.to_path_buf())
         .to_string_lossy()
         .into_owned()
@@ -230,9 +232,12 @@ pub fn types(root: &Path, slug: &str) -> Result<FileTypes> {
     let filter = crate::backup::SourceFilter::for_slug(slug);
     let narrowing = crate::backup::Narrowing::automatic(root, &filter);
 
+    let game = GameFiles::of(root);
+    let folder = gamefiles::folder_of(root);
+
     let mut tally: BTreeMap<String, Tally> = BTreeMap::new();
     let mut seen = 0usize;
-    let mut stack = vec![root.to_path_buf()];
+    let mut stack = vec![folder.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(read) = std::fs::read_dir(&dir) else {
             continue;
@@ -240,7 +245,7 @@ pub fn types(root: &Path, slug: &str) -> Result<FileTypes> {
         for entry in read.flatten() {
             let path = entry.path();
             let Ok(ft) = entry.file_type() else { continue };
-            let Ok(rel) = path.strip_prefix(root) else {
+            let Ok(rel) = path.strip_prefix(&folder) else {
                 continue;
             };
             let rel = rel.to_string_lossy().replace('\\', "/");
@@ -251,7 +256,10 @@ pub fn types(root: &Path, slug: &str) -> Result<FileTypes> {
                 }
                 continue;
             }
-            if !ft.is_file() || fileclass::in_junk_location(&rel) {
+            if !ft.is_file()
+                || fileclass::in_junk_location(&rel)
+                || game.as_ref().is_some_and(|game| !game.matches(&rel))
+            {
                 continue;
             }
             seen += 1;

@@ -218,6 +218,7 @@ pub async fn against_disk(
         .iter()
         .map(|f| (f.relative_path.as_str(), f.size_bytes))
         .collect();
+    let folder = crate::gamefiles::folder_of(dest);
     let mut equal: HashSet<String> = HashSet::new();
     for r in remote {
         let Some(sha) = r.sha256.as_deref() else {
@@ -226,7 +227,7 @@ pub async fn against_disk(
         if local_sizes.get(r.relative_path.as_str()) != Some(&r.size_bytes) {
             continue;
         }
-        let path = dest.join(&r.relative_path);
+        let path = folder.join(&r.relative_path);
         // A file that cannot be read (an open game's lock, permissions) counts as
         // different: the preview would rather be over-cautious than promise
         // something will not be touched.

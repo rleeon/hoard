@@ -116,6 +116,10 @@ pub async fn apply(
     } else {
         None
     };
+    let dest = match &home {
+        Some(home) => home.local_path.clone(),
+        None => dest,
+    };
 
     // What is allowed to be written. The manifest's patterns can only be
     // consulted when we know which game the folder belongs to; a bare `--to` over

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 
 use hoard_agent::backup::{remember_save, upload_directory_checked, BackupResult};
 use hoard_agent::state::CliState;
+use hoard_agent::{gamefiles, library};
 use hoard_core::wire::VersionOrigin;
 
 use crate::commands::link;
@@ -21,7 +22,7 @@ pub async fn run(save_id: String, source: Option<PathBuf>, remember: bool) -> Re
 
     let (mut state, state_path) = CliState::load_default()?;
     let source = match source {
-        Some(p) => p,
+        Some(p) => library::source_for_backup(&client, &save_id, &p, remember).await?,
         None => state
             .saves
             .get(&save_id)
@@ -130,7 +131,7 @@ pub async fn run(save_id: String, source: Option<PathBuf>, remember: bool) -> Re
     );
 
     // Resolve the canonical path the agent used so the state file is consistent.
-    let canonical = source.canonicalize().unwrap_or(source);
+    let canonical = gamefiles::canonicalize(&source).unwrap_or(source);
     remember_save(
         &client,
         &mut state,

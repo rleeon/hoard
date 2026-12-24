@@ -138,7 +138,7 @@ pub fn in_foreign_dir(rel: &str) -> bool {
 }
 
 fn key(root: &Path) -> String {
-    std::fs::canonicalize(root)
+    crate::gamefiles::canonicalize(root)
         .unwrap_or_else(|_| root.to_path_buf())
         .to_string_lossy()
         .into_owned()
@@ -252,7 +252,8 @@ pub fn ensure(root: &Path, had_backups: bool, seed: impl FnOnce() -> Vec<String>
 pub fn choose(root: &Path, file: &str, keep: bool) -> Result<()> {
     let path = Path::new(file);
     let rel = if path.is_absolute() {
-        let base = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        let folder = crate::gamefiles::folder_of(root);
+        let base = std::fs::canonicalize(&folder).unwrap_or_else(|_| folder.into_owned());
         let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         full.strip_prefix(&base)
             .map_err(|_| anyhow::anyhow!("That file is not inside this save's folder."))?

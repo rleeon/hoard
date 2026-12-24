@@ -981,6 +981,12 @@ impl CorrelationStore {
             .and_then(|k| self.observations.get(&k))
     }
 
+    /// Whether a game was seen writing `path` itself, whatever is known of the
+    /// folders above it.
+    pub fn saw_writes_at(&self, path: &Path) -> bool {
+        self.observations.contains_key(path)
+    }
+
     /// The store's real key that corroborates `dir` (the same ancestor resolution
     /// as [`signal_for`], but returning the key so it can be mutated).
     fn observed_key(&self, dir: &Path) -> Option<PathBuf> {

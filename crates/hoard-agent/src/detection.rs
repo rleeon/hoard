@@ -30,7 +30,7 @@
 //! `library://scan-progress` event.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -41,7 +41,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
 use crate::correlation::{self, CorrelationStore};
-use crate::emulators;
+use crate::emulators::{self, Shelf};
+use crate::gamefiles::{self, GameFiles};
 use crate::junkdirs;
 use crate::launchers::{self, LauncherApp};
 use crate::manifest::Os;
@@ -194,6 +195,32 @@ pub struct DetectionReport {
     /// Tracked folders in learn mode worth a word ([`detect_learning_folders`]).
     #[serde(default)]
     pub learn_warnings: Vec<LearnWarning>,
+    /// Folders with saves tracked in them that are gone ([`detect_missing_folders`]).
+    #[serde(default)]
+    pub missing_folders: Vec<MissingFolder>,
+    /// The emulator or console each of `games` is one of many of, by slug. Games
+    /// that are not on any are not in here.
+    #[serde(default)]
+    pub shelves: BTreeMap<String, Shelf>,
+}
+
+/// A folder saves were tracked in that no longer exists, on a drive that is there:
+/// moved by an update, renamed, deleted. Nothing in it is backed up any more, and
+/// without a word nobody would know. One per folder and not per save, since a
+/// console's folder can hold a hundred games.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MissingFolder {
+    pub folder: PathBuf,
+    pub saves: Vec<MissingSave>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct MissingSave {
+    pub save_id: String,
+    pub game_slug: String,
+    pub label: String,
+    /// Where detection finds this game now, when it does.
+    pub suggested_path: Option<PathBuf>,
 }
 
 /// A tracked folder that holds the whole game, so the backup learns which of
@@ -1302,6 +1329,14 @@ where
     let link_warnings = detect_tracked_links(state);
     let folder_warnings = detect_tracked_non_save_folders(state, &games);
     let learn_warnings = detect_learning_folders(state);
+    let missing_folders = detect_missing_folders(state, &games);
+    let shelves = games
+        .iter()
+        .filter_map(|g| {
+            let path = g.found_paths.first().map(PathBuf::as_path);
+            Some((g.slug.clone(), emulators::shelf_of(&g.slug, path)?))
+        })
+        .collect();
 
     Ok(DetectionReport {
         games,
@@ -1313,6 +1348,8 @@ where
         link_warnings,
         folder_warnings,
         learn_warnings,
+        missing_folders,
+        shelves,
     })
 }
 
@@ -1398,6 +1435,56 @@ fn detect_tracked_non_save_folders(state: &CliState, games: &[DetectedGame]) -> 
         });
     }
     out
+}
+
+/// Every folder with saves tracked in it that is gone while its drive is there.
+///
+/// A save this machine never had a version of is one linked from the cloud whose
+/// folder comes with its first restore, and a paused one is off on purpose. Neither
+/// is news.
+fn detect_missing_folders(state: &CliState, games: &[DetectedGame]) -> Vec<MissingFolder> {
+    let mut saves: Vec<_> = state
+        .saves
+        .iter()
+        .filter(|(_, s)| !s.paused && s.last_version_num.is_some())
+        .collect();
+    saves.sort_by_key(|(id, _)| *id);
+
+    let mut gone: BTreeMap<PathBuf, Vec<MissingSave>> = BTreeMap::new();
+    // A hundred games in one folder are one look at the disk.
+    let mut looked: HashMap<PathBuf, bool> = HashMap::new();
+    for (save_id, s) in saves {
+        let folder = gamefiles::folder_of(&s.local_path).into_owned();
+        let missing = *looked.entry(folder.clone()).or_insert_with(|| {
+            // One that cannot be read is there.
+            matches!(folder.try_exists(), Ok(false)) && !roots::volume_offline(&folder)
+        });
+        if !missing {
+            continue;
+        }
+        let suggested_path = games.iter().find(|g| g.slug == s.game_slug).and_then(|g| {
+            g.found_paths
+                .iter()
+                .find(|p| !paths_overlap(p, &s.local_path) && gamefiles::can_be_read(p))
+                .cloned()
+        });
+        gone.entry(folder).or_default().push(MissingSave {
+            save_id: save_id.clone(),
+            game_slug: s.game_slug.clone(),
+            label: s.label.clone(),
+            suggested_path,
+        });
+    }
+    gone.into_iter()
+        .map(|(folder, saves)| {
+            tracing::warn!(
+                folder = %folder.display(),
+                saves = saves.len(),
+                "a tracked folder no longer exists; nothing in it is backed up"
+            );
+            MissingFolder { folder, saves }
+        })
+        .collect()
 }
 
 /// Links worth listing per folder, and how much of a folder the search reads.
@@ -4621,15 +4708,27 @@ fn add_configured_emulator_saves(
         let Some(def) = emulators::find(id) else {
             continue;
         };
-        let same_folder = |p: &Path| {
-            p.canonicalize()
-                .is_ok_and(|real| paths_overlap(&real, &dir))
-        };
-        if known_paths.iter().any(|k| same_folder(k)) || out.iter().any(|a| same_folder(&a.path)) {
+        let taken: Vec<PathBuf> = known_paths
+            .iter()
+            .chain(out.iter().map(|a| &a.path))
+            .filter_map(|p| gamefiles::canonicalize(p).ok())
+            .collect();
+        let is_taken = |path: &Path| taken.iter().any(|t| paths_overlap(t, path));
+        // A game of this folder already tracked leaves the others to be found.
+        if taken
+            .iter()
+            .any(|t| GameFiles::of(t).is_none() && paths_overlap(t, &dir))
+        {
             continue;
         }
         if let Some(found) = emulator_candidates(&dir, store) {
-            extend_without_repeats(out, found);
+            extend_without_repeats(
+                out,
+                found.into_iter().filter(|a| !is_taken(&a.path)).collect(),
+            );
+            continue;
+        }
+        if is_taken(&dir) {
             continue;
         }
         if !emulators::has_direct_file(&dir) {
@@ -4673,16 +4772,31 @@ fn add_retrobat_saves(
     extend_without_repeats(out, found);
 }
 
-/// One row per save in a RetroBat: a game where the emulator keeps a folder for
-/// each, a console where they lie loose.
+/// One row per save in a RetroBat: a game, by its folder or by its files, and a
+/// console whole when nothing in its folder is named after a game.
 fn retrobat_saves(install: &RetroBat, store: &CorrelationStore) -> Vec<AttributedSave> {
     let mut out = Vec::new();
     for folder in install.save_folders() {
         let found = match &folder.system {
-            Some(system) => vec![AttributedSave {
-                reason: format!("RetroBat's folder for {system}"),
-                ..emulator_title_save(folder.def, system, &folder.path)
-            }],
+            Some(system) => {
+                let titles = emulators::system_titles(&folder.path, system);
+                let by_game = titles.iter().any(|t| t.name.is_some());
+                let mut found: Vec<AttributedSave> = titles
+                    .iter()
+                    .map(|t| title_save(folder.def, t, store))
+                    .map(|save| AttributedSave {
+                        reason: format!("RetroBat's folder for {system}"),
+                        ..save
+                    })
+                    .collect();
+                // Tracked whole, the console's folder took these along.
+                if by_game {
+                    for inner in install.unnamed_folders_in(&folder.path) {
+                        found.extend(emulator_root_candidates(inner.def, &inner.path, store));
+                    }
+                }
+                found
+            }
             None => emulator_root_candidates(folder.def, &folder.path, store),
         };
         extend_without_repeats(&mut out, found);
@@ -4766,8 +4880,9 @@ pub fn discover_in_folder(
         // the same titles come back a second time from below, and any
         // subfolder deeper than a title would be offered on its own.
         if emulators::save_root_at(&dir).is_some() {
-            if !path_already_known(&dir, known_paths) {
+            if !folder_already_known(&dir, known_paths) {
                 push_attributed(&mut out, &dir, store);
+                out.retain(|a| !path_already_known(&a.path, known_paths));
             }
             continue;
         }
@@ -5031,38 +5146,56 @@ fn dir_name_is_negative(dir: &Path) -> bool {
 /// container: there is nothing there to back up, and the dialog is the flow
 /// built for adding it once there is.
 ///
-/// A root that holds files of its own is not a container at all (RetroArch
-/// keeps flat `.srm`s in `saves/`); that one is offered, but under the
+/// A root that holds files of its own is not a container at all. When they are
+/// named after games (RetroArch keeps flat `.srm`s in `saves/`) each game is a
+/// row; otherwise (PCSX2's two cards) the root is offered, but under the
 /// emulator's name instead of whatever segment the ancestor walk landed on.
 ///
 /// Unlike the dialog, these rows carry no process list, so they don't need its
 /// `shared_processes` pin: nothing here can make the emulator's executable
-/// count as playing all of them at once.
+/// count as playing all of them at once. The rows that are a game's files in a
+/// shared folder do get both, when they are tracked.
 fn emulator_candidates(dir: &Path, store: &CorrelationStore) -> Option<Vec<AttributedSave>> {
     let Some(def) = emulators::save_root_at(dir) else {
         // Inside a root rather than at it: the sweep descends to where the files
         // are. What gets offered is the title's folder, with the same name it would
         // have had if the root had been entered.
         let (def, title) = emulators::save_root_above(dir)?;
-        if def.title_layout.is_none() {
+        let whole_title = || {
             let title_id = title
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or_default();
-            return Some(vec![emulator_title_save(def, title_id, &title)]);
+            vec![emulator_title_save(def, title_id, &title)]
+        };
+        if def.title_layout.is_none() {
+            return Some(whole_title());
         }
         // With a layout, the level right below the root is the console's plumbing
         // (`title`, an account), not a game: the games are the root's titles below
         // `dir`, or the one `dir` is inside. None of them (a Wii's `sys`) is a
         // refusal, not a reason to name the folder after itself.
         let root = title.parent()?;
-        return Some(
-            emulators::titles_in(def, root)
-                .into_iter()
-                .filter(|t| t.path.starts_with(dir) || dir.starts_with(&t.path))
-                .map(|t| emulator_title_save(def, &t.title_id, &t.path))
-                .collect(),
-        );
+        let titles = emulators::titles_in(def, root);
+        let is_around = |t: &emulators::TitleSave| {
+            t.path.starts_with(dir)
+                || dir.starts_with(&t.path)
+                // A folder of states below the console's: the games with one in it.
+                || GameFiles::of(&t.path)
+                    .is_some_and(|game| game.files().iter().any(|f| f.starts_with(dir)))
+        };
+        let found: Vec<AttributedSave> = titles
+            .iter()
+            .filter(|t| is_around(t))
+            .map(|t| title_save(def, t, store))
+            .collect();
+        // Whole only when it holds no game: offered next to its own games it would
+        // be the mixed save they are split to avoid.
+        let holds_games = titles.iter().any(|t| t.path.starts_with(&title));
+        if found.is_empty() && !holds_games && emulators::kept_whole(def) {
+            return Some(whole_title());
+        }
+        return Some(found);
     };
     Some(emulator_root_candidates(def, dir, store))
 }
@@ -5080,7 +5213,7 @@ fn emulator_root_candidates(
         // a root with a known layout, where a loose file is the console's own (the
         // `sd.raw` older Dolphin builds keep in the Wii NAND) and offering the root
         // whole is exactly what the layout is there to prevent.
-        if def.title_layout.is_none() && emulators::has_direct_file(dir) {
+        if emulators::kept_whole(def) && emulators::has_direct_file(dir) {
             let graded = classify_dir_as_save_like(dir, def.display_name, store);
             return vec![AttributedSave {
                 slug: format!("emu-{}", def.id),
@@ -5103,10 +5236,31 @@ fn emulator_root_candidates(
         return Vec::new();
     }
 
-    titles
-        .iter()
-        .map(|t| emulator_title_save(def, &t.title_id, &t.path))
-        .collect()
+    titles.iter().map(|t| title_save(def, t, store)).collect()
+}
+
+/// [`emulator_title_save`], under the game's name when its files give one away.
+///
+/// One of those played since the last scan is certain, so automatic mode takes the
+/// games as they are played. Only a write to that game's own files counts: the
+/// folder is written whatever the game is.
+fn title_save(
+    def: &'static emulators::EmulatorDef,
+    title: &emulators::TitleSave,
+    store: &CorrelationStore,
+) -> AttributedSave {
+    let mut save = emulator_title_save(def, &title.title_id, &title.path);
+    if let Some(name) = &title.name {
+        save.display_name = name.clone();
+        save.reason = format!(
+            "the files named after one game in {}'s folder",
+            def.display_name
+        );
+        if store.saw_writes_at(&title.path) {
+            save.confidence = Confidence::High;
+        }
+    }
+    save
 }
 
 /// A title folder inside `def`'s save root, with the name and slug the "add
@@ -5120,7 +5274,7 @@ fn emulator_title_save(
     title: &Path,
 ) -> AttributedSave {
     AttributedSave {
-        slug: format!("emu-{}-{}", def.id, ludusavi::slugify(title_id)),
+        slug: emulators::title_slug(def, title_id),
         display_name: format!("{}: {}", def.display_name, title_id),
         path: title.to_path_buf(),
         confidence: Confidence::Medium,
@@ -5234,14 +5388,18 @@ fn discover_in_roots(
                     continue;
                 }
             };
-            if path_already_known(&path, known_paths) {
+            if folder_already_known(&path, known_paths) {
                 continue;
             }
             if !emitted.insert(path.clone()) {
                 continue;
             }
-            if let Some(found) = emulator_candidates(&path, store) {
+            if let Some(mut found) = emulator_candidates(&path, store) {
+                found.retain(|a| !path_already_known(&a.path, known_paths));
                 extend_without_repeats(&mut out, found);
+                continue;
+            }
+            if path_already_known(&path, known_paths) {
                 continue;
             }
             let Some(display_name) = attribute_game_name_in(&path, store, Some(&root)) else {
@@ -5274,6 +5432,14 @@ fn path_already_known(candidate: &Path, known: &HashSet<PathBuf>) -> bool {
     known.iter().any(|k| paths_overlap(candidate, k))
 }
 
+/// [`path_already_known`] for a folder that may turn out to be many saves: one game
+/// tracked by its files says nothing about the rest of the folder.
+fn folder_already_known(folder: &Path, known: &HashSet<PathBuf>) -> bool {
+    known
+        .iter()
+        .any(|k| GameFiles::of(k).is_none() && paths_overlap(folder, k))
+}
+
 /// `true` when two paths overlap: they are the same folder, or one hangs off the
 /// other. It is the "this folder is already covered" predicate used by both phase
 /// 4's discovery and auto-track (which without it tracked the same folder once per
@@ -5292,7 +5458,23 @@ pub fn paths_overlap(a: &Path, b: &Path) -> bool {
 /// added is not fixed the same way as one that contains it.
 ///
 /// Case-insensitive on Windows, for the same reason as [`paths_overlap`].
+///
+/// One game's files ([`crate::gamefiles`]) are inside the folder they share, and
+/// hold only what is that game's: the game next to it, and the folders around
+/// both, are not in the way.
 pub fn path_is_inside(inner: &Path, outer: &Path) -> bool {
+    if let Some(outer) = GameFiles::of(outer) {
+        return match GameFiles::of(inner) {
+            Some(inner) => {
+                inner.key() == outer.key() && path_is_inside(&inner.folder, &outer.folder)
+            }
+            None if cfg!(windows) => {
+                let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+                GameFiles::new(&lower(&outer.folder), &outer.name).owns(&lower(inner))
+            }
+            None => outer.owns(inner),
+        };
+    }
     if cfg!(windows) {
         // `starts_with` compares by COMPONENT, so lowercasing the whole string does
         // not change the semantics (the separators are still where they were).
@@ -9221,6 +9403,8 @@ mod tests {
         };
         put("emulationstation/emulatorLauncher.cfg");
         put("saves/snes/Chrono Trigger.srm");
+        put("saves/snes/libretro.snes9x/Chrono Trigger.state1");
+        put("saves/snes/libretro.snes9x/Super Metroid (USA).state.auto");
         put("saves/ps3/rpcs3/dev_hdd0/home/00000001/savedata/BLUS30443/A.DAT");
         put("saves/ps4/shadps4/home/1000/savedata/CUSA00207/save.bin");
         let store = CorrelationStore::default();
@@ -9230,7 +9414,8 @@ mod tests {
             s
         };
         let all = [
-            "emu-retroarch-snes",
+            "emu-retroarch-snes-chrono-trigger",
+            "emu-retroarch-snes-super-metroid-usa",
             "emu-rpcs3-blus30443",
             "emu-shadps4-cusa00207",
         ];
@@ -9243,12 +9428,18 @@ mod tests {
         let install = RetroBat::at(&dir).unwrap();
         add_retrobat_saves(&mut out, &install, &store, &HashSet::new());
         assert_eq!(slugs(&out), all);
+        let chrono = GameFiles::new(&dir.join("saves/snes"), "Chrono Trigger").path();
+        let named = |slug: &str| {
+            let save = out.iter().find(|a| a.slug == slug).unwrap();
+            (save.display_name.clone(), save.path.clone())
+        };
         assert_eq!(
-            out.iter()
-                .find(|a| a.slug == "emu-retroarch-snes")
-                .unwrap()
-                .path,
-            dir.join("saves/snes")
+            named("emu-retroarch-snes-chrono-trigger"),
+            ("Chrono Trigger (SNES)".to_string(), chrono.clone())
+        );
+        assert_eq!(
+            named("emu-retroarch-snes-super-metroid-usa").0,
+            "Super Metroid (SNES)"
         );
 
         // Pointing at it by hand answers the same, or the part pointed at.
@@ -9258,9 +9449,75 @@ mod tests {
         }
         let found = discover_in_folder(&dir.join("saves/ps3"), &store, &HashSet::new());
         assert_eq!(slugs(&found), ["emu-rpcs3-blus30443"]);
+        // Tracked whole, as before there was one row per game, nothing in the
+        // console's folder is offered again. One game of it is only that game.
         let known = HashSet::from([dir.join("saves/snes")]);
         let found = discover_in_folder(&dir, &store, &known);
+        assert_eq!(slugs(&found), all[2..]);
+        let known = HashSet::from([chrono]);
+        let found = discover_in_folder(&dir, &store, &known);
         assert_eq!(slugs(&found), all[1..]);
+    }
+
+    /// The walk also stops at the folder of states inside a console's. That is some of
+    /// its games, and never the console whole.
+    #[test]
+    fn a_folder_of_states_offers_its_games_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let snes = tmp.path().join("retroarch/saves/snes");
+        let states = snes.join("libretro.snes9x");
+        std::fs::create_dir_all(&states).unwrap();
+        for file in ["Chrono Trigger.srm", "Super Metroid.srm"] {
+            std::fs::write(snes.join(file), b"x").unwrap();
+        }
+        let store = CorrelationStore::default();
+        let slugs = || {
+            let found = emulator_candidates(&states, &store).unwrap();
+            found.into_iter().map(|a| a.slug).collect::<Vec<_>>()
+        };
+        std::fs::write(states.join("notes.oops"), b"x").unwrap();
+        assert!(slugs().is_empty());
+        std::fs::write(states.join("Chrono Trigger.state1"), b"x").unwrap();
+        assert_eq!(slugs(), ["emu-retroarch-snes-chrono-trigger"]);
+    }
+
+    /// A game played since the last scan is certain; the others in its folder are
+    /// still for the user to add.
+    #[test]
+    fn only_the_game_that_was_played_is_certain() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("retroarch/saves");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("Chrono Trigger.srm"), b"x").unwrap();
+        std::fs::write(root.join("Super Metroid.srm"), b"x").unwrap();
+        let played = GameFiles::new(&root, "Chrono Trigger").path();
+        let mut store = CorrelationStore::default();
+        let retroarch = crate::correlation::GameProcess {
+            name: "retroarch".into(),
+            exe: None,
+        };
+        store.record(&played, std::slice::from_ref(&retroarch));
+
+        let def = emulators::find("retroarch").unwrap();
+        let confidence = |store: &CorrelationStore| {
+            emulator_root_candidates(def, &root, store)
+                .into_iter()
+                .map(|a| (a.display_name, a.confidence))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            confidence(&store),
+            [
+                ("Chrono Trigger".to_string(), Confidence::High),
+                ("Super Metroid".to_string(), Confidence::Medium),
+            ]
+        );
+        // The folder being written says nothing about which game it was.
+        let mut store = CorrelationStore::default();
+        store.record(&root, &[retroarch]);
+        assert!(confidence(&store)
+            .iter()
+            .all(|(_, c)| *c == Confidence::Medium));
     }
 
     /// Phase 4 end to end: a folder with an opaque name (a GUID) under a save root
@@ -9601,6 +9858,17 @@ mod tests {
         }
     }
 
+    fn found_row(slug: &str, path: &Path) -> DetectedGame {
+        serde_json::from_value(serde_json::json!({
+            "slug": slug,
+            "display_name": slug,
+            "found_paths": [path],
+            "confidence": "high",
+            "source": "filesystem_heuristic",
+        }))
+        .unwrap()
+    }
+
     fn tracked_state(slug: &str, label: &str, path: &Path) -> CliState {
         let mut state = CliState::default();
         state.saves.insert(
@@ -9621,6 +9889,60 @@ mod tests {
             },
         );
         state
+    }
+
+    /// Where a tracked folder used to be, said once per folder and not per game.
+    #[test]
+    fn a_tracked_folder_that_is_gone_is_said_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let gone = tmp.path().join("saves").join("snes");
+        let here = tmp.path().join("saves").join("gba");
+        write_saves(&here, &["Kirby.srm"]);
+        let mut state = CliState::default();
+        let mut track = |id: &str, slug: &str, path: PathBuf, version: Option<i64>| {
+            let mut row = tracked_state(slug, "main", &path)
+                .saves
+                .remove("save-1")
+                .unwrap();
+            row.last_version_num = version;
+            state.saves.insert(id.to_string(), row);
+        };
+        let of = |folder: &Path, name: &str| GameFiles::new(folder, name).path();
+        track("a", "emu-retroarch-snes-mario", of(&gone, "Mario"), Some(3));
+        track("b", "emu-retroarch-snes-zelda", of(&gone, "Zelda"), Some(1));
+        track("c", "emu-retroarch-gba-kirby", of(&here, "Kirby"), Some(1));
+        // Linked from the cloud: its folder comes with the first restore.
+        track("d", "hades", tmp.path().join("hades"), None);
+        track("e", "celeste", tmp.path().join("celeste"), Some(2));
+
+        let moved = tmp.path().join("moved");
+        write_saves(&moved, &["slot.sav"]);
+        let mut celeste = found_row("celeste", &moved);
+        celeste.found_paths.insert(0, tmp.path().join("celeste"));
+
+        let found = detect_missing_folders(&state, &[celeste.clone()]);
+        let shown: Vec<_> = found
+            .iter()
+            .map(|m| {
+                let ids: Vec<_> = m.saves.iter().map(|s| s.save_id.as_str()).collect();
+                (m.folder.clone(), ids)
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (tmp.path().join("celeste"), vec!["e"]),
+                (gone.clone(), vec!["a", "b"]),
+            ]
+        );
+        assert_eq!(found[0].saves[0].suggested_path, Some(moved));
+        assert_eq!(found[1].saves[0].suggested_path, None);
+
+        // Paused is off on purpose.
+        for row in state.saves.values_mut() {
+            row.paused = true;
+        }
+        assert!(detect_missing_folders(&state, &[celeste]).is_empty());
     }
 
     #[test]

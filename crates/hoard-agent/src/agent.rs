@@ -24,6 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -44,6 +45,7 @@ use tokio::time::Instant as TokioInstant;
 
 use crate::api::{ApiClient, ApiError};
 use crate::backup::{upload_directory_checked, BackupResult, ServerHead};
+use crate::gamefiles::{self, GameFiles};
 
 /// Configuration for the live agent. Defaults are tuned for v0.3's
 /// "instant feel" priority:
@@ -783,7 +785,7 @@ struct SaveSlot {
     /// broke autobackup for any save without a matching process name
     /// (most non-Steam installs and most manifest entries without a
     /// `processes` field). See ADR / version1-5 §P1.4.0-0.
-    watcher: Option<Debouncer<notify::RecommendedWatcher>>,
+    watcher: Option<SlotWatcher>,
     /// When the watcher is next armed again, if it has to be: after a failure, so
     /// a folder that cannot be watched is not walked again on every tick, and for
     /// a per-directory watch, which only sees folders created since if it is
@@ -2160,9 +2162,7 @@ async fn run_agent(
                         // Auto-restore created files where there were none, so
                         // the watcher we built (or skipped) on AddSave needs
                         // to be rebuilt against the now-existing directory.
-                        if let Some(slot) = slots.get_mut(&id) {
-                            arm_watcher(slot, &fs_tx);
-                        }
+                        rearm_watcher(&mut slots, &id, &fs_tx);
                     }
                     Some(AgentCommand::AutoRestoreFinished { id, disposition, synced_version, post_restore_set_hash, wrote_files }) => {
                         // The restore op finished: in the inverted model its result
@@ -2805,7 +2805,9 @@ async fn run_agent(
                     if !due {
                         continue;
                     }
-                    if slot.watcher.is_none() && slot.save.local_path.is_dir() {
+                    if slot.watcher.is_none()
+                        && gamefiles::folder_of(&slot.save.local_path).is_dir()
+                    {
                         tracing::info!(
                             save_id = %slot.save.save_id,
                             path = %slot.save.local_path.display(),
@@ -3214,6 +3216,9 @@ const MAX_BACKUP_WAIT_SECS: i64 = 30;
 /// conservatively as "not empty" so we never wipe a user's save folder
 /// just because we couldn't enumerate it (NFS hiccup, etc).
 fn is_path_empty_or_missing(path: &Path) -> bool {
+    if let Some(game) = GameFiles::of(path) {
+        return game.is_empty();
+    }
     if !path.exists() {
         return true;
     }
@@ -3548,7 +3553,18 @@ fn spawn_auto_restore(
 /// [`kernel::Observation::folder_mtime`] the sans-IO session veto consumes:
 /// same source as [`is_path_recently_touched`], but the recency comparison
 /// now lives in the kernel against an injected `now`.
+///
+/// One game's files in a shared folder have no inode of their own. Theirs is the
+/// newest file, or any other game saving would count as this one changing.
 fn folder_own_mtime(path: &Path) -> Option<OffsetDateTime> {
+    if let Some(game) = GameFiles::of(path) {
+        return game
+            .files()
+            .iter()
+            .filter_map(|file| std::fs::metadata(file).ok()?.modified().ok())
+            .max()
+            .map(OffsetDateTime::from);
+    }
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()
@@ -3560,6 +3576,9 @@ fn folder_own_mtime(path: &Path) -> Option<OffsetDateTime> {
 /// file at the first level, such as Factorio's `.zip` in `saves/`). `None` when the
 /// folder cannot be read.
 fn dir_max_mtime(dir: &Path) -> Option<std::time::SystemTime> {
+    if GameFiles::of(dir).is_some() {
+        return folder_own_mtime(dir).map(Into::into);
+    }
     let mut max = std::fs::metadata(dir).ok().and_then(|m| m.modified().ok());
     if let Ok(read) = std::fs::read_dir(dir) {
         for entry in read.flatten() {
@@ -3620,7 +3639,15 @@ fn probe_candidates(
     }
     let mut learned = false;
     for dir in &written {
-        let games = crate::correlation::writer_for(games.clone(), dir, "");
+        // Files in an emulator's folder are written by an emulator. The model that
+        // answers for any other folder has only its path to go by.
+        let games = if GameFiles::of(dir).is_some() {
+            let mut games = games.clone();
+            games.retain(|g| crate::emulators::by_process(&g.name).is_some());
+            games
+        } else {
+            crate::correlation::writer_for(games.clone(), dir, "")
+        };
         if games.is_empty() {
             continue;
         }
@@ -4087,6 +4114,7 @@ pub(crate) async fn restore_files_into(
     filter: &crate::backup::SourceFilter,
 ) -> Result<RestoreStats> {
     let narrowing = crate::backup::Narrowing::of(target, filter);
+    let target = &*gamefiles::folder_of(target);
     let in_prefix = crate::restore::in_wine_prefix(target);
     let mut stats = RestoreStats::default();
     let mut stack: Vec<PathBuf> = vec![source.to_path_buf()];
@@ -4507,7 +4535,7 @@ fn mirror_owner_of(slots: &HashMap<String, SaveSlot>, path: &Path) -> Option<Str
 /// overwrite the field.
 fn arm_watcher(slot: &mut SaveSlot, fs_tx: &mpsc::Sender<PathBuf>) {
     let path = slot.save.local_path.clone();
-    if !path.is_dir() && !path.is_file() {
+    if !gamefiles::can_be_read(&path) {
         tracing::info!(
             save_id = %slot.save.save_id,
             path = %path.display(),
@@ -4517,8 +4545,16 @@ fn arm_watcher(slot: &mut SaveSlot, fs_tx: &mpsc::Sender<PathBuf>) {
         slot.watcher_rearm_at = None;
         return;
     }
-    let shields = crate::savefilter::shields_for_slug(&slot.save.game_slug);
-    match build_watcher(&path, shields, fs_tx.clone()) {
+    let built = match GameFiles::of(&path) {
+        Some(game) => shared_watcher(&game.folder, fs_tx)
+            .map(|(watcher, per_dir)| (SlotWatcher::Shared(watcher), per_dir)),
+        None => {
+            let shields = crate::savefilter::shields_for_slug(&slot.save.game_slug);
+            build_watcher(&path, shields, fs_tx.clone())
+                .map(|(watcher, per_dir)| (SlotWatcher::Own(watcher), per_dir))
+        }
+    };
+    match built {
         Ok((w, per_dir)) => {
             // A per-directory watch is rebuilt every few minutes, so it is only
             // announced the first time.
@@ -4547,6 +4583,135 @@ fn arm_watcher(slot: &mut SaveSlot, fs_tx: &mpsc::Sender<PathBuf>) {
             slot.watcher_rearm_at = Some(TokioInstant::now() + WATCHER_REARM);
         }
     }
+}
+
+/// [`arm_watcher`] for a folder that may not be the one its watch was set on: a
+/// restore puts back a folder that was deleted, and a watch goes with the folder. The
+/// games that share it held the same dead watch, so they get the new one too.
+fn rearm_watcher(
+    slots: &mut HashMap<String, SaveSlot>,
+    save_id: &str,
+    fs_tx: &mpsc::Sender<PathBuf>,
+) {
+    let Some(slot) = slots.get_mut(save_id) else {
+        return;
+    };
+    arm_watcher(slot, fs_tx);
+    let (Some(SlotWatcher::Shared(watcher)), Some(game)) =
+        (&slot.watcher, GameFiles::of(&slot.save.local_path))
+    else {
+        return;
+    };
+    let (watcher, rearm_at) = (Arc::clone(watcher), slot.watcher_rearm_at);
+    for slot in slots.values_mut() {
+        if GameFiles::of(&slot.save.local_path).is_some_and(|g| g.folder == game.folder) {
+            slot.watcher = Some(SlotWatcher::Shared(Arc::clone(&watcher)));
+            slot.watcher_rearm_at = rearm_at;
+        }
+    }
+}
+
+/// What keeps a save watched. Nothing else reads it: dropping it ends the watch.
+#[allow(dead_code)]
+enum SlotWatcher {
+    Own(FsWatcher),
+    /// One watch for every game whose files are in the folder.
+    Shared(Arc<FsWatcher>),
+}
+
+type FsWatcher = Debouncer<notify::RecommendedWatcher>;
+
+/// Tells a folder from another one put in its place later. The inode alone does not:
+/// the next folder made often gets the number of the one just deleted.
+type FolderId = (Option<std::time::SystemTime>, u64);
+
+fn folder_id(folder: &Path) -> Option<FolderId> {
+    let meta = std::fs::metadata(folder).ok()?;
+    #[cfg(unix)]
+    let inode = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(not(unix))]
+    let inode = 0;
+    Some((meta.created().ok(), inode))
+}
+
+/// The watch on a folder many games share. A RetroArch with 300 games would
+/// otherwise hold 300 recursive watches on the same tree, and inotify's are a
+/// per-user resource. It ends with the last save that holds it.
+fn shared_watcher(folder: &Path, fs_tx: &mpsc::Sender<PathBuf>) -> Result<(Arc<FsWatcher>, bool)> {
+    struct Entry {
+        watcher: std::sync::Weak<FsWatcher>,
+        per_dir: bool,
+        built: std::time::Instant,
+        fs_tx: mpsc::Sender<PathBuf>,
+        folder: Option<FolderId>,
+        /// The folder was seen missing, or another one in its place.
+        gone: Arc<AtomicBool>,
+    }
+    static SHARED: std::sync::Mutex<Vec<(PathBuf, Entry)>> = std::sync::Mutex::new(Vec::new());
+
+    let mut shared = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    shared.retain(|(_, entry)| entry.watcher.strong_count() > 0);
+    let id = folder_id(folder);
+    // A per-directory watch is asked for again to take in new folders: the first
+    // save to ask builds it and the others pick that one up.
+    let current = shared.iter().find(|(watched, entry)| {
+        watched == folder
+            && entry.fs_tx.same_channel(fs_tx)
+            && entry.folder == id
+            && !entry.gone.load(Ordering::Relaxed)
+            && (!entry.per_dir || entry.built.elapsed() < WATCHER_REARM / 2)
+    });
+    if let Some((_, entry)) = current {
+        if let Some(watcher) = entry.watcher.upgrade() {
+            return Ok((watcher, entry.per_dir));
+        }
+    }
+
+    let tx = fs_tx.clone();
+    let base = folder.to_path_buf();
+    // FSEvents reports the real path of what changed, whatever path was watched.
+    let real = std::fs::canonicalize(folder).unwrap_or_else(|_| base.clone());
+    let gone = Arc::new(AtomicBool::new(false));
+    let is_gone = Arc::clone(&gone);
+    let mut debouncer = new_debouncer(
+        Duration::from_secs(2),
+        move |events: DebounceEventResult| {
+            if folder_id(&base) != id {
+                is_gone.store(true, Ordering::Relaxed);
+            }
+            let mut told = HashSet::new();
+            for event in events.into_iter().flatten() {
+                let Ok(rel) = event
+                    .path
+                    .strip_prefix(&base)
+                    .or_else(|_| event.path.strip_prefix(&real))
+                else {
+                    continue;
+                };
+                // One word per game is enough, however many of its files changed.
+                let file = rel.file_name().unwrap_or_default().to_string_lossy();
+                let game = gamefiles::game_key(gamefiles::name_of(&file));
+                if told.insert((rel.parent().map(Path::to_path_buf), game)) {
+                    let _ = tx.try_send(base.join(rel));
+                }
+            }
+        },
+    )?;
+    let per_dir = watch_tree(&mut debouncer, folder)?;
+    let watcher = Arc::new(debouncer);
+    shared.retain(|(watched, entry)| watched != folder || !entry.fs_tx.same_channel(fs_tx));
+    shared.push((
+        folder.to_path_buf(),
+        Entry {
+            watcher: Arc::downgrade(&watcher),
+            per_dir,
+            built: std::time::Instant::now(),
+            fs_tx: fs_tx.clone(),
+            folder: id,
+            gone,
+        },
+    ));
+    Ok((watcher, per_dir))
 }
 
 /// How long a watcher that failed waits before it is tried again, and how often a
@@ -4706,24 +4871,31 @@ fn build_watcher(
             .watch(&watch_target, notify::RecursiveMode::NonRecursive)?;
         return Ok((debouncer, false));
     }
+    let per_dir = watch_tree(&mut debouncer, &watch_target)?;
+    Ok((debouncer, per_dir))
+}
+
+/// Watches `root` and everything below, and says whether it took a watch per
+/// directory to do it.
+fn watch_tree(debouncer: &mut FsWatcher, root: &Path) -> Result<bool> {
     // notify follows links when it watches a tree, and the backup never does.
     // Inside a Wine or Proton prefix that is the whole disk: `dosdevices/z:` leads
     // to `/`, and the first folder there it could not read (`/var/log/private`)
     // failed the watch altogether. A tree with links to directories is watched one
     // real directory at a time, none of them reached through a link.
-    if let Some(dirs) = dirs_without_links(&watch_target) {
+    if let Some(dirs) = dirs_without_links(root) {
         let watcher = debouncer.watcher();
         for dir in &dirs {
             if let Err(e) = watcher.watch(dir, notify::RecursiveMode::NonRecursive) {
                 tracing::debug!(dir = %dir.display(), error = %e, "agent: folder left unwatched");
             }
         }
-        return Ok((debouncer, true));
+        return Ok(true);
     }
     debouncer
         .watcher()
-        .watch(&watch_target, notify::RecursiveMode::Recursive)?;
-    Ok((debouncer, false))
+        .watch(root, notify::RecursiveMode::Recursive)?;
+    Ok(false)
 }
 
 /// Does a write at `path` touch anything a backup of `root` carries? A game
@@ -4735,7 +4907,7 @@ fn build_watcher(
 /// walk keeps would leave that change waiting for the hourly sweep. Anything it
 /// cannot place wakes the engine.
 fn wakes_engine(root: &Path, path: &Path, shields: &[String]) -> bool {
-    let Ok(rel) = path.strip_prefix(root) else {
+    let Ok(rel) = path.strip_prefix(gamefiles::folder_of(root)) else {
         return true;
     };
     let rel = rel.to_string_lossy().replace('\\', "/");
@@ -4762,7 +4934,18 @@ fn match_save_for_path(slots: &HashMap<String, SaveSlot>, path: &Path) -> Option
         if slot.save.track_only {
             continue;
         }
-        if slot.save.local_path == path || path.starts_with(&slot.save.local_path) {
+        // The watch on a shared folder reports the file, since it stands for no
+        // save in particular, so what the save leaves out is dropped here.
+        let is_its_game = || {
+            GameFiles::of(&slot.save.local_path).is_some_and(|game| game.owns(path))
+                && wakes_engine(
+                    &slot.save.local_path,
+                    path,
+                    &crate::savefilter::shields_for_slug(&slot.save.game_slug),
+                )
+        };
+        if slot.save.local_path == path || path.starts_with(&slot.save.local_path) || is_its_game()
+        {
             let depth = slot.save.local_path.as_os_str().len();
             let better = match best {
                 None => true,
@@ -4788,6 +4971,13 @@ pub fn dir_size_bytes(root: &Path) -> u64 {
     // A single-file save occupies whatever that file occupies.
     if root.is_file() {
         return std::fs::metadata(root).map(|m| m.len()).unwrap_or(0);
+    }
+    if let Some(game) = GameFiles::of(root) {
+        return game
+            .files()
+            .iter()
+            .filter_map(|file| Some(std::fs::metadata(file).ok()?.len()))
+            .sum();
     }
     let mut total = 0u64;
     let mut stack = vec![root.to_path_buf()];
@@ -6193,7 +6383,10 @@ fn process_poll(
                 .or_default()
                 .push(slot.save.save_id.as_str());
         }
-        if !slot.save.track_only {
+        // Nor one game's files in a shared folder: the emulator reads them into
+        // memory and lets go, and looking for them in every open file of every
+        // process is not free with hundreds of games.
+        if !slot.save.track_only && GameFiles::of(&slot.save.local_path).is_none() {
             save_folders.push((slot.save.save_id.as_str(), slot.save.local_path.as_path()));
         }
         if slot.save.processes.is_empty() {
@@ -8545,6 +8738,147 @@ mod tests {
         let (tx, _rx) = mpsc::channel(4);
         let (_watcher, per_dir) = build_watcher(tmp.path(), Vec::new(), tx).unwrap();
         assert!(!per_dir);
+    }
+
+    fn game_slot(id: &str, folder: &Path, name: &str) -> (String, SaveSlot) {
+        let mut save = tracked(id, &format!("emu-retroarch-snes-{id}"), "main");
+        save.local_path = GameFiles::new(folder, name).path();
+        (id.to_string(), test_slot(save))
+    }
+
+    /// Two games in one folder: one watch between them, a write reported once and
+    /// as the file it was, and the game it belongs to woken alone.
+    #[tokio::test]
+    async fn games_that_share_a_folder_share_its_watch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let snes = tmp.path().join("snes");
+        write_file(&snes.join("Mario.srm"), b"x");
+        write_file(&snes.join("Mario Kart.srm"), b"x");
+        write_file(&snes.join("libretro.snes9x/Mario.state1"), b"x");
+        let (tx, mut rx) = mpsc::channel(16);
+        let mut slots: HashMap<String, SaveSlot> = [
+            game_slot("mario", &snes, "Mario"),
+            game_slot("mario-kart", &snes, "Mario Kart"),
+        ]
+        .into();
+        for slot in slots.values_mut() {
+            arm_watcher(slot, &tx);
+        }
+        let watch_of = |id: &str| match &slots[id].watcher {
+            Some(SlotWatcher::Shared(watcher)) => Arc::clone(watcher),
+            _ => panic!("{id} has no shared watch"),
+        };
+        assert!(Arc::ptr_eq(&watch_of("mario"), &watch_of("mario-kart")));
+
+        // FSEvents may still hand over the files made above.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        write_file(&snes.join("libretro.snes9x/Mario.state1"), b"later");
+        let seen = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let path = rx.recv().await.unwrap();
+                if path == snes.join("libretro.snes9x/Mario.state1") {
+                    return path;
+                }
+            }
+        })
+        .await
+        .expect("the write is reported");
+        assert_eq!(match_save_for_path(&slots, &seen).as_deref(), Some("mario"));
+    }
+
+    /// The folder deleted and put back by a restore: the watch died with the old one,
+    /// for the game restored and for its neighbours.
+    #[tokio::test]
+    async fn a_shared_folder_put_back_is_watched_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let snes = tmp.path().join("snes");
+        write_file(&snes.join("Mario.srm"), b"x");
+        let (tx, _rx) = mpsc::channel(16);
+        let mut slots: HashMap<String, SaveSlot> = [
+            game_slot("mario", &snes, "Mario"),
+            game_slot("yoshi", &snes, "Yoshi"),
+        ]
+        .into();
+        let watch_of = |slots: &HashMap<String, SaveSlot>, id: &str| match &slots[id].watcher {
+            Some(SlotWatcher::Shared(watcher)) => Arc::clone(watcher),
+            _ => panic!("{id} has no shared watch"),
+        };
+        for slot in slots.values_mut() {
+            arm_watcher(slot, &tx);
+        }
+        let old = watch_of(&slots, "yoshi");
+        // Files written where the folder still is leave the watch alone.
+        rearm_watcher(&mut slots, "mario", &tx);
+        assert!(Arc::ptr_eq(&old, &watch_of(&slots, "mario")));
+
+        std::fs::remove_dir_all(&snes).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        write_file(&snes.join("Mario.srm"), b"x");
+        rearm_watcher(&mut slots, "mario", &tx);
+        let new = watch_of(&slots, "mario");
+        assert!(!Arc::ptr_eq(&old, &new));
+        assert!(Arc::ptr_eq(&new, &watch_of(&slots, "yoshi")));
+    }
+
+    #[test]
+    fn a_write_in_a_shared_folder_belongs_to_the_game_it_is_named_after() {
+        let snes = Path::new("/saves/snes");
+        let slots: HashMap<String, SaveSlot> = [
+            game_slot("mario", snes, "Mario"),
+            game_slot("mario-kart", snes, "Mario Kart"),
+        ]
+        .into();
+        let owner = |file: &str| match_save_for_path(&slots, &snes.join(file));
+        assert_eq!(owner("Mario.srm").as_deref(), Some("mario"));
+        assert_eq!(owner("Mario Kart.state").as_deref(), Some("mario-kart"));
+        assert_eq!(owner("Yoshi.srm"), None);
+        assert_eq!(owner("_info.txt"), None);
+    }
+
+    /// What the engine samples on every tick is the game's own files: another game
+    /// saving next to it neither moves its clock nor counts as its save.
+    #[test]
+    fn a_games_probes_ignore_its_neighbours() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mario = GameFiles::new(tmp.path(), "Mario").path();
+        write_file(&tmp.path().join("Mario Kart.srm"), b"x");
+        assert!(is_path_empty_or_missing(&mario));
+        assert_eq!(folder_own_mtime(&mario), None);
+        assert_eq!(dir_size_bytes(&mario), 0);
+
+        write_file(&tmp.path().join("Mario.srm"), b"four");
+        let then = std::time::SystemTime::now() - Duration::from_secs(3600);
+        set_mtime(&tmp.path().join("Mario.srm"), then);
+        assert!(!is_path_empty_or_missing(&mario));
+        assert_eq!(dir_size_bytes(&mario), 4);
+        let sampled = folder_own_mtime(&mario).unwrap();
+        assert!((sampled - OffsetDateTime::from(then)).abs() < time::Duration::seconds(2));
+    }
+
+    /// The merge of an automatic restore: only the game's files come in, and the
+    /// neighbours are not taken for files the version lacks.
+    #[tokio::test]
+    async fn an_automatic_restore_of_one_game_leaves_the_others_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (snes, staged) = (tmp.path().join("snes"), tmp.path().join("staged"));
+        write_file(&snes.join("Mario Kart.srm"), b"here");
+        write_file(&staged.join("Mario Kart.srm"), b"theirs");
+        write_file(&staged.join("Mario.srm"), b"theirs");
+        write_file(&staged.join("libretro.snes9x/Mario.state1"), b"theirs");
+
+        let stats = restore_files_into(
+            &GameFiles::new(&snes, "Mario").path(),
+            &staged,
+            None,
+            &crate::backup::SourceFilter::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!((stats.restored, stats.target_only), (2, 0));
+        let read = |rel: &str| std::fs::read(snes.join(rel)).unwrap();
+        assert_eq!(read("Mario.srm"), b"theirs");
+        assert_eq!(read("libretro.snes9x/Mario.state1"), b"theirs");
+        assert_eq!(read("Mario Kart.srm"), b"here");
     }
 
     /// Issue #68's folder: the game's log and its folder say nothing a backup
