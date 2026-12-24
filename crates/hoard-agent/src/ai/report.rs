@@ -230,10 +230,10 @@ pub(crate) fn walk(
     }
     queue(Box::new(move |r| {
         let excluded = r.local().excluded;
-        let real = |p: &PathBuf| p.canonicalize().unwrap_or_else(|_| p.clone());
+        let real = |p: &PathBuf| folder_judged(p);
         let hoard: Vec<(String, PathBuf)> =
             hoard.iter().map(|(s, p)| (s.clone(), real(p))).collect();
-        let tracked: HashSet<PathBuf> = tracked.iter().map(real).collect();
+        let tracked = Tracked::new(&tracked);
         let mut left = MAX_FOLDERS_PER_WALK;
 
         for f in &outcome.seen {
@@ -244,7 +244,7 @@ pub(crate) fn walk(
             let facts = Folder {
                 decision: f.decision,
                 said_by_hoard: theirs.map(|(s, _)| s.as_str()),
-                tracked: tracked.contains(&f.real),
+                tracked: tracked.covers(&f.real, f.decision),
             };
             left -= usize::from(folder(r, &outcome, f, &facts, build, mode, &excluded));
         }
@@ -267,12 +267,45 @@ pub(crate) fn walk(
             let facts = Folder {
                 decision: "UNSEEN",
                 said_by_hoard: Some(slug),
-                tracked: tracked.contains(path),
+                tracked: tracked.covers(path, "UNSEEN"),
             };
             left -= usize::from(folder(r, &outcome, &unseen, &facts, build, mode, &excluded));
         }
         r.save_seen(true);
     }));
+}
+
+/// The folder the model judges for a save at `path`, links resolved. For a game kept
+/// as its files, the shared folder they are in.
+fn folder_judged(path: &Path) -> PathBuf {
+    let dir = crate::filegroup::folder_of(path);
+    dir.canonicalize().unwrap_or(dir)
+}
+
+/// The folders this machine tracks, whole or game by game.
+struct Tracked {
+    folders: HashSet<PathBuf>,
+    /// The folders over a console's, where the games of a shared folder are often
+    /// one level below the one the model named.
+    over_games: HashSet<PathBuf>,
+}
+
+impl Tracked {
+    fn new(paths: &[PathBuf]) -> Self {
+        let over = |p: &PathBuf| Some(folder_judged(p).parent()?.to_path_buf());
+        Self {
+            folders: paths.iter().map(|p| folder_judged(p)).collect(),
+            over_games: paths
+                .iter()
+                .filter(|p| crate::filegroup::FileGroup::of(p).is_some())
+                .filter_map(over)
+                .collect(),
+        }
+    }
+
+    fn covers(&self, folder: &Path, decision: &str) -> bool {
+        self.folders.contains(folder) || decision != "REJECT" && self.over_games.contains(folder)
+    }
 }
 
 struct Folder<'a> {
@@ -738,6 +771,24 @@ mod tests {
 
     fn names(n: &[&str]) -> Vec<String> {
         n.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_folder_tracked_game_by_game_is_tracked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (flat, shelves) = (tmp.path().join("flat"), tmp.path().join("shelves"));
+        std::fs::create_dir_all(&flat).unwrap();
+        std::fs::create_dir_all(shelves.join("snes")).unwrap();
+        let real = |p: &Path| p.canonicalize().unwrap();
+        let t = Tracked::new(&[flat.join("Kirby.*"), shelves.join("snes/Zelda.*")]);
+        assert!(t.covers(&real(&flat), "TRACK"));
+        assert!(t.covers(&real(&shelves.join("snes")), "UNSEEN"));
+        assert!(t.covers(&real(&shelves), "TRACK"));
+        // The folder over them is no save folder of its own.
+        assert!(!t.covers(&real(tmp.path()), "REJECT"));
+        let whole = Tracked::new(std::slice::from_ref(&flat));
+        assert!(whole.covers(&real(&flat), "TRACK"));
+        assert!(!whole.covers(&real(tmp.path()), "TRACK"));
     }
 
     #[test]

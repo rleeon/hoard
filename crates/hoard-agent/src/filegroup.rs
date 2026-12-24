@@ -125,34 +125,45 @@ pub(crate) fn relative_files(dir: &Path) -> Vec<String> {
     out
 }
 
-/// Walks `dir` until `on_file` says stop.
-fn for_each_file(dir: &Path, mut on_file: impl FnMut(&str, &Path) -> bool) {
+fn for_each_file(dir: &Path, on_file: impl FnMut(&str, &Path) -> bool) {
+    walk_files(dir, MAX_FILES, on_file);
+}
+
+/// Walks `dir` until `on_file` says stop, or `max` files. `true` when nothing was
+/// left unseen: neither stopped, nor cut, nor kept out of a folder.
+fn walk_files(dir: &Path, max: usize, mut on_file: impl FnMut(&str, &Path) -> bool) -> bool {
     let mut seen = 0usize;
+    let mut whole = true;
     let mut stack = vec![dir.to_path_buf()];
     while let Some(at) = stack.pop() {
         let Ok(read) = std::fs::read_dir(&at) else {
+            whole = false;
             continue;
         };
-        for entry in read.flatten() {
-            let Ok(ft) = entry.file_type() else { continue };
+        for entry in read {
+            let Ok((entry, ft)) = entry.and_then(|e| e.file_type().map(|ft| (e, ft))) else {
+                whole = false;
+                continue;
+            };
             let path = entry.path();
             if ft.is_dir() {
                 stack.push(path);
                 continue;
             }
             seen += 1;
-            if seen > MAX_FILES {
-                return;
+            if seen > max {
+                return false;
             }
             let Ok(rel) = path.strip_prefix(dir) else {
                 continue;
             };
             let rel = rel.to_string_lossy().replace('\\', "/");
             if ft.is_file() && !on_file(&rel, &path) {
-                return;
+                return false;
             }
         }
     }
+    whole
 }
 
 // ---- telling the games of a folder apart
@@ -298,6 +309,22 @@ const LOOSE_EMULATORS: &[&str] = &["retroarch", "retroarch-states"];
 /// A memory card holds the saves of several games, whatever its file is called.
 const CARD_EXTS: &[&str] = &["mcd", "mcr", "mc2", "gme", "ps2"];
 
+/// What sync tools and file managers leave next to the saves. No game's, and a
+/// folder with any of it comes apart all the same.
+const LEFT_BY_TOOLS: &[&str] = &[
+    ".stfolder",
+    ".stversions",
+    ".stignore",
+    ".sync",
+    ".nomedia",
+    ".gitkeep",
+];
+
+fn is_left_by_tools(rel: &str) -> bool {
+    let by_tool = |s: &str| LEFT_BY_TOOLS.iter().any(|t| s.starts_with(t));
+    rel.split('/').any(by_tool)
+}
+
 /// Takes a shared folder apart: a save per game, and one per subfolder where the
 /// files carry no game's name (`PSP`, `User`). `None` leaves it as the one save it
 /// is: a PC game's folder, or one that does not come apart cleanly.
@@ -305,21 +332,66 @@ const CARD_EXTS: &[&str] = &["mcd", "mcr", "mc2", "gme", "ps2"];
 /// Every file has to end up in exactly one of the parts: in none it would stop
 /// being backed up, and in two it would have two saves writing over it.
 pub fn split(dir: &Path) -> Option<Vec<LooseGame>> {
-    let owner = emulators::save_root_at(dir).or_else(|| emulators::save_root_at(dir.parent()?));
-    let known = match owner {
-        Some(def) if LOOSE_EMULATORS.contains(&def.id) => true,
-        Some(_) => return None,
-        None => false,
+    split_up_to(dir, MAX_FILES)
+}
+
+/// The emulator whose save folder `dir` is, or a console's folder inside it.
+fn owner_of(dir: &Path) -> Option<&'static emulators::EmulatorDef> {
+    emulators::save_root_at(dir).or_else(|| emulators::save_root_at(dir.parent()?))
+}
+
+/// Whether `dir` belongs to an emulator that keeps every game's save loose.
+pub fn is_loose_emulators(dir: &Path) -> bool {
+    owner_of(dir).is_some_and(|def| LOOSE_EMULATORS.contains(&def.id))
+}
+
+/// Whether the first level of `dir` leaves room for a shared folder. Every folder
+/// a scan finds comes through [`split`], and most are a PC game's: this is what
+/// keeps those from being walked whole.
+fn could_be_shared(dir: &Path) -> bool {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return false;
     };
+    let mut loose = 0usize;
+    for entry in read.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        if ft.is_dir() && is_system_dir(&entry.path()) {
+            return true;
+        }
+        loose += usize::from(ft.is_file() && is_save(&entry.file_name().to_string_lossy()));
+        if loose >= 2 {
+            return true;
+        }
+    }
+    false
+}
+
+fn split_up_to(dir: &Path, max: usize) -> Option<Vec<LooseGame>> {
+    let owner = owner_of(dir);
+    let known = is_loose_emulators(dir);
+    if !known && (owner.is_some() || !could_be_shared(dir)) {
+        return None;
+    }
 
     let mut root: Vec<Loose> = Vec::new();
     let mut subs: BTreeMap<String, Vec<Loose>> = BTreeMap::new();
-    let mut files = 0usize;
-    for_each_file(dir, |rel, path| {
-        files += 1;
-        let hidden = rel.split('/').any(|s| s.starts_with('.'));
-        if !hidden && fileclass::classify(rel, &[]).is_backed_up() {
+    // Where there is a hidden file, by subfolder. No game's name finds one, so only
+    // a subfolder that stays whole backs it up.
+    let mut hidden: HashSet<String> = HashSet::new();
+    // Outside an emulator's own folder every file has to be a game's save, so the
+    // first that is not ends the walk.
+    let seen_whole = walk_files(dir, max, |rel, path| {
+        if !fileclass::classify(rel, &[]).is_backed_up() || is_left_by_tools(rel) {
+            return true;
+        }
+        if rel.split('/').any(|s| s.starts_with('.')) {
+            let sub = rel.split_once('/').map_or("", |(sub, _)| sub);
+            hidden.insert(sub.to_string());
+        } else {
             let file = Loose::new(rel, path);
+            if !known && (!file.save || file.card) {
+                return false;
+            }
             match rel.split_once('/') {
                 Some((sub, _)) => subs.entry(sub.to_string()).or_default().push(file),
                 None => root.push(file),
@@ -327,7 +399,8 @@ pub fn split(dir: &Path) -> Option<Vec<LooseGame>> {
         }
         true
     });
-    if files > MAX_FILES {
+    // A game nobody saw would be in no part, and its files in no backup.
+    if !seen_whole {
         return None;
     }
 
@@ -360,22 +433,21 @@ pub fn split(dir: &Path) -> Option<Vec<LooseGame>> {
             root.extend(own);
         } else if known && own.is_empty() {
             parts.push(whole_folder(owner, &path, sub, inside));
+            hidden.remove(sub);
         } else {
             return None;
         }
     }
+    if !hidden.is_empty() {
+        return None;
+    }
     names.extend(evidence(&root));
     parts.extend(games_of(dir, &root));
 
-    // Outside an emulator's own folder the names have to say it: most of them a
-    // dump's or a cartridge's, and every one a save.
+    // And the names have to say it: most of them a dump's or a cartridge's.
     if !known {
         let sure = names.iter().filter(|(_, sure)| *sure).count();
-        let games_only = root
-            .iter()
-            .chain(subs.values().flatten())
-            .all(|f| f.save && !f.card);
-        if sure < 2 || sure * 2 < names.len() || !games_only {
+        if sure < 2 || sure * 2 < names.len() {
             return None;
         }
     }
@@ -395,6 +467,12 @@ pub fn split(dir: &Path) -> Option<Vec<LooseGame>> {
     Some(parts)
 }
 
+/// An emulator's save or state, or a `.sav`.
+fn is_save(rel: &str) -> bool {
+    let ext = fileclass::file_type(rel);
+    is_state(rel) || ext == "sav" || EMULATOR_EXTS.contains(&ext.as_str())
+}
+
 /// One file of a shared folder, with what its name says.
 #[derive(Clone)]
 struct Loose {
@@ -402,7 +480,6 @@ struct Loose {
     /// Folders between it and the shared one.
     depth: usize,
     bytes: u64,
-    /// An emulator's save or state, or a `.sav`.
     save: bool,
     state: bool,
     /// Only a cartridge's save has this extension, or the name is a dump's.
@@ -414,14 +491,13 @@ impl Loose {
     fn new(rel: &str, path: &Path) -> Self {
         let stem = rule::stem_of(rel).to_string();
         let ext = fileclass::file_type(rel);
-        let state = is_state(rel);
-        let known = state || EMULATOR_EXTS.contains(&ext.as_str());
+        let save = is_save(rel);
         Self {
             depth: rel.matches('/').count(),
             bytes: path.metadata().map(|m| m.len()).unwrap_or(0),
-            save: known || ext == "sav",
-            state: state && ext != "png",
-            sure: ext == "srm" || (known || ext == "sav") && rule::looks_like_rom(&stem),
+            save,
+            state: is_state(rel) && ext != "png",
+            sure: ext == "srm" || save && rule::looks_like_rom(&stem),
             card: CARD_EXTS.contains(&ext.as_str()),
             stem,
         }
@@ -983,6 +1059,55 @@ mod tests {
         let states = tmp.path().join("retroarch/states");
         write(&states, &["snes/Kirby.state1", "snes/Kirby.state1.png"]);
         assert_eq!(slugs_of(&states), ["emu-snes-kirby-states"]);
+    }
+
+    #[test]
+    fn a_hidden_file_that_no_part_would_back_up_keeps_the_folder_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = |name: &str, hidden: &str| {
+            let saves = tmp.path().join(name).join("retroarch/saves");
+            write(
+                &saves,
+                &["A.srm", "snes/B.srm", "PSP/SAVEDATA/X/D.BIN", hidden],
+            );
+            split(&saves).map(|parts| parts.len())
+        };
+        // Syncthing's marks, and what the backup leaves out anyway.
+        for (i, rel) in [".stignore", ".stfolder/x", "snes/.nomedia", ".DS_Store"]
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(folder(&format!("tool-{i}"), rel), Some(3), "{rel}");
+        }
+        for (i, rel) in [".odd", ".odd/A.srm", "snes/.odd"].iter().enumerate() {
+            assert_eq!(folder(&format!("odd-{i}"), rel), None, "{rel}");
+        }
+        // In a subfolder that stays whole it goes with the rest.
+        assert_eq!(folder("whole", "PSP/.odd"), Some(3));
+    }
+
+    #[test]
+    fn a_folder_not_seen_whole_is_not_taken_apart() {
+        let tmp = tempfile::tempdir().unwrap();
+        let saves = tmp.path().join("retroarch/saves");
+        write(&saves, &["A.srm", "B.srm", "snes/C.srm", "snes/D.srm"]);
+        assert_eq!(split_up_to(&saves, 4).unwrap().len(), 4);
+        // The game past the limit would be in no part, and no longer backed up.
+        assert_eq!(split_up_to(&saves, 3), None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let shut = |mode| {
+                let shut = std::fs::Permissions::from_mode(mode);
+                std::fs::set_permissions(saves.join("snes"), shut).unwrap();
+            };
+            shut(0o000);
+            // Root reads it all the same.
+            let refused = std::fs::read_dir(saves.join("snes")).is_err();
+            let parts = split(&saves);
+            shut(0o755);
+            assert!(!refused || parts.is_none(), "{parts:?}");
+        }
     }
 
     /// Names taken from real folders, each of which came apart by mistake once.

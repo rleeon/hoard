@@ -14,7 +14,7 @@
 //!   tracked itself (`CliState::ai_tracked`); on anything else, a folder the user
 //!   chose included, it can only raise an alert.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -130,7 +130,18 @@ pub async fn after_detection(report: &mut DetectionReport, state: &CliState) {
                 });
             }
             let kept: Vec<PathBuf> = state.saves.values().map(|s| s.local_path.clone()).collect();
-            replace_candidates(report, &outcome, &kept);
+            // It reads the shared folders, so it stays off the async threads too.
+            let mut settled = report.clone();
+            let settled = tokio::task::spawn_blocking(move || {
+                replace_candidates(&mut settled, &outcome, &kept);
+                settled
+            });
+            match settled.await {
+                Ok(settled) => *report = settled,
+                Err(e) => {
+                    tracing::warn!(error = %e, "ai detector: keeping the heuristic's games")
+                }
+            }
         }
         Err(e) => {
             tracing::warn!(error = %e, "ai detector: walk failed; keeping the heuristic's games")
@@ -285,7 +296,8 @@ fn report_walk(
     // Tracked folders are the closest thing to ground truth there is. One row per
     // folder and decision, so a folder comes back only when the model changes its
     // mind about it.
-    for path in tracked {
+    let folders: BTreeSet<PathBuf> = tracked.iter().map(|p| filegroup::folder_of(p)).collect();
+    for path in &folders {
         if rows >= MAX_JUDGE_ROWS {
             break;
         }
@@ -402,7 +414,11 @@ fn settle_emulators(games: &mut Vec<DetectedGame>, outcome: &ExploreOutcome, kep
             }
         }
     }
-    let mut total = kept.len().max(folders.len());
+    // The emulators' own first and then by path, so that which folders fit under the
+    // cap does not depend on the order the disk lists them in.
+    folders.sort_by_cached_key(|(dir, _)| (!filegroup::is_loose_emulators(dir), dir.clone()));
+    let is_new = |p: &Path| !kept.iter().any(|k| paths_overlap(k, p));
+    let mut total = kept.len() + folders.iter().filter(|(dir, _)| is_new(dir)).count();
     for (dir, finding) in folders {
         let pinned = games
             .iter()
@@ -429,7 +445,7 @@ fn settle_emulators(games: &mut Vec<DetectedGame>, outcome: &ExploreOutcome, kep
             }
             continue;
         };
-        total += parts.len();
+        total += parts.iter().filter(|p| is_new(Path::new(&p.path))).count();
         // Doubt, or no word at all, never takes away what the rules were sure of.
         let mut confidence = finding.map_or(Confidence::Medium, confidence_of);
         games.retain(|g| {
@@ -601,8 +617,25 @@ fn is_manual(state: &CliState, save: &SaveState) -> bool {
 /// A folder the model rejects outright, read where it walked it. A folder it now
 /// walks through as a container is not rejected: that is the model preferring a
 /// subfolder, and the subfolder comes up as a finding of its own.
-fn rejected_by_model(outcome: &ExploreOutcome, path: &Path) -> bool {
-    verdict_on(outcome, path).is_some_and(|v| v.decision == "REJECT" && v.outcome == "rejected")
+fn rejected_by_model(outcome: &ExploreOutcome, save: &SaveState) -> bool {
+    let path = &save.local_path;
+    // A console's folder inside a shared one it does track is tracked with it.
+    let within_a_find = save.game_slug.starts_with("emu-")
+        && outcome
+            .findings
+            .iter()
+            .any(|f| worth_offering(f) && path_is_inside(&real(path), &real(&f.path)));
+    !within_a_find
+        && verdict_on(outcome, path)
+            .is_some_and(|v| v.decision == "REJECT" && v.outcome == "rejected")
+}
+
+/// Whether `saves` are more folders than the model may turn against in one pass.
+/// Folders and not saves, since one word on a shared folder is a word on every game
+/// in it.
+fn too_many_at_once<'a>(saves: impl Iterator<Item = &'a Path>) -> bool {
+    let folders: HashSet<PathBuf> = saves.map(filegroup::folder_of).collect();
+    folders.len() > MAX_UNTRACKS_PER_PASS
 }
 
 /// Stops tracking one of the AI's own folders: the local row goes, the server's
@@ -646,10 +679,10 @@ pub fn untrack_candidates(state: &CliState) -> Vec<(String, PathBuf)> {
         .iter()
         .filter(|(_, s)| state.is_ai_tracked(&s.local_path))
         .filter(|(_, s)| is_on_disk(s) && !crate::roots::volume_offline(&s.local_path))
-        .filter(|(_, s)| rejected_by_model(&outcome, &s.local_path))
+        .filter(|(_, s)| rejected_by_model(&outcome, s))
         .map(|(id, s)| (id.clone(), s.local_path.clone()))
         .collect();
-    if out.len() > MAX_UNTRACKS_PER_PASS {
+    if too_many_at_once(out.iter().map(|(_, p)| p.as_path())) {
         tracing::warn!(
             count = out.len(),
             "ai detector: too many folders to take back at once; none taken, all left as alerts"
@@ -683,24 +716,33 @@ pub fn alerts(state: &CliState) -> Vec<AiAlert> {
             .saves
             .values()
             .filter(|s| state.is_ai_tracked(&s.local_path) && is_on_disk(s))
-            .filter(|s| rejected_by_model(&outcome, &s.local_path))
+            .filter(|s| rejected_by_model(&outcome, s))
             .collect();
-        if ai_rejected.len() > MAX_UNTRACKS_PER_PASS {
+        if too_many_at_once(ai_rejected.iter().map(|s| s.local_path.as_path())) {
             ai_rejected.iter().map(|s| s.local_path.clone()).collect()
         } else {
             HashSet::new()
         }
     };
-    let mut out = Vec::new();
-    for (id, s) in &state.saves {
-        if state.is_ai_alert_dismissed(&s.local_path) || !is_on_disk(s) {
+    let mut out: Vec<AiAlert> = Vec::new();
+    let mut saves: Vec<(&String, &SaveState)> = state.saves.iter().collect();
+    saves.sort_by_key(|(_, s)| &s.local_path);
+    for (id, s) in saves {
+        // The model said it of the folder, so the games in it share one alert.
+        let folder = filegroup::folder_of(&s.local_path);
+        if [&folder, &s.local_path]
+            .iter()
+            .any(|p| state.is_ai_alert_dismissed(p))
+            || out.iter().any(|a| a.path == folder)
+            || !is_on_disk(s)
+        {
             continue;
         }
         let kind = if held.contains(&s.local_path) {
             "untrack_held"
         } else if !state.is_ai_tracked(&s.local_path)
             && is_manual(state, s)
-            && rejected_by_model(&outcome, &s.local_path)
+            && rejected_by_model(&outcome, s)
         {
             "manual_folder_rejected"
         } else {
@@ -715,7 +757,7 @@ pub fn alerts(state: &CliState) -> Vec<AiAlert> {
         out.push(AiAlert {
             save_id: id.clone(),
             game_slug: s.game_slug.clone(),
-            path: s.local_path.clone(),
+            path: folder,
             kind,
             suggested_path,
         });
@@ -1083,6 +1125,19 @@ mod tests {
         replace_candidates(&mut r, &outcome(Vec::new(), Vec::new()), &[]);
         assert_eq!(r.games.len(), 61);
         assert!(r.games.iter().any(|g| g.slug == "emu-retroarch-states"));
+
+        // The disk lists folders in any order, and the same one has to be split.
+        let find = |dir: &str| finding(&root.join(dir), "retroarch", Decision::Track, 0.97);
+        let list = |finds| {
+            let mut r = report(Vec::new());
+            replace_candidates(&mut r, &outcome(finds, Vec::new()), &[]);
+            let mut slugs: Vec<String> = r.games.into_iter().map(|g| g.slug).collect();
+            slugs.sort();
+            slugs
+        };
+        let one_way = list(vec![find("saves"), find("states")]);
+        assert_eq!(one_way, list(vec![find("states"), find("saves")]));
+        assert_eq!(one_way.len(), 61);
     }
 
     #[test]
@@ -1225,6 +1280,58 @@ mod tests {
         set_walk_for_test(outcome(
             Vec::new(),
             vec![(tmp.path().join("ai-0"), "REJECT", "descend")],
+        ));
+        assert!(untrack_candidates(&state).is_empty());
+
+        // Sixty games of one folder are one folder, next to the others.
+        let mut state = CliState::default();
+        let shared = tmp.path().join("shared");
+        std::fs::create_dir_all(&shared).unwrap();
+        for i in 0..60 {
+            let game = shared.join(format!("Game {i}.*"));
+            let id = format!("s-game-{i}");
+            state
+                .saves
+                .insert(id, save(&format!("emu-game-{i}"), &game));
+            state.mark_ai_tracked(game);
+        }
+        state.saves.insert("s-mine".into(), save("mine", &mine));
+        state.mark_ai_tracked(mine.clone());
+        let mut seen = vec![
+            (shared.clone(), "REJECT", "rejected"),
+            (mine.clone(), "REJECT", "rejected"),
+        ];
+        set_walk_for_test(outcome(Vec::new(), seen.clone()));
+        assert_eq!(untrack_candidates(&state).len(), 61);
+        assert!(alerts(&state).is_empty());
+        // Past the cap it is one alert for the folder, and "Keep" takes them all.
+        for i in 0..MAX_UNTRACKS_PER_PASS {
+            let d = tmp.path().join(format!("ai-{i}"));
+            state
+                .saves
+                .insert(format!("s-ai-{i}"), save(&format!("ai{i}"), &d));
+            state.mark_ai_tracked(d.clone());
+            seen.push((d, "REJECT", "rejected"));
+        }
+        set_walk_for_test(outcome(Vec::new(), seen.clone()));
+        assert!(untrack_candidates(&state).is_empty());
+        let held = alerts(&state);
+        assert_eq!(held.len(), MAX_UNTRACKS_PER_PASS + 2);
+        assert!(held.iter().any(|a| a.path == shared));
+        state.keep_ai_tracked(&shared);
+        assert_eq!(state.ai_tracked.len(), MAX_UNTRACKS_PER_PASS + 1);
+        // A console's folder inside one it tracks goes with that one.
+        let mut state = CliState::default();
+        let console = shared.join("snes");
+        std::fs::create_dir_all(&console).unwrap();
+        let game = console.join("Zelda.*");
+        state
+            .saves
+            .insert("s-zelda".into(), save("emu-snes-zelda", &game));
+        state.mark_ai_tracked(game);
+        set_walk_for_test(outcome(
+            vec![finding(&shared, "retroarch", Decision::Track, 0.97)],
+            vec![(console, "REJECT", "rejected")],
         ));
         assert!(untrack_candidates(&state).is_empty());
 

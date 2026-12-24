@@ -124,6 +124,11 @@ pub fn observe_feedback(kind: &str, slug: &str, path: &Path) {
     if mode() == SavesMode::Off || !diagnostics_enabled() || !has_shipping_session() {
         return;
     }
+    // One game of a shared folder says nothing of the folder, which is what the
+    // model judges: leaving one out of sixty is not "this is no save folder".
+    if crate::filegroup::FileGroup::of(path).is_some() {
+        return;
+    }
     let ai = judge::last_verdict(path);
     emit_feedback(
         &active_model(),

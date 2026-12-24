@@ -706,9 +706,12 @@ impl CliState {
         self.ai_tracked.iter().any(|p| same_folder(p, path))
     }
 
-    /// "Keep": the folder becomes the user's, and the AI never takes it back.
+    /// "Keep": the folder becomes the user's, and the AI never takes it back. A
+    /// shared folder takes the games tracked in it along.
     pub fn keep_ai_tracked(&mut self, path: &Path) {
-        self.ai_tracked.retain(|p| !same_folder(p, path));
+        self.ai_tracked.retain(|p| {
+            !same_folder(p, path) && !same_folder(&crate::filegroup::folder_of(p), path)
+        });
     }
 
     pub fn dismiss_ai_alert(&mut self, path: PathBuf) {
