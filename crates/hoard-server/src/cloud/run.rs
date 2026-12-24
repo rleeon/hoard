@@ -511,6 +511,10 @@ fn spawn_background_tasks(state: &CloudState) {
     //     problem, at a couple of rows per session against the
     //     ~15.000 de log corriente.
     //
+    //     What the local AI models decided (`AI_TARGET`) carries folder
+    //     listings, and goes at 90 days: long enough to judge a model and train
+    //     the next one.
+    //
     //     The folders people pick by hand (`PERMANENT_VERDICTS`) are never
     //     pruned: each one is a game's real save location, told to us by the
     //     person who knows, and the raw material for filling the catalogue's
@@ -525,12 +529,15 @@ fn spawn_background_tasks(state: &CloudState) {
                 let res = sqlx::query(
                     "DELETE FROM client_logs
                       WHERE received_at < now() - interval '14 days'
-                        AND NOT (target = ANY($1) AND received_at > now() - interval '180 days')
+                        AND NOT (target = ANY($1) AND target <> $4
+                                 AND received_at > now() - interval '180 days')
+                        AND NOT (target = $4 AND received_at > now() - interval '90 days')
                         AND NOT (target = $2 AND fields->>'verdict' = ANY($3))",
                 )
                 .bind(hoard_core::wire::EXEMPT_TARGETS)
                 .bind(hoard_core::wire::TELEMETRY_TARGET)
                 .bind(PERMANENT_VERDICTS)
+                .bind(hoard_core::wire::AI_TARGET)
                 .execute(&pool)
                 .await;
                 match res {
@@ -671,6 +678,7 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         version_marks: true,
         save_places: true,
         log_min_level: "warn",
+        ai_decisions: true,
     })
 }
 
@@ -688,6 +696,10 @@ struct HealthBody {
     /// `EXEMPT_TARGETS` (detection contradictions and Screen telemetry) are
     /// exempt on both sides.
     log_min_level: &'static str,
+    /// The log route stores what the local AI models decided
+    /// (`hoard_core::wire::AI_TARGET`). A client that does not read this keeps
+    /// them instead of sending them to a server that would drop them.
+    ai_decisions: bool,
     /// This server understands `zstd` in the `cas/commit` body and records the
     /// encoding it is told about. Without it a client must not compress: the
     /// bytes would be stored compressed under the raw sha with nothing saying
