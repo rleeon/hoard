@@ -10,7 +10,7 @@
   "license": "AGPL-3.0-only",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
-    "@decky/ui": "^4.16.5",
+    "@decky/ui": "^5.0.4",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "rollup": "^4.68.2",
