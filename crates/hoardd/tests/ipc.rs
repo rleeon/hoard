@@ -21,6 +21,7 @@
 
 use std::sync::Arc;
 
+use hoard_agent::config::CliConfig;
 use hoard_core::ipc::{ClientFrame, Hello, Payload, Request, ServerFrame, PROTOCOL_VERSION};
 use hoardd::client::{Client, Push};
 use hoardd::codec::{read_frame, write_frame};
@@ -338,13 +339,40 @@ impl Drop for EnvGuard {
     }
 }
 
+/// The folders of a throwaway `HOARD_PROFILE`, deleted when the test ends.
+struct OwnProfile(Vec<std::path::PathBuf>);
+
+impl OwnProfile {
+    fn new(profile: &str) -> Self {
+        let dirs = CliConfig::project_dirs().unwrap();
+        let dirs = [
+            CliConfig::state_dir().unwrap(),
+            dirs.config_dir().to_path_buf(),
+            dirs.cache_dir().to_path_buf(),
+        ];
+        // Never the developer's own, whatever the profile turned into.
+        assert!(dirs.iter().all(|d| d.to_string_lossy().contains(profile)));
+        Self(dirs.to_vec())
+    }
+}
+
+impl Drop for OwnProfile {
+    fn drop(&mut self) {
+        for dir in &self.0 {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 /// Offline IPC operations added for Decky and thin clients: persisted sync
 /// preferences, ignored slugs, local conflict space, and clear `EngineDown`
 /// errors when no engine is running. Isolated inside a temp XDG directory so
-/// the developer's own Hoard state is untouched.
+/// the developer's own Hoard state is untouched. macOS and Windows don't read
+/// XDG, so the test has a profile of its own too, taken away at the end.
 #[tokio::test]
 async fn thin_client_ipc_ops_work_over_the_socket() {
     let env_dir = tempfile::tempdir().unwrap();
+    let profile = format!("ipc-{}", std::process::id());
     let data = env_dir.path().join("data");
     let config = env_dir.path().join("config");
     let cache = env_dir.path().join("cache");
@@ -355,7 +383,9 @@ async fn thin_client_ipc_ops_work_over_the_socket() {
         ("XDG_DATA_HOME", data.to_str().unwrap()),
         ("XDG_CONFIG_HOME", config.to_str().unwrap()),
         ("XDG_CACHE_HOME", cache.to_str().unwrap()),
+        ("HOARD_PROFILE", &profile),
     ]);
+    let _own = OwnProfile::new(&profile);
 
     let fx = Fixture::start();
     let mut client = fx.client().await;
@@ -422,8 +452,8 @@ async fn thin_client_ipc_ops_work_over_the_socket() {
     assert!(matches!(ignored, Payload::Ignored { ref games } if games.is_empty()));
 
     // Local space & clearing conflict backups.
-    let conflict_file = data
-        .join("hoard")
+    let conflict_file = CliConfig::state_dir()
+        .unwrap()
         .join("conflicts")
         .join("save-abc")
         .join("2026-12-23T00-00-00Z");
