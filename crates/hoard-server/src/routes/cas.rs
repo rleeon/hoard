@@ -889,7 +889,17 @@ async fn upload_patch(
     }
     drop(file);
 
-    apply_staged_patch(state, user_id, &dir, sha, &base, encoding, &patch_path, &part).await
+    apply_staged_patch(
+        state,
+        user_id,
+        &dir,
+        sha,
+        &base,
+        encoding,
+        &patch_path,
+        &part,
+    )
+    .await
 }
 
 /// Apply a staged patch file against `base`, verify the rebuilt blob's sha256,
@@ -1112,9 +1122,7 @@ pub async fn upload_blob_part(
 
 /// Stream part files sequentially so assembly opens one file descriptor at a
 /// time and never buffers a whole blob in memory.
-fn parts_stream(
-    paths: Vec<PathBuf>,
-) -> impl futures::Stream<Item = std::io::Result<bytes::Bytes>> {
+fn parts_stream(paths: Vec<PathBuf>) -> impl futures::Stream<Item = std::io::Result<bytes::Bytes>> {
     let queue: VecDeque<PathBuf> = paths.into();
     let current: Option<tokio::fs::File> = None;
     futures::stream::unfold((queue, current), |(mut queue, mut current)| async move {
@@ -1271,17 +1279,8 @@ pub async fn complete_blob_parts(
         }
         drop(out);
 
-        let res = apply_staged_patch(
-            &state,
-            &user_id,
-            &dir,
-            &sha,
-            base,
-            enc,
-            &patch_path,
-            &part,
-        )
-        .await;
+        let res =
+            apply_staged_patch(&state, &user_id, &dir, &sha, base, enc, &patch_path, &part).await;
         if res.is_ok() || matches!(&res, Err((StatusCode::BAD_REQUEST, _))) {
             let _ = tokio::fs::remove_dir_all(&pdir).await;
         }

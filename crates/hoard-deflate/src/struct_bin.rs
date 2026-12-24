@@ -15,7 +15,11 @@ pub struct StructBinParams {
 
 impl StructBinParams {
     pub fn validate(self) -> Result<()> {
-        ensure!(self.stride >= 2, "invalid struct-bin stride {}", self.stride);
+        ensure!(
+            self.stride >= 2,
+            "invalid struct-bin stride {}",
+            self.stride
+        );
         ensure!(
             matches!(self.mode, 0 | 1 | 2 | 3 | 4 | 6 | 7 | 8),
             "invalid struct-bin mode {}",
@@ -114,7 +118,7 @@ pub fn apply_struct_bin(data: &[u8], params: StructBinParams) -> Vec<u8> {
                 work[i] = body[i].wrapping_sub(body[i - s]);
             }
         }
-        2 | 6 if s % 2 == 0 => {
+        2 | 6 if s.is_multiple_of(2) => {
             let zz = params.mode == 6;
             work[..s].copy_from_slice(&body[..s]);
             for r in 1..nrec {
@@ -131,7 +135,7 @@ pub fn apply_struct_bin(data: &[u8], params: StructBinParams) -> Vec<u8> {
                 }
             }
         }
-        3 | 7 if s % 4 == 0 => {
+        3 | 7 if s.is_multiple_of(4) => {
             let zz = params.mode == 7;
             work[..s].copy_from_slice(&body[..s]);
             for r in 1..nrec {
@@ -148,7 +152,7 @@ pub fn apply_struct_bin(data: &[u8], params: StructBinParams) -> Vec<u8> {
                 }
             }
         }
-        4 | 8 if s % 8 == 0 => {
+        4 | 8 if s.is_multiple_of(8) => {
             let zz = params.mode == 8;
             work[..s].copy_from_slice(&body[..s]);
             for r in 1..nrec {
@@ -207,7 +211,7 @@ pub fn invert_struct_bin(data: &[u8], params: StructBinParams) -> Result<Vec<u8>
                 work[i] = work[i].wrapping_add(work[i - s]);
             }
         }
-        2 | 6 if s % 2 == 0 => {
+        2 | 6 if s.is_multiple_of(2) => {
             let zz = params.mode == 6;
             for r in 1..nrec {
                 let cur = r * s;
@@ -222,7 +226,7 @@ pub fn invert_struct_bin(data: &[u8], params: StructBinParams) -> Result<Vec<u8>
                 }
             }
         }
-        3 | 7 if s % 4 == 0 => {
+        3 | 7 if s.is_multiple_of(4) => {
             let zz = params.mode == 7;
             for r in 1..nrec {
                 let cur = r * s;
@@ -237,7 +241,7 @@ pub fn invert_struct_bin(data: &[u8], params: StructBinParams) -> Result<Vec<u8>
                 }
             }
         }
-        4 | 8 if s % 8 == 0 => {
+        4 | 8 if s.is_multiple_of(8) => {
             let zz = params.mode == 8;
             for r in 1..nrec {
                 let cur = r * s;
@@ -294,12 +298,12 @@ pub fn try_detect_struct_bin_guarded(
             let s_end = (aligned_off + sample_len).min(data.len());
             if s_end - aligned_off >= s * 4 {
                 let s_slice = &data[aligned_off..s_end];
-                let s_raw_z =
-                    if aligned_off == base_sample_off && s_end - aligned_off == sample_len {
-                        raw_z
-                    } else {
-                        zstd::bulk::compress(s_slice, 1).ok()?.len()
-                    };
+                let s_raw_z = if aligned_off == base_sample_off && s_end - aligned_off == sample_len
+                {
+                    raw_z
+                } else {
+                    zstd::bulk::compress(s_slice, 1).ok()?.len()
+                };
                 let cand = apply_struct_bin(s_slice, hp);
                 if let Ok(cz) = zstd::bulk::compress(&cand, 1) {
                     if cz.len() * 100 < s_raw_z * 95 {

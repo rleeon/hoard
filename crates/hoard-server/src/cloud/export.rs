@@ -581,8 +581,7 @@ async fn decode_v3_blob(state: &CloudState, key: &str, sha: &str) -> anyhow::Res
     reader.read_to_end(&mut encoded).await?;
     let cap = hoard_deflate::v3::MAX_V3_DECODED as u64;
     let raw =
-        tokio::task::spawn_blocking(move || crate::patch::decode_v3_bytes(&encoded, cap))
-            .await??;
+        tokio::task::spawn_blocking(move || crate::patch::decode_v3_bytes(&encoded, cap)).await??;
     let got = hex::encode(Sha256::digest(&raw));
     anyhow::ensure!(got == sha, "decoded v3 blob hashes to {got}, not {sha}");
     Ok(raw)

@@ -21,6 +21,9 @@ fn zerr(code: usize) -> anyhow::Error {
     anyhow::anyhow!("zstd: {}", zstd::zstd_safe::get_error_name(code))
 }
 
+/// The zlib level and memory level that last rebuilt a stream.
+pub type DeflateHint = Option<(u8, u8)>;
+
 /// Patch `new` against `base` at the default level.
 pub(crate) fn make(base: &[u8], new: &[u8]) -> Result<Vec<u8>> {
     make_with_level(base, new, LEVEL)
@@ -28,12 +31,7 @@ pub(crate) fn make(base: &[u8], new: &[u8]) -> Result<Vec<u8>> {
 
 /// Patch `new` against `base` at an explicit zstd level using streaming output.
 pub(crate) fn make_with_level(base: &[u8], new: &[u8], level: i32) -> Result<Vec<u8>> {
-    make_with_level_window(
-        base,
-        new,
-        level,
-        hoard_deflate::v3::DEFAULT_MAX_WINDOW_LOG,
-    )
+    make_with_level_window(base, new, level, hoard_deflate::v3::DEFAULT_MAX_WINDOW_LOG)
 }
 
 pub(crate) fn make_with_level_window(
@@ -99,8 +97,8 @@ pub(crate) fn apply_inflated(base: &[u8], blob: &[u8], size: usize) -> Result<Ve
 /// `new` against `base`, verified to rebuild `sha` bit-for-bit.
 pub(crate) struct InflatedV2Result {
     pub blob: Vec<u8>,
-    pub hint_raw: Option<(u8, u8)>,
-    pub hint_zlib: Option<(u8, u8)>,
+    pub hint_raw: DeflateHint,
+    pub hint_zlib: DeflateHint,
 }
 
 pub(crate) fn make_inflated_v2(
@@ -164,7 +162,12 @@ pub(crate) fn apply_inflated_v2(base: &[u8], blob: &[u8], size: usize) -> Result
         .filter(|n| *n <= hoard_deflate::max_form_len_v2(size as u64))
         .ok_or_else(|| anyhow::anyhow!("an inflated-v2 patch without a usable size"))?;
     let mut reference = Vec::new();
-    hoard_deflate::reference_v2(base, &streams, hoard_deflate::MAX_INFLATED_V2, &mut reference)?;
+    hoard_deflate::reference_v2(
+        base,
+        &streams,
+        hoard_deflate::MAX_INFLATED_V2,
+        &mut reference,
+    )?;
     rebuild(&reference, frame, form_len as usize, size)
 }
 
@@ -315,8 +318,8 @@ pub(crate) fn encode_hybrid_delta(
 
 pub(crate) struct V3StandaloneResult {
     pub blob: Vec<u8>,
-    pub hint_raw: Option<(u8, u8)>,
-    pub hint_zlib: Option<(u8, u8)>,
+    pub hint_raw: DeflateHint,
+    pub hint_zlib: DeflateHint,
     pub struct_bin_won: Option<hoard_deflate::struct_bin::StructBinParams>,
     pub tried_struct_bin: bool,
 }
@@ -331,8 +334,8 @@ pub(crate) fn make_v3_standalone(
     max_inflated: usize,
     max_window_log: u32,
     allow_sync_flush: bool,
-    hint_raw: Option<(u8, u8)>,
-    hint_zlib: Option<(u8, u8)>,
+    hint_raw: DeflateHint,
+    hint_zlib: DeflateHint,
     struct_hint: Option<hoard_deflate::struct_bin::StructBinParams>,
     struct_in_cooldown: bool,
 ) -> Result<Option<V3StandaloneResult>> {
@@ -347,14 +350,10 @@ pub(crate) fn make_v3_standalone(
     }
 
     // Baseline comparison against plain zstd at the same level.
-    let plain_cap = hoard_deflate::v3::zstd_compress_with_ldm_window(
-        raw,
-        zstd_level,
-        true,
-        max_window_log,
-    )
-    .map(|z| z.len().min(raw.len()))
-    .unwrap_or(raw.len());
+    let plain_cap =
+        hoard_deflate::v3::zstd_compress_with_ldm_window(raw, zstd_level, true, max_window_log)
+            .map(|z| z.len().min(raw.len()))
+            .unwrap_or(raw.len());
 
     // 1. Try unified v3 container (PNG, ZIP, GZIP, deep zlib, Z_SYNC_FLUSH, VOX).
     if may_be_v3_container(&raw[..raw.len().min(4096)]) {
@@ -424,8 +423,8 @@ pub(crate) fn make_v3_standalone(
 
 pub(crate) struct V3PatchResult {
     pub blob: Vec<u8>,
-    pub hint_raw: Option<(u8, u8)>,
-    pub hint_zlib: Option<(u8, u8)>,
+    pub hint_raw: DeflateHint,
+    pub hint_zlib: DeflateHint,
     pub used_container: bool,
 }
 
@@ -442,8 +441,8 @@ pub(crate) fn make_v3_patch(
     allow_sync_flush: bool,
     max_inflated: usize,
     max_window_log: u32,
-    hint_raw: Option<(u8, u8)>,
-    hint_zlib: Option<(u8, u8)>,
+    hint_raw: DeflateHint,
+    hint_zlib: DeflateHint,
     struct_hint: Option<hoard_deflate::struct_bin::StructBinParams>,
 ) -> Result<Option<V3PatchResult>> {
     use hoard_deflate::struct_bin::apply_struct_bin;
@@ -453,7 +452,7 @@ pub(crate) fn make_v3_patch(
         V3ContainerOpts,
     };
 
-    let mut best: Option<(Vec<u8>, Option<(u8, u8)>, Option<(u8, u8)>, bool)> = None;
+    let mut best: Option<(Vec<u8>, DeflateHint, DeflateHint, bool)> = None;
 
     // 1. Container-space delta (ZIP, GZIP, PNG, deep zlib, Z_SYNC_FLUSH, VOX).
     let maybe_cont = may_be_v3_container(&new[..new.len().min(4096)])
@@ -535,12 +534,12 @@ pub(crate) fn make_v3_patch(
                         codec,
                         &dpayload,
                     );
-                    if best.as_ref().is_none_or(|(b, _, _, _)| packed.len() < b.len()) {
-                        let rebuilt = hoard_deflate::v3::apply_v3_patch_with_ref(
-                            &b_sb,
-                            &packed,
-                            new.len(),
-                        )?;
+                    if best
+                        .as_ref()
+                        .is_none_or(|(b, _, _, _)| packed.len() < b.len())
+                    {
+                        let rebuilt =
+                            hoard_deflate::v3::apply_v3_patch_with_ref(&b_sb, &packed, new.len())?;
                         if rebuilt.len() == new.len()
                             && hex::encode(Sha256::digest(&rebuilt)) == sha
                         {
@@ -562,9 +561,15 @@ pub(crate) fn make_v3_patch(
         }
     });
     if !skip_raw {
-        if let Some((codec, dpayload)) =
-            encode_hybrid_delta(base, new, new.len(), sk_hits, allow_slow, true, max_window_log)
-        {
+        if let Some((codec, dpayload)) = encode_hybrid_delta(
+            base,
+            new,
+            new.len(),
+            sk_hits,
+            allow_slow,
+            true,
+            max_window_log,
+        ) {
             let packed = pack_v3_patch(
                 new.len(),
                 TargetTransform::None,
@@ -572,9 +577,11 @@ pub(crate) fn make_v3_patch(
                 codec,
                 &dpayload,
             );
-            if best.as_ref().is_none_or(|(b, _, _, _)| packed.len() < b.len()) {
-                let rebuilt =
-                    hoard_deflate::v3::apply_v3_patch_with_ref(base, &packed, new.len())?;
+            if best
+                .as_ref()
+                .is_none_or(|(b, _, _, _)| packed.len() < b.len())
+            {
+                let rebuilt = hoard_deflate::v3::apply_v3_patch_with_ref(base, &packed, new.len())?;
                 if rebuilt.len() == new.len() && hex::encode(Sha256::digest(&rebuilt)) == sha {
                     best = Some((packed, None, None, false));
                 }
@@ -718,7 +725,12 @@ mod tests {
         let res = make_inflated_v2(&gz1, &gz2, &sha_gz2, hoard_deflate::InflateOpts::default())
             .unwrap()
             .unwrap();
-        assert!(res.blob.len() * 8 < gz2.len(), "gz patch {} vs {}", res.blob.len(), gz2.len());
+        assert!(
+            res.blob.len() * 8 < gz2.len(),
+            "gz patch {} vs {}",
+            res.blob.len(),
+            gz2.len()
+        );
         assert_eq!(apply_inflated_v2(&gz1, &res.blob, gz2.len()).unwrap(), gz2);
 
         // Custom binary container with embedded zlib stream.
@@ -743,8 +755,15 @@ mod tests {
     fn lepton_round_trips_jpeg_bit_exact() {
         let jpg = include_bytes!("../tests/fixtures/sample.jpg");
         let sha = hex::encode(Sha256::digest(jpg));
-        let lep = make_lepton(jpg, &sha).unwrap().expect("lepton should compress JPEG");
-        assert!(lep.len() < jpg.len(), "lepton {} >= {}", lep.len(), jpg.len());
+        let lep = make_lepton(jpg, &sha)
+            .unwrap()
+            .expect("lepton should compress JPEG");
+        assert!(
+            lep.len() < jpg.len(),
+            "lepton {} >= {}",
+            lep.len(),
+            jpg.len()
+        );
         let decoded = apply_lepton(&lep, jpg.len()).unwrap();
         assert_eq!(decoded.as_slice(), jpg.as_slice());
     }

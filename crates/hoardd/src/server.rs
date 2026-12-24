@@ -700,7 +700,10 @@ impl Daemon {
             }),
             Request::AiCheck => match hoard_agent::ai::channel::check_now().await {
                 Ok(checked) => {
-                    tracing::info!(installed = checked.installed.len(), "ai channel checked on request");
+                    tracing::info!(
+                        installed = checked.installed.len(),
+                        "ai channel checked on request"
+                    );
                     json_payload(&checked, |checked| Payload::AiChecked { checked })
                 }
                 Err(err) => {

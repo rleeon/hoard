@@ -17,10 +17,11 @@ use tracing::{info, warn};
 use hoard_server::auth::require_auth;
 use hoard_server::cleanup;
 use hoard_server::routes::{
-    admin as admin_routes, auth as auth_routes, cas as cas_routes, devices as device_routes,
-    events as event_routes, games as game_routes, health, logs as log_routes,
-    overview as overview_routes, panel as panel_routes, playtime as playtime_routes,
-    saves as save_routes, session as session_routes, snapshots as snap_routes,
+    admin as admin_routes, auth as auth_routes, cas as cas_routes, device_saves as place_routes,
+    devices as device_routes, events as event_routes, games as game_routes, health,
+    logs as log_routes, overview as overview_routes, panel as panel_routes,
+    playtime as playtime_routes, saves as save_routes, session as session_routes,
+    snapshots as snap_routes,
 };
 
 #[derive(Parser)]
@@ -428,6 +429,10 @@ async fn run_self_hosted(cfg: Config) -> Result<()> {
             axum::routing::delete(device_routes::delete),
         )
         .route("/v1/presence/heartbeat", post(device_routes::heartbeat))
+        .route(
+            "/v1/device-saves",
+            get(place_routes::others).put(place_routes::report),
+        )
         .layer(axum::extract::DefaultBodyLimit::max(
             (cfg.storage.max_snapshot_size_mb as usize) * 1024 * 1024 + 16 * 1024 * 1024,
         ))

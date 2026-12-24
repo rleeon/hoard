@@ -1510,8 +1510,8 @@ fn read_cstr(buf: &[u8]) -> Option<String> {
 
 fn read_utf16z(buf: &[u8]) -> Option<String> {
     let mut units = Vec::new();
-    for pair in buf.chunks_exact(2) {
-        let u = u16::from_le_bytes([pair[0], pair[1]]);
+    for pair in buf.as_chunks::<2>().0 {
+        let u = u16::from_le_bytes(*pair);
         if u == 0 {
             return Some(String::from_utf16_lossy(&units));
         }

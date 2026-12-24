@@ -1194,7 +1194,10 @@ async fn find_wide_art(
                 "microsoft",
             ),
             1 => match prefs.steamgriddb_key.as_deref() {
-                Some(key) => (steamgriddb::hero(&name, key, prefs.adult).await, "steamgriddb"),
+                Some(key) => (
+                    steamgriddb::hero(&name, key, prefs.adult).await,
+                    "steamgriddb",
+                ),
                 None => continue,
             },
             // A visual novel's screenshot: what is on screen when it is
@@ -2997,10 +3000,11 @@ fn drop_adult_art(dir: &Path) -> u32 {
         for ext in ["jpg", "gen", ADULT_STAMP] {
             let _ = std::fs::remove_file(dir.join(format!("{base}.{ext}")));
         }
-        let variants = SIZES
-            .map(Variant::Sized)
-            .into_iter()
-            .chain([Variant::Backdrop, Variant::Stage, Variant::CoverStage]);
+        let variants = SIZES.map(Variant::Sized).into_iter().chain([
+            Variant::Backdrop,
+            Variant::Stage,
+            Variant::CoverStage,
+        ]);
         for variant in variants {
             drop_stale_copies(dir, &format!("{stem}_{}_", variant.tag()));
         }
@@ -3754,7 +3758,11 @@ mod tests {
         left.sort();
         assert_eq!(
             left,
-            ["slug-a_hero.jpg", "slug-b_600x900.jpg", "slug-b_s96_0123456789abcdef.jpg"]
+            [
+                "slug-a_hero.jpg",
+                "slug-b_600x900.jpg",
+                "slug-b_s96_0123456789abcdef.jpg"
+            ]
         );
     }
 

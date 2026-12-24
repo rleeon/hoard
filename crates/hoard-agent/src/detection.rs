@@ -6128,6 +6128,11 @@ fn blocked_roots() -> &'static HashSet<PathBuf> {
 /// machine and must never be a save, while `AppData/Roaming/RenPy/MyGame` is
 /// exactly right.
 fn is_too_broad(path: &Path) -> bool {
+    // Some tests move `HOME`: kept, the roots of the first one to ask would
+    // serve them all.
+    if cfg!(test) {
+        return junkdirs::blocked_roots(Os::current()).contains(path);
+    }
     blocked_roots().contains(path)
 }
 

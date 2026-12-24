@@ -14,6 +14,7 @@ use super::features::{
     size_class, CompressAction, DELTA_MAX_BYTES, DELTA_MIN_BYTES, FASTCDC_MIN_BYTES, MAGIC_ZIP,
     SMALL_FILE_FLOOR, SOLID_PACK_MAX_BYTES,
 };
+use crate::delta::DeflateHint;
 
 pub const MAX_RECIPES: usize = 1024;
 pub const RECHECK_EVERY_N: u32 = 20;
@@ -29,8 +30,8 @@ pub struct CompressionRecipe {
     pub assigned_action: CompressAction,
     pub verified: bool,
     pub cycles_since_check: u32,
-    pub deflate_hint_raw: Option<(u8, u8)>,
-    pub deflate_hint_zlib: Option<(u8, u8)>,
+    pub deflate_hint_raw: DeflateHint,
+    pub deflate_hint_zlib: DeflateHint,
     pub ewma_zstd_ratio: f32,
     pub ewma_patch_ratio: f32,
     pub raw_failures: u32,
@@ -85,8 +86,8 @@ impl Default for CompressionRecipe {
 #[derive(Debug, Clone)]
 pub struct AssignedLookup {
     pub action: Option<CompressAction>,
-    pub hint_raw: Option<(u8, u8)>,
-    pub hint_zlib: Option<(u8, u8)>,
+    pub hint_raw: DeflateHint,
+    pub hint_zlib: DeflateHint,
     pub needs_cold_probe: bool,
 }
 
@@ -226,9 +227,7 @@ impl CompressionMemory {
         if can_delta
             && !matches!(
                 rec.assigned_action,
-                CompressAction::DeltaRaw
-                    | CompressAction::UnwrapPreflate
-                    | CompressAction::FastCdc
+                CompressAction::DeltaRaw | CompressAction::UnwrapPreflate | CompressAction::FastCdc
             )
             && rec.patch_cooldown == 0
             && rec.inflate_cooldown == 0
@@ -309,7 +308,7 @@ impl CompressionMemory {
         cold_action: CompressAction,
         has_similar_base: bool,
         is_constrained_device: bool,
-    ) -> (CompressAction, Option<(u8, u8)>, Option<(u8, u8)>) {
+    ) -> (CompressAction, DeflateHint, DeflateHint) {
         let key = Self::make_key(save_id, ext, magic_tag, ent_bucket, size_bytes);
         let Some(rec) = self.recipes.get_mut(&key) else {
             return (cold_action, None, None);
@@ -454,13 +453,13 @@ impl CompressionMemory {
             self.dirty = true;
             return (None, true);
         }
-        let params = rec
-            .struct_bin_params
-            .map(|(mode, stride, phase)| hoard_deflate::struct_bin::StructBinParams {
+        let params = rec.struct_bin_params.map(|(mode, stride, phase)| {
+            hoard_deflate::struct_bin::StructBinParams {
                 mode,
                 stride,
                 phase,
-            });
+            }
+        });
         (params, false)
     }
 
@@ -501,7 +500,7 @@ impl CompressionMemory {
         magic_tag: u8,
         ent_bucket: u8,
         size_bytes: u64,
-    ) -> (Option<(u8, u8)>, Option<(u8, u8)>) {
+    ) -> (DeflateHint, DeflateHint) {
         let key = Self::make_key(save_id, ext, magic_tag, ent_bucket, size_bytes);
         self.recipes
             .get(&key)
@@ -520,8 +519,8 @@ impl CompressionMemory {
         attempted: CompressAction,
         succeeded: CompressAction,
         ratio: f32,
-        hint_raw: Option<(u8, u8)>,
-        hint_zlib: Option<(u8, u8)>,
+        hint_raw: DeflateHint,
+        hint_zlib: DeflateHint,
     ) {
         let key = Self::make_key(save_id, ext, magic_tag, ent_bucket, size_bytes);
         let rec = self.recipes.entry(key).or_default();

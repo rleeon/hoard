@@ -126,8 +126,8 @@ impl BaseStore {
     /// Keep `raw`, `sha`'s content as it is.
     pub(crate) fn keep_raw(&self, sha: &str, raw: &[u8]) {
         let tmp = self.incoming_raw(sha);
-        let ok = std::fs::write(&tmp, raw).is_ok()
-            && std::fs::rename(&tmp, self.raw_file(sha)).is_ok();
+        let ok =
+            std::fs::write(&tmp, raw).is_ok() && std::fs::rename(&tmp, self.raw_file(sha)).is_ok();
         if !ok {
             let _ = std::fs::remove_file(&tmp);
         }
@@ -333,7 +333,7 @@ impl Keyframes {
                     Some((bs, be, bat, _)) => {
                         score > bs + 1e-6
                             || ((score - bs).abs() <= 1e-6
-                                && (same_ext > be || (same_ext == be && *at > bat)))
+                                && ((same_ext && !be) || (same_ext == be && *at > bat)))
                     }
                 };
                 if better {
@@ -358,9 +358,7 @@ impl Keyframes {
     }
 
     pub(crate) fn has_exact(&self, rel: &str, store: &BaseStore) -> bool {
-        self.by_path
-            .get(rel)
-            .is_some_and(|(sha, _)| store.has(sha))
+        self.by_path.get(rel).is_some_and(|(sha, _)| store.has(sha))
     }
 
     pub(crate) fn has_fingerprints(&self) -> bool {
@@ -388,10 +386,7 @@ impl Keyframes {
         if delta_len.saturating_add(min_saving) >= standalone_len {
             return false;
         }
-        let same_path = self
-            .by_path
-            .get(rel)
-            .is_some_and(|(s, _)| s == base_sha);
+        let same_path = self.by_path.get(rel).is_some_and(|(s, _)| s == base_sha);
         let meta = self.base_meta.get(base_sha);
         let diff_kind = meta.is_some_and(|m| m.kind_tag != cur_kind_tag);
         let big_size_gap = meta.is_some_and(|m| {
@@ -872,7 +867,12 @@ pub(crate) fn compute_cdc_sketch_bytes(payload: &[u8]) -> Vec<u64> {
     } else {
         let mid = (payload.len() - CDC_SKETCH_SLICE_BYTES) / 2;
         let tail = payload.len() - CDC_SKETCH_SLICE_BYTES;
-        scan_cdc_span(&payload[..CDC_SKETCH_SLICE_BYTES], &mut heap, &mut extras, true);
+        scan_cdc_span(
+            &payload[..CDC_SKETCH_SLICE_BYTES],
+            &mut heap,
+            &mut extras,
+            true,
+        );
         scan_cdc_span(
             &payload[mid..mid + CDC_SKETCH_SLICE_BYTES],
             &mut heap,

@@ -519,7 +519,7 @@ async fn download(
         }
     }
     file.flush().await?;
-    let got = format!("{:x}", hash.finalize());
+    let got = hex::encode(hash.finalize());
     if got != rel.sha256 {
         bail!(
             "{} arrived damaged (its checksum does not match)",

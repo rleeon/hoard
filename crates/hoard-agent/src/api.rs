@@ -1586,6 +1586,7 @@ impl ApiClient {
     /// compressed, and the server needs telling because it cannot work it out
     /// from the object alone. `raw` names the ones tried and kept raw, so the
     /// server's sweep doesn't try again. An older server ignores the body.
+    #[allow(clippy::too_many_arguments)]
     pub async fn cloud_cas_commit(
         &self,
         save_id: &str,
@@ -2164,9 +2165,7 @@ impl ApiClient {
     ) -> Result<()> {
         let resp = self
             .upload_http
-            .put(self.url(&format!(
-                "/v1/cas/blobs/{upload_id}/{sha256}/parts/{index}"
-            )))
+            .put(self.url(&format!("/v1/cas/blobs/{upload_id}/{sha256}/parts/{index}")))
             .header("authorization", self.auth_header())
             .header(reqwest::header::CONTENT_LENGTH, content_length)
             .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
@@ -2219,12 +2218,12 @@ impl ApiClient {
 // error instead of a 422 in production. They are re-exported here so `api::Save`
 // and friends stay the public paths they have always been.
 
+pub use hoard_core::wire::VersionMarks;
 pub use hoard_core::wire::{
     CasCommit, CasCompleteBlob, CasFile, CasInit, CasInitOut, CasMissing, CreateSaveRequest, Game,
     Health, MaxVersionsBody, MaxVersionsResponse, PatchSaveRequest, Save, Snapshot, SnapshotDetail,
     SnapshotFile,
 };
-pub use hoard_core::wire::VersionMarks;
 pub use hoard_core::wire::{LogBatch, LogEntry, LogIngestResponse, Whoami};
 
 // ---- Cloud (SaaS) protocol DTOs ----------------------------------------

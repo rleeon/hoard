@@ -253,7 +253,12 @@ impl RawZlibScratch {
         if self.inf.is_none() {
             let mut s = stream();
             let rc = unsafe {
-                z::inflateInit2_(&mut *s, Wrap::Raw.window_bits(), z::zlibVersion(), STREAM_SIZE)
+                z::inflateInit2_(
+                    &mut *s,
+                    Wrap::Raw.window_bits(),
+                    z::zlibVersion(),
+                    STREAM_SIZE,
+                )
             };
             if rc != z::Z_OK {
                 return None;

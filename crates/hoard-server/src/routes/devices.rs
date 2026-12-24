@@ -80,7 +80,7 @@ fn stamp(at: OffsetDateTime) -> String {
     )
 }
 
-fn header<'a>(headers: &'a HeaderMap, key: &str) -> Option<&'a str> {
+pub(crate) fn header<'a>(headers: &'a HeaderMap, key: &str) -> Option<&'a str> {
     headers
         .get(key)
         .and_then(|v| v.to_str().ok())

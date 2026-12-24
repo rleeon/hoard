@@ -17,6 +17,7 @@ use std::sync::{Mutex, OnceLock};
 use self::features::{probe_file, read_head_sig, CompressAction};
 use self::memory::CompressionMemory;
 use self::model::{active_model, CompressCapabilities};
+use crate::delta::DeflateHint;
 
 pub use self::model::{
     active_model as current_model, model_cache_path, reload_from_bytes, swap_model, CompressModel,
@@ -70,8 +71,7 @@ pub fn set_enabled(enabled: bool) {
 }
 
 pub fn is_enabled() -> bool {
-    if std::env::var("HOARD_AI_COMPRESS")
-        .is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("false"))
+    if std::env::var("HOARD_AI_COMPRESS").is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("false"))
     {
         return false;
     }
@@ -180,7 +180,11 @@ pub fn memory_budget() -> MemoryBudget {
     }
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
-    budget_for_memory(sys.total_memory(), sys.available_memory(), is_constrained_device())
+    budget_for_memory(
+        sys.total_memory(),
+        sys.available_memory(),
+        is_constrained_device(),
+    )
 }
 
 /// Maximum inflated working size for `HDF2` and `hoard-v3` right now.
@@ -189,7 +193,11 @@ pub fn max_inflated_bytes() -> usize {
 }
 
 fn memory_path() -> Option<PathBuf> {
-    Some(crate::config::CliConfig::cache_dir().ok()?.join(MEMORY_FILENAME))
+    Some(
+        crate::config::CliConfig::cache_dir()
+            .ok()?
+            .join(MEMORY_FILENAME),
+    )
 }
 
 fn with_memory<R>(f: impl FnOnce(&mut CompressionMemory) -> R) -> Option<R> {
@@ -409,17 +417,13 @@ pub(crate) fn decide_whole_file(
             // Catch compressible small files (256 B..16 KiB) that bypassed memory,
             // and large unknown-binary blobs (>= 1 MiB) with long-distance repeats.
             if act == CompressAction::Raw
-                && size_bytes >= 256
-                && size_bytes < features::SMALL_FILE_FLOOR
-                && sanity_probe_compressible_file(path, size_bytes)
-            {
-                act = CompressAction::ZstdFast;
-            } else if act == CompressAction::Raw
-                && !live
-                && !constrained
-                && magic_tag == features::MAGIC_UNKNOWN
-                && size_bytes >= (1 << 20)
-                && ldm_l1_rescue_file(path, size_bytes)
+                && (((256..features::SMALL_FILE_FLOOR).contains(&size_bytes)
+                    && sanity_probe_compressible_file(path, size_bytes))
+                    || (!live
+                        && !constrained
+                        && magic_tag == features::MAGIC_UNKNOWN
+                        && size_bytes >= (1 << 20)
+                        && ldm_l1_rescue_file(path, size_bytes)))
             {
                 act = CompressAction::ZstdFast;
             }
@@ -468,15 +472,15 @@ pub(crate) fn decide_whole_file(
     // Verify cold Raw predictions with a fast multi-offset probe so files with
     // random headers and compressible bodies are not skipped, plus a fast L1
     // LDM screen for larger unknown binaries with long-distance repeats.
-    if action == CompressAction::Raw && size_bytes >= 256 {
-        if sanity_probe_compressible_file(path, size_bytes)
+    if action == CompressAction::Raw
+        && size_bytes >= 256
+        && (sanity_probe_compressible_file(path, size_bytes)
             || (!live
                 && !constrained
                 && probe.mem_magic_tag == features::MAGIC_UNKNOWN
-                && ldm_l1_rescue_file(path, size_bytes))
-        {
-            action = CompressAction::ZstdFast;
-        }
+                && ldm_l1_rescue_file(path, size_bytes)))
+    {
+        action = CompressAction::ZstdFast;
     }
 
     if live && action == CompressAction::HighRatio {
@@ -490,7 +494,12 @@ pub(crate) fn decide_whole_file(
     }
 }
 
-pub(crate) fn should_refresh_keyframe(save_id: &str, rel: &str, path: &Path, size_bytes: u64) -> bool {
+pub(crate) fn should_refresh_keyframe(
+    save_id: &str,
+    rel: &str,
+    path: &Path,
+    size_bytes: u64,
+) -> bool {
     let ext = file_ext(rel);
     let Ok((magic_tag, ent_bucket, _)) = read_head_sig(path) else {
         return false;
@@ -523,7 +532,13 @@ pub(crate) fn struct_bin_hint(
     rel: &str,
     head: &[u8],
     size_bytes: u64,
-) -> (u8, u32, u8, Option<hoard_deflate::struct_bin::StructBinParams>, bool) {
+) -> (
+    u8,
+    u32,
+    u8,
+    Option<hoard_deflate::struct_bin::StructBinParams>,
+    bool,
+) {
     let ext = file_ext(rel);
     let mk = features::detect_magic_kind(head);
     let magic_tag = features::memory_magic_tag(head, mk);
@@ -561,13 +576,14 @@ pub(crate) fn deflate_hints(
     rel: &str,
     path: &Path,
     size_bytes: u64,
-) -> (u8, u8, Option<(u8, u8)>, Option<(u8, u8)>) {
+) -> (u8, u8, DeflateHint, DeflateHint) {
     let ext = file_ext(rel);
     let Ok((magic_tag, ent_bucket, _)) = read_head_sig(path) else {
         return (features::MAGIC_UNKNOWN, 1, None, None);
     };
-    let (hr, hz) = with_memory(|mem| mem.hints_for(save_id, ext, magic_tag, ent_bucket, size_bytes))
-        .unwrap_or((None, None));
+    let (hr, hz) =
+        with_memory(|mem| mem.hints_for(save_id, ext, magic_tag, ent_bucket, size_bytes))
+            .unwrap_or((None, None));
     (magic_tag, ent_bucket, hr, hz)
 }
 
@@ -581,8 +597,8 @@ pub(crate) fn record_outcome(
     attempted: CompressAction,
     succeeded: CompressAction,
     ratio: f32,
-    hint_raw: Option<(u8, u8)>,
-    hint_zlib: Option<(u8, u8)>,
+    hint_raw: DeflateHint,
+    hint_zlib: DeflateHint,
 ) {
     super::report::file(&super::report::File {
         save_id,
@@ -596,15 +612,7 @@ pub(crate) fn record_outcome(
     let ext = file_ext(rel);
     let _ = with_memory(|mem| {
         mem.record_outcome(
-            save_id,
-            ext,
-            magic_tag,
-            ent_bucket,
-            size_bytes,
-            attempted,
-            succeeded,
-            ratio,
-            hint_raw,
+            save_id, ext, magic_tag, ent_bucket, size_bytes, attempted, succeeded, ratio, hint_raw,
             hint_zlib,
         )
     });
@@ -612,8 +620,8 @@ pub(crate) fn record_outcome(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use self::features::{memory_magic_tag, probe_bytes, MAGIC_UNKNOWN, MAGIC_ZIP};
+    use super::*;
 
     #[test]
     fn embedded_model_loads_and_scores_cleanly() {
@@ -656,8 +664,12 @@ mod tests {
     #[test]
     fn adaptive_patch_bar_and_keyframe_refresh_work() {
         // Requires >= 20% saving and >= 4 KiB absolute reduction below 50 MiB.
-        assert!(!CompressionMemory::patch_worthwhile(85_000, 100_000, 500_000));
-        assert!(CompressionMemory::patch_worthwhile(75_000, 100_000, 500_000));
+        assert!(!CompressionMemory::patch_worthwhile(
+            85_000, 100_000, 500_000
+        ));
+        assert!(CompressionMemory::patch_worthwhile(
+            75_000, 100_000, 500_000
+        ));
         assert!(!CompressionMemory::patch_worthwhile(14_000, 16_000, 20_000));
         // >= 50 MiB allows up to 85% of plain size.
         assert!(CompressionMemory::patch_worthwhile(
