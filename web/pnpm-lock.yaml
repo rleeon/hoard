@@ -21,8 +21,8 @@ importers:
         specifier: ^2.119.0
         version: 2.119.0
       lucide-svelte:
-        specifier: ^0.460.0
-        version: 0.460.1(svelte@5.57.3)
+        specifier: ^1.0.1
+        version: 1.0.1(svelte@5.57.3)
       marked:
         specifier: ^18.2.0
         version: 18.2.0
@@ -957,8 +957,8 @@ packages:
   lru-queue@0.1.0:
     resolution: {integrity: sha512-BpdYkt9EvGl8OfWHDQPISVpcl5xZthb+XPsbELj5AQXxIC8IriDZIQYjBJPEm5rS420sjZ0TLEzRcq5KdBhYrQ==}
 
-  lucide-svelte@0.460.1:
-    resolution: {integrity: sha512-guJjJSeWlKivsEG51Xg41egunBMJcobhDmkLv/NYTXmXyCEwxMf1A+HX7RvDEKiXbXYgtLImih67tI08MSUOkA==}
+  lucide-svelte@1.0.1:
+    resolution: {integrity: sha512-WvzZgk0pqzgda+AErLvgWxHkfg/+GgUwqKMRHvzt0IqyMdmyEDzDCk3Z+Wo/3y753oIgx8u9Q4eUbWkghFa8Jg==}
     deprecated: Package deprecated. Please use @lucide/svelte instead.
     peerDependencies:
       svelte: ^3 || ^4 || ^5.0.0-next.42
@@ -1814,7 +1814,7 @@ snapshots:
     dependencies:
       es5-ext: 0.10.64
 
-  lucide-svelte@0.460.1(svelte@5.57.3):
+  lucide-svelte@1.0.1(svelte@5.57.3):
     dependencies:
       svelte: 5.57.3
 
