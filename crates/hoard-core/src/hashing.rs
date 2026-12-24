@@ -1,19 +1,18 @@
 use anyhow::Result;
 use argon2::{
-    password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{phc::PasswordHash, PasswordHasher, PasswordVerifier},
     Argon2, Params,
 };
 use rand::Rng;
 use sha2::{Digest, Sha256};
 
 pub fn hash_password(plain: &str) -> Result<String> {
-    let salt = SaltString::generate(&mut OsRng);
     // Memory: 19 MiB, iterations: 2, parallelism: 1
     let params = Params::new(19 * 1024, 2, 1, None)
         .map_err(|e| anyhow::anyhow!("argon2 params error: {e}"))?;
     let argon2 = Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params);
     let hash = argon2
-        .hash_password(plain.as_bytes(), &salt)
+        .hash_password(plain.as_bytes())
         .map_err(|e| anyhow::anyhow!("password hashing failed: {e}"))?;
     Ok(hash.to_string())
 }
@@ -47,6 +46,26 @@ mod tests {
         let hash = hash_password("hunter2").unwrap();
         assert!(verify_password("hunter2", &hash).unwrap());
         assert!(!verify_password("wrong", &hash).unwrap());
+    }
+
+    // Written by argon2 0.5. Every password in a deployed database looks like
+    // this, so a bump that stops reading it locks everyone out.
+    #[test]
+    fn stored_hash_still_verifies() {
+        let stored = "$argon2id$v=19$m=19456,t=2,p=1$dwdr1Uu08DD/YdPshYm8Hw$CsyBFxhO3FYp0ZfsTiMAxNYlFxffO5FLGRG1FqDg+BA";
+        assert!(verify_password("hunter2", stored).unwrap());
+        assert!(!verify_password("wrong", stored).unwrap());
+    }
+
+    // Databases also move back: a server rolled back to an older build has to
+    // read what this one wrote, so the shape of the string is part of the deal.
+    #[test]
+    fn hash_format_is_stable() {
+        let hash = hash_password("hunter2").unwrap();
+        let fields: Vec<&str> = hash.split('$').collect();
+        assert_eq!(fields[1..4], ["argon2id", "v=19", "m=19456,t=2,p=1"]);
+        assert_eq!((fields[4].len(), fields[5].len()), (22, 43));
+        assert_ne!(hash, hash_password("hunter2").unwrap(), "salt must differ");
     }
 
     #[test]

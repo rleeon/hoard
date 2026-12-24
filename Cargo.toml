@@ -91,12 +91,12 @@ anyhow = "1"
 thiserror = "2"
 
 # Crypto
-argon2 = "0.5"
+argon2 = "0.6"
 blake3 = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 rand = "0.8"
-base64 = "0.22"
+base64 = "0.23"
 
 # CLI password prompt (login Cloud sin echo)
 rpassword = "7"
@@ -138,6 +138,9 @@ strsim = "0.11"
 
 # Process & filesystem watching (Phase 4)
 sysinfo = { version = "0.32", default-features = false, features = ["system"] }
+# Held at 6. From 7 on, Linux also reports a file being opened, and the
+# debouncer hands us only the path: our own backup reading the folder would
+# look like the game writing to it, and wake the engine for another round.
 notify = "6"
 notify-debouncer-mini = "0.4"
 

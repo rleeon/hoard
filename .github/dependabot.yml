@@ -28,6 +28,20 @@ updates:
       cargo-minor-patch:
         update-types: ["minor", "patch"]
     open-pull-requests-limit: 10
+    # Held back on purpose. Inside the weekly group each of these turns the
+    # whole PR red and holds up the good bumps that came with it.
+    ignore:
+      # Pinned in Cargo.toml: 0.5.9 wants a newer Rust than we all build with.
+      - dependency-name: "lepton_jpeg"
+      # 0.2.30 deprecates `set_file_mtime` in favour of `std::fs::set_times`,
+      # and CI denies warnings. Drop this once restore.rs has moved over.
+      - dependency-name: "filetime"
+        versions: [">=0.2.30"]
+      # It compiles and it loops: see the note next to `notify` in Cargo.toml.
+      - dependency-name: "notify"
+        versions: [">=7"]
+      - dependency-name: "notify-debouncer-mini"
+        versions: [">=0.5"]
 
   - package-ecosystem: "npm"
     directories:
@@ -42,6 +56,14 @@ updates:
       npm-minor-patch:
         update-types: ["minor", "patch"]
     open-pull-requests-limit: 10
+    # The Tauri CLI refuses to build when these and the Rust crates are on
+    # different minors, and tauri 2.13 needs GTK 0.19 while we use 0.18
+    # directly. Both sides move together, by hand.
+    ignore:
+      - dependency-name: "@tauri-apps/api"
+        versions: [">=2.13.0"]
+      - dependency-name: "@tauri-apps/plugin-dialog"
+        versions: [">=2.9.0"]
 
   - package-ecosystem: "docker"
     directories:

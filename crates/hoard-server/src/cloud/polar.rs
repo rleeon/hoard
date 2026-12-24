@@ -36,7 +36,7 @@ use axum::{
     response::IntoResponse,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use hoard_core::product::ProductEvent;
 use serde::Deserialize;
 use sha2::Sha256;
