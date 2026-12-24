@@ -3398,7 +3398,7 @@ fn spawn_auto_restore(
                 if !outcome.local_diverged {
                     post_restore_set_hash = outcome.disk_set_hash.clone();
                 }
-                let touched = outcome.files_restored + outcome.conflicts_backed_up;
+                let touched = outcome.files_written;
                 wrote_files = touched > 0;
                 if touched > 0 {
                     tracing::info!(
@@ -3679,6 +3679,9 @@ struct AutoRestoreOutcome {
     /// that were missing locally). Bytes equal between staging and local
     /// don't count.
     files_restored: u64,
+    /// Every file the pull wrote into the folder: the missing ones and the
+    /// overwritten ones, parked first or not ([`RestoreStats::files_written`]).
+    files_written: u64,
     /// Files where the local copy was preserved because its mtime was
     /// newer than the remote (or `conflict_root` was unset; see
     /// `restore_files_into` for the fallback path).
@@ -3739,6 +3742,18 @@ pub(crate) struct RestoreStats {
     /// or matches it exactly (re-uploading would only mint a redundant no-op
     /// version). Counted with the same recursive walk as the restore itself.
     pub target_only: usize,
+}
+
+impl RestoreStats {
+    /// The files this merge wrote: the missing ones plus every overwrite. Not
+    /// `restored + conflicts_backed_up`: a local copy already in the cloud is
+    /// overwritten without being parked, so a pull that only replaced files (a
+    /// game rotating its autosaves over the same names) counted none, sent no
+    /// "restored" event, and its signature never reached `state.json`. The next
+    /// start uploaded the pulled version again (Factorio v5871, 17-12-2026).
+    pub fn files_written(&self) -> usize {
+        self.restored + self.conflicts_resolved_remote
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4022,6 +4037,7 @@ async fn run_auto_restore(
     Ok(AutoRestorePull::Merged(AutoRestoreOutcome {
         version_num: version,
         files_restored: stats.restored as u64,
+        files_written: stats.files_written() as u64,
         conflicts_local_wins: stats.conflicts_resolved_local as u64,
         conflicts_backed_up: stats.conflicts_backed_up as u64,
         conflict_dir: dir_used,
@@ -5314,7 +5330,7 @@ async fn run_backup_with_retry(
                     .await
                     {
                         Ok(AutoRestorePull::Merged(outcome)) => {
-                            let touched = outcome.files_restored + outcome.conflicts_backed_up;
+                            let touched = outcome.files_written;
                             if touched > 0 {
                                 let _ = events_tx
                                     .send(AgentEvent::SaveAutoRestored {
@@ -8535,6 +8551,11 @@ mod tests {
 
         assert_eq!(stats.conflicts_resolved_remote, 1);
         assert_eq!(stats.conflicts_backed_up, 0);
+        assert_eq!(
+            stats.files_written(),
+            1,
+            "an overwrite with no copy is a write"
+        );
         assert_eq!(
             std::fs::read(target.join("_autosave2.zip")).unwrap(),
             b"remote-new"
