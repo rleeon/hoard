@@ -23,7 +23,10 @@ use serde::Serialize;
 
 use crate::ai::channel::SavesMode;
 use crate::ai::report;
-use crate::detection::{paths_overlap, Confidence, DetectedGame, DetectionReport, DetectionSource};
+use crate::detection::{
+    path_is_inside, paths_overlap, Confidence, DetectedGame, DetectionReport, DetectionSource,
+};
+use crate::filegroup::{self, FileGroup};
 use crate::state::{CliState, SaveState};
 
 use super::explore::{
@@ -126,7 +129,8 @@ pub async fn after_detection(report: &mut DetectionReport, state: &CliState) {
                     share_walk(mode, &games, tracked, walked);
                 });
             }
-            replace_candidates(report, &outcome);
+            let kept: Vec<PathBuf> = state.saves.values().map(|s| s.local_path.clone()).collect();
+            replace_candidates(report, &outcome, &kept);
         }
         Err(e) => {
             tracing::warn!(error = %e, "ai detector: walk failed; keeping the heuristic's games")
@@ -312,13 +316,19 @@ fn report_walk(
 // ---- detector
 
 /// What the heuristic found that stays the heuristic's in detector mode: what the
-/// user pinned, games with no save folder yet, and the emulator and phone saves
-/// the model does not cover.
+/// user pinned, games with no save folder yet, and phone saves, which the model
+/// does not cover. An emulator's stays under the name the rules give it, the only
+/// one two machines agree on, but whether it is a save is the model's to say
+/// ([`settle_emulators`]).
 fn stays_with_heuristic(g: &DetectedGame) -> bool {
     matches!(g.source, DetectionSource::ManualOverride)
         || g.needs_folder
-        || g.slug.starts_with("emu-")
+        || is_emulated(g)
         || g.slug.starts_with("android-")
+}
+
+fn is_emulated(g: &DetectedGame) -> bool {
+    g.slug.starts_with("emu-")
 }
 
 /// Marks a game the detector put in the report, so automatic mode knows to mark the
@@ -345,7 +355,133 @@ fn title_from_folder(path: &Path) -> String {
     name
 }
 
-fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
+fn confidence_of(f: &ExploreFinding) -> Confidence {
+    if f.decision == Decision::Track {
+        Confidence::High
+    } else {
+        Confidence::Medium
+    }
+}
+
+fn reason_of(f: &ExploreFinding) -> String {
+    format!(
+        "{AI_REASON_PREFIX} {} p={:.3}",
+        f.decision.as_str(),
+        p_of(f)
+    )
+}
+
+fn worth_offering(f: &ExploreFinding) -> bool {
+    matches!(f.decision, Decision::Track | Decision::Review) && !is_retroarch_plumbing(&f.path)
+}
+
+/// RetroArch keeps the BIOS files, the playlists and the thumbnails next to its
+/// `saves`, and none of them is a game.
+fn is_retroarch_plumbing(dir: &Path) -> bool {
+    dir.parent()
+        .is_some_and(|p| p.join("retroarch.cfg").is_file())
+        && crate::emulators::save_root_at(dir).is_none()
+}
+
+/// The model's word on the emulators, in the shape a save needs. It judges folders,
+/// and in an emulator's shared folder a save is one game's files, so what it says of
+/// the folder goes for each game in it ([`filegroup::split`]). Where a game is a
+/// folder of its own, the rules already have it by its title and only the model's
+/// confidence is new. A folder it never reached stays as the rules left it.
+fn settle_emulators(games: &mut Vec<DetectedGame>, outcome: &ExploreOutcome, kept: &[PathBuf]) {
+    let mut folders: Vec<(PathBuf, Option<&ExploreFinding>)> = outcome
+        .findings
+        .iter()
+        .filter(|f| worth_offering(f))
+        .map(|f| (f.path.clone(), Some(f)))
+        .collect();
+    for g in games.iter().filter(|g| is_emulated(g)) {
+        for p in &g.found_paths {
+            if !folders.iter().any(|(dir, _)| path_is_inside(p, dir)) {
+                folders.push((p.clone(), None));
+            }
+        }
+    }
+    let mut total = kept.len().max(folders.len());
+    for (dir, finding) in folders {
+        let pinned = games
+            .iter()
+            .any(|g| !is_emulated(g) && g.found_paths.iter().any(|p| paths_overlap(p, &dir)));
+        // One that is a save already goes on being one: its games apart would be a
+        // second history of the same files. So does a subfolder of it.
+        let whole = kept
+            .iter()
+            .any(|k| FileGroup::of(k).is_none() && path_is_inside(&dir, k));
+        let inside: Vec<&PathBuf> = kept.iter().filter(|k| path_is_inside(k, &dir)).collect();
+        let parts = (!pinned && !whole)
+            .then(|| filegroup::split(&dir))
+            .flatten()
+            .filter(|parts| !inside.is_empty() || total + parts.len() <= filegroup::MAX_SAVES);
+        let Some(parts) = parts else {
+            let Some(f) = finding else { continue };
+            for g in games.iter_mut().filter(|g| is_emulated(g)) {
+                let settled = g.confidence == Confidence::High && f.decision != Decision::Track;
+                if !settled && g.found_paths.iter().any(|p| paths_overlap(p, &dir)) {
+                    g.confidence = confidence_of(f);
+                    g.path_confidences = vec![confidence_of(f); g.found_paths.len()];
+                    g.path_reasons = vec![reason_of(f); g.found_paths.len()];
+                }
+            }
+            continue;
+        };
+        total += parts.len();
+        // Doubt, or no word at all, never takes away what the rules were sure of.
+        let mut confidence = finding.map_or(Confidence::Medium, confidence_of);
+        games.retain(|g| {
+            let covered = is_emulated(g)
+                && g.found_paths.iter().any(|p| paths_overlap(p, &dir))
+                && !g.found_paths.iter().any(|p| inside.contains(&p));
+            if covered && g.confidence == Confidence::High {
+                confidence = Confidence::High;
+            }
+            !covered
+        });
+        let reason = finding.map(reason_of).unwrap_or_default();
+        for part in parts {
+            let path = PathBuf::from(part.path);
+            if inside.iter().any(|k| path_is_inside(&path, k)) && !inside.contains(&&path) {
+                continue;
+            }
+            // Two RetroArchs with the same game are one game with two folders.
+            if let Some(g) = games.iter_mut().find(|g| g.slug == part.slug) {
+                if !g.found_paths.contains(&path) {
+                    let at = if confidence == Confidence::High && g.confidence != confidence {
+                        0
+                    } else {
+                        g.found_paths.len()
+                    };
+                    g.found_paths.insert(at, path);
+                    g.path_confidences.insert(at, confidence);
+                    g.path_reasons.insert(at, reason.clone());
+                    g.confidence = g.path_confidences[0];
+                }
+                continue;
+            }
+            games.push(DetectedGame {
+                slug: part.slug,
+                display_name: part.name,
+                found_paths: vec![path],
+                confidence,
+                path_confidences: vec![confidence],
+                path_reasons: vec![reason.clone()],
+                source: DetectionSource::FilesystemHeuristic,
+                steam_app_id: None,
+                install_dir: None,
+                needs_folder: false,
+                steam_cloud: false,
+                catalog_exact: Vec::new(),
+            });
+        }
+    }
+}
+
+/// `kept`: the folders this machine already tracks.
+fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome, kept: &[PathBuf]) {
     let old = std::mem::take(&mut report.games);
     let mut games: Vec<DetectedGame> = Vec::new();
     let mut facts: HashMap<String, DetectedGame> = HashMap::new();
@@ -356,15 +492,12 @@ fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
             facts.insert(g.slug.clone(), g);
         }
     }
+    settle_emulators(&mut games, outcome, kept);
 
     // One game per slug, its folders best first: two folders of one game are slots,
     // not two games.
     let mut by_slug: Vec<(String, Vec<&ExploreFinding>)> = Vec::new();
-    for f in outcome
-        .findings
-        .iter()
-        .filter(|f| matches!(f.decision, Decision::Track | Decision::Review))
-    {
+    for f in outcome.findings.iter().filter(|f| worth_offering(f)) {
         if games
             .iter()
             .any(|g| g.found_paths.iter().any(|p| paths_overlap(p, &f.path)))
@@ -404,13 +537,6 @@ fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
         let entry = hoard_manifest::ludusavi::find_by_slug(&slug);
         // A game Steam names and the catalogue does not list.
         let owner = crate::steam_owner::of_folder(&list[0].path).filter(|o| o.slug == slug);
-        let confidence_of = |f: &ExploreFinding| {
-            if f.decision == Decision::Track {
-                Confidence::High
-            } else {
-                Confidence::Medium
-            }
-        };
         let display_name = known
             .map(|g| g.display_name.clone())
             .or_else(|| entry.map(|e| e.display_name.clone()))
@@ -423,16 +549,7 @@ fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
             found_paths: list.iter().map(|f| f.path.clone()).collect(),
             confidence: confidence_of(list[0]),
             path_confidences: list.iter().map(|f| confidence_of(f)).collect(),
-            path_reasons: list
-                .iter()
-                .map(|f| {
-                    format!(
-                        "{AI_REASON_PREFIX} {} p={:.3}",
-                        f.decision.as_str(),
-                        p_of(f)
-                    )
-                })
-                .collect(),
+            path_reasons: list.iter().map(|f| reason_of(f)).collect(),
             source: known
                 .map(|g| g.source)
                 .unwrap_or(DetectionSource::FilesystemHeuristic),
@@ -456,8 +573,9 @@ fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome) {
 // ---- taking back, and alerts
 
 /// What the model now says about a folder it walked, if it walked it.
+/// A game kept as its files is judged by the folder they are in.
 fn verdict_on<'a>(outcome: &'a ExploreOutcome, path: &Path) -> Option<&'a SeenFolder> {
-    let path = real(path);
+    let path = real(&filegroup::folder_of(path));
     outcome.seen.iter().find(|v| {
         crate::detection::path_is_inside(&v.real, &path)
             && crate::detection::path_is_inside(&path, &v.real)
@@ -465,7 +583,11 @@ fn verdict_on<'a>(outcome: &'a ExploreOutcome, path: &Path) -> Option<&'a SeenFo
 }
 
 fn real(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+    filegroup::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn is_on_disk(save: &SaveState) -> bool {
+    filegroup::folder_of(&save.local_path).is_dir()
 }
 
 fn is_manual(state: &CliState, save: &SaveState) -> bool {
@@ -523,7 +645,7 @@ pub fn untrack_candidates(state: &CliState) -> Vec<(String, PathBuf)> {
         .saves
         .iter()
         .filter(|(_, s)| state.is_ai_tracked(&s.local_path))
-        .filter(|(_, s)| s.local_path.is_dir() && !crate::roots::volume_offline(&s.local_path))
+        .filter(|(_, s)| is_on_disk(s) && !crate::roots::volume_offline(&s.local_path))
         .filter(|(_, s)| rejected_by_model(&outcome, &s.local_path))
         .map(|(id, s)| (id.clone(), s.local_path.clone()))
         .collect();
@@ -560,7 +682,7 @@ pub fn alerts(state: &CliState) -> Vec<AiAlert> {
         let ai_rejected: Vec<&SaveState> = state
             .saves
             .values()
-            .filter(|s| state.is_ai_tracked(&s.local_path) && s.local_path.is_dir())
+            .filter(|s| state.is_ai_tracked(&s.local_path) && is_on_disk(s))
             .filter(|s| rejected_by_model(&outcome, &s.local_path))
             .collect();
         if ai_rejected.len() > MAX_UNTRACKS_PER_PASS {
@@ -571,7 +693,7 @@ pub fn alerts(state: &CliState) -> Vec<AiAlert> {
     };
     let mut out = Vec::new();
     for (id, s) in &state.saves {
-        if state.is_ai_alert_dismissed(&s.local_path) || !s.local_path.is_dir() {
+        if state.is_ai_alert_dismissed(&s.local_path) || !is_on_disk(s) {
             continue;
         }
         let kind = if held.contains(&s.local_path) {
@@ -786,7 +908,7 @@ mod tests {
             ],
             Vec::new(),
         );
-        replace_candidates(&mut r, &o);
+        replace_candidates(&mut r, &o, &[]);
         let slugs: Vec<&str> = r.games.iter().map(|g| g.slug.as_str()).collect();
         assert_eq!(slugs, ["pinned", "emu-dolphin-gc", "guessed"]);
         let pinned = &r.games[0];
@@ -810,6 +932,205 @@ mod tests {
             "the heuristic's facts about the game stay"
         );
         assert!(!is_ai_detection(pinned));
+    }
+
+    /// A machine with RetroArch, where the rules have the folder as one save.
+    fn retroarch() -> (tempfile::TempDir, PathBuf, DetectionReport) {
+        let tmp = tempfile::tempdir().unwrap();
+        let saves = tmp.path().join("retroarch/saves");
+        for f in [
+            "Kirby (USA).srm",
+            "Metroid (USA).srm",
+            "PSP/SAVEDATA/A/D.BIN",
+        ] {
+            let p = saves.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, f).unwrap();
+        }
+        let rules = report(vec![game(
+            "emu-retroarch",
+            saves.to_str().unwrap(),
+            DetectionSource::FilesystemHeuristic,
+        )]);
+        (tmp, saves, rules)
+    }
+
+    fn listed(r: &DetectionReport) -> Vec<(&str, Confidence, bool)> {
+        r.games
+            .iter()
+            .map(|g| (g.slug.as_str(), g.confidence, is_ai_detection(g)))
+            .collect()
+    }
+
+    #[test]
+    fn what_the_model_says_of_a_shared_folder_goes_for_each_game_in_it() {
+        use Confidence::{High, Medium};
+        let (_tmp, saves, rules) = retroarch();
+        let seen = |d| outcome(vec![finding(&saves, "retroarch", d, 0.97)], Vec::new());
+
+        let mut r = rules.clone();
+        replace_candidates(&mut r, &seen(Decision::Track), &[]);
+        assert_eq!(
+            listed(&r),
+            [
+                ("emu-kirby", High, true),
+                ("emu-metroid", High, true),
+                ("emu-retroarch-psp", High, true),
+            ]
+        );
+        // Where the model never went the rules still have it, game by game and as
+        // sure as they were.
+        for sure in [High, Medium] {
+            let mut r = rules.clone();
+            r.games[0].confidence = sure;
+            replace_candidates(&mut r, &outcome(Vec::new(), Vec::new()), &[]);
+            assert_eq!(r.games.len(), 3);
+            assert!(listed(&r).iter().all(|(_, c, ai)| *c == sure && !ai));
+        }
+
+        // A folder tracked whole stays whole. One tracked by game goes on by game.
+        let mut r = rules.clone();
+        replace_candidates(&mut r, &seen(Decision::Track), std::slice::from_ref(&saves));
+        assert_eq!(listed(&r), [("emu-retroarch", High, true)]);
+        let mut many = vec![saves.join("Kirby (USA).*")];
+        let mut r = rules.clone();
+        replace_candidates(&mut r, &seen(Decision::Track), &many);
+        assert_eq!(r.games.len(), 3);
+        // And with no watchers to spare it is one save, unless it already is not.
+        many.extend((0..filegroup::MAX_SAVES).map(|i| PathBuf::from(format!("/g/{i}"))));
+        let mut r = rules.clone();
+        replace_candidates(&mut r, &seen(Decision::Track), &many[1..]);
+        assert_eq!(listed(&r), [("emu-retroarch", High, true)]);
+        let mut r = rules;
+        replace_candidates(&mut r, &seen(Decision::Track), &many);
+        assert_eq!(r.games.len(), 3);
+    }
+
+    #[test]
+    fn a_folder_already_taken_apart_goes_on_taking_new_games() {
+        let (_tmp, saves, rules) = retroarch();
+        let o = outcome(
+            vec![finding(&saves, "retroarch", Decision::Track, 0.97)],
+            Vec::new(),
+        );
+        // PSP is a whole folder in there, and that does not make the rest one.
+        let mut r = rules.clone();
+        replace_candidates(&mut r, &o, &[saves.join("PSP")]);
+        assert_eq!(
+            r.games.iter().map(|g| g.slug.as_str()).collect::<Vec<_>>(),
+            ["emu-kirby", "emu-metroid", "emu-retroarch-psp"]
+        );
+        // A console tracked whole before this stays so, next to the new games.
+        std::fs::create_dir_all(saves.join("snes")).unwrap();
+        std::fs::write(saves.join("snes/Zelda (USA).srm"), b"z").unwrap();
+        let mut r = report(vec![game(
+            "emu-retroarch-snes",
+            saves.join("snes").to_str().unwrap(),
+            DetectionSource::FilesystemHeuristic,
+        )]);
+        replace_candidates(&mut r, &o, &[saves.join("snes")]);
+        let mut slugs: Vec<&str> = r.games.iter().map(|g| g.slug.as_str()).collect();
+        slugs.sort_unstable();
+        assert_eq!(
+            slugs,
+            [
+                "emu-kirby",
+                "emu-metroid",
+                "emu-retroarch-psp",
+                "emu-retroarch-snes"
+            ]
+        );
+    }
+
+    #[test]
+    fn leaving_every_game_out_does_not_bring_the_folder_back() {
+        let (_tmp, saves, mut r) = retroarch();
+        let o = outcome(
+            vec![finding(&saves, "retroarch", Decision::Track, 0.97)],
+            Vec::new(),
+        );
+        replace_candidates(&mut r, &o, &[]);
+        let state = CliState {
+            excluded_paths: r.games.iter().map(|g| g.found_paths[0].clone()).collect(),
+            ..Default::default()
+        };
+        crate::library::apply_excluded_paths(&mut r, &state);
+        assert!(r.games.is_empty(), "{:?}", r.games);
+    }
+
+    #[test]
+    fn the_watchers_are_counted_over_every_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("retroarch");
+        for (dir, ext) in [("saves", "srm"), ("states", "state")] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+            for i in 0..60 {
+                std::fs::write(root.join(dir).join(format!("Game {i}.{ext}")), b"x").unwrap();
+            }
+        }
+        let rules = |slug: &str, dir: &str| {
+            let path = root.join(dir);
+            game(
+                slug,
+                path.to_str().unwrap(),
+                DetectionSource::FilesystemHeuristic,
+            )
+        };
+        let mut r = report(vec![
+            rules("emu-retroarch", "saves"),
+            rules("emu-retroarch-states", "states"),
+        ]);
+        replace_candidates(&mut r, &outcome(Vec::new(), Vec::new()), &[]);
+        assert_eq!(r.games.len(), 61);
+        assert!(r.games.iter().any(|g| g.slug == "emu-retroarch-states"));
+    }
+
+    #[test]
+    fn two_retroarchs_with_the_same_game_are_one_game() {
+        let (_a, one, rules) = retroarch();
+        let (_b, two, _) = retroarch();
+        let o = outcome(
+            vec![
+                finding(&one, "retroarch", Decision::Review, 0.8),
+                finding(&two, "retroarch", Decision::Track, 0.97),
+            ],
+            Vec::new(),
+        );
+        let mut r = rules;
+        r.games[0].confidence = Confidence::Medium;
+        replace_candidates(&mut r, &o, &[]);
+        assert_eq!(r.games.len(), 3);
+        for g in &r.games {
+            // The sure one first: it is the one automatic mode tracks.
+            assert!(g.found_paths[0].starts_with(&two), "{g:?}");
+            assert_eq!((g.found_paths.len(), g.confidence), (2, Confidence::High));
+            assert_eq!(g.path_confidences[1], Confidence::Medium);
+        }
+    }
+
+    #[test]
+    fn an_emulators_title_keeps_its_name_and_doubt_never_lowers_it() {
+        let title = "/rpcs3/dev_hdd0/home/00000001/savedata/BLES01807";
+        let run = |rules: Confidence, d| {
+            let mut g = game(
+                "emu-rpcs3-bles01807",
+                title,
+                DetectionSource::FilesystemHeuristic,
+            );
+            g.confidence = rules;
+            let mut r = report(vec![g]);
+            let o = outcome(vec![finding(Path::new(title), "rpcs3", d, 0.8)], Vec::new());
+            replace_candidates(&mut r, &o, &[]);
+            assert_eq!(r.games.len(), 1);
+            assert_eq!(r.games[0].slug, "emu-rpcs3-bles01807");
+            r.games[0].confidence
+        };
+        assert_eq!(run(Confidence::Medium, Decision::Track), Confidence::High);
+        assert_eq!(run(Confidence::High, Decision::Review), Confidence::High);
+        assert_eq!(
+            run(Confidence::Medium, Decision::Review),
+            Confidence::Medium
+        );
     }
 
     /// One test, since the mode is process-wide.

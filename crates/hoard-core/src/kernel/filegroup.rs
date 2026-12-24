@@ -93,11 +93,59 @@ pub fn title_of(stem: &str) -> String {
     }
 }
 
-/// Whether the name carries a dump's tags: `(USA)`, `[!]`. PC games do not name
-/// their saves like that.
+/// What the tags of a dump are made of: where it was sold and its languages.
+const REGIONS: &[&str] = &[
+    "usa",
+    "europe",
+    "japan",
+    "world",
+    "asia",
+    "korea",
+    "china",
+    "taiwan",
+    "hong kong",
+    "australia",
+    "brazil",
+    "canada",
+    "france",
+    "germany",
+    "italy",
+    "spain",
+    "netherlands",
+    "sweden",
+    "scandinavia",
+    "uk",
+    "u",
+    "e",
+    "j",
+    "ue",
+    "ju",
+    "jue",
+    "en",
+    "fr",
+    "de",
+    "es",
+    "it",
+    "ja",
+    "pt",
+    "nl",
+    "sv",
+    "ko",
+    "zh",
+];
+
+/// Whether the name carries a dump's tags: `(USA)`, `(Japan, En)`, `[!]`. Any
+/// other bracket is a PC game's: a character's id, a date, a slot number.
 pub fn looks_like_rom(stem: &str) -> bool {
-    title_of(stem) != stem.trim().replace('_', " ")
-        && (stem.contains('(') && stem.contains(')') || stem.contains('[') && stem.contains(']'))
+    if stem.contains("[!]") {
+        return true;
+    }
+    stem.split('(').skip(1).any(|rest| {
+        rest.split_once(')').is_some_and(|(tag, _)| {
+            tag.split([',', '+'])
+                .all(|t| REGIONS.contains(&t.trim().to_lowercase().as_str()))
+        })
+    })
 }
 
 #[cfg(test)]
@@ -163,7 +211,23 @@ mod tests {
         assert_eq!(title_of("Chrono Trigger (USA) [!]"), "Chrono Trigger");
         assert_eq!(title_of("Super_Metroid (Japan, USA)"), "Super Metroid");
         assert_eq!(title_of("(untitled)"), "(untitled)");
-        assert!(looks_like_rom("Chrono Trigger (USA)"));
+        for rom in [
+            "Chrono Trigger (USA)",
+            "Metroid (Japan, USA) (En) (Rev 1)",
+            "Zelda (E) [b1]",
+            "Kirby [!]",
+        ] {
+            assert!(looks_like_rom(rom), "{rom}");
+        }
+        for pc in [
+            "autosave 1 - mike (75DB535A-4F20)",
+            "MAP_EP_1 (2026-10-15_22-08)",
+            "AutoSave[0]",
+            "Campaign (2)",
+            "[Example] Island",
+        ] {
+            assert!(!looks_like_rom(pc), "{pc}");
+        }
         assert!(!looks_like_rom("autosave_1"));
         assert!(!looks_like_rom("Chrono Trigger"));
     }

@@ -2448,7 +2448,7 @@ pub fn plan_auto_track(
     // one save ends up tracked twice under two paths.
     let mut tracked_real: Vec<PathBuf> = tracked_paths
         .iter()
-        .filter_map(|p| p.canonicalize().ok())
+        .filter_map(|p| filegroup::canonicalize(p).ok())
         .collect();
 
     let mut plan = AutoTrackPlan::default();
@@ -2468,7 +2468,7 @@ pub fn plan_auto_track(
             );
             continue;
         }
-        let real = g.found_paths[0].canonicalize().ok();
+        let real = filegroup::canonicalize(&g.found_paths[0]).ok();
         // The SAME folder already tracked under ANOTHER slug is not tracked again.
         // A phase-4 discovery's name comes out of the correlation's attribution, and
         // that attribution changes between scans (ChatGPT, then opencode, then code
