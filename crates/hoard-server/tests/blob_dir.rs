@@ -95,7 +95,7 @@ async fn rig(s3: bool) -> Rig {
     let mut state = CloudState::for_test(pool, config, r2.clone());
     state.storage = Arc::new(Storage::with_dir(r2, dir));
     let app = Router::new()
-        .route("/v1/cloud/obj/:token", get(routes::get).put(routes::put))
+        .route("/v1/cloud/obj/{token}", get(routes::get).put(routes::put))
         .with_state(state.clone());
     Rig { state, app, root }
 }
@@ -363,7 +363,7 @@ async fn without_r2_the_folder_is_the_whole_store() {
     let mut rig = rig(false).await;
     rig.state.storage = Arc::new(storage);
     let app = Router::new()
-        .route("/v1/cloud/obj/:token", get(routes::get).put(routes::put))
+        .route("/v1/cloud/obj/{token}", get(routes::get).put(routes::put))
         .with_state(rig.state.clone());
     let link = rig.state.storage.presign_get(&missing, None).await.unwrap();
     let resp = app.clone().oneshot(get_req(&link)).await.unwrap();

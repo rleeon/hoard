@@ -703,7 +703,7 @@ mod tests {
         let mut last: [incidents::Last; incidents::KINDS] = Default::default();
         last[Kind::Delete as usize] = Some((
             1_788_000_000,
-            "DELETE /v1/cloud/saves/:save_id → 500".into(),
+            "DELETE /v1/cloud/saves/{save_id} → 500".into(),
         ));
         let s = incidents::Snapshot {
             counts: [2, 0, 1, 0],
@@ -711,7 +711,7 @@ mod tests {
         };
         let text = server_errors_text(&s, Some(Duration::from_secs(3 * 3600 + 5 * 60)));
         assert!(text.starts_with("Uploads **2** · Downloads **0** · Deletes **1** · Other **0**"));
-        assert!(text.contains("Last: `DELETE /v1/cloud/saves/:save_id → 500` at "));
+        assert!(text.contains("Last: `DELETE /v1/cloud/saves/{save_id} → 500` at "));
         assert!(text.contains("since boot, 3h 05m ago"));
 
         // A full day up: no caveat, and a clean sheet says nothing more.

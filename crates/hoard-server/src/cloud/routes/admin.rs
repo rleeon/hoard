@@ -67,7 +67,7 @@ fn json_response(json: String, age: Duration) -> Response {
         .into_response()
 }
 
-/// `POST /v1/admin/rpc/:name`. Errors keep the SQLSTATE in `code` the way the
+/// `POST /v1/admin/rpc/{name}`. Errors keep the SQLSTATE in `code` the way the
 /// REST layer did, because the panel tells a timeout (57014, worth a retry)
 /// from a refusal by reading it.
 pub async fn rpc(

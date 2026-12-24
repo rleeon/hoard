@@ -3,7 +3,7 @@
 //!
 //! A folder has no presigned URLs, so this server stands in for the bucket. It
 //! mints links of the same shape as R2's ([`PresignedUrl`]) pointing at
-//! `/v1/cloud/obj/:token` under `public_url`, and answers them itself
+//! `/v1/cloud/obj/{token}` under `public_url`, and answers them itself
 //! (`routes::blob_dir`). The token carries the method, the key, the expiry and
 //! whether a PUT may only create, under an HMAC: it is the whole credential,
 //! as the signature is in an R2 link. No client knows the difference. They

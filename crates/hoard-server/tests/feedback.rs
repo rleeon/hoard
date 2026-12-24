@@ -17,7 +17,7 @@
 #![cfg(feature = "cloud")]
 
 use axum::body::Body;
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, Extension, Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
 use axum::Json;
@@ -159,7 +159,7 @@ fn report(files: Vec<(&str, u64)>) -> FeedbackCreate {
 }
 
 async fn create(state: &CloudState, ip: &str, body: FeedbackCreate) -> Response {
-    let peer: Option<ConnectInfo<SocketAddr>> = None;
+    let peer: Option<Extension<ConnectInfo<SocketAddr>>> = None;
     routes::create(State(state.clone()), peer, from(ip), Json(body))
         .await
         .expect("create runs")
@@ -313,7 +313,7 @@ async fn a_fresh_forwarded_for_does_not_reset_the_count() {
     let Some(pool) = pool().await else { return };
     let state = state_for(pool, false).await;
     let ip = random_ip();
-    let peer: Option<ConnectInfo<SocketAddr>> = None;
+    let peer: Option<Extension<ConnectInfo<SocketAddr>>> = None;
     for i in 0..6 {
         let mut h = from(&ip);
         h.insert(
@@ -337,7 +337,7 @@ async fn limits_are_checked_before_anything_is_written() {
     let Some(pool) = pool().await else { return };
     let state = state_for(pool, false).await;
     let ip = random_ip();
-    let peer: Option<ConnectInfo<SocketAddr>> = None;
+    let peer: Option<Extension<ConnectInfo<SocketAddr>>> = None;
 
     let mut empty = report(vec![]);
     empty.message = "   ".into();

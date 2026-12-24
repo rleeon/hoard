@@ -208,7 +208,7 @@ pub(crate) async fn ownership_check(
     Ok(row.map(|r| (r.game_slug, r.label)))
 }
 
-// ---- POST /v1/saves/:save_id/snapshots
+// ---- POST /v1/saves/{save_id}/snapshots
 
 pub async fn create(
     State(state): State<Arc<ServerState>>,
@@ -1001,7 +1001,7 @@ pub async fn create(
     ))
 }
 
-// ---- GET /v1/saves/:save_id/snapshots
+// ---- GET /v1/saves/{save_id}/snapshots
 
 pub async fn list(
     State(state): State<Arc<ServerState>>,
@@ -1089,7 +1089,7 @@ pub async fn list(
     Ok(Json(rows))
 }
 
-// ---- GET /v1/saves/:save_id/snapshots/:version
+// ---- GET /v1/saves/{save_id}/snapshots/{version}
 
 pub async fn detail(
     State(state): State<Arc<ServerState>>,
@@ -1172,7 +1172,7 @@ pub async fn detail(
     }))
 }
 
-// ---- GET /v1/saves/:save_id/snapshots/:version/download
+// ---- GET /v1/saves/{save_id}/snapshots/{version}/download
 
 pub async fn download(
     State(state): State<Arc<ServerState>>,
@@ -1497,7 +1497,7 @@ pub async fn download(
     Ok((StatusCode::OK, headers, body).into_response())
 }
 
-// ---- PATCH /v1/saves/:save_id/snapshots/:version
+// ---- PATCH /v1/saves/{save_id}/snapshots/{version}
 
 /// Secure a version against every automatic cleanup, give it a place at the top
 /// of the history, name it. Same contract as the cloud's `mark_version`.
@@ -1568,7 +1568,7 @@ pub async fn mark(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ---- DELETE /v1/saves/:save_id/snapshots/:version (soft delete)
+// ---- DELETE /v1/saves/{save_id}/snapshots/{version} (soft delete)
 
 pub async fn soft_delete(
     State(state): State<Arc<ServerState>>,
@@ -1633,7 +1633,7 @@ pub async fn soft_delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ---- POST /v1/saves/:save_id/snapshots/:version/restore
+// ---- POST /v1/saves/{save_id}/snapshots/{version}/restore
 
 pub async fn restore(
     State(state): State<Arc<ServerState>>,

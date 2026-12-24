@@ -374,7 +374,7 @@ pub struct UserPatch {
     pub password: Option<String>,
 }
 
-/// `PATCH /v1/admin/users/:id`: flip the admin bit, move a quota, rename, or
+/// `PATCH /v1/admin/users/{id}`: flip the admin bit, move a quota, rename, or
 /// set a password.
 ///
 /// The first three are reversible from this same screen. The one irreversible
@@ -580,7 +580,7 @@ pub struct DeletedUser {
     pub bytes_removed: i64,
 }
 
-/// `DELETE /v1/admin/users/:id`: remove an account and everything it stored.
+/// `DELETE /v1/admin/users/{id}`: remove an account and everything it stored.
 ///
 /// Irreversible, and the only route here that destroys data. It refuses one
 /// case: **deleting yourself**. The confirmation sits a click away from the
@@ -804,7 +804,7 @@ pub async fn create_token(
     ))
 }
 
-/// `POST /v1/admin/tokens/:id/revoke`
+/// `POST /v1/admin/tokens/{id}/revoke`
 ///
 /// The token itself is never readable here (only its SHA-256 is stored) so
 /// revocation goes by row id. Revoking your own session is allowed and logs you

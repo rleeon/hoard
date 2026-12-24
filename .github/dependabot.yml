@@ -46,6 +46,38 @@ updates:
       # change for the same process list.
       - dependency-name: "sysinfo"
         versions: [">=0.40"]
+      # Waiting for the release after 2.0, one at a time. Each sits where a slip
+      # costs people their saves or their session: the databases, the stored
+      # login, TLS, the data folders and the update signature. A known hole in
+      # any of them still turns cargo-deny red. Drop each line as it is done.
+      - dependency-name: "sqlx"
+        versions: [">=0.9"]
+      - dependency-name: "rusqlite"
+        versions: [">=0.33"]
+      - dependency-name: "keyring"
+        versions: [">=4"]
+      - dependency-name: "reqwest"
+        versions: [">=0.13"]
+      - dependency-name: "directories"
+        versions: [">=6"]
+      - dependency-name: "minisign-verify"
+        versions: [">=0.3"]
+      # Tauri 2.13 needs GTK 0.19 and webkit2gtk 3, so these move together, and
+      # with the two npm packages held back below.
+      - dependency-name: "tauri"
+        versions: [">=2.13"]
+      - dependency-name: "tauri-build"
+        versions: [">=2.8"]
+      - dependency-name: "tauri-plugin-dialog"
+        versions: [">=2.9"]
+      - dependency-name: "gtk"
+        versions: [">=0.19"]
+      - dependency-name: "glib"
+        versions: [">=0.19"]
+      - dependency-name: "gdkwayland-sys"
+        versions: [">=0.19"]
+      - dependency-name: "webkit2gtk"
+        versions: [">=3"]
 
   - package-ecosystem: "npm"
     directories:
@@ -75,6 +107,12 @@ updates:
       # Abandoned for `@lucide/svelte`, and 1.x drops the GitHub mark we show.
       - dependency-name: "lucide-svelte"
         versions: [">=1.0.0"]
+      # A migration of the whole site. What 3.x fixes is in the server runtime,
+      # and the web ships as static files.
+      - dependency-name: "@sveltejs/kit"
+        versions: [">=3.0.0"]
+      - dependency-name: "@sveltejs/adapter-static"
+        versions: [">=4.0.0"]
 
   - package-ecosystem: "docker"
     directories:

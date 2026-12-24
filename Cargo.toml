@@ -35,9 +35,9 @@ publish = false
 tokio = { version = "1", features = ["full"] }
 
 # HTTP server
-axum = { version = "0.7", features = ["multipart"] }
-tower = "0.4"
-tower-http = { version = "0.5", features = ["trace", "cors", "compression-gzip", "compression-zstd", "set-header"] }
+axum = { version = "0.8", features = ["multipart"] }
+tower = "0.5"
+tower-http = { version = "0.7", features = ["trace", "cors", "compression-gzip", "compression-zstd", "set-header"] }
 
 # HTTP client.
 #
@@ -99,7 +99,7 @@ rand = "0.8"
 base64 = "0.23"
 
 # CLI password prompt (login Cloud sin echo)
-rpassword = "7"
+rpassword = "8"
 
 # Compression
 async-compression = { version = "0.4", features = ["tokio", "zstd", "gzip"] }
@@ -129,7 +129,7 @@ serde_yaml = "0.9"
 tokio-stream = "0.1"
 figment = { version = "0.10", features = ["toml", "env"] }
 directories = "5"
-indicatif = "0.17"
+indicatif = "0.18"
 tokio-util = { version = "0.7", features = ["io"] }
 futures = "0.3"
 bytes = "1"
@@ -157,7 +157,7 @@ async-trait = "0.1"
 # HKCU registry access. `hoard-agent` writes the user PATH with it; `hoardd`
 # writes the Run entry that starts the service at logon when the Task Scheduler
 # refuses to register a task without an elevated console.
-winreg = "0.52"
+winreg = "0.56"
 
 # Test-only, used by per-crate `[dev-dependencies]` blocks.
 tempfile = "3"

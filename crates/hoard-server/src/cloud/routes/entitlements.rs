@@ -3,7 +3,7 @@
 //! begin on first use of a Pro *content* endpoint. The authoritative check is
 //! always per-endpoint `entitlements::require_feature`, never this response.
 //!
-//! `POST /v1/cloud/features/:feature/activate`: the mutating counterpart the
+//! `POST /v1/cloud/features/{feature}/activate`: the mutating counterpart the
 //! client calls when the user opens a Pro feature's page for the first time.
 //! It starts the one-week trial (idempotent: reopening never restarts the
 //! clock) and returns the resulting [`FeatureState`], or `402` once the window

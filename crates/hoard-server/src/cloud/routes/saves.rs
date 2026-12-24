@@ -78,7 +78,7 @@ pub struct UploadCommitOut {
     pub committed: bool,
 }
 
-/// `POST /v1/cloud/saves` and `POST /v1/cloud/saves/:id/versions/:n/commit`,
+/// `POST /v1/cloud/saves` and `POST /v1/cloud/saves/{id}/versions/{n}/commit`,
 /// the whole-archive upload. No client has called them since 07-06-2026 and
 /// production holds no version they made in six months. They took the size
 /// from the client, presigned an unconditional PUT, and `download` served the
@@ -1057,7 +1057,7 @@ async fn offer_variants(
     Ok((patch_offers, lepton_offers, v3_offers))
 }
 
-/// `POST /v1/cloud/saves/:save_id/versions/:version/cas/commit`: finalize a
+/// `POST /v1/cloud/saves/{save_id}/versions/{version}/cas/commit`: finalize a
 /// content-addressed upload. Verifies each new blob landed in R2, bumps blob
 /// refcounts (storage is charged on a blob's first reference), stamps the
 /// version's manifest digest and advances the save head. Idempotent and
@@ -1940,7 +1940,7 @@ pub struct ManifestQuery {
     pub encodings: Option<String>,
 }
 
-/// `GET /v1/cloud/saves/:save_id/versions/:version/manifest`: the per-file
+/// `GET /v1/cloud/saves/{save_id}/versions/{version}/manifest`: the per-file
 /// manifest of a content-addressed version. With `?presign=true` it also mints
 /// a download URL per blob (restore); without it, just the listing (History).
 pub async fn version_manifest(
@@ -2492,7 +2492,7 @@ pub struct ListVersionsQuery {
     pub include_deleted: bool,
 }
 
-/// `GET /v1/cloud/saves/:save_id/versions`: the full committed version history
+/// `GET /v1/cloud/saves/{save_id}/versions`: the full committed version history
 /// for a save. The sync manifest only carries the latest version; this
 /// surfaces every committed one so History can list and restore any of them.
 /// The R2 blobs and `save_versions` rows already persist per version; this
@@ -2615,7 +2615,7 @@ pub async fn list_versions(
     Ok(Json(out))
 }
 
-/// `PATCH /v1/cloud/saves/:save_id/versions/:version`: secure a version against
+/// `PATCH /v1/cloud/saves/{save_id}/versions/{version}`: secure a version against
 /// every automatic cleanup, give it a place at the top of the history, name it.
 pub async fn mark_version(
     State(state): State<CloudState>,
@@ -2708,7 +2708,7 @@ where
         .map_err(|e| CloudError::Internal(anyhow::anyhow!("delete task: {e}")))?
 }
 
-/// `DELETE /v1/cloud/saves/:save_id/versions/:version`: drop a single
+/// `DELETE /v1/cloud/saves/{save_id}/versions/{version}`: drop a single
 /// committed version. If it was the save's head, `latest_version_num` is
 /// repointed at the highest remaining committed version; if none remain the
 /// whole save row goes so it stops showing up empty in the manifest.
@@ -2810,7 +2810,7 @@ async fn delete_version_now(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// `DELETE /v1/cloud/saves/:save_id`: wipe a cloud save and every version it
+/// `DELETE /v1/cloud/saves/{save_id}`: wipe a cloud save and every version it
 /// holds so the user can reclaim storage.
 ///
 /// One transaction: the save's committed versions hand back their blob
@@ -2891,7 +2891,7 @@ async fn delete_save_now(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Body for `PATCH /v1/cloud/saves/:save_id` ??? just the new label.
+/// Body for `PATCH /v1/cloud/saves/{save_id}` ??? just the new label.
 #[derive(Debug, Deserialize)]
 pub struct RenameSaveRequest {
     pub label: String,
@@ -2913,8 +2913,8 @@ pub struct SaveSummary {
     pub updated_at: time::OffsetDateTime,
 }
 
-/// `PATCH /v1/cloud/saves/:save_id` ??? rename a cloud save's label. The cloud
-/// analogue of the self-hosted `PATCH /v1/saves/:id`. Enforces
+/// `PATCH /v1/cloud/saves/{save_id}` ??? rename a cloud save's label. The cloud
+/// analogue of the self-hosted `PATCH /v1/saves/{id}`. Enforces
 /// The saves row an upload belongs to: `(id, head_version)`, creating it when
 /// this really is a new save.
 ///
@@ -3145,7 +3145,7 @@ async fn save_cap_row(
     .ok_or(CloudError::NotFound("save not found"))
 }
 
-/// `GET /v1/cloud/saves/:save_id/max-versions`.
+/// `GET /v1/cloud/saves/{save_id}/max-versions`.
 pub async fn get_save_max_versions(
     State(state): State<CloudState>,
     Extension(user): Extension<CloudUser>,
@@ -3160,7 +3160,7 @@ pub async fn get_save_max_versions(
     }))
 }
 
-/// `PUT /v1/cloud/saves/:save_id/max-versions`: set, or lift with `null`, one
+/// `PUT /v1/cloud/saves/{save_id}/max-versions`: set, or lift with `null`, one
 /// save's cap on automatic versions, and prune it at once. With `dry_run`
 /// nothing is written and `pruned` is the count the confirmation shows.
 /// Lifting or raising it never deletes anything: the account's cap, if any,

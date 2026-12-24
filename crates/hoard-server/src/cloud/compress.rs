@@ -5,7 +5,7 @@
 //! as zstd, in place, at the same key. `cloud_blobs.size_bytes` keeps the
 //! RAW size, since it feeds the storage trigger and everything the user sees,
 //! while `stored_bytes` records what R2 actually bills. Compressed blobs
-//! are served through the decompressing `/v1/cloud/blob/:token` proxy
+//! are served through the decompressing `/v1/cloud/blob/{token}` proxy
 //! (`routes::blob_proxy`), so any client, past or future, keeps receiving
 //! byte-identical raw data. Steady state is "everything older than the age
 //! gate is compressed": each tick drains batches back-to-back until no
