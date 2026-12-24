@@ -30,7 +30,7 @@
     picked?: boolean;
     now: number;
     onpick: () => void;
-    /** Missing for a game with nothing to take away. */
+    /** Missing for a double of the test library. */
     onbox?: () => void;
   } = $props();
 </script>

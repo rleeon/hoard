@@ -70,6 +70,7 @@
     report: DetectionReport | null;
     played: PlaytimeGameInfo[];
     playtime: PlaytimeSummary | null;
+    ignored: string[];
     versionCounts: Record<string, number>;
   };
   // Drawn at once from the last visit; `loadAll` refreshes it behind.
@@ -78,6 +79,7 @@
   let report = $state<DetectionReport | null>(seen?.report ?? null);
   let played = $state<PlaytimeGameInfo[]>(seen?.played ?? []);
   let playtime = $state<PlaytimeSummary | null>(seen?.playtime ?? null);
+  let ignored = $state<string[]>(seen?.ignored ?? []);
   let versionCounts = $state<Record<string, number>>(seen?.versionCounts ?? {});
   let loaded = $state(seen != null);
 
@@ -97,7 +99,7 @@
   // Hidden for this session: detection still finds them, the grid leaves them out.
   const detected = $derived((report?.games ?? []).filter((d) => !$hiddenForNow.has(d.slug)));
   // Padded with doubles only when the debug panel's test library asks.
-  const games = $derived(padLibrary(buildGames({ tracked, detected, played, playtime, allHours: $allHours }), $fakeLibrary));
+  const games = $derived(padLibrary(buildGames({ tracked, detected, played, playtime, allHours: $allHours, ignored }), $fakeLibrary));
   // A double stands for its real game: its art, name and page are that one's.
   const real = (g: ConsoleGame) => g.doubleOf ?? g;
   const warnings = $derived(warningsOf(report));
@@ -181,7 +183,7 @@
     );
   }
   function keepNow(): void {
-    keep<Seen>("collection", $state.snapshot({ tracked, report, played, playtime, versionCounts }));
+    keep<Seen>("collection", $state.snapshot({ tracked, report, played, playtime, ignored, versionCounts }));
   }
 
   async function loadAll(): Promise<void> {
@@ -212,7 +214,11 @@
         else void api.scanLibrary().then((r) => (report = r)).catch(() => {});
       }),
       draw(n, "played", api.listPlaytimeGames(), (v) => (played = v)),
-      draw(n, "playtime", api.listPlaytime(), (v) => (playtime = v)),
+      // Together: hours drawn before the ignored list would show its games.
+      draw(n, "playtime", Promise.all([api.listPlaytime(), api.listIgnoredSlugs()]), ([hours, slugs]) => {
+        playtime = hours;
+        ignored = slugs;
+      }),
       draw(n, "counts", api.listVersionCounts(), (v) => {
         if (v) versionCounts = v;
       }),
@@ -507,7 +513,7 @@
   // Picked with the box on the cover (`Tile.svelte`). While any is, a click on
   // a cover adds it or takes it out instead of opening its game.
   let pickedSlugs = $state<string[]>([]);
-  const removable = (g: ConsoleGame) => !g.doubleOf && g.saves.length > 0;
+  const removable = (g: ConsoleGame) => !g.doubleOf;
   const picked = $derived(games.filter((g) => pickedSlugs.includes(g.slug) && removable(g)));
 
   function toggle(g: ConsoleGame) {

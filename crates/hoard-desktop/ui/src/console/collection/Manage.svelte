@@ -2,8 +2,8 @@
   /**
    * What changes a game from its page in more than one press, each behind a
    * dialog: its name, a folder's name and number, taking a save away, and
-   * hiding a detected game. The rules are the ones the old Library and Panel
-   * had, with their copy:
+   * hiding a detected or online game. The rules are the ones the old Library
+   * and Panel had, with their copy:
    *
    * - The game's name is this device's alone (`stores/gameNames.ts`); the slug,
    *   which ties detection, covers and the server row together, never changes.
@@ -203,11 +203,12 @@
     });
   }
 
-  // ---- hiding a detected game
+  // ---- hiding a detected or online game
 
   /** For the rest of this session only, or never detected again. A game with a
    *  folder here only has the second: it shows for its folder, not for the
-   *  detection, and the ignore list is what also stops tracking it. */
+   *  detection, and the ignore list is what also stops tracking it. So does an
+   *  online game, which shows for its hours. */
   const forNowPossible = $derived(game.kind === "detected");
   const trackedHere = $derived(game.kind === "tracked" ? game.saves.filter((s) => !s.orphan).length : 0);
 
@@ -374,6 +375,8 @@
           ></button>
         </div>
       </div>
+    {:else if game.kind === "played"}
+      <p>{$_("library.ignore_body_played", { values: { name } })}</p>
     {:else}
       <p>{$_("library.ignore_body_tracked", { values: { name } })}</p>
     {/if}

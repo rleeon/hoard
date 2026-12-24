@@ -612,6 +612,13 @@ const STORES: Record<string, api.StoreGame> = {
         const own = versionCaps.has(id) ? versionCaps.get(id)! : 20;
         return { max_versions: own, chosen: versionCaps.has(id), account_max_versions: null, pruned };
       }
+      case "ignore_detected_game": {
+        const slug = args.slug as string;
+        ignored = [...ignored, slug].sort();
+        const here = tracked.filter((t) => t.game_slug === slug && !t.orphan);
+        for (const t of here) Object.assign(t, { orphan: true, local_path: "", local_size_bytes: null, local_version_num: null });
+        return here.length;
+      }
       case "unignore_detected_game":
         ignored = ignored.filter((s) => s !== args.slug);
         return null;
@@ -658,7 +665,7 @@ const STORES: Record<string, api.StoreGame> = {
       }
       case "cached_detection":
         return {
-          games: DETECTED.map(([slug, name, appId]) => ({
+          games: DETECTED.filter(([slug]) => !ignored.includes(slug)).map(([slug, name, appId]) => ({
             slug,
             display_name: name,
             found_paths: [`~/.steam/steam/steamapps/compatdata/${appId}/pfx/drive_c/users/steamuser/Saved Games/${name}`],
@@ -673,7 +680,7 @@ const STORES: Record<string, api.StoreGame> = {
           scanned_at_ms: Date.now() - 600_000,
         };
       case "list_playtime_games":
-        return PLAYED.map(([slug, name]) => ({ slug, display_name: name, excluded: false }));
+        return PLAYED.filter(([slug]) => !ignored.includes(slug)).map(([slug, name]) => ({ slug, display_name: name, excluded: false }));
       case "list_playtime":
         return playtime;
       // The other devices' hours too: a third more of each game.

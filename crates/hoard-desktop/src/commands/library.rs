@@ -633,6 +633,9 @@ pub async fn ignore_detected_game(
     for save_id in &untracked {
         detach_save_if_running(&state, save_id.clone()).await;
     }
+    // An online game has no save to detach: what stops is its hours, and which
+    // ones count the service reads from the state.
+    state.daemon.notify_reload().await;
     Ok(untracked.len())
 }
 
@@ -662,8 +665,13 @@ pub async fn list_excluded_scan_paths() -> Result<Vec<String>, AppError> {
 /// Drop the blacklist entry for `slug` so the next scan re-surfaces it in
 /// the Library. Mirror of [`ignore_detected_game`]. Idempotent.
 #[tauri::command]
-pub async fn unignore_detected_game(slug: String) -> Result<(), AppError> {
-    library::unignore_slug(&slug).map_err(|e| AppError::plain(pretty_error(e)))
+pub async fn unignore_detected_game(
+    slug: String,
+    state: State<'_, AppState>,
+) -> Result<(), AppError> {
+    library::unignore_slug(&slug).map_err(|e| AppError::plain(pretty_error(e)))?;
+    state.daemon.notify_reload().await;
+    Ok(())
 }
 
 /// Return every slug the user has blacklisted. Sorted alphabetically so the

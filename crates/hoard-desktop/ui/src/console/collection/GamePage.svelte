@@ -936,11 +936,17 @@
           </div>
         </div>
       {/if}
-      {#if game.detected && (game.kind === "detected" || game.kind === "tracked")}
+      {#if game.kind === "played" || (game.detected && (game.kind === "detected" || game.kind === "tracked"))}
         <div class="cx-row" data-tip={$_("library.ignore_where")}>
           <div>
             <div class="rt">{$_("console.hide_game")}</div>
-            <div class="rd">{$_(game.kind === "tracked" ? "console.hide_game_desc_tracked" : "console.hide_game_desc")}</div>
+            <div class="rd">{$_(
+              game.kind === "tracked"
+                ? "console.hide_game_desc_tracked"
+                : game.kind === "played"
+                  ? "console.hide_game_desc_played"
+                  : "console.hide_game_desc",
+            )}</div>
           </div>
           <div class="rc">
             <button type="button" class="cx-btn muted" onclick={() => manage?.hide()}

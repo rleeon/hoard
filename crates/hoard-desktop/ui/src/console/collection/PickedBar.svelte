@@ -4,7 +4,8 @@
    * over the open game's page with how many there are, and the same two ways of
    * taking a game away its own page has (`Manage.svelte`), for all of them at
    * once. Off this machine keeps the cloud's versions; off the cloud has no way
-   * back and is asked twice, with how much goes.
+   * back and is asked twice, with how much goes. A game with no save, online or
+   * only detected, has the one way its page has: the ignored list.
    */
   import { Cloud, HardDrive, Trash2, X } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
@@ -33,7 +34,7 @@
     onRemoved: (slugs: string[]) => void;
   } = $props();
 
-  let step = $state<null | "choose" | "confirm">(null);
+  let step = $state<null | "choose" | "confirm" | "plain">(null);
   let done = $state<number | null>(null);
   const busy = $derived(done !== null);
   const n = $derived(games.length);
@@ -42,6 +43,7 @@
   const onServer = (s: TrackedSave) => s.cloud_version_num != null || s.total_size_bytes > 0;
   const here = $derived(games.filter((g) => g.saves.some(isHere)));
   const there = $derived(games.filter((g) => g.saves.some(onServer)));
+  const plain = $derived(games.filter((g) => g.saves.length === 0));
   const cloudRows = $derived(there.flatMap((g) => g.saves).filter(onServer));
   const versions = $derived(
     cloudRows.reduce((sum, s) => sum + (versionCounts[s.save_id] ?? s.cloud_version_num ?? 0), 0),
@@ -87,13 +89,20 @@
   }
 
   function fromMachine() {
+    const said = plain.length > 0 ? "many.removed_toast" : "many.untracked_toast";
     void each(
-      here,
+      [...here, ...plain],
       async (g) => {
+        if (g.saves.length === 0) await api.ignoreDetectedGame(g.slug);
         for (const s of g.saves.filter(isHere)) await api.untrackSave(s.save_id);
       },
-      (count) => $_("many.untracked_toast", { values: { n: count } }),
+      (count) => $_(said, { values: { n: count } }),
     );
+  }
+
+  function ask() {
+    if (plain.length === n) step = "plain";
+    else step = here.length + plain.length > 0 ? "choose" : "confirm";
   }
 
   function fromCloud() {
@@ -121,7 +130,7 @@
 
 <div class="cx-picked" role="toolbar" aria-label={$_("many.picked", { values: { n } })}>
   <b aria-live="polite">{$_("many.picked", { values: { n } })}</b>
-  <button type="button" class="cx-btn danger" data-nav-danger onclick={() => (step = here.length ? "choose" : "confirm")}
+  <button type="button" class="cx-btn danger" data-nav-danger onclick={ask}
     ><Trash2 size="1.05em" />{$_("many.remove")}</button
   >
   <button type="button" class="cx-btn muted" onclick={onAll}>{$_("many.all")}</button>
@@ -141,9 +150,13 @@
     <HardDrive class="ico" size="1.3em" aria-hidden="true" />
     <div class="side">
       <div class="rt">{$_("dashboard.delete_machine")}</div>
-      <div class="rd">{$_("many.machine_body")}</div>
+      <div class="rd">
+        {here.length > 0 ? $_("many.machine_body") : $_("many.plain_body", { values: { n: plain.length } })}
+      </div>
     </div>
-    {#if busy}<span class="cx-size">{$_("many.progress", { values: { done, total: here.length } })}</span>{/if}
+    {#if busy}<span class="cx-size"
+        >{$_("many.progress", { values: { done, total: here.length + plain.length } })}</span
+      >{/if}
   </button>
   {#if there.length > 0}
     <button type="button" class="cx-choice" data-nav-danger disabled={busy} onclick={() => (step = "confirm")}>
@@ -154,8 +167,23 @@
       </div>
     </button>
   {/if}
+  {#if plain.length > 0}
+    <p class="note">{$_("many.plain_note", { values: { n: plain.length } })}</p>
+  {/if}
   {#snippet actions()}
     <button type="button" class="cx-btn muted" disabled={busy} onclick={close}>{$_("common.cancel")}</button>
+  {/snippet}
+</Dialog>
+
+<Dialog open={step === "plain"} title={$_("many.plain_title", { values: { n } })} dismissible={!busy} onClose={close}>
+  <p>{names}</p>
+  <p>{$_("many.plain_body", { values: { n } })}</p>
+  <p class="note">{$_("library.ignore_where")}</p>
+  {#snippet actions()}
+    <button type="button" class="cx-btn muted" disabled={busy} onclick={close}>{$_("common.cancel")}</button>
+    <button type="button" class="cx-btn danger" data-nav-danger disabled={busy} onclick={fromMachine}
+      >{busy ? $_("many.progress", { values: { done, total: n } }) : $_("library.ignore_confirm")}</button
+    >
   {/snippet}
 </Dialog>
 

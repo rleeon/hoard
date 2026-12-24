@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 /// feature, so the CLI loses nothing visible.
 static LOCAL_OFFSET: OnceLock<time::UtcOffset> = OnceLock::new();
 
-/// The games the user asked not to count (`state.json`'s `playtime_excluded`).
+/// The games the user asked not to count ([`crate::state::CliState::uncounted`]).
 /// The service sets it on start and on every reload, and the tick leaves these
 /// games out before accruing: the switch on a game's page stops its hours
 /// whether it has a save here, only hours, or is a Steam game nobody tracks.

@@ -739,6 +739,18 @@ impl CliState {
         self.playtime_excluded.contains(slug)
     }
 
+    /// The games whose hours are not counted: the ones switched off, and the ignored
+    /// ones, which would come back to the Collection for the hours alone. One added
+    /// again by hand counts: ignoring it only keeps detection away.
+    pub fn uncounted(&self) -> HashSet<String> {
+        let mut out = self.ignored_slugs.clone();
+        for save in self.saves.values() {
+            out.remove(&save.game_slug);
+        }
+        out.extend(self.playtime_excluded.iter().cloned());
+        out
+    }
+
     /// Stop counting `slug` toward the recap. After this the next agent seed
     /// no longer enrols a playtime-only slot for it. Idempotent.
     pub fn exclude_playtime(&mut self, slug: String) {

@@ -155,6 +155,12 @@ describe("stateOf", () => {
     expect(uninstalled.kind).toBe("played");
     expect(uninstalled.seconds).toBe(3600);
   });
+
+  it("does not bring an ignored game back for its hours", () => {
+    const playtime = { days: {}, by_game: { rust: 3600, celeste: 60 }, daily_by_game: {}, total_secs: 3660 };
+    const games = buildGames({ ...none, tracked: [], playtime, ignored: ["rust"] });
+    expect(games.map((g) => g.slug)).toEqual(["celeste"]);
+  });
 });
 
 describe("sortGames", () => {

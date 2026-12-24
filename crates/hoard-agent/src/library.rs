@@ -689,7 +689,8 @@ fn installed_playtime_candidates(os: Os) -> Vec<PlaytimeCandidate> {
 /// The "Played, no backup" list: every installed store game known to Hoard's
 /// curated list, save catalog or title-only index (not already tracked as a
 /// save), plus any game with recorded local playtime hours (installed or not)
-/// and any explicit opt-out so it can still be switched back on.
+/// and any explicit opt-out so it can still be switched back on. An ignored game is
+/// not here: Settings lists those, and that is where it is taken back.
 ///
 /// Knowing what is installed sweeps the disks for Steam libraries, network
 /// shares included, and that takes seconds against a NAS. The service answers
@@ -737,7 +738,7 @@ fn merge_playtime_rows(
         }
     });
     for c in candidates.into_iter().chain(excluded_rows) {
-        if c.slug.is_empty() || tracked.contains(c.slug.as_str()) {
+        if c.slug.is_empty() || tracked.contains(c.slug.as_str()) || cli_state.is_ignored(&c.slug) {
             continue;
         }
         let excluded = cli_state.is_playtime_excluded(&c.slug);
@@ -781,7 +782,7 @@ fn playtime_game_rows<'a>(
 }
 
 /// The `track_only` slots to seed: every installed catalogue game that is not
-/// already tracked as a real save and that the user has not excluded.
+/// already tracked as a real save and that the user has not excluded or ignored.
 pub fn derive_playtime_saves(
     cli_state: &CliState,
     tracked_slugs: &HashSet<String>,
@@ -789,7 +790,10 @@ pub fn derive_playtime_saves(
     installed_catalog_games(Os::current())
         .into_iter()
         .filter_map(|(slug, dir)| {
-            if tracked_slugs.contains(slug) || cli_state.is_playtime_excluded(slug) {
+            if tracked_slugs.contains(slug)
+                || cli_state.is_playtime_excluded(slug)
+                || cli_state.is_ignored(slug)
+            {
                 return None;
             }
             Some(playtime_watched_save(slug, dir))
@@ -3780,7 +3784,8 @@ pub fn untrack(save_id: &str) -> Result<()> {
 /// library had a bogus game blacklisted it, saw nothing change, and had no way
 /// to tell that the row doing the damage was a *tracked* one, not a detected
 /// one. So the blacklist now means what people take it to mean: this game is
-/// not to be watched on this machine.
+/// not to be watched on this machine. Its hours stop too ([`CliState::uncounted`]);
+/// the ones it already has stay in the statistics.
 ///
 /// Server data is untouched, exactly like [`untrack`]: the snapshots stay, the
 /// row can be re-tracked from the Library, and [`unignore_slug`] puts the game
@@ -5922,6 +5927,51 @@ mod playtime_list_tests {
                 row("valorant", "VALORANT", true),
             ]
         );
+    }
+
+    /// Installed, with hours or switched off, an ignored game is in none of them, and
+    /// taking it back brings it as it was.
+    #[test]
+    fn an_ignored_game_leaves_the_list_and_stops_counting() {
+        let mut state = CliState::default();
+        state.exclude_playtime("valorant".into());
+        for slug in ["fortnite", "valorant"] {
+            state.add_ignored_slug(slug.into());
+        }
+        let installed = ["fortnite", "valorant", "rust"];
+        let slugs = |state: &CliState| -> Vec<String> {
+            playtime_game_rows(installed, state)
+                .into_iter()
+                .map(|r| r.slug)
+                .collect()
+        };
+        assert_eq!(slugs(&state), ["rust"]);
+        let uncounted = state.uncounted();
+        assert!(uncounted.contains("fortnite") && uncounted.contains("valorant"));
+        assert!(!uncounted.contains("rust"));
+
+        for slug in ["fortnite", "valorant"] {
+            state.remove_ignored_slug(slug);
+        }
+        assert_eq!(slugs(&state), ["fortnite", "rust", "valorant"]);
+        assert!(!state.uncounted().contains("fortnite"));
+        assert!(state.uncounted().contains("valorant"));
+    }
+
+    #[test]
+    fn an_ignored_game_added_by_hand_counts_again() {
+        let mut state = CliState::default();
+        state.add_ignored_slug("rust".into());
+        assert!(state.uncounted().contains("rust"));
+        let save = serde_json::json!({
+            "local_path": "/saves/rust", "game_slug": "rust", "label": "main"
+        });
+        state
+            .saves
+            .insert("s1".into(), serde_json::from_value(save).unwrap());
+        assert!(!state.uncounted().contains("rust"));
+        state.exclude_playtime("rust".into());
+        assert!(state.uncounted().contains("rust"));
     }
 
     #[test]

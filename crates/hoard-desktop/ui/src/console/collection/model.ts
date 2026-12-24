@@ -60,6 +60,9 @@ export type Sources = {
   /** Every device's (`allHours.ts`). They only add to a game's hours: a game
    *  known by them alone is not on this list. */
   allHours?: PlaytimeSummary | null;
+  /** Ignored games. Their hours stay in the statistics, and would bring them
+   *  back here on their own. */
+  ignored?: string[];
 };
 
 const bySlot = (a: TrackedSave, b: TrackedSave) => (a.slot ?? 99) - (b.slot ?? 99);
@@ -163,8 +166,9 @@ export function buildGames(src: Sources): ConsoleGame[] {
   }
   // Surface logged-hour games even if `listPlaytimeGames` has not answered yet
   // or came from an older service that only listed installed curated titles.
+  const ignored = new Set(src.ignored ?? []);
   for (const [slug, secs] of Object.entries(src.playtime?.by_game ?? {})) {
-    if (secs <= 0 || out.has(slug)) continue;
+    if (secs <= 0 || out.has(slug) || ignored.has(slug)) continue;
     const g = base(slug, "played");
     g.played = { slug, display_name: slug, excluded: false };
     out.set(slug, g);

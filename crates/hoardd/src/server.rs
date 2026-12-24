@@ -1358,6 +1358,8 @@ impl Daemon {
                         )
                         .await;
                     }
+                    // Its hours too: which ones count is read from the state.
+                    let _ = engine::reload(&self.engine).await;
                     Reply::Ok(Payload::Ack)
                 }
                 Ok(Err(err)) => internal(err),
@@ -1367,7 +1369,10 @@ impl Daemon {
             match tokio::task::spawn_blocking(move || hoard_agent::library::unignore_slug(&slug))
                 .await
             {
-                Ok(Ok(())) => Reply::Ok(Payload::Ack),
+                Ok(Ok(())) => {
+                    let _ = engine::reload(&self.engine).await;
+                    Reply::Ok(Payload::Ack)
+                }
                 Ok(Err(err)) => internal(err),
                 Err(err) => internal(err.into()),
             }
