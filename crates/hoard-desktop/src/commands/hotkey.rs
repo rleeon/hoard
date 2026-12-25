@@ -3,15 +3,17 @@
 //! hides it in the tray and the game is in front again.
 //!
 //! Registered from here and not from the page: the page is the main window's,
-//! and on Linux that window is dropped while hidden, which is exactly when the
-//! shortcut is needed. On Wayland a global shortcut only fires while an X11
+//! and that window is dropped while hidden, which is exactly when the shortcut
+//! is needed. On Wayland a global shortcut only fires while an X11
 //! window has the focus, which a game under Proton or Wine is.
 
 use std::sync::atomic::Ordering;
 
 use tauri::{AppHandle, Manager};
 
-use crate::commands::window::{background, send_intent, stash_main, WindowLife, MAIN_LABEL};
+use crate::commands::window::{
+    background, send_intent_over_game, stash_main, WindowLife, MAIN_LABEL,
+};
 
 /// Sets the shortcut, `None` for none. The previous one is released first.
 #[tauri::command]
@@ -57,23 +59,12 @@ pub fn hotkey_toggle(app: AppHandle) {
         .get_webview_window(MAIN_LABEL)
         .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
     if shown {
-        // `stash_main` leaves full screen when it was this module that went there.
         stash_main(&app);
         return;
     }
     // As a tray action, so a window rebuilt for this still hears it once its UI
     // is up: the UI goes to the console and offers the way back to the game.
-    send_intent(&app, "over-game");
-    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
-        return;
-    };
-    let was_fullscreen = window.is_fullscreen().unwrap_or(false);
-    if !was_fullscreen && window.set_fullscreen(true).is_ok() {
-        app.state::<WindowLife>()
-            .hotkey_fullscreen
-            .store(true, Ordering::SeqCst);
-    }
-    let _ = window.set_focus();
+    send_intent_over_game(&app, "over-game");
 }
 
 /// A game started. While one runs, and a shortcut is set, the hidden main

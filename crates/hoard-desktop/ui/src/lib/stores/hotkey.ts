@@ -8,8 +8,8 @@
  * picked for it carries over.
  *
  * The shortcut itself is registered by Rust (`hotkey_bind`), not from this page:
- * the page belongs to the main window, and on Linux that window is dropped while
- * it sits hidden in the tray, which is exactly when the shortcut is needed.
+ * the page belongs to the main window, and that window is dropped while it sits
+ * hidden in the tray, which is exactly when the shortcut is needed.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { get, writable } from "svelte/store";

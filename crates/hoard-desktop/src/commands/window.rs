@@ -9,21 +9,22 @@
 //!
 //! Hidden in the tray is where the app spends most of its life, and a hidden
 //! webview costs what a visible one does: 201 MB on WebView2 and 194 MB on
-//! WebKitGTK for the same page, measured on 13-09. What it can give back depends
-//! on the engine:
+//! WebKitGTK for the same page, measured on 13-09. The only way to get all of it
+//! back is to drop the webview, so a window hidden for [`RELEASE_AFTER`] is
+//! destroyed, and rebuilt the next time it is asked for: a cold start (~0.6 s)
+//! instead of 5 ms. What the screens paint from lives on this side (the session,
+//! the service's journal, the notifications), so the rebuilt UI comes up with it
+//! and lands back on the page the user left, in a window where that one was
+//! ([`Placement`]).
 //!
-//! - **WebView2** has a knob for exactly this. Asked for a low memory target while
-//!   hidden it came down to 60 MB and was back on screen in 5 ms with everything in
-//!   place, so on Windows a window is only ever hidden.
-//! - **WebKitGTK** has nothing like it: the only way to get the memory back is to
-//!   drop the webview (7 MB stay, the network process). So on Linux a window hidden
-//!   for [`RELEASE_AFTER`] is destroyed, and rebuilt the next time it is asked for,
-//!   which is a cold start (~0.6 s) instead of 5 ms. What the screens paint from
-//!   lives on this side (the session, the service's journal, the notifications), so
-//!   the rebuilt UI comes up with it and lands back on the page the user left.
-//! - **WKWebView** (macOS) has no knob either, so it goes the Linux way, minus
-//!   the kill: only WebKitGTK crashes on its way out (`end_web_process`).
-//!   Untried on a real Mac.
+//! What each engine adds to that:
+//!
+//! - **WebView2** also has a knob: asked for a low memory target while hidden it
+//!   comes down to 60 MB, which covers the time until the window goes.
+//! - **WebKitGTK** has nothing like it, and crashes on its way out unless it is
+//!   killed first (`end_web_process`). 7 MB stay, the network process.
+//! - **WKWebView** (macOS) has no knob either and needs no kill. Untried on a
+//!   real Mac.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -31,7 +32,7 @@ use std::time::Duration;
 #[cfg(any(windows, target_os = "linux", test))]
 use std::time::Instant;
 
-use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 #[cfg(windows)]
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -50,10 +51,24 @@ pub const MAIN_LABEL: &str = "main";
 /// is the broken page, which is what the user can report.
 const FALLBACK_SHOW_AFTER: Duration = Duration::from_secs(8);
 
-/// How long a hidden window keeps its webview on Linux and macOS. Long enough that
-/// closing the window to glance at a game and opening it again never pays a rebuild.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-const RELEASE_AFTER: Duration = Duration::from_secs(10 * 60);
+/// How long a hidden window keeps its webview. Long enough that closing the window
+/// to glance at something and opening it again never pays a rebuild.
+const RELEASE_AFTER: Duration = Duration::from_secs(60);
+
+/// The longest a press of the shortcut waits for the page to paint at full screen's
+/// size before the window is shown as it is.
+const PAINT_GRACE: Duration = Duration::from_millis(250);
+
+/// Tells [`window_painted`] once the page has drawn a frame as wide as the screen.
+/// The first of the two frames is the one being drawn, the second means it is done.
+const REPORT_PAINTED: &str = r#"(() => {
+  const frame = requestAnimationFrame;
+  const look = () =>
+    innerWidth < screen.width
+      ? frame(look)
+      : frame(() => frame(() => __TAURI_INTERNALS__.invoke("window_painted")));
+  look();
+})()"#;
 
 /// Rebuilds a dead engine gets within [`RECOVERY_WINDOW`]. A runtime that dies on
 /// every start would otherwise rebuild the window in a loop for as long as the app
@@ -123,6 +138,59 @@ pub(crate) fn fit_to_screen(window: &WebviewWindow) {
     }
 }
 
+/// Where the main window was when it was hidden, for the one rebuilt after it: the
+/// new one is born from `tauri.conf.json`, centred and at [`OPEN_SIZE`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Placement {
+    position: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    maximized: bool,
+}
+
+impl Placement {
+    fn of(window: &WebviewWindow) -> Option<Self> {
+        Some(Self {
+            position: window.outer_position().ok()?,
+            size: window.inner_size().ok()?,
+            maximized: window.is_maximized().unwrap_or(false),
+        })
+    }
+
+    /// Whether its middle falls on one of these screens. The one it was on may
+    /// have been unplugged since.
+    fn is_on(&self, screens: &[(PhysicalPosition<i32>, PhysicalSize<u32>)]) -> bool {
+        let x = i64::from(self.position.x) + i64::from(self.size.width / 2);
+        let y = i64::from(self.position.y) + i64::from(self.size.height / 2);
+        screens.iter().any(|(at, size)| {
+            let (left, top) = (i64::from(at.x), i64::from(at.y));
+            (left..left + i64::from(size.width)).contains(&x)
+                && (top..top + i64::from(size.height)).contains(&y)
+        })
+    }
+
+    fn apply(&self, window: &WebviewWindow) {
+        let screens: Vec<_> = window
+            .available_monitors()
+            .unwrap_or_default()
+            .iter()
+            .map(|m| (*m.position(), *m.size()))
+            .collect();
+        if !self.is_on(&screens) {
+            return;
+        }
+        // The position goes first: a screen with another scale resizes the window
+        // that lands on it.
+        let _ = window.set_position(self.position);
+        if !self.maximized {
+            let _ = window.set_size(self.size);
+            return;
+        }
+        // Its size is the screen's, and must not be what it goes back to.
+        let _ = window.center();
+        let _ = window.maximize();
+    }
+}
+
 /// Decides whether the window should be shown on this start.
 ///
 /// Starting silently (autostart with `--silent` plus `start_minimised`) is the only
@@ -171,13 +239,20 @@ pub struct WindowLife {
     /// Set just before this module drops a window, so the "last window closed"
     /// that follows is not taken for the user quitting.
     releasing: AtomicBool,
+    /// The main window is being built again. Whoever asks for it meanwhile finds
+    /// none, and must not start a second one.
+    rebuilding: AtomicBool,
+    /// Where the main window was the last time it was hidden.
+    placement: Mutex<Option<Placement>>,
     /// Games running right now, per the service. With a shortcut set, the main
     /// window is kept loaded while any is.
     pub(crate) games: AtomicUsize,
     /// The shortcut that brings the app over a game (`hotkey_bind`), when set.
     pub(crate) hotkey_accel: Mutex<Option<String>>,
-    /// The shortcut put the window in full screen, so hiding it takes it out.
+    /// It is the shortcut that put the window in full screen, and not the user.
     pub(crate) hotkey_fullscreen: AtomicBool,
+    /// The page has painted at the size it was asked to ([`window_painted`]).
+    painted: tokio::sync::Notify,
     /// A tray action for a UI that had to be rebuilt first, and so had no listener
     /// yet when it was sent.
     pending_intent: Mutex<Option<String>>,
@@ -253,37 +328,148 @@ pub fn mark_start_hidden(app: &AppHandle, hidden: bool) {
 /// Every way of bringing the window back goes through here: the tray, a second
 /// launch, a deep link, the login loopback.
 pub fn reveal_main(app: &AppHandle) {
-    // Whoever asks for the window wants it, silent start or not.
-    app.state::<StartHidden>().set(false);
-    let window = match app.get_webview_window(MAIN_LABEL) {
-        Some(w) => w,
-        None => match rebuild_main(app) {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::error!(error = %e, "window: couldn't rebuild the main window");
-                return;
-            }
-        },
-    };
-    foreground(app, &window);
-    let _ = window.unminimize();
-    let _ = window.show();
-    let _ = window.set_focus();
+    reveal(app, false);
 }
 
-/// Hides the main window and lets its webview give back what it can.
+/// [`reveal_main`], full screen when it is the shortcut asking (`over_game`).
+fn reveal(app: &AppHandle, over_game: bool) {
+    // Whoever asks for the window wants it, silent start or not.
+    app.state::<StartHidden>().set(false);
+    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        put_in_front(app, &window, over_game, true);
+        return;
+    }
+    if app
+        .state::<WindowLife>()
+        .rebuilding
+        .swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let app = app.clone();
+    let rebuild = move || {
+        let rebuilt = rebuild_main(&app);
+        app.state::<WindowLife>()
+            .rebuilding
+            .store(false, Ordering::SeqCst);
+        match rebuilt {
+            Ok(window) => put_in_front(&app, &window, over_game, false),
+            Err(e) => tracing::error!(error = %e, "window: couldn't rebuild the main window"),
+        }
+    };
+    // Not on this thread on Windows: it may be the event loop's, inside the handler
+    // of the tray or of the shortcut, and WebView2 only comes up while that loop
+    // keeps turning.
+    #[cfg(windows)]
+    tauri::async_runtime::spawn_blocking(rebuild);
+    #[cfg(not(windows))]
+    rebuild();
+}
+
+/// `loaded` is whether its page is up: a window just rebuilt is shown without it.
+fn put_in_front(app: &AppHandle, window: &WebviewWindow, over_game: bool, loaded: bool) {
+    foreground(app, window);
+    let _ = window.unminimize();
+    // Sized while still hidden: shown first, the window is seen at its own size and
+    // then growing. A Mac only takes a window full screen once it is on screen.
+    if cfg!(target_os = "macos") {
+        let _ = window.show();
+        size_for(app, window, over_game);
+        let _ = window.set_focus();
+        return;
+    }
+    let grew = size_for(app, window, over_game);
+    // Only WebView2 paints for a window nobody sees yet. WebKitGTK waits for it.
+    let paints_hidden = cfg!(windows) && loaded;
+    if !(grew && paints_hidden) || window.eval(REPORT_PAINTED).is_err() {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    // Its page is still the small one: shown now, it would be seen in a corner.
+    let (app, window) = (app.clone(), window.clone());
+    tauri::async_runtime::spawn(async move {
+        let life = app.state::<WindowLife>();
+        let _ = tokio::time::timeout(PAINT_GRACE, life.painted.notified()).await;
+        // Sent back while it waited: `stash_main` says so here.
+        if !app.state::<StartHidden>().get() {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    });
+}
+
+/// The page has painted at full screen's size ([`REPORT_PAINTED`]).
+#[tauri::command]
+pub fn window_painted(app: AppHandle) {
+    app.state::<WindowLife>().painted.notify_one();
+}
+
+/// Full screen for the shortcut, and back to its own size for whoever else brings
+/// up a window the shortcut left full screen when it hid it. Answers whether it has
+/// just gone full screen.
+fn size_for(app: &AppHandle, window: &WebviewWindow, over_game: bool) -> bool {
+    let life = app.state::<WindowLife>();
+    if over_game {
+        let mut already = window.is_fullscreen().unwrap_or(false);
+        // A game may have changed the resolution since the window was hidden, and
+        // Windows leaves it at the old one.
+        if cfg!(windows) && already && !fills_its_screen(window) {
+            let _ = window.set_fullscreen(false);
+            already = false;
+        }
+        let grew = !already && window.set_fullscreen(true).is_ok();
+        if grew {
+            life.hotkey_fullscreen.store(true, Ordering::SeqCst);
+        }
+        return grew;
+    }
+    if window.is_visible().unwrap_or(false) || !life.hotkey_fullscreen.swap(false, Ordering::SeqCst)
+    {
+        return false;
+    }
+    let _ = window.set_fullscreen(false);
+    // GTK would map it at full screen's size.
+    #[cfg(target_os = "linux")]
+    {
+        let placement = *life.placement.lock().unwrap();
+        if let Some(placement) = placement.filter(|p| !p.maximized) {
+            let _ = window.set_size(placement.size);
+        }
+    }
+    false
+}
+
+fn fills_its_screen(window: &WebviewWindow) -> bool {
+    match (window.current_monitor(), window.outer_size()) {
+        (Ok(Some(screen)), Ok(size)) => size == *screen.size(),
+        _ => true,
+    }
+}
+
+/// Hides the main window, and gives its webview back if it stays hidden.
 pub fn stash_main(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
-    let _ = window.hide();
-    if app
-        .state::<WindowLife>()
-        .hotkey_fullscreen
-        .swap(false, Ordering::SeqCst)
-    {
+    let life = app.state::<WindowLife>();
+    if !life.hotkey_fullscreen.load(Ordering::SeqCst) {
+        // Out of the shortcut's full screen it is still where the last hide left it.
+        if window.is_visible().unwrap_or(false) {
+            *life.placement.lock().unwrap() = Placement::of(&window);
+        }
+    } else if cfg!(target_os = "macos") {
+        life.hotkey_fullscreen.store(false, Ordering::SeqCst);
         let _ = window.set_fullscreen(false);
     }
+    // Anywhere else it is hidden as it is, full screen, for the next press to find
+    // it that size. Leaving full screen here would be seen, and on Windows it also
+    // undoes the hide: the window goes back on screen with tao taking it for hidden,
+    // and nothing can hide it again.
+
+    // A page still loading would bring the window back when it is done (`ui_ready`).
+    app.state::<StartHidden>().set(true);
+    let _ = window.hide();
     background(app, &window, MAIN_LABEL);
 }
 
@@ -291,11 +477,21 @@ pub fn stash_main(app: &AppHandle) {
 /// the window had to be rebuilt the UI isn't listening yet, so the action waits in
 /// [`window_take_intent`] instead of being emitted into nothing.
 pub fn send_intent(app: &AppHandle, intent: &str) {
-    let rebuilding = app.get_webview_window(MAIN_LABEL).is_none();
-    reveal_main(app);
-    if rebuilding {
+    send_and_reveal(app, intent, false);
+}
+
+/// [`send_intent`] for the shortcut: the window comes up full screen.
+pub(crate) fn send_intent_over_game(app: &AppHandle, intent: &str) {
+    send_and_reveal(app, intent, true);
+}
+
+fn send_and_reveal(app: &AppHandle, intent: &str, over_game: bool) {
+    let gone = app.get_webview_window(MAIN_LABEL).is_none();
+    if gone {
         *app.state::<WindowLife>().pending_intent.lock().unwrap() = Some(intent.to_string());
-    } else {
+    }
+    reveal(app, over_game);
+    if !gone {
         let _ = app.emit(&format!("tray://{intent}"), ());
     }
 }
@@ -317,25 +513,34 @@ pub fn keep_running_after_last_window(app: &AppHandle) -> bool {
         .swap(false, Ordering::SeqCst)
 }
 
+/// A window with the focus is on screen, whatever path showed it: if that path
+/// skipped `reveal_main`, its webview comes out of the background here.
+pub(crate) fn focused(app: &AppHandle, label: &str) {
+    let Some(window) = app.get_webview_window(label) else {
+        return;
+    };
+    // WebView2 takes the focus as it is created, hidden or not. Believed, a start in
+    // the tray kept its webview for good, at a visible one's memory.
+    if window.is_visible().unwrap_or(true) {
+        foreground(app, &window);
+    }
+}
+
 /// A window has come back on screen, or is about to.
-pub(crate) fn foreground(app: &AppHandle, window: &WebviewWindow) {
+fn foreground(app: &AppHandle, window: &WebviewWindow) {
     app.state::<WindowLife>().bump();
     set_backgrounded(window, false);
     set_in_dock(app, true);
 }
 
-/// A window has just been hidden: what it does with its memory, per engine (see
-/// the module docs).
+/// A window has just been hidden: what it does with its memory (the module docs).
 pub(crate) fn background(app: &AppHandle, window: &WebviewWindow, label: &'static str) {
-    let _epoch = app.state::<WindowLife>().bump();
+    let epoch = app.state::<WindowLife>().bump();
     set_backgrounded(window, true);
     if label == MAIN_LABEL {
         set_in_dock(app, false);
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    release_later(app.clone(), label, _epoch);
-    #[cfg(not(target_os = "linux"))]
-    let _ = label;
+    release_later(app.clone(), label, epoch);
 }
 
 /// The Dock icon follows the main window, the way the taskbar button does on
@@ -378,18 +583,20 @@ fn rebuild_main(app: &AppHandle) -> Result<WebviewWindow, String> {
     // user was looking at keeps the bar it opened with.
     crate::titlebar::apply(app, &window);
     fit_to_screen(&window);
+    let life = app.state::<WindowLife>();
+    let placement = *life.placement.lock().unwrap();
+    if let Some(placement) = placement {
+        placement.apply(&window);
+    }
     #[cfg(any(windows, target_os = "linux"))]
     watch_engine(&window);
-    app.state::<WindowLife>()
-        .reopened
-        .store(true, Ordering::SeqCst);
+    life.reopened.store(true, Ordering::SeqCst);
     tracing::info!("window: main window rebuilt");
     Ok(window)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn release_after() -> Duration {
-    // For trying the release by hand without waiting ten minutes.
+    // For trying the release by hand without the wait.
     std::env::var("HOARD_RELEASE_HIDDEN_SECS")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -397,7 +604,6 @@ fn release_after() -> Duration {
         .unwrap_or(RELEASE_AFTER)
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn release_later(app: AppHandle, label: &'static str, epoch: u64) {
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(release_after()).await;
@@ -729,9 +935,15 @@ async fn rebuild_dead_main(app: &AppHandle) {
         return;
     };
     let was_visible = dead.is_visible().unwrap_or(false);
+    // The new window is not born full screen, whatever the shortcut had done.
+    if was_visible && !life.hotkey_fullscreen.swap(false, Ordering::SeqCst) {
+        *life.placement.lock().unwrap() = Placement::of(&dead);
+    }
+    life.rebuilding.store(true, Ordering::SeqCst);
     life.releasing.store(true, Ordering::SeqCst);
     if let Err(e) = dead.destroy() {
         life.releasing.store(false, Ordering::SeqCst);
+        life.rebuilding.store(false, Ordering::SeqCst);
         tracing::error!(error = %e, "webview2: couldn't drop the dead window");
         return;
     }
@@ -747,7 +959,9 @@ async fn rebuild_dead_main(app: &AppHandle) {
     if !was_visible {
         app.state::<StartHidden>().set(true);
     }
-    match rebuild_main(app) {
+    let rebuilt = rebuild_main(app);
+    life.rebuilding.store(false, Ordering::SeqCst);
+    match rebuilt {
         Ok(window) if !was_visible => background(app, &window, MAIN_LABEL),
         Ok(_) => {}
         Err(e) => tracing::error!(error = %e, "window: couldn't rebuild the main window"),
@@ -790,9 +1004,11 @@ fn reason_name(reason: COREWEBVIEW2_PROCESS_FAILED_REASON) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::{
-        fitted, RecoveryBudget, StartHidden, WindowLife, MAX_RECOVERIES, OPEN_SIZE, RECOVERY_WINDOW,
+        fitted, Placement, RecoveryBudget, StartHidden, WindowLife, MAX_RECOVERIES, OPEN_SIZE,
+        RECOVERY_WINDOW,
     };
     use std::time::{Duration, Instant};
+    use tauri::{PhysicalPosition, PhysicalSize};
 
     #[test]
     fn recoveries_run_out_and_come_back() {
@@ -815,6 +1031,26 @@ mod tests {
         assert_eq!(fitted((1280.0, 720.0)), (1216.0, 684.0));
         // A screen that reports nothing keeps the size.
         assert_eq!(fitted((0.0, 0.0)), OPEN_SIZE);
+    }
+
+    #[test]
+    fn a_window_goes_back_only_to_a_screen_that_is_still_there() {
+        let at = |x, y| Placement {
+            position: PhysicalPosition::new(x, y),
+            size: PhysicalSize::new(1600, 1000),
+            maximized: false,
+        };
+        let main = (PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1080));
+        let left = (
+            PhysicalPosition::new(-2560, 0),
+            PhysicalSize::new(2560, 1440),
+        );
+        assert!(at(160, 40).is_on(&[main]));
+        // Maximized windows hang a few pixels over the edges on Windows.
+        assert!(at(-8, -8).is_on(&[main]));
+        assert!(at(-2400, 100).is_on(&[main, left]));
+        assert!(!at(-2400, 100).is_on(&[main]));
+        assert!(!at(160, 40).is_on(&[]));
     }
 
     #[test]

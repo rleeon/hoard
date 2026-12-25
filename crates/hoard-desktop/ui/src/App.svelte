@@ -299,7 +299,7 @@
     // gap is the app's own background, not a white flash.
     // The backend has its own grace deadline; if the call fails the window
     // appears anyway. What it answers is whether the window was rebuilt after
-    // being dropped in the tray (Linux, see `commands/window.rs`).
+    // being dropped in the tray (see `commands/window.rs`).
     const reopened = api.uiReady().catch(() => false);
 
     // Warms both possible startup destinations while the session hydrates: with a

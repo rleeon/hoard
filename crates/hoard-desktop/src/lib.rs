@@ -248,6 +248,7 @@ pub fn run() {
             commands::window::window_take_intent,
             titlebar::window_titlebar,
             commands::window::window_paints_on_cpu,
+            commands::window::window_painted,
             // The shortcut that brings the app over a game, and the keyboards.
             commands::hotkey::hotkey_bind,
             commands::hotkey::hotkey_toggle,
@@ -718,17 +719,13 @@ pub fn run() {
                 return;
             }
         }
-        // A window with the focus is on screen, whatever path showed it: if that
-        // path skipped `reveal_main`, its webview comes out of the background here.
         if let RunEvent::WindowEvent {
             label,
             event: WindowEvent::Focused(true),
             ..
         } = &event
         {
-            if let Some(window) = app_handle.get_webview_window(label) {
-                commands::window::foreground(app_handle, &window);
-            }
+            commands::window::focused(app_handle, label);
             return;
         }
         if let RunEvent::WindowEvent {
