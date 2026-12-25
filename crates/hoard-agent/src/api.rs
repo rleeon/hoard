@@ -1591,6 +1591,7 @@ impl ApiClient {
         &self,
         save_id: &str,
         version: i64,
+        upload_id: Option<i64>,
         zstd: &[String],
         raw: &[String],
         patches: &[(String, String, &str)],
@@ -1609,6 +1610,9 @@ impl ApiClient {
         }
         if !v3.is_empty() {
             payload["v3"] = serde_json::json!(v3);
+        }
+        if let Some(id) = upload_id {
+            payload["upload_id"] = serde_json::json!(id);
         }
         let resp = self
             .http
@@ -2515,6 +2519,10 @@ pub struct CloudCasInitOut {
     #[serde(default)]
     pub save_id: Option<String>,
     pub version_num: i64,
+    /// Sent back on commit, so the server closes this upload and not a later
+    /// one that took the same number. `None` from servers before 2.0.
+    #[serde(default)]
+    pub upload_id: Option<i64>,
     pub missing: Vec<CloudCasMissingBlob>,
     #[allow(dead_code)]
     pub quota: CloudQuotaInfo,
