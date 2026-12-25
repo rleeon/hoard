@@ -89,7 +89,8 @@ minisign-verify = "0.2"
 # `geteuid` in `install/`: part of deciding whether privileges can be elevated
 # without waiting on a human who, inside `curl … | sh`, does not exist. It is already
 # in the dependency tree (tokio drags it in on unix), so it adds no compilation; one
-# consumer and cfg-gated, hence not in the workspace.
+# consumer and cfg-gated, hence not in the workspace. `playtime` asks it for the
+# local time too.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -106,6 +107,9 @@ dbus = "0.9"
 
 [target.'cfg(windows)'.dependencies]
 winreg = { workspace = true }
+# The day an hour of play belongs to (`playtime`). Only Windows answers it with
+# threads running; on unix `playtime` asks the system itself.
+time = { workspace = true, features = ["local-offset"] }
 # `SendMessageTimeoutW`, to broadcast `WM_SETTINGCHANGE` after touching the user's
 # PATH in `install::ensure_cli_reachable`. Without that broadcast the change is
 # written but invisible: Explorer keeps its environment block cached and every

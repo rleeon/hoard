@@ -9,25 +9,18 @@
 //!
 //! The accumulation model is anchors: for each live save we keep the instant of
 //! the last attribution (`anchors`, in memory only). On the next tick, if the game
-//! is still alive, we add `now - anchor` to the day's bucket and move the anchor to
-//! `now`. A game that stops being alive loses its anchor, and its final tail, at
+//! is still alive, we add the whole seconds since the anchor to the day's bucket and
+//! move the anchor by as many. A game that stops being alive loses its anchor, and its final tail, at
 //! most one poll interval, is not counted, which is a bounded error and irrelevant
 //! at the scale of hours. The step is capped (`max_step_secs`) so a suspend and
 //! resume does not count hours of a sleeping machine as play time.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, OnceLock, RwLock};
+use std::sync::{LazyLock, RwLock};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-
-/// The local offset, captured once. The desktop seeds it from `run()` before
-/// starting any threads (see `lib.rs`), because `time`'s `current_local_offset`
-/// refuses to read the environment in an already multi-threaded process. If
-/// nobody seeds it (the headless CLI) we fall back to UTC; the recap is a desktop
-/// feature, so the CLI loses nothing visible.
-static LOCAL_OFFSET: OnceLock<time::UtcOffset> = OnceLock::new();
 
 /// The games the user asked not to count ([`crate::state::CliState::uncounted`]).
 /// The service sets it on start and on every reload, and the tick leaves these
@@ -50,29 +43,46 @@ pub fn is_excluded(slug: &str) -> bool {
         .contains(slug)
 }
 
-/// Seeds the local offset. Idempotent; only the first value counts.
-pub fn set_local_offset(off: time::UtcOffset) {
-    let _ = LOCAL_OFFSET.set(off);
+/// This machine's offset from UTC at `at`. Asked for every step: the service runs
+/// for weeks, across clock changes and trips.
+#[cfg(unix)]
+fn local_offset_at(at: time::OffsetDateTime) -> time::UtcOffset {
+    // `time` refuses to answer once there are threads, because another could be
+    // changing `TZ` meanwhile. Nothing here changes it.
+    let secs = at.unix_timestamp() as libc::time_t;
+    // SAFETY: `tm` is plain data that `localtime_r` fills in, and both pointers
+    // outlive the call. `tzset` only rereads the system's time zone.
+    let offset = unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        tzset();
+        (!libc::localtime_r(&secs, &mut tm).is_null()).then_some(tm.tm_gmtoff)
+    };
+    offset
+        .and_then(|s| time::UtcOffset::from_whole_seconds(s as i32).ok())
+        .unwrap_or(time::UtcOffset::UTC)
 }
 
-fn local_offset() -> time::UtcOffset {
-    // Unseeded (the headless CLI, or a desktop that did not call
-    // `set_local_offset`) we fall back to UTC. `current_local_offset` is not used
-    // here: it needs `time`'s `local-offset` feature and, on top of that, fails in
-    // a multi-threaded process, which is why the desktop captures the offset
-    // before its threads and seeds it.
-    *LOCAL_OFFSET.get_or_init(|| time::UtcOffset::UTC)
+// `libc` leaves it out on some systems. `localtime_r` alone keeps the zone it saw
+// first.
+#[cfg(unix)]
+extern "C" {
+    fn tzset();
+}
+
+/// This machine's offset from UTC at `at`. Asked for every step: the service runs
+/// for weeks, across clock changes and trips.
+#[cfg(windows)]
+fn local_offset_at(at: time::OffsetDateTime) -> time::UtcOffset {
+    time::UtcOffset::local_offset_at(at).unwrap_or(time::UtcOffset::UTC)
 }
 
 /// The `YYYY-MM-DD` local day key for an epoch-ms instant. It uses the same local
 /// clock as the UI (same machine), so the buckets line up with the heatmap's
 /// per-day binning.
 fn local_day_key(now_ms: u64) -> String {
-    let secs = (now_ms / 1000) as i64;
-    let dt = time::OffsetDateTime::from_unix_timestamp(secs)
-        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
-        .to_offset(local_offset());
-    let d = dt.date();
+    let at = time::OffsetDateTime::from_unix_timestamp((now_ms / 1000) as i64)
+        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+    let d = at.to_offset(local_offset_at(at)).date();
     format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day())
 }
 
@@ -279,21 +289,25 @@ impl PlaytimeStore {
     pub fn accrue(&mut self, running: &[(String, String)], now: u64, max_step_secs: u64) {
         let live: HashSet<&str> = running.iter().map(|(id, _)| id.as_str()).collect();
         for (id, slug) in running {
-            let prev = self.anchors.insert(id.clone(), now);
-            let Some(prev) = prev else {
+            let Some(anchor) = self.anchors.get_mut(id) else {
                 // First observation: anchor only, attribute nothing, because we do
                 // not know how long it had been alive before we saw it.
+                self.anchors.insert(id.clone(), now);
                 continue;
             };
-            if now <= prev {
-                continue;
-            }
-            let mut secs = (now - prev) / 1000;
+            let gap = now.saturating_sub(*anchor) / 1000;
+            let secs = gap.min(max_step_secs);
+            // The part of a second left over waits for the next tick. The poll never
+            // lands on whole seconds, and dropping it took a quarter off every
+            // session until 25-12-2026. What a capped step leaves out was sleep, and
+            // a clock set back starts again from where it is.
+            *anchor = if gap > max_step_secs || now < *anchor {
+                now
+            } else {
+                *anchor + secs * 1000
+            };
             if secs == 0 {
                 continue;
-            }
-            if secs > max_step_secs {
-                secs = max_step_secs;
             }
             let day = local_day_key(now);
             *self.days.entry(day.clone()).or_insert(0) += secs;
@@ -425,6 +439,63 @@ mod tests {
         // An hour later (machine asleep): only the cap counts.
         s.accrue(&[("a".into(), "g".into())], 3_600_000, 40);
         assert_eq!(s.total_secs, 40);
+        // And the rest of that hour does not come in with the next ticks.
+        s.accrue(&[("a".into(), "g".into())], 3_602_000, 40);
+        assert_eq!(s.total_secs, 42);
+    }
+
+    #[test]
+    fn ticks_off_the_second_lose_nothing() {
+        let mut s = store();
+        let mut now = 5_000;
+        s.accrue(&[("a".into(), "g".into())], now, 30);
+        // Ten minutes at the service's pace, each tick a little early or late.
+        for i in 0..300 {
+            now += if i % 2 == 0 { 1_999 } else { 2_001 };
+            s.accrue(&[("a".into(), "g".into())], now, 30);
+        }
+        assert_eq!(s.total_secs, 600);
+        assert_eq!(s.days.values().sum::<u64>(), 600);
+    }
+
+    #[test]
+    fn a_clock_set_back_keeps_counting() {
+        let mut s = store();
+        s.accrue(&[("a".into(), "g".into())], 900_000, 30);
+        s.accrue(&[("a".into(), "g".into())], 300_000, 30);
+        assert_eq!(s.total_secs, 0);
+        s.accrue(&[("a".into(), "g".into())], 302_000, 30);
+        assert_eq!(s.total_secs, 2);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn days_start_at_the_machines_midnight() {
+        // `TZ` belongs to the whole process, so the question goes in one of its own.
+        const ASKED: &str = "HOARD_TEST_DAY_OF_MS";
+        if let Some(ms) = std::env::var(ASKED).ok().and_then(|v| v.parse().ok()) {
+            println!("day={}", local_day_key(ms));
+            return;
+        }
+        let day = |tz: &str, at: time::OffsetDateTime| {
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "--nocapture"])
+                .arg("playtime::tests::days_start_at_the_machines_midnight")
+                .env("TZ", tz)
+                .env(ASKED, (at.unix_timestamp() * 1000).to_string())
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let at = text.find("day=").expect(&text) + 4;
+            text[at..at + 10].to_string()
+        };
+        use time::macros::datetime;
+        // Rules spelled out, so it does not hang on the machine having the zones.
+        let madrid = "CET-1CEST,M3.5.0,M10.5.0/3";
+        assert_eq!(day(madrid, datetime!(2026-12-24 22:59 UTC)), "2026-12-24");
+        assert_eq!(day(madrid, datetime!(2026-12-24 23:01 UTC)), "2026-12-25");
+        assert_eq!(day(madrid, datetime!(2026-07-01 22:01 UTC)), "2026-07-02");
+        assert_eq!(day("EST5", datetime!(2026-12-25 04:59 UTC)), "2026-12-24");
     }
 
     #[test]

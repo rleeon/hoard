@@ -2589,6 +2589,8 @@ async fn run_agent(
                     }
                     Some(AgentCommand::Shutdown) | None => {
                         tracing::info!("agent: shutting down");
+                        // Up to half a minute of play is only in memory.
+                        playtime.flush(playtime_path.as_deref(), 0);
                         break;
                     }
                 }
