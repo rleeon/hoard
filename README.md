@@ -95,7 +95,7 @@ On Linux, use Hoard's installer to install the AppImage and its menu icon.
 The AppImage opts out of AppImageLauncher integration, so another integration
 prompt cannot interrupt Hoard's own login startup or create a duplicate launcher.
 
-Hoard also comes as a Flatpak. From 1.4.0 on, every release carries one for
+Hoard also comes as a Flatpak. From 2.0 on, every release carries one for
 x86_64 and one for ARM (`hoard-aarch64.flatpak`):
 
 ```sh

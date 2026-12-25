@@ -8,6 +8,179 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
 
 ## [Unreleased]
 
+The whole app is new. It is built for a controller and a couch and works just
+as well with a mouse: your games on the left, the one you pick filling the rest
+of the window with its own art. Hoard now opens your games too, after checking
+that you have the newest save, and on Linux it looks after Proton for them.
+Each game shows which version your other devices hold, and versions can be
+named, pinned and secured so no cleanup deletes them. Games that share one
+emulator folder are backed up one by one, and a console's games share one tile.
+Three small AI models run on your own computer: Lynceus tells games from other
+programs, Proteus picks how to compress each file, and Ariadne looks for save
+folders, for now only watching. The sync service takes far less memory, the
+hours it counts are right again, and self-hosted servers behind a proxy get
+their uploads in parts.
+
+### Added
+- **A new app, for the controller and the mouse.** The Panel, the Library and
+  History are now one screen, the Collection: every game in a list, and the
+  one you pick opened beside it with its versions, its hours and everything
+  you can do with it. The bar at the bottom says what each button does where
+  you are, with the letters or shapes of your own controller, and there is an
+  on-screen keyboard to write with. Everything grows with the window, so it reads
+  the same on a Steam Deck and on a 4K television. Settings are in four
+  groups, and nearly every control explains itself when you point at it.
+- **Play from Hoard.** The Play button opens a game through Steam, its own
+  launcher (Epic, GOG, Xbox, Heroic, Lutris) or the program you pick, and
+  before that it looks for a newer save from your other devices and brings it
+  down. The Launch tab sets arguments, variables and programs to run before and
+  after. Hoard can also stand in front of a game in Steam, so the same happens
+  when you start it from there. When a game won't start, it says why and,
+  when it can, offers the fix. From a terminal: `hoard play`, `hoard run` and
+  `hoard launch`.
+- **Proton, looked after.** On Linux, Hoard installs and updates GE-Proton and
+  umu, picks the Proton build Steam uses for a game, and has switches for
+  native Wayland, WineD3D, NVIDIA's features, esync, fsync, GameMode, MangoHud,
+  gamescope and a frame limit. The Compatibility tab shows ProtonDB's rating and
+  whether the anti-cheat lets the game run. Only the game's Steam id is sent, to
+  ProtonDB. `hoard compat` does the installing from a terminal.
+- **What your other devices have.** Each game lists your other devices, with
+  the folder it uses on each one and the version it holds. It works on Hoard One
+  and on your own server, and a device shows up once it runs 2.0.
+- **Name, pin and secure versions.** Click a version to name it, pin it to keep
+  it at the top in the order you choose, or secure it with the shield so
+  no automatic cleanup deletes it: not for its age, not for the version cap,
+  not to make room. You still can. `hoard snapshots mark` does the three.
+- **Three AI models, on your computer.** They are small (about 160 KB between
+  the three), run on the CPU and need no connection.
+  - **Lynceus** tells whether a running program is a game. In doubt, the lists
+    Hoard already had decide.
+  - **Proteus** looks at a few pieces of each file and picks how to compress it,
+    or leaves it alone when it isn't worth the work.
+  - **Ariadne** looks for save folders. She starts out only watching: Hoard
+    still decides what to back up, as always. If she proves right often enough
+    we can switch her on without an update, and then you can be told each time
+    she starts or stops tracking a game. A folder you chose yourself is never
+    hers to remove.
+
+  Settings > About lists the three with a button to look for newer models, which
+  come signed; `hoard ai` does it from a terminal. While they learn, "Send
+  diagnostics" also sends what they decide on Hoard One: the folder, program or
+  file, with its path and a list of what is inside, never the contents. It is
+  deleted after 90 days, and turning that switch off stops all of it.
+- **Games that share one folder are backed up one by one.** An emulator that
+  keeps every cartridge save in the same folder was one save for all of them.
+  Scan that folder and each game gets its own versions, and restoring one never
+  touches the rest (#125). Point Hoard at a whole RetroBat or portable RetroArch
+  and it goes to the saves by itself.
+- **A console's games share one tile.** Forty SNES games were forty tiles;
+  now they are one, with a picture of the console, that opens to show them, and
+  "Back up" there does them all (#145).
+- **RetroBat and AnyPS5.** RetroBat's saves are found emulator by
+  emulator. PS5 games converted with AnyPS5 are found wherever you keep them,
+  one save per game, with the cover the game carries. Their trophies stay out.
+- **Covers and backgrounds for nearly everything.** Games that aren't on
+  Steam get theirs from the Microsoft Store, GOG and VNDB, console games get
+  their box, and with a free key of your own SteamGridDB is searched too (#140).
+  From the game's page you can look for another by name, see how it would
+  look, or use an image of yours. 18+ art stays hidden unless you turn it on.
+- **Statistics.** Your hours by game, by month and by weekday, streaks and
+  records, one year at a time and with every device added up, and a card to
+  share in the colour of your most played game.
+- **Latest notices.** Settings > Notifications ends with a list of the last
+  ones, the ones you turned off included, with a way to go to the version or the
+  folder each one is about. Hoard also says when a tracked folder has
+  been gone for two minutes. `hoard notifications list` shows the same.
+- **Space on this device.** See what your saves and the copies kept from
+  conflicts take up, and delete those copies, all of them or one game's.
+- **Remove games, one or many.** Pick several and take them off this device or
+  delete them from the cloud in one go. Online games without saves can go
+  too. The ones you remove are in Settings > Detection, and `hoard games
+  ignore`, `unignore` and `ignored` do it from a terminal.
+- **Skip folders and single files.** Tell Hoard which folders not to search,
+  and leave single files out of a backup, not only whole types.
+- **Choose how long Hoard waits before a backup.** From 3 to 15 seconds after the
+  game last wrote, in Settings > Sync or with `hoard config set backup.wait`.
+- **Which games another cloud already has.** A game's page says when Steam Cloud
+  keeps its saves, and the Collection can show only the ones no store syncs.
+  `hoard games steam-cloud` and `hoard games cloud` answer the same.
+- **The Steam Deck plugin does the daily work.** Without leaving Game Mode: the
+  list of games and the state of each, back up, restore any version, pause, find
+  and track new games, link the ones that are only in the cloud, sign in with a
+  code, update Hoard, and clear conflict copies.
+- **On a Mac,** notifications arrive with the app closed, games in CrossOver and
+  Whisky bottles are found and recognised while they run, and Hoard leaves the
+  Dock while it lives in the menu bar (#134).
+- **A Flatpak in every release,** for x86_64 and ARM (#135).
+- **Uploads in parts, for servers behind a proxy.** Files over 64 MB go up
+  to a self-hosted server in pieces, so a proxy that caps or buffers request
+  bodies no longer stalls them, and a dropped connection repeats one piece, not
+  the whole file. `storage.upload_part_size_mb` changes the size, and 0 turns
+  it off (#136). Both the server and the app need 2.0.
+
+### Changed
+- **Alt+H opens Hoard itself.** Over the game and full screen; press it again to
+  go back. It used to open a small panel that could only be read.
+- **The sync service uses far less memory.** On a Windows PC with 38 games it
+  went from 156 MB to 44. On Linux a search for games takes about a third of the
+  CPU it did. The catalogue is only downloaded when it has changed, and the
+  service's log no longer grows without end. A hidden window gives all its
+  memory back after a minute, on Windows too, and comes back where you left it.
+- **Smoother with an NVIDIA card on Linux.** Debian, Ubuntu, openSUSE and the
+  AppImage painted every frame on the CPU. Hoard gets past it: a heavy test page
+  went from 6 frames a second to 60. If that path fails, Hoard leaves it by itself.
+- **The Collection opens without waiting for the server.** What is on this device
+  shows at once, and the rest arrives when the server answers. On a bad
+  network it could stay empty for a minute.
+- **Smaller uploads to a self-hosted server.** Files that hold compressed data,
+  such as PNG images and zipped saves, are now opened up to find what
+  changed inside. Devices still on an older version download them as before.
+- **Every language, gone over.** The eight translations were read whole and
+  corrected, notices and the installer included.
+- **The game catalogue is updated** to 9 December 2026, 22,289 entries.
+
+### Removed
+- **The seasonal looks and the accent colours.** Christmas, Halloween and the
+  colour of the gem went with the old app: each game's art sets the look now.
+  Ctrl and the mouse wheel still change the size of everything.
+
+### Fixed
+- **Playtime came up a quarter short.** Hoard dropped the leftover of a second
+  every time it looked, about 25% of every session, and hours played after
+  midnight could land on the day before. A game opened from Hoard now always
+  counts, whatever its program is called. The hours already lost can't be
+  brought back.
+- **Two devices uploading the same game at once could mix their versions.** One
+  device's upload could be closed with the other's files. Each upload now has a
+  name of its own.
+- **Conflict copies piled up by the gigabyte.** With a game open on one PC, saving
+  every minute, the other one kept a copy of each version it replaced, though
+  they were all in the cloud already. It keeps one only when the file has
+  something the cloud doesn't.
+- **The service could grow to 2.7 GB of memory** after restoring a folder of large
+  files many times.
+- **A restored version could go up again** as a new one after a restart.
+- **An empty folder that was never uploaded** no longer asks the server for a
+  restore every hour, forever.
+- **Dolphin's Wii saves were dropped.** Adding Dolphin by hand only tracked
+  the GameCube folder. The two are separate now, and Wii games are named one by
+  one (#123).
+- **Folders that belong to a tool were taken for games.** Steam emulators,
+  engine plugins, launchers and the inside of a console emulator (`dev_hdd0`,
+  `ux0`, `nand`) are no longer offered as a game.
+- **A save could be filed under another game** when two studios use the same
+  folder name. Steam's own id decides now.
+- **Another computer's folder, seen over the network,** is no longer linked by
+  itself to the save it already belongs to.
+- **ROMs stay out of the backup** when the emulator keeps them beside the saves.
+- **On a Mac, the menu bar icon was a white square** (#133).
+- **On Linux, the app closed as soon as the pointer entered it** on desktops
+  whose cursor size is set to 0.
+- **"Hoard is being updated right now" could stay for ten minutes** when the
+  installer had died halfway.
+- **An AppImage opened from Downloads took over the start at login,** and that
+  copy never updates. The installed one keeps it.
+
 ## [1.3.1] - 2026-12-02
 
 Games can be pinned to the top, one save can keep a second folder on the same
