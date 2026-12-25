@@ -258,6 +258,9 @@ pub struct CasInitOut {
     /// must use this id for the commit URL and re-key its local state.
     pub save_id: String,
     pub version_num: i64,
+    /// Which upload this is. The commit sends it back: the number above is
+    /// taken again by the next `cas_init` if this one never closes.
+    pub upload_id: i64,
     /// Blobs the client must upload. The full file set is whatever it declared
     /// in `files`; everything not listed here is already stored server-side.
     pub missing: Vec<CasMissingBlob>,
@@ -717,6 +720,7 @@ pub async fn cas_init(
     let out = CasInitOut {
         save_id: save_row.0,
         version_num: next_version,
+        upload_id: version_id,
         missing: Vec::new(),
         quota: info,
     };
@@ -1286,6 +1290,9 @@ pub struct CasCommitIn {
     /// New standalone blobs stored encoded as `hoard-v3` at `.v3` keys.
     #[serde(default)]
     pub v3: Vec<String>,
+    /// The `upload_id` its `cas_init` answered. Apps before 2.0 send none.
+    #[serde(default)]
+    pub upload_id: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1312,6 +1319,57 @@ impl IntoResponse for PatchBaseGoneResponse {
     }
 }
 
+/// The answer when the version a commit came to close is another upload's now.
+///
+/// Until 25-12-2026 the commit went by `(save_id, version_num)` alone, so it
+/// closed whatever upload held the number: three versions in production ended
+/// up with one device's files and the other's blob references, and a device
+/// could be told its save was stored when what landed was its sibling's.
+///
+/// If the other upload is already committed this device is simply behind, and
+/// the usual non-fast-forward tells it what to reconcile with. While it is
+/// still pending there is nothing to reconcile, and a client that got the
+/// non-fast-forward would go straight back to `cas_init` and knock it out in
+/// turn; the plain 409 goes through the client's backoff instead.
+async fn upload_replaced(
+    conn: &mut sqlx::PgConnection,
+    save_id: &str,
+    version: i64,
+) -> Result<Response, CloudError> {
+    let head: Option<i64> =
+        sqlx::query_scalar("SELECT latest_version_num FROM saves WHERE id = $1")
+            .bind(save_id)
+            .fetch_optional(conn)
+            .await?;
+    let Some(head) = head else {
+        return Err(CloudError::NotFound("save not found"));
+    };
+    tracing::warn!(
+        save_id,
+        version,
+        head_version = head,
+        "cas_commit: another upload took this version"
+    );
+    if head >= version {
+        return Ok(NonFastForwardResponse {
+            error: "non-fast-forward: another device advanced this save since your base version",
+            code: "non_fast_forward",
+            head_version: head,
+            base_version: version - 1,
+            save_id: save_id.to_string(),
+        }
+        .into_response());
+    }
+    Ok((
+        StatusCode::CONFLICT,
+        Json(serde_json::json!({
+            "error": "another upload of this save started after this one",
+            "code": "upload_replaced",
+        })),
+    )
+        .into_response())
+}
+
 /// Up to this many new blobs, a commit HEADs each one (Class B) instead of
 /// listing the account's whole prefix (Class A per 1,000 keys): ~219k LISTs a
 /// month in oct-2026, with 88% of commits bringing 5 new blobs or fewer.
@@ -1326,12 +1384,13 @@ pub async fn cas_commit(
     Path((save_id, version)): Path<(String, i64)>,
     body: Option<Json<CasCommitIn>>,
 ) -> Result<Response, CloudError> {
-    let (zstd_shas, raw_shas, patch_in, lepton_in, v3_in): (
+    let (zstd_shas, raw_shas, patch_in, lepton_in, v3_in, upload_id): (
         std::collections::HashSet<String>,
         std::collections::HashSet<String>,
         Vec<PatchIn>,
         std::collections::HashSet<String>,
         std::collections::HashSet<String>,
+        Option<i64>,
     ) = body
         .map(|Json(b)| {
             (
@@ -1340,6 +1399,7 @@ pub async fn cas_commit(
                 b.patches,
                 b.lepton.into_iter().collect(),
                 b.v3.into_iter().collect(),
+                b.upload_id,
             )
         })
         .unwrap_or_default();
@@ -1356,15 +1416,15 @@ pub async fn cas_commit(
     crate::cloud::archive::ensure_not_archived(&state, user.user_id, &save_id).await?;
 
     // The version must exist and be a content-addressed row.
-    let vrow: Option<(String, bool)> = sqlx::query_as(
-        "SELECT sha256, content_addressed FROM save_versions
+    let vrow: Option<(i64, String, bool)> = sqlx::query_as(
+        "SELECT id, sha256, content_addressed FROM save_versions
             WHERE save_id = $1 AND version_num = $2",
     )
     .bind(&save_id)
     .bind(version)
     .fetch_optional(&state.pool)
     .await?;
-    let Some((cur_sha, content_addressed)) = vrow else {
+    let Some((version_id, cur_sha, content_addressed)) = vrow else {
         tracing::warn!(
             save_id = %save_id,
             version,
@@ -1378,6 +1438,10 @@ pub async fn cas_commit(
             "version is not content-addressed".into(),
         ));
     }
+    if upload_id.is_some_and(|id| id != version_id) {
+        let mut conn = state.pool.acquire().await?;
+        return upload_replaced(&mut conn, &save_id, version).await;
+    }
     if !cur_sha.is_empty() {
         // Already committed: idempotent success.
         return Ok(Json(UploadCommitOut {
@@ -1390,16 +1454,19 @@ pub async fn cas_commit(
 
     // Full manifest, ordered, for the digest; distinct shas for refcounting.
     let manifest: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT relative_path, encode(sha256, 'hex'), size_bytes FROM manifest_files
-            WHERE save_id = $1 AND version_num = $2
-         ORDER BY relative_path",
+        "SELECT e.relative_path, encode(e.sha256, 'hex'), e.size_bytes
+           FROM version_files vf
+           JOIN file_entries e ON e.id = vf.entry_id
+          WHERE vf.version_id = $1
+         ORDER BY e.relative_path",
     )
-    .bind(&save_id)
-    .bind(version)
+    .bind(version_id)
     .fetch_all(&state.pool)
     .await?;
     if manifest.is_empty() {
-        return Err(CloudError::BadRequest("version has no manifest".into()));
+        // `cas_init` refuses an empty list, so the row went since it was read.
+        let mut conn = state.pool.acquire().await?;
+        return upload_replaced(&mut conn, &save_id, version).await;
     }
 
     // Manifest digest: a stable content identity for the whole version, used
@@ -1618,18 +1685,32 @@ pub async fn cas_commit(
 
     // Claim + finalize atomically. The guarded update fences concurrent commits
     // and makes a double-commit a no-op (0 rows → someone else won the race).
+    //
+    // The save row first, as `cas_init` and the deletes take it: an init of the
+    // same save either ran before this line, and then the version is no longer
+    // ours, or waits and reads the head this commit leaves. By `id`, because
+    // everything checked above was that row's and its number can change hands.
     let mut tx = state.pool.begin().await?;
-    let claimed = sqlx::query(
-        "UPDATE save_versions SET sha256 = $1
-            WHERE save_id = $2 AND version_num = $3
-              AND content_addressed = TRUE AND sha256 = ''",
-    )
-    .bind(&digest)
-    .bind(&save_id)
-    .bind(version)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("SELECT 1 FROM saves WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(&save_id)
+        .execute(&mut *tx)
+        .await?;
+    let claimed = sqlx::query("UPDATE save_versions SET sha256 = $1 WHERE id = $2 AND sha256 = ''")
+        .bind(&digest)
+        .bind(version_id)
+        .execute(&mut *tx)
+        .await?;
     if claimed.rows_affected() == 0 {
+        let ours: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM save_versions WHERE id = $1)")
+                .bind(version_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !ours {
+            let resp = upload_replaced(&mut tx, &save_id, version).await;
+            tx.rollback().await.ok();
+            return resp;
+        }
         // Lost the race: another commit finalized it. Treat as success.
         tx.rollback().await.ok();
         return Ok(Json(UploadCommitOut {

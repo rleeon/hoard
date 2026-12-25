@@ -2706,6 +2706,7 @@ where
         .cloud_cas_commit(
             canonical_id,
             init.version_num,
+            init.upload_id,
             &compressed_shas,
             &raw_shas,
             &patching.patches(),

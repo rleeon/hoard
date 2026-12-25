@@ -32,6 +32,9 @@ struct Cloud {
     pending: Vec<(String, String, usize)>,
     puts: Vec<(String, usize)>,
     last_manifest_query: Option<String>,
+    /// Named by the last init, on a server that names uploads. The commit has to
+    /// give it back, and send nothing to one that doesn't.
+    upload_id: Option<i64>,
 }
 
 struct Req {
@@ -251,10 +254,15 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
                     m
                 })
                 .collect();
-            ok(serde_json::json!({
+            let mut out = serde_json::json!({
                 "save_id": SAVE, "version_num": c.versions.len() + 1, "missing": missing,
                 "quota": {"plan": "pro", "used_bytes": 0, "limit_bytes": 1u64 << 40},
-            }))
+            });
+            c.upload_id = c.v2.then_some(7_000 + c.versions.len() as i64);
+            if let Some(id) = c.upload_id {
+                out["upload_id"] = id.into();
+            }
+            ok(out)
         }
         ("PUT", p) if p.starts_with("/put/") => {
             let s = p.trim_start_matches("/put/").to_string();
@@ -264,6 +272,7 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
         }
         ("POST", p) if p.ends_with("/cas/commit") => {
             let req: serde_json::Value = serde_json::from_slice(body).unwrap();
+            assert_eq!(req["upload_id"].as_i64(), c.upload_id, "upload_id");
             let list = |k: &str| -> HashSet<String> {
                 req[k]
                     .as_array()

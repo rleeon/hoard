@@ -1339,6 +1339,7 @@ async fn commit_with_raw(
         zstd: Vec::new(),
         raw: raw.iter().map(|s| sha(*s)).collect(),
         patches: Vec::new(),
+        upload_id: None,
     };
     match hoard_server::cloud::routes::saves::cas_commit(
         axum::extract::State(state.clone()),
@@ -1485,6 +1486,7 @@ async fn commit_patch_as(
             base: sha(base),
             encoding: encoding.map(str::to_string),
         }],
+        upload_id: None,
     };
     match hoard_server::cloud::routes::saves::cas_commit(
         axum::extract::State(state.clone()),
