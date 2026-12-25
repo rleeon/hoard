@@ -11,8 +11,8 @@
  * Windows, `&cpu` says no GPU paints the page, `&tour` plays the welcome tour,
  * and `&oldserver` answers like a server that can't pin, secure or name
  * versions, or cap a game's, and `&selfhosted` is one of the user's own, with a
- * trash. The folder picker always
- * answers an emulator's shared folder, or `&pick=<path>`.
+ * trash. `&consoles` adds a front end's saves, a tile per console. The folder
+ * picker always answers an emulator's shared folder, or `&pick=<path>`.
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type * as api from "../../lib/api";
@@ -165,7 +165,27 @@ function install(): void {
   const tracked = [
     ...TRACKED.flatMap((s) => Array.from({ length: s[5]?.slots ?? 1 }, (_, i) => save(s, false, i + 1))),
     ...CLOUD.map((s) => save(s, true)),
+    ...(query.has("consoles") ? consoleSaves() : []),
   ];
+
+  /** Named by their shared path, as the engine tracks them. */
+  function consoleSaves(): api.TrackedSave[] {
+    const kept: Record<string, string> = {
+      snes:
+        "Super Metroid|Chrono Trigger|EarthBound|Donkey Kong Country|Zelda - A Link to the Past|Final Fantasy VI|" +
+        "Super Mario World|Star Fox|F-Zero|Secret of Mana|Kirby Super Star|Mega Man X|Super Mario Kart|Terranigma",
+      gba: "Pokemon Emerald|Metroid Fusion|Golden Sun|Advance Wars|Zelda - The Minish Cap|Fire Emblem",
+      psx: "Metal Gear Solid|Final Fantasy IX|Castlevania - SotN|Crash Bandicoot 2",
+    };
+    return Object.entries(kept).flatMap(([dir, titles], c) =>
+      titles.split("|").map((title, i) => {
+        const slug = `emu-${dir}-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+        const paused = c === 0 && i === 6;
+        const seed: Seed = [slug, 120 + c * 900 + i * i * 400, 31 - i * 2, [8, 8, 32, 2][i % 4] / 1024, 0, { paused }];
+        return { ...save(seed, false), local_path: `D:\\RetroBat\\saves\\${dir}\\${title} (USA).*` };
+      }),
+    );
+  }
 
   // Each folder's versions, kept so what is pinned, secured or named stays so.
   const versionLists = new Map<string, api.SnapshotEntry[]>();

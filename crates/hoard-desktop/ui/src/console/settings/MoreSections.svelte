@@ -158,6 +158,8 @@
       <div class="rd">{$_($cloud.account ? "settings.about_cloud_line_2" : "settings.about_line_2")}</div>
       <!-- CC BY-NC-SA 3.0 asks for the credit wherever the data is used. -->
       <div class="rd">{$_("settings.about_catalog_credit")}</div>
+      <!-- So does CC BY-SA, for the photos that have it (`consoles` in covers.json). -->
+      <div class="rd">{$_("settings.about_photo_credit")}</div>
       {#if installChannel}
         <div class="rd">
           {$_("settings.about_install", { values: { kind: kindLabel(installChannel.kind) } })}

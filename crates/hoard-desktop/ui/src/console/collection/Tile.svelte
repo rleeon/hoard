@@ -6,6 +6,9 @@
    *  shows while the pointer is over the cover, never on the one the arrows or a
    *  controller lit, and stays on the picked ones.
    *
+   *  A console (`consoles.ts`) is one too: its photo, its name and how many
+   *  games are in it.
+   *
    *  Out of sight it is an empty box of its size (`far`): still there for the
    *  arrows and a screen reader, with nothing in it to paint. A frame of a cover
    *  growing cost twice as much with 400 games as with 60, all of it in covers
@@ -15,6 +18,7 @@
   import { nearView } from "../../lib/actions/nearView";
   import Cover from "../../lib/components/Cover.svelte";
   import StateMark from "./StateMark.svelte";
+  import { consoleName } from "./consoles";
   import type { ConsoleGame, GameState } from "./model";
 
   let {
@@ -41,12 +45,14 @@
   } = $props();
 
   let near = $state(false);
+  const real = $derived(game.doubleOf ?? game);
 </script>
 
 <div
   role="button"
   tabindex="0"
   class="cx-tile"
+  class:cx-stack={!!game.console}
   class:sel={selected}
   class:picked
   class:far={!near}
@@ -65,12 +71,19 @@
   }}
 >
   {#if near}
-    <Cover
-      appId={(game.doubleOf ?? game).steamAppId}
-      slug={(game.doubleOf ?? game).slug}
-      {name}
-      class="cx-cover"
-    />
+    {#if game.console}
+      <Cover slug={`console:${game.console.id}`} {name} class="cx-cover" fit="photo" />
+      <span class="cx-ctag">{consoleName(game.console.id).short} · {game.console.games.length}</span>
+    {:else}
+      <!-- A console's box can be wide or square, and cropped it lost its title. -->
+      <Cover
+        appId={real.steamAppId}
+        slug={real.slug}
+        {name}
+        class="cx-cover"
+        fit={real.slug.startsWith("emu-") ? "smart" : "cover"}
+      />
+    {/if}
     {#if pinned}<span class="pin"><Pin size="0.85em" /></span>{/if}
     <StateMark {status} {now} tile />
     {#if onbox}

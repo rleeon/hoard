@@ -629,7 +629,13 @@
       disabled={artKey == null}
       onclick={() => (shop = "cover")}
     >
-      <Cover appId={game.steamAppId} slug={game.slug} {name} class="cover" />
+      <Cover
+        appId={game.steamAppId}
+        slug={game.slug}
+        {name}
+        class="cover"
+        fit={game.slug.startsWith("emu-") ? "smart" : "cover"}
+      />
     </button>
     <!-- The name renames where anyone looks for it first: a tracked launcher
          called «larp» had to become GTA 6 and the way was not found

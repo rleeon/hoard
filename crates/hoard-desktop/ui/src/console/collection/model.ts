@@ -47,6 +47,8 @@ export type ConsoleGame = {
   lastPlayedMs: number | null;
   /** Newest `last_backup_at` across its saves. */
   lastBackup: string | null;
+  /** A console's tile (`consoles.ts`): the console, and the games in it. */
+  console?: { id: string; games: ConsoleGame[] };
   /** Debug only (`padLibrary`): the real game this one is a double of. */
   doubleOf?: ConsoleGame;
 };

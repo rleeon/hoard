@@ -23,6 +23,8 @@
    *   clearly doesn't. That's the poster case: Rust now prefers Steam's 2:3
    *   `library_600x900`, yet games with no vertical art still fall back to the
    *   460×215 header, and cropping that to a poster throws ~70% of it away.
+   * - `fit="photo"` shows all of it on white, for the photo of a thing (a
+   *   console) taken on white: there is no picture to blur behind it.
    *
    * Off screen the frame is an empty box (`actions/nearView.ts`): nothing is
    * fetched for it, and once it scrolls away its images are dropped.
@@ -60,7 +62,7 @@
     slug?: string | null;
     name?: string;
     class?: string;
-    fit?: "cover" | "smart";
+    fit?: "cover" | "smart" | "photo";
     px?: number | null;
   } = $props();
 
@@ -198,7 +200,7 @@
 
 <div
   class={`group relative shrink-0 overflow-hidden border border-white/[0.08] ${
-    url ? "bg-zinc-800" : "bg-black"
+    url ? (fit === "photo" ? "bg-white" : "bg-zinc-800") : "bg-black"
   } ${klass}`}
   use:boxSize={px == null ? measured : null}
   use:nearView={(v) => (near = v)}
@@ -227,7 +229,7 @@
         src={url}
         alt={name}
         onload={onImgLoad}
-        class={`relative h-full w-full ${letterbox ? "object-contain" : "object-cover"}`}
+        class={`relative h-full w-full ${letterbox || fit === "photo" ? "object-contain" : "object-cover"}`}
         draggable="false"
       />
     {/if}

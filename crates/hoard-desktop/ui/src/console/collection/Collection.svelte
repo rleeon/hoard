@@ -27,6 +27,9 @@
   import { comparePinned, pinPosition } from "../../lib/stores/pins.svelte";
   import { byKeys, navFocus, navMarked } from "../../lib/actions/spatialNav";
   import { prettifySlug } from "../../lib/utils/format";
+  import { ChevronLeft } from "@lucide/svelte";
+  import ConsolePage from "./ConsolePage.svelte";
+  import { foldConsoles, newestOf } from "./consoles";
   import PickedBar from "./PickedBar.svelte";
   import Tile from "./Tile.svelte";
   import WaitingTile from "./WaitingTile.svelte";
@@ -102,6 +105,9 @@
   const games = $derived(padLibrary(buildGames({ tracked, detected, played, playtime, allHours: $allHours, ignored }), $fakeLibrary));
   // A double stands for its real game: its art, name and page are that one's.
   const real = (g: ConsoleGame) => g.doubleOf ?? g;
+  // The game whose wide art goes behind: a console has none of its own, so the
+  // one of its games used last.
+  const artOf = (g: ConsoleGame) => newestOf(real(g));
   const warnings = $derived(warningsOf(report));
   const trackedPaths = $derived(tracked.filter((t) => !t.orphan && t.local_path).map((t) => t.local_path));
   // Games whose folders have something to say. The page of the game says what;
@@ -147,16 +153,18 @@
     fold(nameOf(g)).includes(query) ||
     (g.catalogName != null && fold(g.catalogName).includes(query)) ||
     g.slug.includes(query);
-  const shown = $derived(
-    sortGames(
-      games.filter((g) => keepsFilter(g, $listFilter, storeCloud) && matchesQuery(g)),
-      $listOrder,
-      nameOf,
-      comparePinned,
-      (g) => isGameRunning(g, $activity),
-    ),
+  const inOrder = (list: ConsoleGame[]) =>
+    sortGames(list, $listOrder, nameOf, comparePinned, (g) => isGameRunning(g, $activity));
+  // Every game there is to show, and the grid: the games of a console in one
+  // tile (`consoles.ts`). Looking for a game by name brings the game itself.
+  const found = $derived(inOrder(games.filter((g) => keepsFilter(g, $listFilter, storeCloud) && matchesQuery(g))));
+  const shown = $derived(query ? found : inOrder(foldConsoles(found, (g) => pinPosition(g.slug) > 0)));
+  // The tile that is picked, and the game whose page is open: one of a console's
+  // games is chosen by its own slug, and its console's tile stays lit.
+  const current = $derived(
+    shown.find((g) => g.slug === selected || g.console?.games.some((o) => o.slug === selected)) ?? shown[0] ?? null,
   );
-  const current = $derived(shown.find((g) => g.slug === selected) ?? shown[0] ?? null);
+  const open = $derived(current?.console?.games.find((g) => g.slug === selected) ?? current);
 
   // ---- data
 
@@ -320,7 +328,7 @@
   let onPage = $state<ConsoleGame | null>(null);
   let switching = $state(false);
   $effect(() => {
-    const g = current;
+    const g = open;
     const was = untrack(() => onPage);
     if (!g || !was || g.slug === was.slug) {
       onPage = g;
@@ -329,7 +337,7 @@
     }
     switching = true;
     const wait = setTimeout(() => {
-      onPage = untrack(() => current);
+      onPage = untrack(() => open);
       switching = false;
     }, switchOutMs());
     return () => clearTimeout(wait);
@@ -338,11 +346,11 @@
   // ---- the art behind the app
   // `Stage.svelte` paints it, behind everything; this says which game. Not
   // cleared when the Collection closes: Settings keeps the last one.
-  const heroKey = $derived(current ? coverKey(real(current).steamAppId, real(current).slug) : null);
+  const heroKey = $derived(open ? coverKey(artOf(open).steamAppId, artOf(open).slug) : null);
   $effect(() => {
     const key = heroKey;
-    const shownNow = untrack(() => current);
-    const g = shownNow && real(shownNow);
+    const openNow = untrack(() => open);
+    const g = openNow && artOf(openNow);
     if (!key || !g) {
       // Before the list is in there is no game yet, which is not "none": the
       // art of the last one stays rather than going black for a moment.
@@ -363,10 +371,10 @@
   let aroundRun = 0;
   async function fetchAround(key: string) {
     const run = ++aroundRun;
-    const at = shown.findIndex((g) => coverKey(real(g).steamAppId, real(g).slug) === key);
+    const at = shown.findIndex((g) => coverKey(artOf(g).steamAppId, artOf(g).slug) === key);
     if (at < 0) return;
     for (const d of [1, -1, 3, -3, 2, -2]) {
-      const g = shown[at + d] && real(shown[at + d]);
+      const g = shown[at + d] && artOf(shown[at + d]);
       const k = g && coverKey(g.steamAppId, g.slug);
       if (!k) continue;
       await heroUrl(k, g.steamAppId);
@@ -382,7 +390,7 @@
   $effect(() => {
     const games = shown
       .slice(0, WARM_MAX)
-      .map((g) => ({ key: coverKey(real(g).steamAppId, real(g).slug), appId: real(g).steamAppId }))
+      .map((g) => ({ key: coverKey(artOf(g).steamAppId, artOf(g).slug), appId: artOf(g).steamAppId }))
       .filter((g, i, all): g is { key: string; appId: number | null } => !!g.key && all.findIndex((o) => o.key === g.key) === i);
     const sig = games.map((g) => g.key).join("|");
     if (!games.length || sig === warmed) return;
@@ -516,8 +524,14 @@
   const removable = (g: ConsoleGame) => !g.doubleOf;
   const picked = $derived(games.filter((g) => pickedSlugs.includes(g.slug) && removable(g)));
 
+  // A console's box is its games', all of them.
+  const slugsOf = (g: ConsoleGame) => g.console?.games.map((o) => o.slug) ?? [g.slug];
+  const isPicked = (g: ConsoleGame) => slugsOf(g).every((s) => pickedSlugs.includes(s));
+
   function toggle(g: ConsoleGame) {
-    pickedSlugs = pickedSlugs.includes(g.slug) ? pickedSlugs.filter((s) => s !== g.slug) : [...pickedSlugs, g.slug];
+    const slugs = slugsOf(g);
+    const rest = pickedSlugs.filter((s) => !slugs.includes(s));
+    pickedSlugs = isPicked(g) ? rest : [...rest, ...slugs];
   }
 
   function pick(g: ConsoleGame) {
@@ -534,8 +548,30 @@
     });
   }
 
-  // B on the page goes back to the game's cover. On the element itself rather
-  // than as an attribute: the page is a region, not a control.
+  // ---- in and out of a console's games
+  function openInConsole(slug: string) {
+    selected = slug;
+    if (page) page.scrollTop = 0;
+    if (byKeys()) focusOnPage(".cx-back");
+  }
+
+  function toConsole() {
+    const from = selected;
+    selected = current?.slug ?? selected;
+    if (byKeys() && from) focusOnPage(`.game[data-slug="${CSS.escape(from)}"]`);
+  }
+
+  /** Once the page that has it is drawn: the last one fades out first. */
+  function focusOnPage(selector: string) {
+    setTimeout(() => {
+      const el = page?.querySelector<HTMLElement>(selector);
+      if (el) navFocus(el);
+    }, switchOutMs() + 60);
+  }
+
+  // B on the page goes back to the game's cover, or to its console's page. On
+  // the element itself rather than as an attribute: the page is a region, not a
+  // control.
   $effect(() => {
     const el = page;
     if (!el) return;
@@ -546,6 +582,11 @@
   function onPageKey(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     if ((e.target as HTMLElement).closest('[role="dialog"], [data-nav-popup]')) return;
+    if (current?.console && open !== current) {
+      e.preventDefault();
+      toConsole();
+      return;
+    }
     const home = tileOf(current?.slug);
     if (!home) return;
     e.preventDefault();
@@ -594,7 +635,7 @@
         status={stateOf(g, $activity)}
         selected={g.slug === current?.slug}
         pinned={pinPosition(g.slug) > 0}
-        picked={pickedSlugs.includes(g.slug)}
+        picked={isPicked(g)}
         {now}
         onpick={() => pick(g)}
         onbox={removable(g) ? () => toggle(g) : undefined}
@@ -620,7 +661,7 @@
           games={picked}
           {nameOf}
           {versionCounts}
-          onAll={() => (pickedSlugs = [...new Set([...pickedSlugs, ...shown.filter(removable).map((g) => g.slug)])])}
+          onAll={() => (pickedSlugs = [...new Set([...pickedSlugs, ...shown.filter(removable).flatMap(slugsOf)])])}
           onClear={() => (pickedSlugs = [])}
           onRemoved={(gone) => {
             pickedSlugs = pickedSlugs.filter((s) => !gone.includes(s));
@@ -629,7 +670,7 @@
         />
       {/if}
       <ServiceNotice />
-      {#if warned.length > 0 && !warned.some((g) => g.slug === current?.slug)}
+      {#if warned.length > 0 && !warned.some((g) => g.slug === open?.slug)}
         <div class="cx-row warn cx-notice">
           <div>
             <div class="rt"><AlertTriangle size="1em" />{$_("warnings.summary", { values: { count: warned.length } })}</div>
@@ -644,17 +685,35 @@
       {#if onPage}
         <!-- Inert while it fades: what it shows is the game being left. -->
         <div class="cx-switch" class:out={switching} inert={switching}>
-          <GamePage
-            game={real(onPage)}
-            name={nameOf(onPage)}
-            status={stateOf(real(onPage), $activity)}
-            {versionCounts}
-            {playtime}
-            {now}
-            {warnings}
-            {trackedPaths}
-            onChanged={() => loadAll()}
-          />
+          {#if onPage.console}
+            <ConsolePage
+              tile={onPage}
+              status={stateOf(onPage, $activity)}
+              statusOf={(g) => stateOf(g, $activity)}
+              {nameOf}
+              {versionCounts}
+              {now}
+              onOpen={openInConsole}
+              onChanged={() => loadAll()}
+            />
+          {:else}
+            {#if current?.console && current !== onPage}
+              <button type="button" class="cx-btn muted cx-back" onclick={toConsole}
+                ><ChevronLeft size="1.05em" />{nameOf(current)}</button
+              >
+            {/if}
+            <GamePage
+              game={real(onPage)}
+              name={nameOf(onPage)}
+              status={stateOf(real(onPage), $activity)}
+              {versionCounts}
+              {playtime}
+              {now}
+              {warnings}
+              {trackedPaths}
+              onChanged={() => loadAll()}
+            />
+          {/if}
         </div>
       {/if}
     </div>

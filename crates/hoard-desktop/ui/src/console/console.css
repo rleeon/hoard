@@ -1618,6 +1618,36 @@ html[data-focus-look="deck"] .cx-tile[data-hot]::before {
   place-items: center;
 }
 
+/* ---- a console's tile (`collection/consoles.ts`): its photo, and the edges of
+   more covers behind its top, as there are several games in it. */
+.cx-ctag {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--u) * 7);
+  left: calc(var(--u) * 7);
+  max-width: calc(100% - var(--u) * 14);
+  padding: calc(var(--u) * 3) calc(var(--u) * 9);
+  border-radius: 999px;
+  background: #000;
+  color: #fff;
+  font-size: calc(var(--u) * 11.5);
+  font-weight: 850;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-tile.cx-stack::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--u) * -5) 8% auto;
+  height: calc(var(--u) * 24);
+  border-radius: var(--r-cover) var(--r-cover) 0 0;
+  background: color-mix(in oklab, var(--l3) 80%, #fff);
+}
+.cx-back {
+  margin: calc(var(--u) * 8) 0 0 calc(var(--u) * 40);
+}
+
 /* ---- the stand-in for the cloud's games while the server does not answer
    (`collection/WaitingTile.svelte`): four covers from last time in one tile,
    dimmed, inside a dashed frame that says "not here yet". It breathes on
