@@ -348,6 +348,38 @@ const STORES: Record<string, api.StoreGame> = {
     };
   }
 
+  // Newest first, one of each shape the service sends.
+  let notices = (
+    [
+      [4, "ai", "warn", "doki-doki-literature-club", "Ariadne dejó de seguirlo", "Le pareció que esa carpeta no tiene partidas. Las versiones que tienes se conservan.", "track_again"],
+      [17, "backups", "ok", "factorio", "Copia guardada", "v25 (96 MB)", "see_version", 25],
+      [31, "folders", "warn", "celeste", "Su carpeta ya no está", "Estaba aquí: ~/.local/share/Celeste/Saves. No habrá copias nuevas hasta que vuelva o elijas otra.", "pick_folder"],
+      [95, "restores", "ok", "hades", "Partida descargada de la nube", "v31 (2 MB)", "see_version", 31],
+      [170, "games", "info", "hades", "Juego cerrado", "", "open_game"],
+      [242, "games", "info", "hades", "Juego iniciado", "", "open_game"],
+      [260, "ai", "info", "planet-s", "Ariadne empezó a seguirlo", "Encontró partidas en ~/.config/planet-s/saves.", "open_game"],
+      [1500, "problems", "error", "satisfactory", "La copia falló (reintentando)", "El servidor tardó demasiado en responder", "open_game"],
+      [1560, "folders", "warn", null, "38 juegos se han quedado sin carpeta", "Estaba aquí: /run/media/roms/saves. No habrá copias nuevas hasta que vuelva o elijas otra.", null],
+      [2900, "updates", "info", null, "Hay una actualización esperando", "Hoard 2.0.0 está descargada. Abre Hoard para instalarla; tu sistema te pedirá permiso.", null],
+      ...Array.from({ length: 30 }, (_, i) => [
+        3000 + i * 45, "backups", "ok", i % 2 ? "stardew-valley" : "factorio", "Copia guardada", `v${24 - Math.floor(i / 2)} (5 MB)`, "see_version", 24 - Math.floor(i / 2),
+      ]),
+    ] as [number, string, string, string | null, string, string, string | null, number?][]
+  ).map(([minutes, topic, level, slug, title, detail, action, version], i) => ({
+    id: 100 - i,
+    at: new Date(Date.now() - minutes * 60_000).toISOString(),
+    topic,
+    level,
+    name: slug ?? (topic === "folders" ? "Tetris, Zelda, Metroid…" : ""),
+    title,
+    detail,
+    save_id: slug ? `save-${slug}` : null,
+    game_slug: slug,
+    label: null,
+    version: version ?? null,
+    action,
+  }));
+
   const prefs = {
     close_to_tray: true,
     system_titlebar: false,
@@ -357,6 +389,7 @@ const STORES: Record<string, api.StoreGame> = {
     notify_on_restore_failure: true,
     notify_on_game_activity: false,
     notify_on_update: true,
+    notify_on_tracking: true,
     autostart: true,
     start_minimised: false,
     seen_tray_hint: true,
@@ -501,8 +534,19 @@ const STORES: Record<string, api.StoreGame> = {
           restore_problems: "notify_on_restore_failure",
           game_activity: "notify_on_game_activity",
           updates: "notify_on_update",
+          tracking: "notify_on_tracking",
         }[String(args.switch)];
         if (field) Object.assign(prefs, { [field]: !!args.enabled });
+        return null;
+      }
+      case "notice_log":
+        return notices.map((n) => ({ ...n }));
+      case "clear_notice_log":
+        notices = [];
+        return null;
+      case "undo_notice": {
+        const undone = notices.find((n) => n.id === args.id);
+        if (undone) undone.action = "open_game";
         return null;
       }
       case "app_autostart_available":

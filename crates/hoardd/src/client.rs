@@ -101,6 +101,8 @@ pub enum Push {
     Notice(NoticeNote),
     /// A notification switch moved, from this client or another.
     NotificationSwitches(NotificationSwitches),
+    /// The kept notices changed (see [`Request::NoticeLog`]).
+    NoticeLogChanged,
 }
 
 /// A connection to the daemon.
@@ -254,6 +256,9 @@ impl Client {
                 Some(ServerFrame::NotificationSwitches(switches)) => {
                     self.pushes.push_back(Push::NotificationSwitches(switches))
                 }
+                Some(ServerFrame::NoticeLogChanged) => {
+                    self.pushes.push_back(Push::NoticeLogChanged)
+                }
                 // The farewell is noted **right here**, not when the push is
                 // consumed: this connection is about to close and whoever was waiting
                 // for a response may never get to read the queue.
@@ -375,6 +380,7 @@ impl Client {
                 Some(ServerFrame::NotificationSwitches(switches)) => {
                     return Ok(Some(Push::NotificationSwitches(switches)))
                 }
+                Some(ServerFrame::NoticeLogChanged) => return Ok(Some(Push::NoticeLogChanged)),
                 Some(ServerFrame::Goodbye { reason }) => {
                     note_farewell(&reason);
                     return Ok(Some(Push::Goodbye { reason }));

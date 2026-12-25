@@ -1,6 +1,7 @@
 <script lang="ts">
   /** App: General and Notifications. */
   import Language from "./Language.svelte";
+  import NoticeLog from "./NoticeLog.svelte";
   import { onMount } from "svelte";
   import { _ } from "svelte-i18n";
   import * as api from "../../lib/api";
@@ -102,6 +103,12 @@
     desc={$_("settings.notify_update_desc")}
     tip={$_("tip.notify_update")}
   />
+  <Toggle
+    field="notify_on_tracking"
+    title={$_("settings.notify_tracking_label")}
+    desc={$_("settings.notify_tracking_desc")}
+    tip={$_("tip.notify_tracking")}
+  />
   {#if $cloud.account}
     <Toggle
       field="live_activity_visible"
@@ -110,4 +117,5 @@
       tip={$_("activity.panel_move_hint")}
     />
   {/if}
+  <NoticeLog />
 {/if}

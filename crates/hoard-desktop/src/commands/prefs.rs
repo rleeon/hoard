@@ -10,7 +10,7 @@
 //! the user disabled the launcher entry from outside Hoard.
 
 use hoard_agent::prefs::{AutomaticTimer, ModeChange, Prefs, ServiceLink, SyncMode};
-use hoard_core::ipc::{NotificationSwitch, Request};
+use hoard_core::ipc::{NoticeRow, NotificationSwitch, Request};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
@@ -42,6 +42,29 @@ pub async fn set_notification_switch(
         .await
         .map(|_| ())
         .map_err(|e| format!("{e:#}"))
+}
+
+/// The latest notices, for the table under the switches.
+#[tauri::command]
+pub async fn notice_log(state: State<'_, AppState>) -> Result<Vec<NoticeRow>, String> {
+    state
+        .daemon
+        .notice_log()
+        .await
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+pub async fn clear_notice_log(state: State<'_, AppState>) -> Result<(), String> {
+    let cleared = state.daemon.request(Request::ClearNoticeLog).await;
+    cleared.map(|_| ()).map_err(|e| format!("{e:#}"))
+}
+
+/// Tracks again the folder a notice says the AI let go of.
+#[tauri::command]
+pub async fn undo_notice(state: State<'_, AppState>, id: u64) -> Result<(), String> {
+    let undone = state.daemon.request(Request::UndoNotice { id }).await;
+    undone.map(|_| ()).map_err(|e| format!("{e:#}"))
 }
 
 /// The welcome window, which tells what the AI models send, has been read.

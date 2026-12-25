@@ -13,6 +13,7 @@
 //! a different language from the window reads like a different program. The tray
 //! menu goes by the same rule.
 
+use hoard_agent::places::short_path;
 use hoard_core::ipc::events::TooLargeKind;
 
 use super::Kind;
@@ -163,6 +164,21 @@ struct Strings {
     conflicts_body: &'static str,
     game_started_title: &'static str,
     game_stopped_title: &'static str,
+    /// Each of these three has a `_title` for the notification, which names the
+    /// game, a `_row` for the list, which has it in another column, and a `_many`
+    /// for several at once. The body does for the two. `{name}`, `{count}`, `{path}`
+    ai_tracked_title: &'static str,
+    ai_tracked_row: &'static str,
+    ai_tracked_many: &'static str,
+    ai_tracked_body: &'static str,
+    ai_untracked_title: &'static str,
+    ai_untracked_row: &'static str,
+    ai_untracked_many: &'static str,
+    ai_untracked_body: &'static str,
+    folder_title: &'static str,
+    folder_row: &'static str,
+    folder_many: &'static str,
+    folder_body: &'static str,
     /// What a failed backup says in place of the engine's own text.
     error_unreachable: &'static str,
     error_timeout: &'static str,
@@ -210,6 +226,18 @@ const EN: Strings = Strings {
     conflicts_body: "{name}: {count} local files were moved aside before applying the cloud version.",
     game_started_title: "Game started",
     game_stopped_title: "Game closed",
+    ai_tracked_title: "Ariadne started tracking {name}",
+    ai_tracked_row: "Ariadne started tracking it",
+    ai_tracked_many: "Ariadne started tracking {count} games",
+    ai_tracked_body: "It found saves in {path}.",
+    ai_untracked_title: "Ariadne stopped tracking {name}",
+    ai_untracked_row: "Ariadne stopped tracking it",
+    ai_untracked_many: "Ariadne stopped tracking {count} games",
+    ai_untracked_body: "That folder no longer looks like saves to it. The versions you have are kept.",
+    folder_title: "The folder of {name} is gone",
+    folder_row: "Its folder is gone",
+    folder_many: "{count} games lost their folder",
+    folder_body: "It was here: {path}. No new backups until it comes back or you choose another one.",
     error_unreachable: "can't reach the server",
     error_timeout: "the server took too long to answer",
     error_signed_out: "signed out, open Hoard to sign in again",
@@ -262,6 +290,19 @@ const ES: Strings = Strings {
         "{name}: {count} archivos locales se apartaron antes de aplicar la versión de la nube.",
     game_started_title: "Juego iniciado",
     game_stopped_title: "Juego cerrado",
+    ai_tracked_title: "Ariadne empezó a seguir {name}",
+    ai_tracked_row: "Ariadne empezó a seguirlo",
+    ai_tracked_many: "Ariadne empezó a seguir {count} juegos",
+    ai_tracked_body: "Encontró partidas en {path}.",
+    ai_untracked_title: "Ariadne dejó de seguir {name}",
+    ai_untracked_row: "Ariadne dejó de seguirlo",
+    ai_untracked_many: "Ariadne dejó de seguir {count} juegos",
+    ai_untracked_body:
+        "Le pareció que esa carpeta no tiene partidas. Las versiones que tienes se conservan.",
+    folder_title: "La carpeta de {name} ya no está",
+    folder_row: "Su carpeta ya no está",
+    folder_many: "{count} juegos se han quedado sin carpeta",
+    folder_body: "Estaba aquí: {path}. No habrá copias nuevas hasta que vuelva o elijas otra.",
     error_unreachable: "no se puede conectar con el servidor",
     error_timeout: "el servidor tardó demasiado en responder",
     error_signed_out: "sesión cerrada, abre Hoard para volver a entrar",
@@ -308,6 +349,18 @@ const DE: Strings = Strings {
     conflicts_body: "{name}: {count} lokale Dateien wurden vor dem Anwenden der Cloud-Version beiseitegelegt.",
     game_started_title: "Spiel gestartet",
     game_stopped_title: "Spiel beendet",
+    ai_tracked_title: "Ariadne verfolgt jetzt {name}",
+    ai_tracked_row: "Ariadne verfolgt es jetzt",
+    ai_tracked_many: "Ariadne verfolgt jetzt {count} Spiele",
+    ai_tracked_body: "Sie hat Spielstände in {path} gefunden.",
+    ai_untracked_title: "Ariadne verfolgt {name} nicht mehr",
+    ai_untracked_row: "Ariadne verfolgt es nicht mehr",
+    ai_untracked_many: "Ariadne verfolgt {count} Spiele nicht mehr",
+    ai_untracked_body: "Der Ordner sieht für sie nicht mehr nach Spielständen aus. Deine Versionen bleiben erhalten.",
+    folder_title: "Der Ordner von {name} ist weg",
+    folder_row: "Der Ordner ist weg",
+    folder_many: "{count} Spiele haben ihren Ordner verloren",
+    folder_body: "Er war hier: {path}. Neue Sicherungen gibt es erst, wenn er zurück ist oder du einen anderen wählst.",
     error_unreachable: "Server nicht erreichbar",
     error_timeout: "der Server hat zu lange gebraucht",
     error_signed_out: "abgemeldet, öffne Hoard, um dich wieder anzumelden",
@@ -354,6 +407,18 @@ const FR: Strings = Strings {
     conflicts_body: "{name} : {count} fichiers locaux ont été mis de côté avant d'appliquer la version du cloud.",
     game_started_title: "Jeu lancé",
     game_stopped_title: "Jeu fermé",
+    ai_tracked_title: "Ariadne suit maintenant {name}",
+    ai_tracked_row: "Ariadne le suit maintenant",
+    ai_tracked_many: "Ariadne suit maintenant {count} jeux",
+    ai_tracked_body: "Elle a trouvé des sauvegardes dans {path}.",
+    ai_untracked_title: "Ariadne ne suit plus {name}",
+    ai_untracked_row: "Ariadne ne le suit plus",
+    ai_untracked_many: "Ariadne ne suit plus {count} jeux",
+    ai_untracked_body: "Ce dossier ne lui semble plus contenir de sauvegardes. Vos versions sont conservées.",
+    folder_title: "Le dossier de {name} a disparu",
+    folder_row: "Son dossier a disparu",
+    folder_many: "{count} jeux n'ont plus leur dossier",
+    folder_body: "Il était ici : {path}. Pas de nouvelle sauvegarde avant qu'il revienne ou que vous en choisissiez un autre.",
     error_unreachable: "impossible de joindre le serveur",
     error_timeout: "le serveur a mis trop de temps à répondre",
     error_signed_out: "session fermée, ouvrez Hoard pour vous reconnecter",
@@ -400,6 +465,18 @@ const IT: Strings = Strings {
     conflicts_body: "{name}: {count} file locali sono stati messi da parte prima di applicare la versione del cloud.",
     game_started_title: "Gioco avviato",
     game_stopped_title: "Gioco chiuso",
+    ai_tracked_title: "Ariadne ora monitora {name}",
+    ai_tracked_row: "Ariadne ora lo monitora",
+    ai_tracked_many: "Ariadne ora monitora {count} giochi",
+    ai_tracked_body: "Ha trovato salvataggi in {path}.",
+    ai_untracked_title: "Ariadne non monitora più {name}",
+    ai_untracked_row: "Ariadne non lo monitora più",
+    ai_untracked_many: "Ariadne non monitora più {count} giochi",
+    ai_untracked_body: "Quella cartella non le sembra più contenere salvataggi. Le versioni che hai restano.",
+    folder_title: "La cartella di {name} non c'è più",
+    folder_row: "La sua cartella non c'è più",
+    folder_many: "{count} giochi sono rimasti senza cartella",
+    folder_body: "Era qui: {path}. Niente nuovi backup finché non torna o non ne scegli un'altra.",
     error_unreachable: "impossibile raggiungere il server",
     error_timeout: "il server ha impiegato troppo a rispondere",
     error_signed_out: "sessione scaduta, apri Hoard per accedere di nuovo",
@@ -446,6 +523,18 @@ const JA: Strings = Strings {
     conflicts_body: "{name}：クラウドのバージョンを適用する前に、ローカルのファイル {count} 個を別に保管しました。",
     game_started_title: "ゲームが起動しました",
     game_stopped_title: "ゲームが終了しました",
+    ai_tracked_title: "Ariadne が {name} の監視を始めました",
+    ai_tracked_row: "Ariadne が監視を始めました",
+    ai_tracked_many: "Ariadne が {count} 本のゲームの監視を始めました",
+    ai_tracked_body: "{path} でセーブを見つけました。",
+    ai_untracked_title: "Ariadne が {name} の監視をやめました",
+    ai_untracked_row: "Ariadne が監視をやめました",
+    ai_untracked_many: "Ariadne が {count} 本のゲームの監視をやめました",
+    ai_untracked_body: "このフォルダーにセーブはないと判断しました。これまでのバージョンは残ります。",
+    folder_title: "{name} のフォルダーがなくなりました",
+    folder_row: "フォルダーがなくなりました",
+    folder_many: "{count} 本のゲームのフォルダーがなくなりました",
+    folder_body: "元の場所: {path}。戻るか別のフォルダーを選ぶまで、新しいバックアップは作られません。",
     error_unreachable: "サーバーに接続できません",
     error_timeout: "サーバーの応答に時間がかかりすぎました",
     error_signed_out: "サインアウトしています。Hoard を開いてもう一度サインインしてください",
@@ -492,6 +581,18 @@ const PT: Strings = Strings {
     conflicts_body: "{name}: {count} arquivos locais foram separados antes de aplicar a versão da nuvem.",
     game_started_title: "Jogo iniciado",
     game_stopped_title: "Jogo fechado",
+    ai_tracked_title: "A Ariadne começou a monitorar {name}",
+    ai_tracked_row: "A Ariadne começou a monitorar este jogo",
+    ai_tracked_many: "A Ariadne começou a monitorar {count} jogos",
+    ai_tracked_body: "Ela encontrou saves em {path}.",
+    ai_untracked_title: "A Ariadne parou de monitorar {name}",
+    ai_untracked_row: "A Ariadne parou de monitorar este jogo",
+    ai_untracked_many: "A Ariadne parou de monitorar {count} jogos",
+    ai_untracked_body: "Essa pasta não parece mais ter saves. As versões que você tem continuam guardadas.",
+    folder_title: "A pasta de {name} sumiu",
+    folder_row: "A pasta deste jogo sumiu",
+    folder_many: "{count} jogos ficaram sem pasta",
+    folder_body: "Ela ficava aqui: {path}. Sem novos backups até ela voltar ou você escolher outra.",
     error_unreachable: "não foi possível conectar ao servidor",
     error_timeout: "o servidor demorou demais para responder",
     error_signed_out: "sessão encerrada, abra o Hoard para entrar de novo",
@@ -538,6 +639,18 @@ const ZH: Strings = Strings {
     conflicts_body: "{name}：应用云端版本前，已将 {count} 个本地文件另外保存。",
     game_started_title: "游戏已启动",
     game_stopped_title: "游戏已关闭",
+    ai_tracked_title: "Ariadne 开始跟踪 {name}",
+    ai_tracked_row: "Ariadne 开始跟踪这个游戏",
+    ai_tracked_many: "Ariadne 开始跟踪 {count} 个游戏",
+    ai_tracked_body: "在 {path} 中找到了存档。",
+    ai_untracked_title: "Ariadne 停止跟踪 {name}",
+    ai_untracked_row: "Ariadne 停止跟踪这个游戏",
+    ai_untracked_many: "Ariadne 停止跟踪 {count} 个游戏",
+    ai_untracked_body: "它认为这个文件夹里没有存档。你已有的版本会保留。",
+    folder_title: "{name} 的文件夹不见了",
+    folder_row: "它的文件夹不见了",
+    folder_many: "{count} 个游戏的文件夹不见了",
+    folder_body: "原位置：{path}。在它恢复或你选择其他文件夹之前，不会有新的备份。",
     error_unreachable: "无法连接服务器",
     error_timeout: "服务器响应时间过长",
     error_signed_out: "已退出登录，请打开 Hoard 重新登录",
@@ -705,7 +818,85 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
             title: s.backup_all_title.to_string(),
             body: fill(s.backup_all_body, &[("count", &count.to_string())]),
         },
+        Kind::AiTracked { path } => Note {
+            title: fill(s.ai_tracked_title, &[("name", name)]),
+            body: fill(s.ai_tracked_body, &[("path", &short_path(path))]),
+        },
+        Kind::AiUntracked { .. } => Note {
+            title: fill(s.ai_untracked_title, &[("name", name)]),
+            body: s.ai_untracked_body.to_string(),
+        },
+        Kind::FolderMissing { path } => Note {
+            title: fill(s.folder_title, &[("name", name)]),
+            body: fill(s.folder_body, &[("path", &short_path(path))]),
+        },
+        // Several at once: how many, and which.
+        Kind::AiTrackedMany { count } => Note {
+            title: fill(s.ai_tracked_many, &[("count", &count.to_string())]),
+            body: name.to_string(),
+        },
+        Kind::AiUntrackedMany { count } => Note {
+            title: fill(s.ai_untracked_many, &[("count", &count.to_string())]),
+            body: name.to_string(),
+        },
+        Kind::FoldersMissing { count, .. } => Note {
+            title: fill(s.folder_many, &[("count", &count.to_string())]),
+            body: name.to_string(),
+        },
     }
+}
+
+/// The same news for the list, which names the game in a column of its own.
+pub fn row(kind: &Kind, name: &str, lang: Lang) -> Note {
+    let s = lang.strings();
+    let note = render(kind, name, lang);
+    let title = match kind {
+        Kind::AiTracked { .. } => s.ai_tracked_row,
+        Kind::AiUntracked { .. } => s.ai_untracked_row,
+        Kind::FolderMissing { .. } => s.folder_row,
+        Kind::FoldersMissing {
+            path: Some(path), ..
+        } => {
+            return Note {
+                title: note.title,
+                body: fill(s.folder_body, &[("path", &short_path(path))]),
+            }
+        }
+        _ => {
+            return Note {
+                title: note.title,
+                body: without_name(&note.body, name),
+            }
+        }
+    };
+    Note {
+        title: title.to_string(),
+        body: note.body,
+    }
+}
+
+/// "Factorio: 2 files were left out" becomes "2 files were left out". A sentence
+/// built around the name keeps it.
+fn without_name(body: &str, name: &str) -> String {
+    let Some(rest) = body.strip_prefix(name) else {
+        return body.to_string();
+    };
+    let said = rest.trim_start();
+    // "Factorio · v3": a version, not the start of a sentence.
+    if let Some(version) = said.strip_prefix('·') {
+        return version.trim_start().to_string();
+    }
+    let Some(rest) = said.strip_prefix([':', '：', ',', '、']) else {
+        return if said.is_empty() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+    };
+    let mut letters = rest.trim_start().chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
 }
 
 /// The longest engine error a notification repeats as it is.
@@ -919,6 +1110,90 @@ mod tests {
                 assert!(!note.body.contains('{'), "unfilled hole: {}", note.body);
                 assert!(note.body.contains("Factorio"), "{lang:?} {kind:?}");
             }
+        }
+    }
+
+    /// The notification names the game in its title, the list never does, and both
+    /// say where the folder was.
+    #[test]
+    fn what_happens_to_a_folder_reads_in_both_places() {
+        let folder = std::path::PathBuf::from("/data/saves/factorio");
+        let one = [
+            Kind::AiTracked {
+                path: folder.clone(),
+            },
+            Kind::AiUntracked {
+                path: folder.clone(),
+            },
+            Kind::FolderMissing {
+                path: folder.clone(),
+            },
+        ];
+        for lang in ALL {
+            for kind in &one {
+                let note = render(kind, "Factorio", lang);
+                let listed = row(kind, "Factorio", lang);
+                assert!(note.title.contains("Factorio"), "{lang:?} {}", note.title);
+                assert!(
+                    !listed.title.contains("Factorio"),
+                    "{lang:?} {}",
+                    listed.title
+                );
+                assert_eq!(note.body, listed.body);
+                let says_where = !matches!(kind, Kind::AiUntracked { .. });
+                assert_eq!(note.body.contains("/data/saves/factorio"), says_where);
+                for text in [note.title, note.body, listed.title] {
+                    assert!(!text.is_empty() && !text.contains('{'), "{lang:?} {text}");
+                }
+            }
+            for kind in [
+                Kind::AiTrackedMany { count: 12 },
+                Kind::AiUntrackedMany { count: 12 },
+                Kind::FoldersMissing {
+                    count: 12,
+                    path: None,
+                },
+            ] {
+                let note = render(&kind, "Factorio, Hades…", lang);
+                assert!(note.title.contains("12"), "{lang:?} {}", note.title);
+                assert_eq!(note.body, "Factorio, Hades…");
+            }
+            let shared = Kind::FoldersMissing {
+                count: 12,
+                path: Some(folder.clone()),
+            };
+            assert!(row(&shared, "Factorio, Hades…", lang)
+                .body
+                .contains("/data/saves/factorio"));
+        }
+    }
+
+    #[test]
+    fn the_list_does_not_repeat_the_name() {
+        assert_eq!(
+            without_name("Factorio: the disk is full", "Factorio"),
+            "The disk is full"
+        );
+        assert_eq!(
+            without_name("Factorio · v3 (5 MB)", "Factorio"),
+            "v3 (5 MB)"
+        );
+        assert_eq!(without_name("Factorio", "Factorio"), "");
+        assert_eq!(
+            without_name("Factorio wasn't uploaded.", "Factorio"),
+            "Factorio wasn't uploaded."
+        );
+        assert_eq!(
+            without_name("Factorio 2: full", "Factorio"),
+            "Factorio 2: full"
+        );
+        for lang in ALL {
+            let listed = row(&Kind::WrongFolder, "Factorio", lang);
+            assert!(
+                !listed.body.contains("Factorio"),
+                "{lang:?} {}",
+                listed.body
+            );
         }
     }
 

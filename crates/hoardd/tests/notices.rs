@@ -52,7 +52,7 @@ async fn next_note(client: &mut Client) -> Option<Push> {
     let wait = async {
         loop {
             match client.next_push().await {
-                Ok(Some(Push::Event(_))) => continue,
+                Ok(Some(Push::Event(_) | Push::NoticeLogChanged)) => continue,
                 Ok(push) => return push,
                 Err(_) => return None,
             }

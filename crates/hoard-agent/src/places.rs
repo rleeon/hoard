@@ -70,7 +70,7 @@ pub async fn keep_reported(api: ApiClient) {
 
 fn saves_here(device: &Path, context: &Path) -> Option<Vec<SavePlace>> {
     let state = CliState::load_split(device, context).ok()?;
-    let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
+    let home = home();
     Some(
         state
             .saves
@@ -89,21 +89,33 @@ fn saves_here(device: &Path, context: &Path) -> Option<Vec<SavePlace>> {
 /// Proton's user inside every prefix. The same everywhere, so it names nobody.
 const PROTON_USER: &str = "/drive_c/users/steamuser";
 
-/// The folder as another machine shows it, without the OS user's name. A Wine
-/// prefix under the home carries that name a second time.
-fn shown_path(path: &Path, home: Option<&PathBuf>) -> String {
+fn home() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
+}
+
+/// A folder of this machine as its own user reads it, with the home as `~`.
+pub fn short_path(path: &Path) -> String {
+    under_home(path, home().as_ref())
+}
+
+fn under_home(path: &Path, home: Option<&PathBuf>) -> String {
     let sep = std::path::MAIN_SEPARATOR;
     let shown = match home.and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
         Some(rest) => format!("~{sep}{}", rest.display()),
         None => path.display().to_string(),
     };
-    let shown = if cfg!(windows) {
+    if cfg!(windows) {
         shown.replace('/', "\\")
     } else {
         shown
-    };
-    shown
+    }
+}
+
+/// The folder as another machine shows it, without the OS user's name. A Wine
+/// prefix under the home carries that name a second time.
+fn shown_path(path: &Path, home: Option<&PathBuf>) -> String {
+    under_home(path, home)
         .split(PROTON_USER)
         .map(crate::logship::redact)
         .collect::<Vec<_>>()

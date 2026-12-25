@@ -56,7 +56,7 @@ use hoard_agent::state::CliState;
 use hoard_agent::supervisor::{self, Finished};
 use hoard_core::ipc::{
     AdoptedSession, AgentSlotStatus, CloudToken, DaemonStatus, EngineDownReason, IpcError,
-    KeyringFault, NotificationSwitch, NotificationSwitches, Payload, Request, ScanNote,
+    KeyringFault, NoticeRow, NotificationSwitch, NotificationSwitches, Payload, Request, ScanNote,
     ServerSession, UpdateState, CAP_DETECTION, CAP_NOTICES, CAP_SYNC_SETTLED,
 };
 use hoardd::client::{Client, Push};
@@ -438,6 +438,13 @@ impl DaemonLink {
     /// whole difference: with a human at the keyboard the service can open the
     /// privilege dialog its background cycle cannot. It returns straight away;
     /// applying carries on and is followed with `update_state`.
+    pub async fn notice_log(&self) -> Result<Vec<NoticeRow>> {
+        match self.request(Request::NoticeLog).await? {
+            Payload::NoticeLog { rows } => Ok(rows),
+            other => anyhow::bail!("unexpected answer about the latest notices: {other:?}"),
+        }
+    }
+
     /// Flips a notification switch on the service, the only writer of them.
     pub async fn set_notification_switch(
         &self,
@@ -783,6 +790,9 @@ async fn pump_once(app: &AppHandle) -> Result<()> {
             Push::NotificationSwitches(switches) => {
                 let _ = app.emit("agent://notification-switches", switches);
             }
+            Push::NoticeLogChanged => {
+                let _ = app.emit("agent://notice-log", ());
+            }
         }
     }
     Ok(())
@@ -964,6 +974,7 @@ fn emit_event(app: &AppHandle, ev: &AgentEvent) {
         AgentEvent::SaveAutoRestoreRecovered { .. } => "agent://save-auto-restore-recovered",
         AgentEvent::BackupUnchanged { .. } => "agent://backup-unchanged",
         AgentEvent::SaveSynced { .. } => "agent://save-synced",
+        AgentEvent::SaveFoldersMissing { .. } => "agent://save-folders-missing",
     };
     let _ = app.emit(topic, ev);
 

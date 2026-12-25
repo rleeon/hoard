@@ -894,6 +894,7 @@ struct SaveSlot {
     /// Last tick's [`kernel::Observation::volume_offline`], only so the change
     /// is logged once instead of every two seconds.
     drive_offline: bool,
+    folder_watch: FolderWatch,
     /// The escalation for the 409 reconciliation cannot resolve (the server says
     /// "you are behind" and there is nothing to pull). The reducer escalates it,
     /// resets it and decides when the budget runs out; the shell reads
@@ -1511,6 +1512,81 @@ async fn observe_cloud_heads(api: ApiClient, cmd_tx: mpsc::Sender<AgentCommand>)
         .await;
 }
 
+/// How long a tracked folder has to be gone before the user hears of it. Some
+/// games delete theirs and build it again on the way in or out, and an automatic
+/// restore brings one back in seconds.
+const FOLDER_GONE_AFTER: time::Duration = time::Duration::minutes(2);
+
+/// Whether a save's folder is there, and whether its absence has been told.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct FolderWatch {
+    seen: bool,
+    gone_since: Option<OffsetDateTime>,
+    told: bool,
+}
+
+impl FolderWatch {
+    /// One look at the folder. `true` the one time its absence becomes news.
+    /// `expected` is whether it ever held a save this machine knows of: a game just
+    /// linked from the cloud has no folder yet, and nothing was lost.
+    fn look(
+        &mut self,
+        missing: bool,
+        coming_back: bool,
+        expected: bool,
+        now: OffsetDateTime,
+    ) -> bool {
+        if !missing {
+            *self = Self {
+                seen: true,
+                ..Self::default()
+            };
+            return false;
+        }
+        if coming_back || !(self.seen || expected) {
+            self.gone_since = None;
+            return false;
+        }
+        let since = *self.gone_since.get_or_insert(now);
+        if self.told || now - since < FOLDER_GONE_AFTER {
+            return false;
+        }
+        self.told = true;
+        true
+    }
+}
+
+/// The save's folder, when this tick is the one to say that it is gone.
+fn folder_gone(
+    slot: &mut SaveSlot,
+    obs: &kernel::Observation,
+    now: OffsetDateTime,
+) -> Option<hoard_core::ipc::MissingFolder> {
+    if slot.save.track_only || obs.volume_offline {
+        return None;
+    }
+    let folder = crate::filegroup::folder_of(&slot.save.local_path);
+    let missing = obs.local_empty && !folder.exists();
+    let restoring = slot.in_flight == Some(kernel::Op::Restore);
+    let expected = slot.known_version.is_some();
+    if !slot.folder_watch.look(missing, restoring, expected, now) {
+        return None;
+    }
+    tracing::warn!(
+        save_id = %slot.save.save_id,
+        game_slug = %slot.save.game_slug,
+        path = %folder.display(),
+        "agent: a tracked folder is gone"
+    );
+    Some(hoard_core::ipc::MissingFolder {
+        save_id: slot.save.save_id.clone(),
+        game_slug: slot.save.game_slug.clone(),
+        label: slot.save.label.clone(),
+        folder,
+        just_now: slot.folder_watch.seen,
+    })
+}
+
 /// Samples the world for one slot and builds the tick's [`kernel::Observation`]
 /// (ADR 0021 C.1). L0 (the folder's own mtime plus emptiness) is cheap every tick;
 /// L1 (the fingerprint) is only computed when L0 moved, the watcher set `needs_l1`,
@@ -1633,6 +1709,7 @@ fn reconcile_all(
 ) {
     let now = OffsetDateTime::now_utc();
     let ids: Vec<String> = slots.keys().cloned().collect();
+    let mut gone = Vec::new();
     for id in ids {
         // The slot may have vanished between iterations (not here, but for hygiene).
         let Some(slot) = slots.get_mut(&id) else {
@@ -1662,6 +1739,7 @@ fn reconcile_all(
             seed: seed_for(&id),
         };
         let obs = observe_slot(slot, cloud, config);
+        gone.extend(folder_gone(slot, &obs, now));
         let state = state_from_slot(slot, config, now);
         let (next, decisions) = kernel::reconcile::reconcile(&state, &obs, world);
         // Read before the state is moved into the slot: it is when the copy can
@@ -1786,6 +1864,9 @@ fn reconcile_all(
                 }
             }
         }
+    }
+    if !gone.is_empty() {
+        let _ = events_tx.try_send(AgentEvent::SaveFoldersMissing { saves: gone });
     }
 }
 
@@ -2997,6 +3078,12 @@ fn handle_add(
     // A reload rebuilds the slot; a restore's hold on it survives that. The
     // restore that ends with `--remember` reloads before it lets go.
     let held_until = slots.get(&save_id).and_then(|s| s.held_until);
+    // And what is known of its folder, unless it was given another one.
+    let folder_watch = slots
+        .get(&save_id)
+        .filter(|s| s.save.local_path == save.local_path)
+        .map(|s| s.folder_watch.clone())
+        .unwrap_or_default();
     // So do the second folders: a pass that is copying keeps the new slot
     // waiting like it kept the old one.
     let mirror = slots
@@ -3027,6 +3114,7 @@ fn handle_add(
         next_restore_at: None,
         restore_failures: kernel::RestoreFailures::default(),
         drive_offline: false,
+        folder_watch,
         backup_conflict: kernel::ConflictStall::default(),
         failure_backoff_until: None,
         manual_lifts: kernel::ManualLifts::default(),
@@ -7359,6 +7447,7 @@ mod tests {
             next_restore_at: None,
             restore_failures: kernel::RestoreFailures::default(),
             drive_offline: false,
+            folder_watch: FolderWatch::default(),
             backup_conflict: kernel::ConflictStall::default(),
             failure_backoff_until: None,
             manual_lifts: kernel::ManualLifts::default(),
@@ -7845,6 +7934,90 @@ mod tests {
             events_rx.try_recv().is_err(),
             "re-announced the same wait, which is what flooded the feed with orphan rows"
         );
+    }
+
+    #[test]
+    fn a_folder_is_gone_after_a_while_and_only_said_once() {
+        let t0 = OffsetDateTime::UNIX_EPOCH;
+        let at = |secs| t0 + time::Duration::seconds(secs);
+        let mut watch = FolderWatch::default();
+        assert!(!watch.look(false, false, false, at(0)));
+
+        // A game that rebuilds its folder on the way in.
+        assert!(!watch.look(true, false, false, at(10)));
+        assert!(!watch.look(true, false, false, at(100)));
+        assert!(!watch.look(false, false, false, at(110)));
+
+        assert!(!watch.look(true, false, false, at(200)));
+        assert!(!watch.look(true, false, false, at(319)));
+        assert!(watch.look(true, false, false, at(320)));
+        assert!(!watch.look(true, false, false, at(9000)));
+
+        // Back, and gone again: that is news again.
+        assert!(!watch.look(false, false, false, at(9010)));
+        assert!(!watch.look(true, false, false, at(9020)));
+        assert!(watch.look(true, false, false, at(9140)));
+    }
+
+    #[test]
+    fn a_folder_on_its_way_back_or_never_there_is_not_gone() {
+        let at = |secs| OffsetDateTime::UNIX_EPOCH + time::Duration::seconds(secs);
+        // A big restore takes longer than the wait.
+        let mut restoring = FolderWatch::default();
+        for secs in 0..600 {
+            assert!(!restoring.look(true, true, true, at(secs)));
+        }
+        // Linked from the cloud, and the game not installed here yet.
+        let mut never = FolderWatch::default();
+        for secs in 0..600 {
+            assert!(!never.look(true, false, false, at(secs)));
+        }
+        // Gone while the machine was off: it had versions, so it did exist.
+        let mut before = FolderWatch::default();
+        assert!(!before.look(true, false, true, at(0)));
+        assert!(before.look(true, false, true, at(120)));
+        assert!(!before.seen);
+    }
+
+    /// Two saves of a folder they share and one of its own go in one event, and a
+    /// folder that is only empty is not gone.
+    #[tokio::test(flavor = "current_thread")]
+    async fn folders_gone_in_the_same_pass_are_one_event() {
+        let tmp = tempfile::tempdir().unwrap();
+        let empty = tmp.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        let mut slots = HashMap::new();
+        for (id, folder) in [("a", "gone-1"), ("b", "gone-2"), ("c", "empty")] {
+            let mut save = tracked(id, "fake-game", "main");
+            save.local_path = tmp.path().join(folder);
+            let mut slot = test_slot(save);
+            slot.known_version = Some(3);
+            slot.folder_watch.gone_since =
+                Some(OffsetDateTime::now_utc() - time::Duration::minutes(3));
+            slots.insert(id.to_string(), slot);
+        }
+        let (events_tx, mut events_rx) = mpsc::channel::<AgentEvent>(16);
+        let (cmd_tx, _cmd_rx) = mpsc::channel::<AgentCommand>(16);
+        let (done_tx, _done_rx) = mpsc::channel::<BackupDone>(16);
+        let api = ApiClient::new("http://127.0.0.1:1", "fake").unwrap();
+        let heads = heads_with(&[]);
+        let config = AgentConfig::default();
+        let mut told = Vec::new();
+        for _ in 0..2 {
+            reconcile_all(
+                &mut slots, &api, &events_tx, &cmd_tx, &config, &done_tx, &heads,
+            );
+            while let Ok(event) = events_rx.try_recv() {
+                if let AgentEvent::SaveFoldersMissing { saves } = event {
+                    told.push(saves);
+                }
+            }
+        }
+        assert_eq!(told.len(), 1, "{told:?}");
+        let mut ids: Vec<&str> = told[0].iter().map(|s| s.save_id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["a", "b"]);
+        assert!(told[0].iter().all(|s| !s.just_now));
     }
 
     /// A write that leaves the folder as synced gets no backup, so nothing else

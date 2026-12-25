@@ -406,6 +406,29 @@ pub enum AgentEvent {
         game_slug: String,
         version_num: i64,
     },
+    /// Folders of tracked saves that are not there any more, and that no restore is
+    /// putting back. Never for an unplugged drive, which is waited for instead.
+    ///
+    /// One event for all those the engine finds gone in the same pass: games in a
+    /// folder they share go together, and forty of them are one piece of news.
+    SaveFoldersMissing {
+        saves: Vec<MissingFolder>,
+    },
+}
+
+/// One save of an [`AgentEvent::SaveFoldersMissing`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingFolder {
+    pub save_id: String,
+    pub game_slug: String,
+    pub label: String,
+    /// The folder itself, which several saves may share.
+    pub folder: PathBuf,
+    /// The engine saw it there and then saw it go. `false` when it was already
+    /// gone on the first look, which a restart repeats for a folder the user was
+    /// told about days ago.
+    #[serde(default)]
+    pub just_now: bool,
 }
 
 impl AgentEvent {
@@ -417,6 +440,7 @@ impl AgentEvent {
             AgentEvent::BackupUnchanged { .. } | AgentEvent::SaveSynced { .. } => {
                 Some(super::CAP_SYNC_SETTLED)
             }
+            AgentEvent::SaveFoldersMissing { .. } => Some(super::CAP_NOTICE_LOG),
             _ => None,
         }
     }

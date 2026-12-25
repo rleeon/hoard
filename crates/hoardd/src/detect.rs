@@ -225,7 +225,11 @@ pub async fn diagnose(slug: &str) -> anyhow::Result<hoard_agent::detection::Dete
 /// Automatic mode's timer, and the daily refresh of the Library's cache when it
 /// is off. It runs one round right away, as flipping the toggle on always did,
 /// then wakes every [`TICK`], or at once on a kick.
-pub async fn scheduler(detect: Arc<Detect>, engine: Engine) -> Finished {
+pub async fn scheduler(
+    detect: Arc<Detect>,
+    engine: Engine,
+    notifier: Arc<crate::notify::Notifier>,
+) -> Finished {
     let mut last_scan: Option<Instant> = None;
     let mut last_sweep: Option<Instant> = None;
     let mut last_stale_check: Option<Instant> = None;
@@ -270,7 +274,7 @@ pub async fn scheduler(detect: Arc<Detect>, engine: Engine) -> Finished {
                         why
                     };
                     tracing::info!(reason, "automatic scan: starting");
-                    automatic_pass(&detect, &engine).await;
+                    automatic_pass(&detect, &engine, &notifier).await;
                     last_scan = Some(Instant::now());
                     why = "timer";
                 }
@@ -330,7 +334,7 @@ fn cache_is_stale() -> bool {
 
 /// One automatic pass: sweep, track what is new, tell the engine, and hand it the
 /// folders to probe.
-async fn automatic_pass(detect: &Detect, engine: &Engine) {
+async fn automatic_pass(detect: &Detect, engine: &Engine, notifier: &crate::notify::Notifier) {
     detect.phase("detecting", None, None);
     let cached = match detect.scan(false).await {
         Ok(cached) => cached,
@@ -373,6 +377,9 @@ async fn automatic_pass(detect: &Detect, engine: &Engine) {
             tracing::warn!(error = %format!("{e:#}"), "automatic scan: couldn't reload the watch list");
         }
     }
+    notifier
+        .ai_tracking(&run.ai_tracked, &run.ai_untracked)
+        .await;
     if let Some(handle) = engine.handle() {
         let count = run.probe.len();
         match handle.set_probe_candidates(run.probe).await {

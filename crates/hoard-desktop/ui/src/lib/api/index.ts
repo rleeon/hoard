@@ -1077,6 +1077,7 @@ export type Prefs = {
   notify_on_restore_failure: boolean;
   notify_on_game_activity: boolean;
   notify_on_update: boolean;
+  notify_on_tracking: boolean;
   autostart: boolean;
   start_minimised: boolean;
   seen_tray_hint: boolean;
@@ -1244,7 +1245,45 @@ export type NotificationSwitch =
   | "restore_success"
   | "restore_problems"
   | "game_activity"
-  | "updates";
+  | "updates"
+  | "tracking";
+
+/** One of the latest notices, kept by the service and written in the user's
+ *  language. The game is not in `title` nor in `detail`: the table has it in a
+ *  column of its own. */
+export type NoticeRow = {
+  id: number;
+  at: string;
+  topic: NoticeTopic;
+  level: NoticeNote["level"];
+  /** The game, or several of them. Empty when it is about Hoard itself. */
+  name: string;
+  title: string;
+  detail: string;
+  save_id: string | null;
+  game_slug: string | null;
+  label: string | null;
+  version: number | null;
+  /** What can be done about it now, which is not always what could be done when
+   *  it happened. */
+  action: "track_again" | "pick_folder" | "see_version" | "open_game" | null;
+};
+
+export type NoticeTopic = "ai" | "folders" | "problems" | "backups" | "restores" | "games" | "updates";
+
+/** Newest first, whether or not their switch let them on screen. */
+export function noticeLog(): Promise<NoticeRow[]> {
+  return invoke<NoticeRow[]>("notice_log");
+}
+
+export function clearNoticeLog(): Promise<void> {
+  return invoke("clear_notice_log");
+}
+
+/** Tracks again the folder the AI let go of, as the user's own. */
+export function undoNotice(id: number): Promise<void> {
+  return invoke("undo_notice", { id });
+}
 
 /** The welcome window, which tells what the AI models send, has been read. */
 export function markAiNoticeSeen(): Promise<void> {

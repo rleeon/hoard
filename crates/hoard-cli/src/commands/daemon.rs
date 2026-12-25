@@ -304,7 +304,10 @@ async fn follow_once() -> Result<Followed> {
             Push::Event(entry) => print_event(&entry.event),
             // Detection's progress bars: nothing for a terminal. Notices neither:
             // this connection never asks for them, the service sends them to the OS.
-            Push::Scan(_) | Push::Notice(_) | Push::NotificationSwitches(_) => {}
+            Push::Scan(_)
+            | Push::Notice(_)
+            | Push::NotificationSwitches(_)
+            | Push::NoticeLogChanged => {}
             // We fell behind and the channel dropped rows. The daemon owns up to
             // it rather than leaving the gap invisible; for a terminal stream,
             // saying so and carrying on from the new cursor is enough.

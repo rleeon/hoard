@@ -13,6 +13,7 @@ const NOTIFICATION_SWITCHES: Partial<Record<keyof api.Prefs, api.NotificationSwi
   notify_on_restore_failure: "restore_problems",
   notify_on_game_activity: "game_activity",
   notify_on_update: "updates",
+  notify_on_tracking: "tracking",
 };
 
 export function errorText(e: unknown): string {

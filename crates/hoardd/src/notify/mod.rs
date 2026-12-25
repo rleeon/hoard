@@ -16,9 +16,10 @@
 //! ## The shape
 //!
 //! - [`Notice`]: *what* has to be said, derived from the event and the prefs by
-//!   [`notice_for`]. A pure function, so the gate's tests (what gets notified and
+//!   [`news`]. A pure function, so the gate's tests (what gets notified and
 //!   what does not) touch neither the bus nor the disk.
 //! - [`text`]: how it is said, in the language the user picked in the app.
+//! - [`log`]: the latest ones, kept for whoever missed them.
 //! - [`way_out`]: which one road each notice takes. Never two: that is what stops
 //!   the same notice showing up twice.
 //! - [`Sink`]: the OS's road. `platform::sink()` returns this platform's, or the
@@ -30,21 +31,30 @@
 //! shows them. On macOS a bare binary has no bundle to notify as, so it borrows
 //! the app's; with no app installed the notice goes to a window, if one is open.
 
+pub mod log;
 pub mod text;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use hoard_agent::agent::AgentEvent;
+use hoard_agent::library::AiFolder;
 use hoard_agent::prefs::Prefs;
 use hoard_agent::state::CliState;
 use hoard_core::ipc::events::TooLargeKind;
-use hoard_core::ipc::{NoticeLevel, NoticeNote, NotificationSwitch, NotificationSwitches};
+use hoard_core::ipc::{
+    MissingFolder, NoticeAction, NoticeLevel, NoticeNote, NoticeRow, NoticeTopic,
+    NotificationSwitch, NotificationSwitches,
+};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use tokio::sync::broadcast;
 
+use crate::notify::log::{NoticeLog, Row};
 use crate::notify::text::{Lang, Note};
 
 /// How long the notification server gets to accept the notice. It is a call to a
@@ -76,8 +86,10 @@ pub struct Notice {
 }
 
 /// The notices the service sends. Each one answers to one switch in Settings (see
-/// [`notice_for`]).
-#[derive(Debug, Clone, PartialEq)]
+/// [`news`]). Kept on disk by [`log`], so a variant or a field that changes its name
+/// loses the rows that had the old one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Kind {
     /// Backup uploaded. `bytes` is what travelled.
     BackupSaved {
@@ -147,17 +159,71 @@ pub enum Kind {
     BackupAllStarted {
         count: usize,
     },
+    /// The AI started tracking a folder on its own.
+    AiTracked {
+        path: PathBuf,
+    },
+    /// It took back one of its own folders. The versions stay on the server.
+    AiUntracked {
+        path: PathBuf,
+    },
+    /// Several in one pass, for the notification: the list has a row for each.
+    AiTrackedMany {
+        count: usize,
+    },
+    AiUntrackedMany {
+        count: usize,
+    },
+    /// The folder of a tracked save is not there any more.
+    FolderMissing {
+        path: PathBuf,
+    },
+    /// Several at once. With a `path` they are games that shared one folder.
+    FoldersMissing {
+        count: usize,
+        path: Option<PathBuf>,
+    },
 }
 
 impl Kind {
+    pub fn topic(&self) -> NoticeTopic {
+        match self {
+            Kind::BackupSaved { .. } | Kind::BackupAllStarted { .. } => NoticeTopic::Backups,
+            Kind::RestoreDone { .. } => NoticeTopic::Restores,
+            Kind::GameStarted | Kind::GameStopped => NoticeTopic::Games,
+            Kind::UpdateReady { .. } => NoticeTopic::Updates,
+            Kind::AiTracked { .. }
+            | Kind::AiUntracked { .. }
+            | Kind::AiTrackedMany { .. }
+            | Kind::AiUntrackedMany { .. } => NoticeTopic::Ai,
+            Kind::WrongFolder | Kind::FolderMissing { .. } | Kind::FoldersMissing { .. } => {
+                NoticeTopic::Folders
+            }
+            Kind::BackupFailed { .. }
+            | Kind::BackupTooLarge { .. }
+            | Kind::QuotaFull
+            | Kind::BackupTrimmed { .. }
+            | Kind::FilesUnreadable { .. }
+            | Kind::NeedsAttention { .. }
+            | Kind::RestoreStuck { .. }
+            | Kind::ConflictsKept { .. } => NoticeTopic::Problems,
+        }
+    }
+
     fn level(&self) -> NoticeLevel {
         match self {
             Kind::BackupSaved { .. } | Kind::RestoreDone { .. } => NoticeLevel::Ok,
             Kind::GameStarted
             | Kind::GameStopped
             | Kind::UpdateReady { .. }
-            | Kind::BackupAllStarted { .. } => NoticeLevel::Info,
+            | Kind::BackupAllStarted { .. }
+            | Kind::AiTracked { .. }
+            | Kind::AiTrackedMany { .. } => NoticeLevel::Info,
             Kind::BackupTrimmed { .. }
+            | Kind::AiUntracked { .. }
+            | Kind::AiUntrackedMany { .. }
+            | Kind::FolderMissing { .. }
+            | Kind::FoldersMissing { .. }
             | Kind::FilesUnreadable { uploaded: true, .. }
             | Kind::WrongFolder
             | Kind::ConflictsKept { .. } => NoticeLevel::Warn,
@@ -171,35 +237,38 @@ impl Kind {
     }
 }
 
-/// What to notify about for this event, or nothing.
+/// What this event has to tell, and the switch that governs it.
 ///
-/// **Pure, and the only place this is decided.** One switch per kind of news:
-/// `notify_on_success` for the saved backup, `notify_on_failure` for everything
-/// wrong with a backup, `notify_on_restore_success` / `notify_on_restore_failure`
-/// for the downloads and `notify_on_game_activity` for games opening and closing. A
-/// lone `SaveAutoRestoreFailed` never notifies: the sweep retries it, and only the
-/// stuck one (several in a row on the same version) is news.
-pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
-    let (allowed, name, save_id, kind) = match event {
+/// **Pure, and the only place this is decided.** It costs no disk, and most events
+/// tell nothing. A lone `SaveAutoRestoreFailed` never notifies: the sweep retries it,
+/// and only the stuck one (several in a row on the same version) is news.
+///
+/// [`AgentEvent::SaveFoldersMissing`] is not here: it is about several saves, and
+/// what has been told before decides it ([`Notifier::folders_missing`]).
+fn news(event: &AgentEvent) -> Option<(Option<NotificationSwitch>, Notice)> {
+    use NotificationSwitch as Switch;
+    let (switch, name, save_id, kind) = match event {
+        // `already_landed` is a no-op: the content was already up there and not one
+        // byte travelled. Notifying about a backup that never happened is the same
+        // lie as chiming while replaying the journal (ADR 0021 D.18).
+        AgentEvent::BackupSuccess {
+            already_landed: true,
+            ..
+        } => return None,
         AgentEvent::BackupSuccess {
             save_id,
             version_num,
             total_bytes,
-            already_landed,
             deliberate,
             ..
         } => {
-            // `already_landed` is a no-op: the content was already up there and not
-            // one byte travelled. Notifying about a backup that never happened is the
-            // same lie as chiming while replaying the journal (ADR 0021 D.18).
-            //
             // `deliberate` skips the preference: it is off by default because the
             // engine narrating every autosave is background noise, and that is not the
             // same as swallowing the answer to a button. Pressing "back up now" and
             // getting no signal at all leaves the user not knowing whether it happened
             // (Aug 2026).
             (
-                (prefs.notify_on_success || *deliberate) && !*already_landed,
+                (!*deliberate).then_some(Switch::BackupSuccess),
                 None,
                 save_id,
                 Kind::BackupSaved {
@@ -214,7 +283,7 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             error,
             will_retry,
         } => (
-            prefs.notify_on_failure,
+            Some(Switch::BackupProblems),
             Some(game_name(game_slug, "")),
             save_id,
             Kind::BackupFailed {
@@ -231,7 +300,7 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             actual_bytes,
             ..
         } => (
-            prefs.notify_on_failure,
+            Some(Switch::BackupProblems),
             Some(game_name(game_slug, label)),
             save_id,
             Kind::BackupTooLarge {
@@ -246,7 +315,7 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             label,
             ..
         } => (
-            prefs.notify_on_failure,
+            Some(Switch::BackupProblems),
             Some(game_name(game_slug, label)),
             save_id,
             Kind::QuotaFull,
@@ -258,7 +327,7 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             omitted_files,
             ..
         } => (
-            prefs.notify_on_failure,
+            Some(Switch::BackupProblems),
             Some(game_name(game_slug, label)),
             save_id,
             Kind::BackupTrimmed {
@@ -273,7 +342,7 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             uploaded,
             ..
         } => (
-            prefs.notify_on_failure,
+            Some(Switch::BackupProblems),
             Some(game_name(game_slug, label)),
             save_id,
             Kind::FilesUnreadable {
@@ -288,7 +357,7 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             conflicts,
             ..
         } => (
-            prefs.notify_on_failure,
+            Some(Switch::BackupProblems),
             Some(game_name(game_slug, label)),
             save_id,
             Kind::NeedsAttention {
@@ -298,9 +367,9 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
         AgentEvent::BackupSkippedEmpty {
             save_id,
             game_slug,
-            likely_wrong_path,
+            likely_wrong_path: true,
         } => (
-            prefs.notify_on_failure && *likely_wrong_path,
+            Some(Switch::BackupProblems),
             Some(game_name(game_slug, "")),
             save_id,
             Kind::WrongFolder,
@@ -312,7 +381,7 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             bytes_extracted,
             ..
         } => (
-            prefs.notify_on_restore_success,
+            Some(Switch::RestoreSuccess),
             Some(game_name(game_slug, "")),
             save_id,
             Kind::RestoreDone {
@@ -326,7 +395,7 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             failures,
             ..
         } => (
-            prefs.notify_on_restore_failure,
+            Some(Switch::RestoreProblems),
             Some(game_name(game_slug, "")),
             save_id,
             Kind::RestoreStuck {
@@ -339,38 +408,45 @@ pub fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
             count,
             ..
         } => (
-            prefs.notify_on_restore_failure,
+            Some(Switch::RestoreProblems),
             Some(game_name(game_slug, "")),
             save_id,
             Kind::ConflictsKept { count: *count },
         ),
         AgentEvent::GameStarted { save_id, game_slug } => (
-            prefs.notify_on_game_activity,
+            Some(Switch::GameActivity),
             Some(game_name(game_slug, "")),
             save_id,
             Kind::GameStarted,
         ),
         AgentEvent::GameStopped { save_id, game_slug } => (
-            prefs.notify_on_game_activity,
+            Some(Switch::GameActivity),
             Some(game_name(game_slug, "")),
             save_id,
             Kind::GameStopped,
         ),
         _ => return None,
     };
-    allowed.then(|| Notice {
+    let notice = Notice {
         name,
         save_id: save_id.clone(),
         kind,
-    })
+    };
+    Some((switch, notice))
 }
 
-/// [`notice_for`]'s twin for the notices no engine event carries.
+/// Whether the user wants this one on screen. No switch at all is the answer to
+/// something they have just asked for.
+fn allowed(switch: Option<NotificationSwitch>, prefs: &Prefs) -> bool {
+    switch.is_none_or(|s| prefs.notification_switches().is_on(s))
+}
+
+/// [`allowed`] for the notices no engine event carries.
 ///
 /// "Back up everything now" skips every switch, the way a copy the user asked for
 /// skips `notify_on_success`: it answers a click, and the click opens no window.
 /// What those backups do next (a version up, a failure) still answers to its own
-/// switch, through [`notice_for`] (decided with him, Nov 2026).
+/// switch, through [`news`] (decided with him, Nov 2026).
 fn announced(kind: &Kind, prefs: &Prefs) -> bool {
     match kind {
         Kind::UpdateReady { .. } => prefs.notify_on_update,
@@ -401,12 +477,18 @@ fn game_name(game_slug: &str, label: &str) -> String {
     } else {
         game_slug.to_string()
     };
-    let label = label.trim();
-    if label.is_empty() || label == DEFAULT_LABEL || label.eq_ignore_ascii_case(&game) {
-        game
-    } else {
-        format!("{game} ({label})")
+    match chosen_label(label, &game) {
+        Some(label) => format!("{game} ({label})"),
+        None => game,
     }
+}
+
+/// The label, unless it is the one every save is born with or just the game again.
+fn chosen_label<'a>(label: &'a str, game: &str) -> Option<&'a str> {
+    let label = label.trim();
+    let says_nothing =
+        label.is_empty() || label == DEFAULT_LABEL || label.eq_ignore_ascii_case(game);
+    (!says_nothing).then_some(label)
 }
 
 /// What makes two notices the same problem, or `None` for one that is news every
@@ -505,6 +587,11 @@ pub struct Notifier {
     /// goes out in full; the rest go to `debug`.
     complained: AtomicBool,
     quiet: Quiet,
+    log: NoticeLog,
+    /// The same silence for the list, on its own: a switch turned on during it has
+    /// to find the next notice free to go out.
+    listed: Quiet,
+    log_changes: broadcast::Sender<()>,
     claims: Arc<AtomicUsize>,
     notices: broadcast::Sender<Delivery>,
     switches: broadcast::Sender<NotificationSwitches>,
@@ -553,6 +640,9 @@ impl Notifier {
             sink,
             complained: AtomicBool::new(false),
             quiet: Quiet::default(),
+            log: NoticeLog::default(),
+            listed: Quiet::default(),
+            log_changes: broadcast::channel(NOTICE_CHANNEL).0,
             claims: Arc::new(AtomicUsize::new(0)),
             notices: broadcast::channel(NOTICE_CHANNEL).0,
             switches: broadcast::channel(NOTICE_CHANNEL).0,
@@ -560,11 +650,14 @@ impl Notifier {
         }
     }
 
-    /// Looks at the event and notifies when it should. The prefs are read **fresh**
-    /// for every notice: the user has just flipped the switch in Settings and the
-    /// service does not restart for that. They are only read when there is a
-    /// notifiable event, which is a handful a day.
+    /// Looks at the event, notes it in the list and notifies when it should. The
+    /// prefs are read **fresh** for every notice: the user has just flipped the switch
+    /// in Settings and the service does not restart for that. They are only read when
+    /// there is a notifiable event, which is a handful a day.
     pub async fn consider(&self, event: &AgentEvent) {
+        if let AgentEvent::SaveFoldersMissing { saves } = event {
+            return self.folders_missing(saves).await;
+        }
         if let AgentEvent::BackupSuccess {
             save_id,
             already_landed: false,
@@ -572,26 +665,39 @@ impl Notifier {
         } = event
         {
             self.quiet.backup_landed(save_id);
+            self.listed.backup_landed(save_id);
         }
-        // Cheap and disk-free: it discards at a glance the events that never notify
-        // (the vast majority) before touching `prefs.json`.
-        if !notifiable(event) {
-            return;
-        }
-        let prefs = load_prefs();
-        let Some(notice) = notice_for(event, &prefs) else {
+        let Some((switch, notice)) = news(event) else {
             return;
         };
-        if let Some(key) = quiet_key(&notice) {
-            if !self.quiet.admit(key, Instant::now()) {
-                return;
-            }
-        }
+        let known = known_save(&notice.save_id);
         let name = notice
             .name
             .clone()
-            .or_else(|| name_from_state(&notice.save_id))
+            .or_else(|| {
+                let (slug, label) = known.as_ref()?;
+                Some(game_name(slug, label))
+            })
             .unwrap_or_else(|| short_id(&notice.save_id));
+        let key = quiet_key(&notice);
+        let now = Instant::now();
+        let repeated = key.clone().is_some_and(|key| !self.listed.admit(key, now));
+        if !repeated {
+            let (game_slug, label) = known.unzip();
+            self.list(vec![Row {
+                id: 0,
+                at: OffsetDateTime::now_utc(),
+                name: name.clone(),
+                save_id: Some(notice.save_id.clone()),
+                game_slug,
+                label,
+                kind: notice.kind.clone(),
+            }]);
+        }
+        let prefs = load_prefs();
+        if !allowed(switch, &prefs) || key.is_some_and(|key| !self.quiet.admit(key, now)) {
+            return;
+        }
         let note = text::render(
             &notice.kind,
             &name,
@@ -605,12 +711,121 @@ impl Notifier {
     /// ([`Kind::BackupAllStarted`]). There is no `save_id` to get a name from, so
     /// it does not go through [`Self::consider`].
     pub async fn announce(&self, kind: Kind) {
+        // "Back up everything now" is the answer to a click, and what it did comes
+        // as the backups themselves.
+        if !matches!(kind, Kind::BackupAllStarted { .. }) {
+            self.list(vec![Row {
+                id: 0,
+                at: OffsetDateTime::now_utc(),
+                name: String::new(),
+                save_id: None,
+                game_slug: None,
+                label: None,
+                kind: kind.clone(),
+            }]);
+        }
         let prefs = load_prefs();
         if !announced(&kind, &prefs) {
             return;
         }
         let note = text::render(&kind, "", Lang::for_user(prefs.language.as_deref()));
         self.send(note, kind.level()).await;
+    }
+
+    /// What the AI started and stopped tracking in one pass.
+    pub async fn ai_tracking(&self, tracked: &[AiFolder], untracked: &[AiFolder]) {
+        let rows = |folders: &[AiFolder], kind: fn(PathBuf) -> Kind| {
+            folders
+                .iter()
+                .map(|f| Row {
+                    id: 0,
+                    at: OffsetDateTime::now_utc(),
+                    name: game_name(&f.game_slug, &f.label),
+                    save_id: Some(f.save_id.clone()),
+                    game_slug: Some(f.game_slug.clone()),
+                    label: Some(f.label.clone()),
+                    kind: kind(f.path.clone()),
+                })
+                .collect::<Vec<_>>()
+        };
+        let count = tracked.len();
+        let started = rows(tracked, |path| Kind::AiTracked { path });
+        self.tell_together(started, Kind::AiTrackedMany { count })
+            .await;
+        let count = untracked.len();
+        let stopped = rows(untracked, |path| Kind::AiUntracked { path });
+        self.tell_together(stopped, Kind::AiUntrackedMany { count })
+            .await;
+    }
+
+    async fn folders_missing(&self, saves: &[MissingFolder]) {
+        let gone = self.log.newly_gone(saves);
+        let count = gone.len();
+        self.tell_together(
+            missing_rows(gone),
+            Kind::FoldersMissing { count, path: None },
+        )
+        .await;
+    }
+
+    /// A row for each, and one notification for all: a first pass of the AI can find
+    /// thirty games, and thirty notifications are none.
+    async fn tell_together(&self, rows: Vec<Row>, several: Kind) {
+        let (name, kind) = match rows.as_slice() {
+            [] => return,
+            [one] => (one.name.clone(), one.kind.clone()),
+            many => (name_list(many.iter().map(|r| r.name.as_str())), several),
+        };
+        self.list(rows);
+        let prefs = load_prefs();
+        if !allowed(Some(NotificationSwitch::Tracking), &prefs) {
+            return;
+        }
+        let note = text::render(&kind, &name, Lang::for_user(prefs.language.as_deref()));
+        self.send(note, kind.level()).await;
+    }
+
+    /// Keeps the list in `path` from now on, with what it already had. Not on its own
+    /// at birth: a test's notifier must not write in the tester's list.
+    pub fn keep_list_in(&self, path: PathBuf) {
+        self.log.open(path);
+    }
+
+    fn list(&self, rows: Vec<Row>) {
+        self.log.add(rows);
+        let _ = self.log_changes.send(());
+    }
+
+    /// The latest notices, newest first, in the user's language and with what can be
+    /// done about each one now. It reads the disk.
+    pub fn listed(&self) -> Vec<NoticeRow> {
+        let lang = Lang::for_user(load_prefs().language.as_deref());
+        let state = CliState::load_default()
+            .map(|(state, _)| state)
+            .unwrap_or_default();
+        self.log
+            .rows()
+            .into_iter()
+            .map(|row| shown(row, lang, &state))
+            .collect()
+    }
+
+    pub fn listed_row(&self, id: u64) -> Option<Row> {
+        self.log.row(id)
+    }
+
+    pub fn clear_list(&self) {
+        self.log.clear();
+        let _ = self.log_changes.send(());
+    }
+
+    /// What a row offers changed, though the rows did not.
+    pub fn list_changed(&self) {
+        let _ = self.log_changes.send(());
+    }
+
+    pub fn subscribe_list(&self) -> broadcast::Receiver<()> {
+        self.log_changes.subscribe()
     }
 
     /// Hands the notices to a client until the returned [`Claim`] drops.
@@ -701,28 +916,103 @@ fn write_switch(switch: NotificationSwitch, enabled: bool) -> anyhow::Result<Not
     Ok(prefs.notification_switches())
 }
 
-/// Can this event end up as a notice? It only looks at the variant, so it does not
-/// cost even one `read`. The real gate is [`notice_for`], which needs the prefs.
-fn notifiable(event: &AgentEvent) -> bool {
-    matches!(
-        event,
-        AgentEvent::BackupSuccess { .. }
-            | AgentEvent::BackupFailed { .. }
-            | AgentEvent::BackupTooLarge { .. }
-            | AgentEvent::BackupQuotaFull { .. }
-            | AgentEvent::BackupTrimmed { .. }
-            | AgentEvent::BackupFilesUnreadable { .. }
-            | AgentEvent::BackupNeedsAttention { .. }
-            | AgentEvent::BackupSkippedEmpty {
-                likely_wrong_path: true,
-                ..
+/// A row for each save, except for those that shared a folder: one folder gone is one
+/// thing to read, however many games were in it.
+fn missing_rows(gone: Vec<MissingFolder>) -> Vec<Row> {
+    let mut by_folder: BTreeMap<PathBuf, Vec<MissingFolder>> = BTreeMap::new();
+    for save in gone {
+        by_folder.entry(save.folder.clone()).or_default().push(save);
+    }
+    by_folder
+        .into_iter()
+        .map(|(path, mut saves)| {
+            let row = Row {
+                id: 0,
+                at: OffsetDateTime::now_utc(),
+                name: name_list(
+                    saves
+                        .iter()
+                        .map(|s| game_name(&s.game_slug, &s.label))
+                        .collect::<Vec<_>>()
+                        .iter()
+                        .map(String::as_str),
+                ),
+                save_id: None,
+                game_slug: None,
+                label: None,
+                kind: Kind::FoldersMissing {
+                    count: saves.len(),
+                    path: Some(path.clone()),
+                },
+            };
+            match saves.pop() {
+                Some(only) if saves.is_empty() => Row {
+                    save_id: Some(only.save_id),
+                    game_slug: Some(only.game_slug),
+                    label: Some(only.label),
+                    kind: Kind::FolderMissing { path },
+                    ..row
+                },
+                _ => row,
             }
-            | AgentEvent::SaveAutoRestored { .. }
-            | AgentEvent::SaveAutoRestoreStuck { .. }
-            | AgentEvent::SaveConflictsBackedUp { .. }
-            | AgentEvent::GameStarted { .. }
-            | AgentEvent::GameStopped { .. }
-    )
+        })
+        .collect()
+}
+
+/// "Hades, Celeste, Factorio…"
+fn name_list<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    const SHOWN: usize = 3;
+    let names: Vec<&str> = names.collect();
+    let mut list = names[..names.len().min(SHOWN)].join(", ");
+    if names.len() > SHOWN {
+        list.push('…');
+    }
+    list
+}
+
+fn shown(row: Row, lang: Lang, state: &CliState) -> NoticeRow {
+    let note = text::row(&row.kind, &row.name, lang);
+    let version = match row.kind {
+        Kind::BackupSaved { version, .. } | Kind::RestoreDone { version, .. } => Some(version),
+        _ => None,
+    };
+    NoticeRow {
+        id: row.id,
+        at: row.at,
+        topic: row.kind.topic(),
+        level: row.kind.level(),
+        action: action_for(&row, state),
+        name: row.name,
+        title: note.title,
+        detail: note.body,
+        save_id: row.save_id,
+        label: row
+            .game_slug
+            .as_deref()
+            .zip(row.label.as_deref())
+            .and_then(|(slug, label)| chosen_label(label, &game_name(slug, "")))
+            .map(str::to_string),
+        game_slug: row.game_slug,
+        version,
+    }
+}
+
+/// What the row still leads to, by how things are now and not by how they were.
+fn action_for(row: &Row, state: &CliState) -> Option<NoticeAction> {
+    let Some(save) = state.saves.get(row.save_id.as_ref()?) else {
+        let Kind::AiUntracked { path } = &row.kind else {
+            return None;
+        };
+        let taken = state.saves.values().any(|s| s.local_path == *path);
+        return (!taken).then_some(NoticeAction::TrackAgain);
+    };
+    let gone = || !hoard_agent::filegroup::folder_of(&save.local_path).exists();
+    Some(match row.kind {
+        Kind::BackupSaved { .. } | Kind::RestoreDone { .. } => NoticeAction::SeeVersion,
+        Kind::WrongFolder if save.last_version_num.is_none() => NoticeAction::PickFolder,
+        Kind::FolderMissing { .. } if gone() => NoticeAction::PickFolder,
+        _ => NoticeAction::OpenGame,
+    })
 }
 
 fn load_prefs() -> Prefs {
@@ -737,12 +1027,12 @@ fn load_prefs() -> Prefs {
     }
 }
 
-/// El nombre del juego para un `save_id`. `BackupSuccess` no lo trae, y un aviso
-/// que diga "a1b2c3d4" no le sirve a nadie.
-fn name_from_state(save_id: &str) -> Option<String> {
+/// The slug and the label of a save. `BackupSuccess` carries neither, and a notice
+/// that says "a1b2c3d4" is no use to anybody.
+fn known_save(save_id: &str) -> Option<(String, String)> {
     let (state, _path) = CliState::load_default().ok()?;
     let entry = state.saves.get(save_id)?;
-    Some(game_name(&entry.game_slug, &entry.label))
+    Some((entry.game_slug.clone(), entry.label.clone()))
 }
 
 /// Last resort: the save exists but is not in `state.json` (a cloud save backed up
@@ -926,6 +1216,11 @@ mod tests {
 
     /// The backup and download switches move together here; the test that keeps
     /// them apart builds its own.
+    fn notice_for(event: &AgentEvent, prefs: &Prefs) -> Option<Notice> {
+        let (switch, notice) = news(event)?;
+        allowed(switch, prefs).then_some(notice)
+    }
+
     fn prefs(success: bool, failure: bool) -> Prefs {
         Prefs {
             notify_on_success: success,
@@ -936,6 +1231,100 @@ mod tests {
             notify_on_update: failure,
             ..Prefs::default()
         }
+    }
+
+    fn missing(save_id: &str, slug: &str, folder: &str) -> MissingFolder {
+        MissingFolder {
+            save_id: save_id.into(),
+            game_slug: slug.into(),
+            label: "main".into(),
+            folder: folder.into(),
+            just_now: true,
+        }
+    }
+
+    /// Forty games of an emulator share one folder, and its loss is one row.
+    #[test]
+    fn a_folder_several_games_shared_is_one_row() {
+        let rows = missing_rows(vec![
+            missing("a", "tetris", "/roms/saves"),
+            missing("b", "zelda", "/roms/saves"),
+            missing("c", "hades", "/hades"),
+        ]);
+        assert_eq!(rows.len(), 2);
+        let alone = rows.iter().find(|r| r.name == "Hades").unwrap();
+        assert_eq!(alone.save_id.as_deref(), Some("c"));
+        assert!(matches!(&alone.kind, Kind::FolderMissing { path } if path.ends_with("hades")));
+        let shared = rows.iter().find(|r| r.name == "Tetris, Zelda").unwrap();
+        assert_eq!(shared.save_id, None);
+        assert!(matches!(
+            shared.kind,
+            Kind::FoldersMissing {
+                count: 2,
+                path: Some(_)
+            }
+        ));
+    }
+
+    #[test]
+    fn a_list_of_names_stops_at_a_few() {
+        assert_eq!(name_list(["A", "B"].into_iter()), "A, B");
+        assert_eq!(name_list(["A", "B", "C"].into_iter()), "A, B, C");
+        assert_eq!(name_list(["A", "B", "C", "D"].into_iter()), "A, B, C…");
+    }
+
+    /// A row offers what still makes sense: a folder that came back needs no other,
+    /// and a game somebody tracks again must not be tracked twice.
+    #[test]
+    fn a_row_offers_what_can_be_done_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("saves");
+        let row = |kind| Row {
+            id: 1,
+            at: OffsetDateTime::UNIX_EPOCH,
+            name: "Hades".into(),
+            save_id: Some("s1".into()),
+            game_slug: Some("hades".into()),
+            label: Some("main".into()),
+            kind,
+        };
+        let gone = row(Kind::FolderMissing {
+            path: folder.clone(),
+        });
+        let let_go = row(Kind::AiUntracked {
+            path: folder.clone(),
+        });
+        let backup = row(Kind::BackupSaved {
+            version: 3,
+            bytes: 1,
+        });
+
+        let nothing = CliState::default();
+        assert_eq!(
+            action_for(&let_go, &nothing),
+            Some(NoticeAction::TrackAgain)
+        );
+        assert_eq!(action_for(&gone, &nothing), None);
+        assert_eq!(action_for(&backup, &nothing), None);
+
+        let save: hoard_agent::state::SaveState = serde_json::from_value(serde_json::json!({
+            "local_path": folder, "game_slug": "hades", "label": "main",
+        }))
+        .unwrap();
+        let mut elsewhere = CliState::default();
+        elsewhere.saves.insert("s2".into(), save.clone());
+        assert_eq!(action_for(&let_go, &elsewhere), None);
+
+        let mut tracked = CliState::default();
+        tracked.saves.insert("s1".into(), save);
+        assert_eq!(action_for(&let_go, &tracked), Some(NoticeAction::OpenGame));
+        assert_eq!(
+            action_for(&backup, &tracked),
+            Some(NoticeAction::SeeVersion)
+        );
+        assert_eq!(action_for(&gone, &tracked), Some(NoticeAction::PickFolder));
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(action_for(&gone, &tracked), Some(NoticeAction::OpenGame));
     }
 
     fn success(already_landed: bool) -> AgentEvent {
@@ -1078,8 +1467,7 @@ mod tests {
             },
         ];
         for event in quiet {
-            assert!(!notifiable(&event), "{event:?} shouldn't be notifiable");
-            assert!(notice_for(&event, &prefs(true, true)).is_none());
+            assert!(news(&event).is_none(), "{event:?} shouldn't be news");
         }
     }
 
@@ -1123,11 +1511,8 @@ mod tests {
         assert!(announced(&update, &on));
     }
 
-    /// `notifiable` is the shortcut that avoids reading `prefs.json` on every tick,
-    /// so it has to cover **everything** `notice_for` knows how to notify about: if
-    /// they drift apart, the notice disappears with nobody noticing.
     #[test]
-    fn the_cheap_filter_matches_the_real_gate() {
+    fn everything_worth_telling_is_told() {
         let notifying = [
             success(false),
             failure(),
@@ -1192,8 +1577,7 @@ mod tests {
             },
         ];
         for event in notifying {
-            assert!(notifiable(&event), "{event:?} should be notifiable");
-            assert!(notice_for(&event, &prefs(true, true)).is_some());
+            assert!(news(&event).is_some(), "{event:?} should be news");
         }
     }
 
@@ -1396,7 +1780,7 @@ mod tests {
     }
 
     /// An event the prefs do not let through never reaches the transport. It is
-    /// tested through the pure gate ([`notice_for`]) because that is what decides;
+    /// tested through the pure gate ([`allowed`]) because that is what decides;
     /// `consider` only adds the disk to it.
     #[tokio::test]
     async fn a_silenced_event_never_reaches_the_sink() {

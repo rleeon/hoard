@@ -96,6 +96,11 @@ pub struct Prefs {
     #[serde(default = "default_true")]
     pub notify_on_update: bool,
 
+    /// When `true`, notify when the AI starts or stops tracking a game, and when a
+    /// tracked folder disappears. Older files inherit [`Self::notify_on_failure`].
+    #[serde(default = "default_true")]
+    pub notify_on_tracking: bool,
+
     /// When `true`, the launcher integration opens **the window** at login. We
     /// don't read this directly (the autostart plugin owns the truth) but we
     /// mirror it so the Settings page can render without an extra IPC
@@ -401,6 +406,7 @@ impl Default for Prefs {
             notify_on_restore_failure: true,
             notify_on_game_activity: false,
             notify_on_update: true,
+            notify_on_tracking: true,
             // Default on: Hoard registers itself at login and boots silently
             // (only the tray icon). The desktop applies the real OS autostart
             // entry on first run and only hides the window when launched via
@@ -636,6 +642,9 @@ impl Prefs {
         if !has("notify_on_update") {
             self.notify_on_update = self.notify_on_failure;
         }
+        if !has("notify_on_tracking") {
+            self.notify_on_tracking = self.notify_on_failure;
+        }
     }
 
     pub fn notification_switches(&self) -> NotificationSwitches {
@@ -646,6 +655,7 @@ impl Prefs {
             restore_problems: self.notify_on_restore_failure,
             game_activity: self.notify_on_game_activity,
             updates: self.notify_on_update,
+            tracking: self.notify_on_tracking,
         }
     }
 
@@ -657,6 +667,7 @@ impl Prefs {
             NotificationSwitch::RestoreProblems => &mut self.notify_on_restore_failure,
             NotificationSwitch::GameActivity => &mut self.notify_on_game_activity,
             NotificationSwitch::Updates => &mut self.notify_on_update,
+            NotificationSwitch::Tracking => &mut self.notify_on_tracking,
         };
         *field = enabled;
     }
@@ -671,6 +682,7 @@ impl Prefs {
         self.notify_on_restore_failure = current.notify_on_restore_failure;
         self.notify_on_game_activity = current.notify_on_game_activity;
         self.notify_on_update = current.notify_on_update;
+        self.notify_on_tracking = current.notify_on_tracking;
     }
 
     /// Keeps the AI notice as `current` has it, for the same reason. Turning

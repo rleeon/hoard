@@ -47,7 +47,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-pub use events::{AgentEvent, AgentSlotStatus, BackupReason};
+pub use events::{AgentEvent, AgentSlotStatus, BackupReason, MissingFolder};
 pub use journal::{Backlog, JournalEntry};
 
 /// Protocol version. Goes up only on an incompatible change; adding a field with
@@ -71,6 +71,10 @@ pub const CAP_NOTICES: &str = "notices";
 /// [`AgentEvent::SaveSynced`]. The service leaves them out of the backlog and the
 /// push for anyone who does not send it (see [`AgentEvent::required_cap`]).
 pub const CAP_SYNC_SETTLED: &str = "sync_settled";
+
+/// The latest notices are kept, and can be asked for with [`Request::NoticeLog`].
+/// From a client, that it understands [`AgentEvent::SaveFoldersMissing`].
+pub const CAP_NOTICE_LOG: &str = "notice_log";
 
 /// Header bytes on every frame (the length `u32`).
 pub const HEADER_BYTES: usize = 4;
@@ -222,6 +226,9 @@ pub enum ServerFrame {
     /// A switch changed, from whichever client. Every client that shows them
     /// has to move at once: three surfaces with one setting is the point.
     NotificationSwitches(NotificationSwitches),
+    /// The kept notices are not what they were: ask again to have them. Without the
+    /// rows, since most of the time no window is showing them.
+    NoticeLogChanged,
     /// A frame this client does not know, sent by a newer daemon.
     ///
     /// Two or more artefacts update separately, so a daemon can learn a frame
@@ -523,6 +530,16 @@ pub enum Request {
         switch: NotificationSwitch,
         enabled: bool,
     },
+    /// The latest notices, newest first, whether or not their switch let them on
+    /// screen. Answers [`Payload::NoticeLog`].
+    NoticeLog,
+    /// Forget them all.
+    ClearNoticeLog,
+    /// Undo what one of them tells: track again the folder the AI let go of, which
+    /// from then on is the user's and the AI never takes back.
+    UndoNotice {
+        id: u64,
+    },
     /// The sync preferences persisted in `prefs.json`. Answers [`Payload::SyncPrefs`].
     GetSyncPrefs,
     /// Change one persisted sync preference through the service (the single
@@ -806,6 +823,8 @@ pub enum NotificationSwitch {
     RestoreProblems,
     GameActivity,
     Updates,
+    /// What the AI starts or stops tracking, and tracked folders that disappear.
+    Tracking,
 }
 
 /// Where the switches stand on this machine.
@@ -817,6 +836,83 @@ pub struct NotificationSwitches {
     pub restore_problems: bool,
     pub game_activity: bool,
     pub updates: bool,
+    /// Absent from a service that has no such notices yet.
+    #[serde(default = "enabled")]
+    pub tracking: bool,
+}
+
+fn enabled() -> bool {
+    true
+}
+
+impl NotificationSwitches {
+    pub fn is_on(&self, switch: NotificationSwitch) -> bool {
+        match switch {
+            NotificationSwitch::BackupSuccess => self.backup_success,
+            NotificationSwitch::BackupProblems => self.backup_problems,
+            NotificationSwitch::RestoreSuccess => self.restore_success,
+            NotificationSwitch::RestoreProblems => self.restore_problems,
+            NotificationSwitch::GameActivity => self.game_activity,
+            NotificationSwitch::Updates => self.updates,
+            NotificationSwitch::Tracking => self.tracking,
+        }
+    }
+}
+
+/// What a kept notice is about, which is how the list is filtered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeTopic {
+    /// The AI started or stopped tracking a folder.
+    Ai,
+    /// A tracked folder is gone.
+    Folders,
+    Problems,
+    Backups,
+    Restores,
+    Games,
+    Updates,
+}
+
+/// What can be done about a kept notice **now**: a folder that came back needs no
+/// other, and a game that is tracked again is not to be tracked twice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeAction {
+    /// [`Request::UndoNotice`].
+    TrackAgain,
+    /// [`Request::SetSaveLocalPath`], with a folder the user chooses.
+    PickFolder,
+    SeeVersion,
+    OpenGame,
+}
+
+/// One notice of the list, already in the user's language like a [`NoticeNote`],
+/// but told about a game the list names in a column of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoticeRow {
+    pub id: u64,
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    pub topic: NoticeTopic,
+    pub level: NoticeLevel,
+    /// The game, or several of them. Empty when the notice is about Hoard itself.
+    pub name: String,
+    pub title: String,
+    /// May be empty: some news is all title.
+    pub detail: String,
+    #[serde(default)]
+    pub save_id: Option<String>,
+    #[serde(default)]
+    pub game_slug: Option<String>,
+    /// The save's own name, when somebody gave it one. `name` has it already: this
+    /// is for a client with a better name for the game.
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub version: Option<i64>,
+    #[serde(default)]
+    pub action: Option<NoticeAction>,
 }
 
 /// The payload of a successful reply.
@@ -877,6 +973,10 @@ pub enum Payload {
     /// Where the switches stand (answer to [`Request::NotificationSwitches`] and
     /// to [`Request::SetNotificationSwitch`]).
     NotificationSwitches(NotificationSwitches),
+    /// The kept notices, newest first (answer to [`Request::NoticeLog`]).
+    NoticeLog {
+        rows: Vec<NoticeRow>,
+    },
     /// The persisted sync preferences (answer to [`Request::GetSyncPrefs`] and
     /// [`Request::SetSyncPref`]).
     SyncPrefs(SyncPrefs),
@@ -1787,6 +1887,36 @@ mod tests {
         assert!(scheduled.reaches(&[]));
     }
 
+    /// A window from before the notice list: it never gets the event it cannot read,
+    /// the switch it does not send reads as on, and the new frame passes it by.
+    #[test]
+    fn the_notice_list_does_not_disturb_an_older_side() {
+        let gone = AgentEvent::SaveFoldersMissing {
+            saves: vec![MissingFolder {
+                save_id: "s1".into(),
+                game_slug: "factorio".into(),
+                label: "main".into(),
+                folder: "/saves".into(),
+                just_now: true,
+            }],
+        };
+        let json = serde_json::to_value(&gone).unwrap();
+        assert_eq!(json["type"], "save_folders_missing");
+        assert_eq!(json["saves"][0]["folder"], "/saves");
+        assert!(!gone.reaches(&[CAP_NOTICES.to_string()]));
+        assert!(gone.reaches(&[CAP_NOTICE_LOG.to_string()]));
+
+        let old: NotificationSwitches = serde_json::from_str(
+            r#"{"backup_success":false,"backup_problems":true,"restore_success":false,
+                "restore_problems":true,"game_activity":false,"updates":true}"#,
+        )
+        .unwrap();
+        assert!(old.tracking);
+
+        let frame = serde_json::to_value(ServerFrame::NoticeLogChanged).unwrap();
+        assert_eq!(frame["frame"], "notice_log_changed");
+    }
+
     /// The goodbye carries its reason, so the client can show it ("`hoard sync
     /// stop` stopped it") instead of reporting a lost connection.
     #[test]
@@ -1834,6 +1964,9 @@ mod tests {
             (Request::Status, "status"),
             (Request::Subscribe { since: Some(7) }, "subscribe"),
             (Request::Reload, "reload"),
+            (Request::NoticeLog, "notice_log"),
+            (Request::ClearNoticeLog, "clear_notice_log"),
+            (Request::UndoNotice { id: 7 }, "undo_notice"),
             (
                 Request::SetProbeCandidates {
                     dirs: vec!["/tmp/x".into()],

@@ -2694,6 +2694,29 @@ pub struct AutoTrackRun {
     /// duplicates and the folders the AI took back: the engine has to hear about
     /// those too.
     pub pruned: Vec<String>,
+    /// What the AI did on its own, for the notices.
+    pub ai_tracked: Vec<AiFolder>,
+    pub ai_untracked: Vec<AiFolder>,
+}
+
+/// A save the AI started tracking, or stopped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AiFolder {
+    pub save_id: String,
+    pub game_slug: String,
+    pub label: String,
+    pub path: PathBuf,
+}
+
+impl AiFolder {
+    fn tracked(save: TrackedSave, found: PathBuf) -> Self {
+        Self {
+            save_id: save.save_id,
+            game_slug: save.game_slug,
+            label: save.label,
+            path: found,
+        }
+    }
 }
 
 /// The size cap for a catalogue folder automatic mode tracks on its own, in
@@ -2795,16 +2818,14 @@ pub async fn run_auto_track(
         tracked: 0,
         probe: plan.probe,
         pruned,
+        ..AutoTrackRun::default()
     };
     let mut done = 0;
-    let mut by_ai: Vec<PathBuf> = Vec::new();
 
     for (orphan, path) in plan.adopt {
         phase(done, total);
         done += 1;
-        if ai_found.contains(&path) {
-            by_ai.push(path.clone());
-        }
+        let found = ai_found.contains(&path).then(|| path.clone());
         let args = AdoptArgs {
             save_id: orphan.save_id.clone(),
             game_slug: orphan.game_slug.clone(),
@@ -2812,7 +2833,11 @@ pub async fn run_auto_track(
             local_path: path.to_string_lossy().into_owned(),
         };
         match adopt(client, args).await {
-            Ok(_) => run.tracked += 1,
+            Ok(outcome) => {
+                run.tracked += 1;
+                run.ai_tracked
+                    .extend(found.map(|p| AiFolder::tracked(outcome.tracked, p)));
+            }
             // "server save", not "cloud": an orphan is a save the server knows
             // and this machine has not mapped, and that happens on self-hosted
             // just the same. Saying "cloud" here sent one diagnosis down the
@@ -2845,30 +2870,31 @@ pub async fn run_auto_track(
             // anything else tracked.
             shared_processes: false,
         };
-        let ai = ai_found
+        let found = ai_found
             .contains(&game.found_paths[0])
             .then(|| game.found_paths[0].clone());
         match add_to_tracking_detected(client, args).await {
-            Ok(_) => {
+            Ok(outcome) => {
                 run.tracked += 1;
-                by_ai.extend(ai);
+                run.ai_tracked
+                    .extend(found.map(|p| AiFolder::tracked(outcome.tracked, p)));
             }
             Err(e) => {
                 tracing::warn!(slug = %game.slug, error = %e, "automatic scan: couldn't track game")
             }
         }
     }
-    ai_after_auto_track(by_ai, &mut run).await;
+    ai_after_auto_track(&mut run).await;
     Ok(run)
 }
 
 /// The AI's half of an automatic pass: marks what it just tracked as its own, and
 /// takes back those of its own folders it no longer reads as saves.
-async fn ai_after_auto_track(by_ai: Vec<PathBuf>, run: &mut AutoTrackRun) {
-    if !by_ai.is_empty() {
+async fn ai_after_auto_track(run: &mut AutoTrackRun) {
+    if !run.ai_tracked.is_empty() {
         let marked = CliState::load_default().and_then(|(mut state, path)| {
-            for p in by_ai {
-                state.mark_ai_tracked(p);
+            for save in &run.ai_tracked {
+                state.mark_ai_tracked(save.path.clone());
             }
             state.save(&path)
         });
@@ -2880,15 +2906,27 @@ async fn ai_after_auto_track(by_ai: Vec<PathBuf>, run: &mut AutoTrackRun) {
         let (state, _) = CliState::load_default()?;
         let mut taken = Vec::new();
         for (id, path) in crate::ai_triage::judge::untrack_candidates(&state) {
-            if crate::ai_triage::judge::take_back(&id, &path)? {
-                taken.push(id);
+            let Some(save) = state.saves.get(&id) else {
+                continue;
+            };
+            let folder = AiFolder {
+                save_id: id,
+                game_slug: save.game_slug.clone(),
+                label: save.label.clone(),
+                path,
+            };
+            if crate::ai_triage::judge::take_back(&folder.save_id, &folder.path)? {
+                taken.push(folder);
             }
         }
         anyhow::Ok(taken)
     })
     .await;
     match taken {
-        Ok(Ok(ids)) => run.pruned.extend(ids),
+        Ok(Ok(taken)) => {
+            run.pruned.extend(taken.iter().map(|f| f.save_id.clone()));
+            run.ai_untracked = taken;
+        }
         Ok(Err(e)) => tracing::warn!(error = %e, "ai detector: couldn't take back a folder"),
         Err(e) => tracing::warn!(error = %e, "ai detector: take-back task failed"),
     }

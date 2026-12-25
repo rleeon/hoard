@@ -76,6 +76,7 @@ async function hydrateNow(): Promise<void> {
       notify_on_restore_failure: true,
       notify_on_game_activity: false,
       notify_on_update: true,
+      notify_on_tracking: true,
       autostart: true,
       start_minimised: true,
       seen_tray_hint: false,

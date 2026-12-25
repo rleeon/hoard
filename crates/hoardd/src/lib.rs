@@ -164,6 +164,14 @@ pub async fn run(options: Options) -> Result<Outcome> {
     // The service is what tells the user, not the window (D.14.1): with the app
     // closed there is nobody else who can.
     let notifier = daemon.notifier.clone();
+    if options.with_engine {
+        match hoard_agent::config::CliConfig::state_dir() {
+            Ok(dir) => notifier.keep_list_in(dir.join(notify::log::FILE)),
+            Err(err) => {
+                tracing::warn!(error = %format!("{err:#}"), "hoardd: nowhere to keep the notices")
+            }
+        }
+    }
 
     // The event channel belongs to the daemon, not to the engine: it is created once
     // and every engine start gets a clone of the sender. That way a restarted engine
@@ -204,8 +212,9 @@ pub async fn run(options: Options) -> Result<Outcome> {
         tasks.push(tokio::spawn({
             let detect = daemon.detect.clone();
             let engine = engine.clone();
+            let notifier = notifier.clone();
             supervisor::supervise("hoardd detection", move || {
-                detect::scheduler(detect.clone(), engine.clone())
+                detect::scheduler(detect.clone(), engine.clone(), notifier.clone())
             })
         }));
         tasks.push(tokio::spawn({

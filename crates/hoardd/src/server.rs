@@ -23,7 +23,7 @@ use hoard_agent::session::LendError;
 use hoard_core::ipc::{
     BackupAllTarget, ClientFrame, DaemonStatus, Hello, IgnoredEntry, IpcError, JournalEntry,
     NotificationSwitches, Payload, Rejected, Reply, Request, ScanNote, ServerFrame, SyncPrefChange,
-    SyncPrefs, Welcome, CAP_DETECTION, CAP_NOTICES, PROTOCOL_VERSION,
+    SyncPrefs, Welcome, CAP_DETECTION, CAP_NOTICES, CAP_NOTICE_LOG, PROTOCOL_VERSION,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{broadcast, mpsc};
@@ -133,7 +133,9 @@ impl Daemon {
             pid: self.pid,
             epoch: self.epoch.clone(),
             cursor: self.log.cursor(),
-            caps: vec![CAP_DETECTION.to_string(), CAP_NOTICES.to_string()],
+            caps: [CAP_DETECTION, CAP_NOTICES, CAP_NOTICE_LOG]
+                .map(String::from)
+                .to_vec(),
         }
     }
 
@@ -767,6 +769,18 @@ impl Daemon {
                     }),
                 }
             }
+            Request::NoticeLog => {
+                let notifier = self.notifier.clone();
+                match tokio::task::spawn_blocking(move || notifier.listed()).await {
+                    Ok(rows) => Reply::Ok(Payload::NoticeLog { rows }),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::ClearNoticeLog => {
+                self.notifier.clear_list();
+                Reply::Ok(Payload::Ack)
+            }
+            Request::UndoNotice { id } => self.undo_notice(id).await,
             Request::GetSyncPrefs => match self.read_sync_prefs().await {
                 Ok(prefs) => Reply::Ok(Payload::SyncPrefs(prefs)),
                 Err(err) => internal(err),
@@ -1322,6 +1336,36 @@ impl Daemon {
             }
             Err(err) => internal(err),
         }
+    }
+
+    /// Tracks again the folder a notice says the AI let go of, as the user's.
+    async fn undo_notice(&self, id: u64) -> Reply {
+        let Some(row) = self.notifier.listed_row(id) else {
+            return internal(anyhow::anyhow!("there is no notice {id}"));
+        };
+        let (Kind::AiUntracked { path }, Some(save_id), Some(game_slug)) =
+            (row.kind, row.save_id, row.game_slug)
+        else {
+            return internal(anyhow::anyhow!("there is nothing to undo in notice {id}"));
+        };
+        let reply = self
+            .adopt_save(
+                save_id,
+                game_slug,
+                row.label.unwrap_or_default(),
+                path.to_string_lossy().into_owned(),
+            )
+            .await;
+        if !matches!(reply, Reply::Ok(_)) {
+            return reply;
+        }
+        let kept =
+            tokio::task::spawn_blocking(move || hoard_agent::ai_triage::judge::keep(&path)).await;
+        if let Ok(Err(err)) = kept {
+            tracing::warn!(error = %format!("{err:#}"), "hoardd: couldn't mark a folder as the user's");
+        }
+        self.notifier.list_changed();
+        reply
     }
 
     async fn list_ignored(&self) -> Reply {
@@ -1916,6 +1960,7 @@ where
 struct NoticeFeed {
     notices: broadcast::Receiver<Delivery>,
     switches: broadcast::Receiver<NotificationSwitches>,
+    list: broadcast::Receiver<()>,
     claimed: Arc<AtomicBool>,
 }
 
@@ -1925,6 +1970,7 @@ fn notices_for(paints: bool, notifier: &Notifier, claimed: Arc<AtomicBool>) -> O
     paints.then(|| NoticeFeed {
         notices: notifier.subscribe_notices(),
         switches: notifier.subscribe_switches(),
+        list: notifier.subscribe_list(),
         claimed,
     })
 }
@@ -1953,6 +1999,13 @@ impl NoticeFeed {
                 switches = self.switches.recv() => match switches {
                     Ok(switches) => return Some(ServerFrame::NotificationSwitches(switches)),
                     Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                },
+                // Lagging is several changes, and one frame says as much.
+                changed = self.list.recv() => match changed {
+                    Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => {
+                        return Some(ServerFrame::NoticeLogChanged)
+                    }
                     Err(broadcast::error::RecvError::Closed) => return None,
                 },
             }
