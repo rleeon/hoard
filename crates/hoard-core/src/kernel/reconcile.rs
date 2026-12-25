@@ -824,7 +824,8 @@ fn ingest_op_result(
                     // through `clear_restore_backoff_on_new_version`, so a
                     // legitimate later pull is not punished.
                     if restore_stalled {
-                        match record_stall(&mut next.restore_failures, obs.cloud_version) {
+                        let watched = obs.cloud_version_as_of.is_some();
+                        match record_stall(&mut next.restore_failures, obs.cloud_version, watched) {
                             Some(delay) => {
                                 next.next_restore_at = Some(now + Duration::seconds(delay));
                             }
@@ -929,10 +930,11 @@ fn record_failure(f: &mut RestoreFailures, latest: Option<i64>) -> i64 {
 /// nothing failed, the server answered and the snapshot simply has nothing to
 /// write, so telling the user "keeps failing to restore" would be a lie.
 ///
-/// With no cloud version to compare against (self-hosted without a poller)
-/// it never parks: nothing could tell it when to wake up, so it stays on the
-/// hourly rung instead.
-fn record_stall(f: &mut RestoreFailures, latest: Option<i64>) -> Option<i64> {
+/// `watched` is whether the cloud's heads are being read. A save nobody ever
+/// uploaded has no version then, and its first one wakes it like any other. With
+/// neither a version nor heads (self-hosted without a poller) it never parks:
+/// nothing could tell it when to wake up, so it stays on the hourly rung.
+fn record_stall(f: &mut RestoreFailures, latest: Option<i64>, watched: bool) -> Option<i64> {
     if f.version != latest {
         *f = RestoreFailures {
             version: latest,
@@ -940,7 +942,7 @@ fn record_stall(f: &mut RestoreFailures, latest: Option<i64>) -> Option<i64> {
         };
     }
     f.consecutive = f.consecutive.saturating_add(1);
-    if latest.is_some() && f.consecutive >= RESTORE_STALL_PARK_AFTER {
+    if (latest.is_some() || watched) && f.consecutive >= RESTORE_STALL_PARK_AFTER {
         f.parked = true;
         return None;
     }
@@ -1510,6 +1512,65 @@ mod tests {
         }
         assert!(!state.restore_failures.parked);
         assert_eq!(state.next_restore_at, Some(at(60 * 60)));
+    }
+
+    /// An empty folder nobody ever uploaded, on a machine that reads the cloud's
+    /// heads: it asked once an hour for ever. It stops after the ladder, the
+    /// first version wakes it, and files put in the folder go up meanwhile.
+    #[test]
+    fn stalled_restore_of_a_save_with_no_versions_parks_until_the_first_one() {
+        let mut state = State {
+            in_flight: Some(Op::Restore),
+            ..base_state()
+        };
+        let empty = Observation {
+            local_empty: true,
+            cloud_version_as_of: Some(at(1_000_000)),
+            ..quiet_obs()
+        };
+        let nothing_there = Observation {
+            op_result: Some(OpResult::Ok {
+                version: None,
+                fingerprint: None,
+                wrote: false,
+            }),
+            ..empty.clone()
+        };
+        for n in 1..=RESTORE_STALL_PARK_AFTER {
+            let (next, _) = reconcile(&state, &nothing_there, world(0));
+            assert_eq!(next.restore_failures.parked, n == RESTORE_STALL_PARK_AFTER);
+            state = State {
+                in_flight: Some(Op::Restore),
+                ..next
+            };
+        }
+        let parked = State {
+            in_flight: None,
+            ..state
+        };
+        assert_eq!(parked.next_restore_at, None, "parked, not on a timer");
+        let (_, d) = reconcile(&parked, &empty, world(1_000_000));
+        assert_eq!(storage_act_count(&d), 0, "{d:?}");
+
+        let first = Observation {
+            cloud_version: Some(1),
+            ..empty.clone()
+        };
+        let (woken, d) = reconcile(&parked, &first, world(1_000_000));
+        assert!(!woken.restore_failures.parked);
+        assert_eq!(acts(&d), vec![&Action::Restore]);
+
+        let filled = Observation {
+            local_empty: false,
+            local_fingerprint: Some(7),
+            ..empty
+        };
+        let played = State {
+            has_pending: true,
+            ..parked
+        };
+        let (_, d) = reconcile(&played, &filled, world(1_000_000));
+        assert_eq!(acts(&d), vec![&Action::Backup]);
     }
 
     /// A microSD in the other handheld: the folder is missing, but restoring
