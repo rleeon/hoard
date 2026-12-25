@@ -1118,6 +1118,7 @@ mod tests {
     #[test]
     fn what_happens_to_a_folder_reads_in_both_places() {
         let folder = std::path::PathBuf::from("/data/saves/factorio");
+        let shown = short_path(&folder);
         let one = [
             Kind::AiTracked {
                 path: folder.clone(),
@@ -1141,7 +1142,7 @@ mod tests {
                 );
                 assert_eq!(note.body, listed.body);
                 let says_where = !matches!(kind, Kind::AiUntracked { .. });
-                assert_eq!(note.body.contains("/data/saves/factorio"), says_where);
+                assert_eq!(note.body.contains(&shown), says_where);
                 for text in [note.title, note.body, listed.title] {
                     assert!(!text.is_empty() && !text.contains('{'), "{lang:?} {text}");
                 }
@@ -1162,9 +1163,7 @@ mod tests {
                 count: 12,
                 path: Some(folder.clone()),
             };
-            assert!(row(&shared, "Factorio, Hades…", lang)
-                .body
-                .contains("/data/saves/factorio"));
+            assert!(row(&shared, "Factorio, Hades…", lang).body.contains(&shown));
         }
     }
 
