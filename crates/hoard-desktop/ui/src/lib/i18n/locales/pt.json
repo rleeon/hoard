@@ -215,6 +215,7 @@
   "emulators.folder_placeholder": "Caminho da pasta de saves nativos",
   "emulators.browse": "Procurar…",
   "emulators.folder_hint": "Aponte para a pasta onde o emulador salva (cartões de memória, pasta de saves). Os states do RetroArch têm entrada própria: RetroArch States.",
+  "emulators.own_folder_hint": "Escolha a pasta onde estão os jogos que você converteu com o AnyPS5. Cada um salva dentro da própria pasta.",
   "emulators.other_folders": "Outras pastas encontradas neste computador:",
   "emulators.processes_label": "Processo do emulador",
   "emulators.processes_hint": "Mostram quando você está jogando. Abra o emulador e clique em Detectar, ou digite o nome.",

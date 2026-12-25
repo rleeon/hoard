@@ -215,6 +215,7 @@
   "emulators.folder_placeholder": "Percorso della cartella dei salvataggi nativi",
   "emulators.browse": "Sfoglia…",
   "emulators.folder_hint": "Indica la cartella in cui salva l'emulatore (memory card, cartella dei salvataggi). Gli state di RetroArch hanno una voce a parte: RetroArch States.",
+  "emulators.own_folder_hint": "Scegli la cartella in cui tieni i giochi convertiti con AnyPS5. Ognuno salva nella propria cartella.",
   "emulators.other_folders": "Altre cartelle trovate su questo computer:",
   "emulators.processes_label": "Processo dell'emulatore",
   "emulators.processes_hint": "Indicano quando stai giocando. Apri l'emulatore e premi Rileva, oppure digita il nome.",

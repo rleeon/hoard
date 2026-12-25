@@ -8,7 +8,8 @@
 
 use std::path::Path;
 
-use hoard_agent::emulators;
+use hoard_agent::correlation::CorrelationStore;
+use hoard_agent::{anyps5, emulators};
 use serde::Serialize;
 
 use hoard_agent::proclist::RunningProcess;
@@ -42,6 +43,7 @@ pub async fn list_emulator_presets() -> Result<Vec<EmulatorPreset>, String> {
             .flat_map(|r| r.save_folders())
             .filter(|f| f.system.is_none())
             .collect();
+        let ps5 = anyps5_folders();
         emulators::CATALOG
             .iter()
             .map(|def| {
@@ -61,6 +63,9 @@ pub async fn list_emulator_presets() -> Result<Vec<EmulatorPreset>, String> {
                     if !save_paths.contains(&s) {
                         save_paths.push(s);
                     }
+                }
+                if def.title_layout == Some(emulators::TitleLayout::AnyPs5) {
+                    save_paths.extend(ps5.iter().cloned());
                 }
                 // The best guess is only for when there is nothing to show.
                 if save_paths.iter().any(|p| Path::new(p).is_dir()) {
@@ -82,6 +87,25 @@ pub async fn list_emulator_presets() -> Result<Vec<EmulatorPreset>, String> {
     .map_err(|e| format!("Couldn't read the emulator catalogue: {e}"))
 }
 
+/// The folders that hold games AnyPS5 converted, the one with most of them first.
+fn anyps5_folders() -> Vec<String> {
+    let seen = CorrelationStore::default_path()
+        .map(|p| CorrelationStore::load(&p))
+        .unwrap_or_default();
+    let mut folders: Vec<(String, usize)> = Vec::new();
+    for game in anyps5::installs(seen.launched_exes()) {
+        let Some(place) = game.dir.parent().map(|p| p.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        match folders.iter_mut().find(|(p, _)| *p == place) {
+            Some((_, games)) => *games += 1,
+            None => folders.push((place, 1)),
+        }
+    }
+    folders.sort_by_key(|(_, games)| std::cmp::Reverse(*games));
+    folders.into_iter().map(|(place, _)| place).collect()
+}
+
 /// A game found inside a console's save tree.
 #[derive(Debug, Clone, Serialize)]
 pub struct EmulatorTitle {
@@ -89,6 +113,10 @@ pub struct EmulatorTitle {
     /// different installs call the same.
     pub title_id: String,
     pub path: String,
+    /// For the ones that say what they are: the game's name, and the slug detection
+    /// gives it. The others only have an id, and the user names them.
+    pub name: Option<String>,
+    pub slug: Option<String>,
 }
 
 /// The games inside an emulator's save folder.
@@ -112,9 +140,14 @@ pub async fn list_emulator_titles(
 
     Ok(found
         .into_iter()
-        .map(|t| EmulatorTitle {
-            title_id: t.title_id,
-            path: t.path.to_string_lossy().into_owned(),
+        .map(|t| {
+            let ps5 = anyps5::Game::of_save(&t.path);
+            EmulatorTitle {
+                title_id: t.title_id,
+                path: t.path.to_string_lossy().into_owned(),
+                name: ps5.as_ref().map(|g| g.title.clone()),
+                slug: ps5.map(|g| g.slug),
+            }
         })
         .collect())
 }

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use crate::agent::{dir_size_bytes, WatchedSave};
+use crate::anyps5;
 use crate::api::ApiClient;
 use crate::config::CliConfig;
 use crate::detection::{verdict, Confidence, DetectedGame, DetectionReport};
@@ -919,7 +920,8 @@ pub fn watched_saves_from_state(
         let steam_install_dir = steam_apps
             .iter()
             .find(|a| name_matches(&a.name, &s.game_slug))
-            .map(|a| a.install_dir.clone());
+            .map(|a| a.install_dir.clone())
+            .or_else(|| anyps5::Game::of_save(&s.local_path).map(|g| g.dir));
         let processes = if s.processes.is_empty() {
             resolve_processes(&s.game_slug)
         } else {
@@ -969,7 +971,7 @@ pub fn watched_save_from(
     allow_device_local: Option<bool>,
     backup_on_close: Option<bool>,
 ) -> WatchedSave {
-    let steam_install_dir = None;
+    let steam_install_dir = anyps5::Game::of_save(&local_path).map(|g| g.dir);
     let processes = processes_override;
     let policy = SavePolicy {
         backup_on_close,
@@ -1643,8 +1645,13 @@ pub async fn add_to_tracking_detected(
     reject_degenerate_slug(&args.game_slug)?;
     // The slot outranks the label: `label` only survives for the older
     // free-form labels (and for the CLI, which still accepts them).
+    let ps5_slot = anyps5::slot_of(Path::new(&args.local_path));
+    // A console's save is the player's whatever its files are called: a `config.dat`
+    // in there is no setting of this PC.
+    let allow_config = ps5_slot.map(|_| true);
     let label = args
         .slot
+        .or(ps5_slot.filter(|_| args.label.is_none()))
         .map(|n| slots::label_for(n, args.name.as_deref()))
         .or_else(|| args.label.clone())
         .unwrap_or_else(|| slots::label_for(slots::SAVES, args.name.as_deref()));
@@ -1738,7 +1745,7 @@ pub async fn add_to_tracking_detected(
                 set_hash: None,
                 processes: pinned_processes.clone(),
                 shared_processes: args.shared_processes,
-                allow_device_local: None,
+                allow_device_local: allow_config,
                 backup_on_close: None,
             },
         );
@@ -1754,7 +1761,7 @@ pub async fn add_to_tracking_detected(
             preset_name.as_deref(),
             pinned_processes.clone(),
             args.shared_processes,
-            None,
+            allow_config,
             None,
         );
         return Ok(TrackOutcome {
@@ -1773,7 +1780,7 @@ pub async fn add_to_tracking_detected(
                 orphan: false,
                 local_size_bytes: None,
                 preset: preset_name,
-                allow_device_local: None,
+                allow_device_local: allow_config,
                 backup_on_close: None,
             },
             watched,
@@ -1841,7 +1848,7 @@ pub async fn add_to_tracking_detected(
             set_hash: None,
             processes: pinned_processes.clone(),
             shared_processes: args.shared_processes,
-            allow_device_local: None,
+            allow_device_local: allow_config,
             backup_on_close: None,
         },
     );
@@ -1857,7 +1864,7 @@ pub async fn add_to_tracking_detected(
         preset_name.as_deref(),
         pinned_processes.clone(),
         args.shared_processes,
-        None,
+        allow_config,
         None,
     );
 
@@ -1880,7 +1887,7 @@ pub async fn add_to_tracking_detected(
             orphan: false,
             local_size_bytes: None,
             preset: preset_name,
-            allow_device_local: None,
+            allow_device_local: allow_config,
             backup_on_close: None,
         },
         watched,
@@ -1899,6 +1906,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
         .await
         .map_or_else(|| PathBuf::from(&args.local_path), |home| home.path.into());
     let players = filegroup::players(&local_path);
+    let allow_config = anyps5::slot_of(&local_path).map(|_| true);
     // Adopting is repointing a save that already exists in the cloud: overlapping
     // with itself is not a "one folder, one game" conflict.
     //
@@ -1949,7 +1957,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
             set_hash: None,
             shared_processes: !players.is_empty(),
             processes: players.clone(),
-            allow_device_local: None,
+            allow_device_local: allow_config,
             backup_on_close: None,
         },
     );
@@ -1965,7 +1973,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
         None,
         players.clone(),
         !players.is_empty(),
-        None,
+        allow_config,
         None,
     );
 
@@ -1985,7 +1993,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
             orphan: false,
             local_size_bytes: None,
             preset: None,
-            allow_device_local: None,
+            allow_device_local: allow_config,
             backup_on_close: None,
         },
         watched,
@@ -2468,6 +2476,10 @@ pub fn plan_auto_track(
         plan.adopt.push((orphan, path));
     }
     for g in games {
+        if let Some(ps5) = g.found_paths.first().and_then(|p| anyps5::Game::of_save(p)) {
+            plan_anyps5(&mut plan, g, &ps5, &tracked, state, &mut tracked_paths);
+            continue;
+        }
         if tracked_slugs.contains(&g.slug) || g.found_paths.is_empty() {
             continue;
         }
@@ -2546,6 +2558,63 @@ pub fn plan_auto_track(
         }
     }
     plan
+}
+
+/// The part of [`plan_auto_track`] for a game AnyPS5 converted. Its two folders have a
+/// slot each, so they are looked at one by one: the second can show up long after the
+/// first is tracked, or be the only one, and the server's row for one is never the
+/// other's.
+fn plan_anyps5(
+    plan: &mut AutoTrackPlan,
+    game: DetectedGame,
+    ps5: &anyps5::Game,
+    tracked: &[TrackedSave],
+    state: &CliState,
+    tracked_paths: &mut Vec<PathBuf>,
+) {
+    for (slot, path) in ps5.save_dirs() {
+        let is_this =
+            |t: &&TrackedSave| t.game_slug == game.slug && slots::slot_of(&t.label) == Some(slot);
+        if tracked.iter().filter(|t| !t.orphan).any(|t| is_this(&t)) {
+            continue;
+        }
+        let orphan = tracked.iter().filter(|t| t.orphan).find(is_this);
+        let has_saves = game.found_paths.contains(&path);
+        if !has_saves && orphan.is_none() {
+            continue;
+        }
+        let why_not = if state.is_auto_declined(&path) || state.is_path_excluded(&path) {
+            Some("skipped: the user took this folder out")
+        } else if tracked_paths
+            .iter()
+            .any(|t| crate::detection::paths_overlap(&path, t))
+        {
+            Some("skipped: this folder is already tracked under another name")
+        } else if game.confidence != Confidence::High {
+            Some("not tracked on its own: several people play here; left for the user to add")
+        } else {
+            None
+        };
+        if let Some(why) = why_not {
+            verdict::auto_track(&game.slug, &path, why);
+            continue;
+        }
+        tracked_paths.push(path.clone());
+        if let Some(orphan) = orphan {
+            verdict::auto_track(
+                &game.slug,
+                &path,
+                "linked to the save another machine uploaded",
+            );
+            plan.adopt.push((orphan.clone(), path));
+        } else {
+            verdict::auto_track(&game.slug, &path, "tracked");
+            plan.track.push(DetectedGame {
+                found_paths: vec![path],
+                ..game.clone()
+            });
+        }
+    }
 }
 
 /// This machine's saves that have a twin elsewhere: the same game and slot
@@ -5769,6 +5838,95 @@ mod auto_declined_tests {
             !hand_over_to_user(&mut state, &ai),
             "nothing left to hand over"
         );
+    }
+
+    /// What two machines with the same converted game do on their own, first game and
+    /// all: each folder pairs with its own row on the server, never with the other's.
+    #[test]
+    fn a_converted_ps5_games_folders_are_tracked_each_in_its_slot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Astro Bot");
+        crate::anyps5::tests::convert(&dir, "ASTRO BOT");
+        let put = |rel: &str| {
+            let file = dir.join(rel);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"x").unwrap();
+        };
+        let (saves, memory) = (dir.join("_sd"), dir.join("_sd_mem"));
+        let found = || {
+            let game = crate::anyps5::Game::at(&dir).unwrap();
+            let mut g = high(&game.slug, &memory);
+            g.found_paths = game.saves();
+            g
+        };
+        let row = |id: &str, label: &str, at: Option<&Path>| {
+            let mut row = orphan(id, "emu-ps5-astro-bot");
+            row.label = label.into();
+            row.orphan = at.is_none();
+            row.local_path = at.map(|p| p.display().to_string()).unwrap_or_default();
+            row
+        };
+        let state = CliState::default();
+        let tracked = |plan: &AutoTrackPlan| -> Vec<PathBuf> {
+            plan.track
+                .iter()
+                .map(|g| g.found_paths[0].clone())
+                .collect()
+        };
+        let adopted = |plan: AutoTrackPlan| -> Vec<(String, PathBuf)> {
+            let ids = plan.adopt.into_iter().map(|(o, p)| (o.save_id, p));
+            ids.collect()
+        };
+
+        put("_sd_mem/u1/slot0.bin");
+        let plan = plan_auto_track(vec![found()], vec![], &state);
+        assert_eq!(tracked(&plan), std::slice::from_ref(&memory));
+
+        // The first folder shows up later, with the second already tracked.
+        put("_sd/SAVE0/data.bin");
+        let plan = plan_auto_track(vec![found()], vec![row("m", "2", Some(&memory))], &state);
+        assert_eq!(tracked(&plan), std::slice::from_ref(&saves));
+        assert!(plan.adopt.is_empty());
+
+        // Another machine only uploaded the second: the first is new, not that one.
+        let plan = plan_auto_track(vec![found()], vec![row("m", "2", None)], &state);
+        assert_eq!(tracked(&plan), std::slice::from_ref(&saves));
+        assert_eq!(adopted(plan), [("m".to_string(), memory.clone())]);
+
+        // Taken out by the user: it stays out, and the other goes on.
+        let mut without = CliState::default();
+        without.decline_auto_track(memory.clone());
+        let plan = plan_auto_track(vec![found()], vec![], &without);
+        assert_eq!(tracked(&plan), std::slice::from_ref(&saves));
+
+        // Never saved here, and the server has it: the folder is where it goes.
+        std::fs::remove_dir_all(&saves).unwrap();
+        let rows = vec![row("s", "main", None), row("m", "2", Some(&memory))];
+        let plan = plan_auto_track(vec![found()], rows, &state);
+        assert_eq!(adopted(plan), [("s".to_string(), saves)]);
+    }
+
+    #[test]
+    fn a_converted_ps5_game_is_watched_by_its_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Astro Bot");
+        crate::anyps5::tests::convert(&dir, "ASTRO BOT");
+        let saves = dir.join("_sd");
+        std::fs::create_dir_all(&saves).unwrap();
+        let slug = "emu-ps5-astro-bot".to_string();
+        let watched = watched_save_from(
+            "id".into(),
+            slug.clone(),
+            slug,
+            "main".into(),
+            saves,
+            None,
+            Vec::new(),
+            false,
+            None,
+            None,
+        );
+        assert_eq!(watched.steam_install_dir, Some(dir));
     }
 
     #[test]

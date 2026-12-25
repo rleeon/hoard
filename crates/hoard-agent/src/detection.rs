@@ -41,6 +41,7 @@ use hoard_manifest::ludusavi::{self, LudusaviEntry, LudusaviSavePath};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
+use crate::anyps5;
 use crate::correlation::{self, CorrelationStore};
 use crate::emulators;
 use crate::junkdirs;
@@ -4741,6 +4742,10 @@ pub fn discover_unattributed_mode(
     for install in retrobat::installs() {
         add_retrobat_saves(&mut out, &install, store, known_paths);
     }
+    for game in anyps5::installs(store.launched_exes()) {
+        out.retain(|a| !path_is_inside(&a.path, &game.dir));
+        extend_without_repeats(&mut out, anyps5_saves(&game, known_paths));
+    }
     out
 }
 
@@ -4854,6 +4859,28 @@ fn add_retrobat_saves(
     extend_without_repeats(out, found);
 }
 
+/// The saves of a game AnyPS5 converted. Its folder is like no other, so there is no
+/// doubt to grade, unless several people play there.
+fn anyps5_saves(game: &anyps5::Game, known_paths: &HashSet<PathBuf>) -> Vec<AttributedSave> {
+    let confidence = if game.has_profiles() {
+        Confidence::Medium
+    } else {
+        Confidence::High
+    };
+    game.saves()
+        .into_iter()
+        .filter(|path| !path_already_known(path, known_paths))
+        .map(|path| AttributedSave {
+            slug: game.slug.clone(),
+            display_name: game.title.clone(),
+            path,
+            confidence,
+            reason: "AnyPS5's own save folder, beside the game".to_string(),
+            steam_app_id: None,
+        })
+        .collect()
+}
+
 /// One row per save in a RetroBat: a game where the emulator keeps a folder for
 /// each, a console where they lie loose.
 fn retrobat_saves(install: &RetroBat, store: &CorrelationStore) -> Vec<AttributedSave> {
@@ -4917,6 +4944,9 @@ pub fn discover_in_folder(
             return out;
         }
     }
+    if let Some(game) = anyps5::Game::holding(root) {
+        return anyps5_saves(&game, known_paths);
+    }
     let start = Instant::now();
     let mut entries_checked: usize = 0;
     let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
@@ -4961,6 +4991,10 @@ pub fn discover_in_folder(
             if !path_already_known(&dir, known_paths) {
                 push_attributed(&mut out, &dir, store);
             }
+            continue;
+        }
+        if let Some(game) = anyps5::Game::at(&dir) {
+            extend_without_repeats(&mut out, anyps5_saves(&game, known_paths));
             continue;
         }
         // One subfolder per save inside (the Cyberpunk 2077 shape): the folder
@@ -6417,7 +6451,10 @@ fn grade_and_rank_paths(
         //
         // A hand-picked folder is exempt: the user said this one, and being told
         // their own choice looks empty to us is not an improvement.
-        let manual = matches!(g.source, DetectionSource::ManualOverride);
+        // Nor is AnyPS5's: whatever a console calls its files, they are its saves,
+        // and the slots keep an order that a grade would undo.
+        let manual = matches!(g.source, DetectionSource::ManualOverride)
+            || anyps5::slot_of(&g.found_paths[0]).is_some();
         let empty_offers = if manual {
             HashSet::new()
         } else {
@@ -9748,6 +9785,51 @@ mod tests {
     /// standard save root) must find a save-like dir inside it and attribute it
     /// to the game named by the folder above the save-word: no catalog, no
     /// correlation. A folder already covered by a tracked save is skipped.
+    #[test]
+    fn a_converted_ps5_game_is_offered_by_its_saves_and_nothing_of_the_game() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("PS5/Astro Bot");
+        anyps5::tests::convert(&dir, "ASTRO BOT");
+        for save in ["_sd/SAVE0/config.ini", "_sd_mem/u1/slot0.bin"] {
+            let file = dir.join(save);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"x").unwrap();
+        }
+        let store = CorrelationStore::default();
+        let both = [dir.join("_sd"), dir.join("_sd_mem")];
+        for picked in [tmp.path(), &dir, &dir.join("_sd/SAVE0")] {
+            let found = discover_in_folder(picked, &store, &HashSet::new());
+            let paths: Vec<_> = found.iter().map(|a| a.path.clone()).collect();
+            assert_eq!(paths, both, "{}", picked.display());
+            assert!(found
+                .iter()
+                .all(|a| a.slug == "emu-ps5-astro-bot" && a.display_name == "ASTRO BOT"));
+        }
+
+        // Its one save being a `config.ini` is no reason to think there is none.
+        let mut by_slug = HashMap::from([(
+            "emu-ps5-astro-bot".to_string(),
+            DetectedGame {
+                slug: "emu-ps5-astro-bot".into(),
+                display_name: "ASTRO BOT".into(),
+                found_paths: both.to_vec(),
+                confidence: Confidence::High,
+                path_confidences: Vec::new(),
+                path_reasons: Vec::new(),
+                source: DetectionSource::FilesystemHeuristic,
+                steam_app_id: None,
+                install_dir: None,
+                needs_folder: false,
+                steam_cloud: false,
+                catalog_exact: Vec::new(),
+            },
+        )]);
+        grade_and_rank_paths(&mut by_slug, &store);
+        let game = &by_slug["emu-ps5-astro-bot"];
+        assert_eq!(game.found_paths, both);
+        assert_eq!(game.confidence, Confidence::High);
+    }
+
     #[test]
     fn discover_in_folder_finds_and_attributes_inside_arbitrary_dir() {
         let uniq = std::time::SystemTime::now()

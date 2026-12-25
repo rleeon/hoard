@@ -6331,6 +6331,11 @@ fn by_process_name<'m, V>(idx: &'m HashMap<String, V>, name: &str) -> Option<&'m
         .or_else(|| crate::process_image::comm_cut(name).and_then(|cut| idx.get(cut)))
 }
 
+/// The PS5 game this executable is, when AnyPS5 converted it.
+fn converted_ps5_game(exe: Option<&Path>) -> Option<crate::anyps5::Game> {
+    crate::anyps5::Game::at(exe?.parent()?)
+}
+
 /// Spacewar, the AppID Steam's own samples use.
 const SHARED_APP_ID: u64 = 480;
 
@@ -6411,6 +6416,9 @@ fn process_poll(
     // (they have no real save).
     let mut save_folders: Vec<(&str, &Path)> = Vec::new();
     let mut dir_slots: Vec<(&str, &Path)> = Vec::new();
+    // Converted PS5 games. Whatever runs in one of these folders is that game, and
+    // comparing its name would also start the PC version when that is tracked too.
+    let mut ps5_dirs: Vec<&Path> = Vec::new();
     // Candidate correlation signals `(proc_name_lower, save_id, game_slug)`, collected
     // separately so the ambiguous ones can be vetoed BEFORE they count hours (see
     // `accept_correlation_signals`).
@@ -6472,6 +6480,9 @@ fn process_poll(
             // Legacy fallback only when no process names are configured.
             if let Some(dir) = slot.save.steam_install_dir.as_deref() {
                 dir_slots.push((slot.save.save_id.as_str(), dir));
+                if crate::anyps5::is_slug(&slot.save.game_slug) {
+                    ps5_dirs.push(dir);
+                }
             }
             continue;
         }
@@ -6587,7 +6598,8 @@ fn process_poll(
         // the game's slug or name is a strong signal on its own, and that way a paused
         // game (a Paradox menu at 0% CPU) still counts as running. `is_game_like`
         // discards system processes and launchers.
-        if !defunct && !token_index.is_empty() {
+        let is_ps5 = exe.is_some_and(|e| ps5_dirs.iter().any(|dir| e.starts_with(dir)));
+        if !defunct && !is_ps5 && !token_index.is_empty() {
             for cand in identity_candidates_for(&name, exe) {
                 if let Some(ids) = token_index.get(&cand) {
                     matched_tracked = true;
@@ -6697,7 +6709,8 @@ fn process_poll(
             && by_process_name(&shared_name_index, &name).is_none()
             && by_process_name(&corr_index, &name).is_none()
             && !reported_heavy.contains(pid)
-            && crate::correlation::is_game_like_live(sys, *pid, proc, &name, exe)
+            && (converted_ps5_game(exe).is_some()
+                || crate::correlation::is_game_like_live(sys, *pid, proc, &name, exe))
         {
             // The notice shows the TITLE when the manifest recognises the executable
             // (18k games declare it in `launch:`) and only falls back to the raw
@@ -6728,9 +6741,11 @@ fn process_poll(
                     continue;
                 }
             }
-            let title = match emulator {
-                Some(emu) => Some(emu.display_name.to_string()),
-                None => hoard_manifest::ludusavi::title_for_exe(&raw)
+            let ps5 = converted_ps5_game(exe);
+            let title = match (emulator, &ps5) {
+                (_, Some(game)) => Some(game.title.clone()),
+                (Some(emu), None) => Some(emu.display_name.to_string()),
+                (None, None) => hoard_manifest::ludusavi::title_for_exe(&raw)
                     .or_else(|| exe_name.and_then(hoard_manifest::ludusavi::title_for_exe))
                     .map(str::to_string),
             };
@@ -6739,7 +6754,8 @@ fn process_poll(
             // for already-tracked games so the launcher learns the executable on
             // the first play session.
             if let Some(exe) = exe.filter(|_| emulator.is_none()) {
-                if hoard_manifest::ludusavi::find_by_exe(&exe.to_string_lossy()).is_some()
+                if (ps5.is_some()
+                    || hoard_manifest::ludusavi::find_by_exe(&exe.to_string_lossy()).is_some())
                     && corr_store.record_launch(exe)
                 {
                     if let Some(p) = corr_path {
@@ -6754,7 +6770,10 @@ fn process_poll(
             // game is in and all it's missing is a process list. Scanning for
             // it finds nothing new, and the desktop repeats it on every launch,
             // forever.
-            if let Some(slug) = title.as_deref().map(hoard_core::ids::slugify) {
+            let slug = ps5
+                .map(|game| game.slug)
+                .or_else(|| title.as_deref().map(hoard_core::ids::slugify));
+            if let Some(slug) = slug {
                 if tracked_slugs.contains(slug.as_str()) {
                     tracing::debug!(
                         process = %name,

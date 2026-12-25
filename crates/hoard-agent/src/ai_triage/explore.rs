@@ -2091,7 +2091,9 @@ impl<'a> Explorer<'a> {
             }
 
             let path = entry.path();
-            if self.retrobats.iter().any(|r| r.owns(&path)) {
+            if self.retrobats.iter().any(|r| r.owns(&path))
+                || crate::anyps5::Game::at(&path).is_some()
+            {
                 continue;
             }
             if self.skip.contains(&path) || !self.visited_paths.insert(path.clone()) {

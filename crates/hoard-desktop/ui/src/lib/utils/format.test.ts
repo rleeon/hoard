@@ -131,6 +131,7 @@ describe("names of emulated games", () => {
   it("drops where the engine files them", () => {
     expect(prettifySlug("emu-snes-chrono-trigger")).toBe("Chrono Trigger");
     expect(prettifySlug("emu-sg-1000-flicky")).toBe("Flicky");
+    expect(prettifySlug("emu-ps5-astro-bot")).toBe("Astro Bot");
     expect(prettifySlug("emu-ryujinx")).toBe("Ryujinx");
     expect(prettifySlug("emu-snes")).toBe("Snes");
     expect(titleFromSlug("emu-tetris")).toBe("Tetris");

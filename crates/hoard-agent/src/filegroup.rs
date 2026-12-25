@@ -749,7 +749,7 @@ fn is_system_dir(dir: &Path) -> bool {
 /// A slug of its own for a ROM. `emu-` keeps the catalogue away from it: the
 /// SNES's Chrono Trigger is not the one on Steam, and sharing its slug would put
 /// both in one save.
-fn slug_for(name: &str, system: Option<&str>) -> String {
+pub(crate) fn slug_for(name: &str, system: Option<&str>) -> String {
     let mut slug = match system {
         Some(system) => format!("emu-{system}-{}", slugify(name)),
         None => format!("emu-{}", slugify(name)),

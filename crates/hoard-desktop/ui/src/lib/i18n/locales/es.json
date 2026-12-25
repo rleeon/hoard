@@ -215,6 +215,7 @@
   "emulators.folder_placeholder": "Ruta de la carpeta de partidas nativas",
   "emulators.browse": "Examinar…",
   "emulators.folder_hint": "Apunta a la carpeta donde guarda el emulador (tarjetas de memoria, carpeta de partidas). Los estados de RetroArch tienen su propia entrada: RetroArch States.",
+  "emulators.own_folder_hint": "Elige la carpeta donde tienes los juegos que has convertido con AnyPS5. Cada uno guarda dentro de su propia carpeta.",
   "emulators.other_folders": "Otras carpetas encontradas en este equipo:",
   "emulators.processes_label": "Proceso(s) del emulador",
   "emulators.processes_hint": "Marcan cuándo estás jugando. Abre el emulador y pulsa Detectar, o escribe el nombre.",

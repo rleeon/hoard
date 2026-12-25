@@ -105,6 +105,16 @@
   );
   const isCustom = $derived(selectedId === "custom");
   const splitsPerTitle = $derived(selectedPreset?.splits_per_title ?? false);
+  // AnyPS5 is no emulator: each game is a program of its own, which brings its name
+  // and is told by its folder. There is only the folder to ask for.
+  const ownPrograms = $derived(splitsPerTitle && selectedPreset?.processes.length === 0);
+  // One row per game: one that keeps two folders of saves is still one.
+  const titleRows = $derived.by(() => {
+    const rows = new Map<string, EmulatorTitle[]>();
+    for (const t of titles) rows.set(t.slug ?? t.path, [...(rows.get(t.slug ?? t.path) ?? []), t]);
+    return [...rows.values()];
+  });
+  const chosenRows = $derived(titleRows.filter((row) => chosenTitles.has(row[0].path)).length);
   // The first folder found pre-fills the field; the rest (a Flatpak next to a
   // native install, a portable copy on another drive) stay one click away
   // instead of hidden.
@@ -119,7 +129,7 @@
     isEmulator
       ? selectedId.length > 0 &&
           folder.trim().length > 0 &&
-          procs.length > 0 &&
+          (ownPrograms ? chosenRows > 0 : procs.length > 0) &&
           (!isCustom || customName.trim().length > 0)
       : gameName.trim().length > 0 && folder.trim().length > 0,
   );
@@ -154,10 +164,13 @@
   }
 
   async function scanTitles() {
-    if (!selectedId || !folder.trim() || scanningTitles) return;
+    const path = folder.trim();
+    if (!selectedId || !path || scanningTitles) return;
     scanningTitles = true;
     try {
-      titles = await listEmulatorTitles(selectedId, folder.trim());
+      const found = await listEmulatorTitles(selectedId, path);
+      if (folder.trim() !== path) return;
+      titles = found;
       // All ticked: somebody looking for their games wants them, and unticking is
       // faster than ticking ten.
       chosenTitles = new Set(titles.map((t) => t.path));
@@ -169,10 +182,24 @@
     }
   }
 
-  function toggleTitle(path: string) {
+  // Nothing else to ask for them, so their games are listed as the folder is chosen.
+  $effect(() => {
+    const path = folder.trim();
+    if (!ownPrograms || !path) return;
+    const timer = setTimeout(() => {
+      clearTitles();
+      void scanTitles();
+    }, 400);
+    return () => clearTimeout(timer);
+  });
+
+  function toggleRow(row: EmulatorTitle[]) {
     const next = new Set(chosenTitles);
-    if (next.has(path)) next.delete(path);
-    else next.add(path);
+    const on = next.has(row[0].path);
+    for (const t of row) {
+      if (on) next.delete(t.path);
+      else next.add(t.path);
+    }
     chosenTitles = next;
   }
 
@@ -256,7 +283,8 @@
         : `emu-${selectedId}`
       : slugify(gameName);
     advice = null;
-    if (!path) return;
+    // Their games are inside: that it is no folder of saves is known already.
+    if (!path || ownPrograms) return;
     const timer = setTimeout(async () => {
       try {
         const got = await adviseTrackFolder(path, slug || undefined);
@@ -349,17 +377,17 @@
           const named = (titleNames[t.path] ?? "").trim();
           last = await addGameToTracking({
             // The id, not the name: it is what both machines call the same.
-            game_slug: `${slug}-${t.title_id.toLowerCase()}`,
+            game_slug: t.slug ?? `${slug}-${t.title_id.toLowerCase()}`,
             local_path: t.path,
-            display_name: named ? named : `${display} — ${t.title_id}`,
-            preset: backupOnly ? "backup_only" : undefined,
-            processes: procs,
-            shared_processes: true,
+            display_name: t.name ?? (named || `${display} — ${t.title_id}`),
+            preset: backupOnly && !ownPrograms ? "backup_only" : undefined,
+            processes: ownPrograms ? undefined : procs,
+            shared_processes: !ownPrograms,
           });
           onAdded(last);
         }
         toastSuccess(
-          $_("emulators.titles_selected", { values: { count: picked.length } }),
+          $_("emulators.titles_selected", { values: { count: chosenRows } }),
         );
         reset();
         onClose();
@@ -464,7 +492,11 @@
           </Button>
         </div>
         <span class="hint">
-          {isEmulator ? $_("emulators.folder_hint") : $_("manual.game_folder_hint")}
+          {ownPrograms
+            ? $_("emulators.own_folder_hint")
+            : isEmulator
+              ? $_("emulators.folder_hint")
+              : $_("manual.game_folder_hint")}
         </span>
         {#if otherFolders.length > 0}
           <div class="cx-row cx-notice mt-[calc(var(--u)*4)]">
@@ -535,38 +567,43 @@
             <span class="hint text-[var(--warn)]">{$_("emulators.titles_none")}</span>
           {:else}
             <div class="cx-mstack max-h-[calc(var(--u)*220)] gap-[calc(var(--u)*6)] overflow-y-auto">
-              {#each titles as t (t.path)}
+              {#each titleRows as row (row[0].path)}
+                {@const t = row[0]}
                 <div class="cx-row !py-[calc(var(--u)*8)] !pl-[calc(var(--u)*16)]">
                   <input
                     type="checkbox"
                     checked={chosenTitles.has(t.path)}
-                    onchange={() => toggleTitle(t.path)}
-                    aria-label={t.title_id}
+                    onchange={() => toggleRow(row)}
+                    aria-label={t.name ?? t.title_id}
                   />
-                  <input
-                    type="text"
-                    class="cx-input min-w-0 flex-1"
-                    style="font-family: inherit"
-                    placeholder={$_("emulators.titles_name_placeholder")}
-                    disabled={!chosenTitles.has(t.path)}
-                    bind:value={titleNames[t.path]}
-                  />
-                  <span class="rd mono !mt-0 shrink-0">{t.title_id}</span>
+                  {#if t.name}
+                    <span class="rt min-w-0 flex-1 truncate">{t.name}</span>
+                  {:else}
+                    <input
+                      type="text"
+                      class="cx-input min-w-0 flex-1"
+                      style="font-family: inherit"
+                      placeholder={$_("emulators.titles_name_placeholder")}
+                      disabled={!chosenTitles.has(t.path)}
+                      bind:value={titleNames[t.path]}
+                    />
+                    <span class="rd mono !mt-0 shrink-0">{t.title_id}</span>
+                  {/if}
                 </div>
               {/each}
             </div>
             <span class="hint">
               {$_("emulators.titles_selected", {
-                values: { count: chosenTitles.size },
+                values: { count: chosenRows },
               })}
-              · {$_("emulators.titles_name_hint")}
+              {#if !ownPrograms}· {$_("emulators.titles_name_hint")}{/if}
             </span>
           {/if}
         </div>
       {/if}
 
       <!-- What is asked from here on is about the folder as one save. -->
-      {#if shared.length === 0}
+      {#if shared.length === 0 && !ownPrograms}
       <div class="cx-inp">
         <label for="manual-proc">
           {isEmulator ? $_("emulators.processes_label") : $_("manual.processes_label_game")}

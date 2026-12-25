@@ -215,6 +215,7 @@
   "emulators.folder_placeholder": "Chemin du dossier des sauvegardes natives",
   "emulators.browse": "Parcourir…",
   "emulators.folder_hint": "Indiquez le dossier où l'émulateur sauvegarde (cartes mémoire, dossier de sauvegardes). Les états de RetroArch ont leur propre entrée : RetroArch States.",
+  "emulators.own_folder_hint": "Choisissez le dossier où se trouvent les jeux que vous avez convertis avec AnyPS5. Chacun enregistre dans son propre dossier.",
   "emulators.other_folders": "Autres dossiers trouvés sur cet ordinateur :",
   "emulators.processes_label": "Processus de l'émulateur",
   "emulators.processes_hint": "Ils indiquent quand vous jouez. Ouvrez l'émulateur et cliquez sur Détecter, ou saisissez le nom.",

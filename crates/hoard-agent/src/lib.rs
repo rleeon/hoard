@@ -10,6 +10,7 @@
 pub mod agent;
 pub mod ai;
 pub mod ai_triage;
+pub mod anyps5;
 pub mod api;
 pub mod atomic_write;
 pub mod backup;

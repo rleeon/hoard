@@ -967,6 +967,26 @@ const STORES: Record<string, api.StoreGame> = {
         return { signaled: 1, needs_force: false, denied: false };
       case "list_running_processes":
         return [];
+      case "list_emulator_presets": {
+        const preset = (id: string, display_name: string, system: string, processes: string[], save_paths: string[]) => ({
+          id,
+          display_name,
+          system,
+          processes,
+          save_paths,
+          splits_per_title: id === "anyps5",
+        });
+        return [
+          preset("pcsx2", "PCSX2", "PlayStation 2", ["pcsx2-qt.exe"], ["~\\Documents\\PCSX2\\memcards"]),
+          preset("anyps5", "AnyPS5", "PlayStation 5", [], ["D:\\Juegos\\PS5"]),
+        ];
+      }
+      case "list_emulator_titles":
+        return ["Astro Bot", "Demon's Souls", "Returnal"].flatMap((name, i) => {
+          const slug = `emu-ps5-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+          const dirs = i === 0 ? ["_sd", "_sd_mem"] : ["_sd"];
+          return dirs.map((dir) => ({ title_id: slug, path: `${String(args.root)}\\${name}\\${dir}`, name, slug }));
+        });
       case "launch_game": {
         const g = gameLaunch(String(args.slug));
         if (g.opener.kind === "nothing") throw "no way to open this game yet";

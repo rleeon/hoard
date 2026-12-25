@@ -85,15 +85,25 @@ export const CONSOLES = new Set(
   ).split(" "),
 );
 
+/** The consoles a slug can start with: those and the PS5, whose games the engine
+ *  knows by their folder (`hoard_agent::anyps5`) and not by a console's name on it. */
+const FILED_UNDER = new Set([...CONSOLES, "ps5"]);
+
+/** The console and the game of a slug filed by console, `emu-snes-chrono-trigger`. */
+export function splitConsole(slug: string): { console: string; title: string } | null {
+  if (!slug.startsWith("emu-")) return null;
+  const rest = slug.slice(4);
+  for (const console of [rest.split("-", 1)[0], rest.split("-", 2).join("-")]) {
+    if (FILED_UNDER.has(console) && rest.length > console.length + 1)
+      return { console, title: rest.slice(console.length + 1) };
+  }
+  return null;
+}
+
 /** "emu-snes-chrono-trigger" is Chrono Trigger: the front is where the engine
  *  files it, not its name. */
 function withoutConsole(slug: string): string {
-  if (!slug.startsWith("emu-")) return slug;
-  const rest = slug.slice(4);
-  for (const console of [rest.split("-", 1)[0], rest.split("-", 2).join("-")]) {
-    if (CONSOLES.has(console) && rest.length > console.length + 1) return rest.slice(console.length + 1);
-  }
-  return rest;
+  return splitConsole(slug)?.title ?? (slug.startsWith("emu-") ? slug.slice(4) : slug);
 }
 
 /** The title in the path of a game that shares its folder

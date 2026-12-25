@@ -49,6 +49,8 @@ pub enum TitleLayout {
     /// `.../content/<xuid>/<title-id>/00000001/`, Xenia. The xuid is the profile's
     /// and made up on each install; profile zero holds the DLC every profile shares.
     XeniaContent,
+    /// One folder per converted game, each with its saves inside ([`crate::anyps5`]).
+    AnyPs5,
 }
 
 /// A catalogue entry. Kept separate from the type that goes over the wire so the
@@ -150,6 +152,16 @@ pub const CATALOG: &[EmulatorDef] = &[
             "<xdgData>/shadPS4/savedata",
         ],
         title_layout: None,
+    },
+    EmulatorDef {
+        id: "anyps5",
+        display_name: "AnyPS5",
+        system: "PlayStation 5",
+        // Not an emulator: each game becomes a program, with the name the user gave
+        // it, and saves next to itself.
+        processes: &[],
+        save_templates: &[],
+        title_layout: Some(TitleLayout::AnyPs5),
     },
     EmulatorDef {
         id: "vita3k",
@@ -493,6 +505,7 @@ pub fn save_roots_below(dir: &Path) -> Vec<PathBuf> {
             }
         }
     }
+    out.extend(split_anyps5(dir).into_iter().map(|t| t.path));
     out.sort();
     out
 }
@@ -806,6 +819,7 @@ pub fn split_per_title(root: &Path, layout: TitleLayout) -> Vec<TitleSave> {
         TitleLayout::Citra3ds => split_citra_sdmc(root),
         TitleLayout::WiiNand => split_wii_nand(root),
         TitleLayout::XeniaContent => split_xenia_content(root),
+        TitleLayout::AnyPs5 => split_anyps5(root),
     }
 }
 
@@ -936,6 +950,18 @@ fn split_xenia_content(root: &Path) -> Vec<TitleSave> {
     }
     out.sort_by(|a, b| a.title_id.cmp(&b.title_id));
     out
+}
+
+fn split_anyps5(root: &Path) -> Vec<TitleSave> {
+    crate::anyps5::games_at(root)
+        .iter()
+        .flat_map(|game| {
+            game.saves().into_iter().map(|path| TitleSave {
+                title_id: game.slug.clone(),
+                path,
+            })
+        })
+        .collect()
 }
 
 /// Does an entry for ANOTHER system run on one of this entry's executables?

@@ -215,6 +215,7 @@
   "emulators.folder_placeholder": "Path to the native-save folder",
   "emulators.browse": "Browse…",
   "emulators.folder_hint": "Point at the folder the emulator saves to (memory cards, save folder). RetroArch's states have their own entry: RetroArch States.",
+  "emulators.own_folder_hint": "Choose the folder where you keep the games you converted with AnyPS5. Each one saves inside its own folder.",
   "emulators.other_folders": "Other folders found on this computer:",
   "emulators.processes_label": "Emulator process(es)",
   "emulators.processes_hint": "These mark when you're playing. Open the emulator and hit Detect, or type the name.",

@@ -566,6 +566,10 @@ export interface EmulatorTitle {
    *  same. */
   title_id: string;
   path: string;
+  /** Only for the games that say what they are: their name, and the slug
+   *  detection gives them. */
+  name: string | null;
+  slug: string | null;
 }
 
 /** One live process candidate for the emulator picker. */
