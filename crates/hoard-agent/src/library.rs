@@ -2029,10 +2029,17 @@ pub async fn home_of_group(
             .collect()
     };
     let stem = filegroup::version_stem(files.iter().map(String::as_str))?;
+    let only_states = files
+        .iter()
+        .filter(|f| !hoard_core::kernel::fileclass::is_shared_mark(f))
+        .all(|f| filegroup::is_state(f));
     let dir = dir.to_path_buf();
-    tokio::task::spawn_blocking(move || filegroup::home_in(&dir, &stem))
-        .await
-        .ok()
+    tokio::task::spawn_blocking(move || {
+        let states = only_states.then(|| filegroup::saves_in(&dir).1).flatten();
+        filegroup::home_in(&states.unwrap_or(dir), &stem)
+    })
+    .await
+    .ok()
 }
 
 /// The games of a shared folder worth offering: the ones with a save in it, plus

@@ -29,7 +29,7 @@ use crate::filegroup::FileGroup;
 use crate::junkdirs;
 use crate::state::{CliState, SaveState};
 use hoard_core::ids::SaveId;
-use hoard_core::kernel::fileclass;
+use hoard_core::kernel::{fileclass, filegroup};
 use hoard_core::wire::VersionOrigin;
 
 /// Bounded fan-out for per-file work in the cloud path (hashing local files,
@@ -1213,7 +1213,7 @@ impl<'a> Narrowing<'a> {
                 || fileclass::matches_shield(rel, self.shields);
         }
         match self.kind {
-            None => true,
+            None => self.group.is_none() || !filegroup::is_disc_dump(rel, size),
             Some(kind) => {
                 (self.by_pattern && crate::savefilter::matches_install_pattern(rel, self.patterns))
                     || !junkdirs::is_payload(kind, rel, size)

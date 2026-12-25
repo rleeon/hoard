@@ -6,11 +6,29 @@
 //! says which files carry the name.
 //!
 //! [`stem_of`] gives every file exactly one name, so two games of one folder can
-//! never claim the same file, and "Mario" does not catch "Mario Kart".
+//! never claim the same file, and "Mario" does not catch "Mario Kart". The game
+//! itself carries the name too when it sits next to its save, and is never part of
+//! it ([`is_rom`]).
 
 /// What follows an emulator's state in a file name: the slot's thumbnail, the
 /// automatic state, a copy kept aside.
 const TRAILERS: &[&str] = &["png", "auto", "bak", "old"];
+
+/// What a game comes as: a cartridge, a disc image, a console's package, or any of
+/// them compressed. Computer disks (`adf`, `d64`, `fds`) are not here: those games
+/// save on the disk itself. Nor are `bin` and `img`, see [`is_disc_dump`].
+const ROM_EXTS: &[&str] = &[
+    "nes", "unf", "unif", "sfc", "smc", "fig", "swc", "gb", "gbc", "sgb", "gba", "nds", "dsi",
+    "n64", "z64", "v64", "vb", "gen", "md", "smd", "32x", "sms", "gg", "pce", "sgx", "ngp", "ngc",
+    "ws", "wsc", "lnx", "a26", "a52", "a78", "j64", "iso", "chd", "cue", "gdi", "cdi", "ccd",
+    "sub", "mds", "mdf", "nrg", "cso", "zso", "pbp", "m3u", "gcm", "gcz", "rvz", "wia", "wbfs",
+    "wad", "wud", "wux", "rpx", "3ds", "3dsx", "cci", "cia", "cxi", "nsp", "nsz", "xci", "xcz",
+    "vpk", "pkg", "xex", "zip", "7z", "rar",
+];
+
+/// Past this a `bin` or an `img` is a disc. The memory cards that go by those names
+/// are 512 KB at most.
+const LARGEST_CARD: u64 = 1024 * 1024;
 
 fn is_state_ext(ext: &str) -> bool {
     let ext = ext.to_ascii_lowercase();
@@ -51,8 +69,23 @@ pub fn same_stem(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
+/// Whether the file is the game and not something it saved.
+pub fn is_rom(rel_path: &str) -> bool {
+    let name = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
+    split_ext(name).is_some_and(|(_, ext)| ROM_EXTS.contains(&ext.to_ascii_lowercase().as_str()))
+}
+
+/// Whether a `bin` or an `img` is a disc: the same name is a Dreamcast's memory
+/// card, and only the size tells them apart.
+pub fn is_disc_dump(rel_path: &str, bytes: u64) -> bool {
+    let name = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
+    bytes > LARGEST_CARD
+        && split_ext(name)
+            .is_some_and(|(_, ext)| ["bin", "img"].contains(&ext.to_ascii_lowercase().as_str()))
+}
+
 pub fn belongs(rel_path: &str, stem: &str) -> bool {
-    same_stem(stem_of(rel_path), stem)
+    same_stem(stem_of(rel_path), stem) && !is_rom(rel_path)
 }
 
 /// `rel_path` with its name changed to `to`, for a machine where the game's file
@@ -182,6 +215,26 @@ mod tests {
             assert!(!belongs(p, "Mario"), "{p}");
         }
         assert!(belongs("Mario.srm", "Mario"));
+    }
+
+    /// RetroArch can save next to the game, and most emulators do so by default.
+    #[test]
+    fn the_game_next_to_its_save_is_not_the_save() {
+        for p in [
+            "Tetris.gb",
+            "roms/gb/Tetris.GB",
+            "Tetris.zip",
+            "Tetris.cue",
+            "Tetris.chd",
+        ] {
+            assert!(!belongs(p, "Tetris"), "{p}");
+        }
+        for p in ["Tetris.srm", "Tetris.sav", "Tetris.state.png", "Tetris.bin"] {
+            assert!(belongs(p, "Tetris"), "{p}");
+        }
+        assert!(is_disc_dump("psx/Crash.bin", 600 << 20));
+        assert!(!is_disc_dump("dreamcast/Crazy Taxi.A1.bin", 128 << 10));
+        assert!(!is_disc_dump("psx/Crash.state", 600 << 20));
     }
 
     #[test]

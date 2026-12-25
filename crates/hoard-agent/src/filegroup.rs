@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::emulators;
+use crate::retrobat::RetroBat;
 
 /// How the path of a group ends. No Windows file can be called this.
 const SUFFIX: &str = ".*";
@@ -63,7 +64,7 @@ impl FileGroup {
     pub fn files(&self) -> Vec<(String, PathBuf)> {
         let mut out = Vec::new();
         for_each_file(&self.dir, |rel, path| {
-            if self.owns(rel) {
+            if self.owns(rel) && !is_the_game(rel, path) {
                 out.push((rel.to_string(), path.to_path_buf()));
             }
             true
@@ -73,8 +74,8 @@ impl FileGroup {
 
     pub fn is_empty(&self) -> bool {
         let mut found = false;
-        for_each_file(&self.dir, |rel, _| {
-            found = self.owns(rel);
+        for_each_file(&self.dir, |rel, path| {
+            found = self.owns(rel) && !is_the_game(rel, path);
             !found
         });
         !found
@@ -261,7 +262,12 @@ const SYSTEM_DIRS: &[&str] = &[
     "odyssey2",
 ];
 
-fn is_state(rel: &str) -> bool {
+/// Whether the file is the game, which emulators can have right next to its save.
+fn is_the_game(rel: &str, path: &Path) -> bool {
+    rule::is_rom(rel) || rule::is_disc_dump(rel, path.metadata().map(|m| m.len()).unwrap_or(0))
+}
+
+pub(crate) fn is_state(rel: &str) -> bool {
     let ext = fileclass::file_type(rel);
     let digits = |prefix: &str| {
         ext.strip_prefix(prefix)
@@ -279,7 +285,23 @@ fn is_state(rel: &str) -> bool {
 /// For a folder the user pointed at, who then picks from the list. [`split`] is
 /// the one that nobody looks over.
 pub fn loose_games(dir: &Path) -> Vec<LooseGame> {
-    let games = split(dir).unwrap_or_else(|| {
+    let (saves, states) = saves_in(dir);
+    let mut games = games_below(&saves);
+    if let Some(states) = states {
+        let mut apart = games_below(&states);
+        for g in apart.iter_mut().filter(|g| !g.slug.ends_with("-states")) {
+            mark_states(g);
+        }
+        games.append(&mut apart);
+    }
+    if games.len() < 2 {
+        return Vec::new();
+    }
+    games
+}
+
+fn games_below(dir: &Path) -> Vec<LooseGame> {
+    split(dir).unwrap_or_else(|| {
         // The folder over the consoles' own: each one apart, or the Tetris of two
         // consoles would be one game.
         let consoles = console_dirs(dir);
@@ -288,11 +310,38 @@ pub fn loose_games(dir: &Path) -> Vec<LooseGame> {
         } else {
             consoles.iter().flat_map(|d| loose_in(d)).collect()
         }
-    });
-    if games.len() < 2 {
-        return Vec::new();
+    })
+}
+
+/// Where the saves are in a folder that holds more than saves, and the states when
+/// they have a folder of their own: a RetroBat, a portable RetroArch, the one EmuDeck
+/// makes. Read whole, the Tetris of two consoles would be one game, and a restore
+/// would leave its files where no emulator looks.
+pub(crate) fn saves_in(dir: &Path) -> (PathBuf, Option<PathBuf>) {
+    if let Some(retrobat) = RetroBat::at(dir) {
+        return (retrobat.saves, None);
     }
-    games
+    let saves = dir.join("saves");
+    let has_loose = || {
+        std::fs::read_dir(dir).is_ok_and(|read| {
+            read.flatten().any(|e| {
+                e.file_type().is_ok_and(|t| t.is_file())
+                    && is_save(&e.file_name().to_string_lossy())
+            })
+        })
+    };
+    if is_system_dir(dir) || !saves.is_dir() || has_loose() {
+        return (dir.to_path_buf(), None);
+    }
+    let states = dir.join("states");
+    (saves, states.is_dir().then_some(states))
+}
+
+/// RetroArch keeps the states in a tree of their own, so a game has a save in each
+/// and needs a slug for each.
+fn mark_states(game: &mut LooseGame) {
+    game.name.push_str(" (states)");
+    game.slug.push_str("-states");
 }
 
 // ---- taking a folder apart with nobody watching
@@ -375,18 +424,19 @@ fn split_up_to(dir: &Path, max: usize) -> Option<Vec<LooseGame>> {
 
     let mut root: Vec<Loose> = Vec::new();
     let mut subs: BTreeMap<String, Vec<Loose>> = BTreeMap::new();
-    // Where there is a hidden file, by subfolder. No game's name finds one, so only
-    // a subfolder that stays whole backs it up.
-    let mut hidden: HashSet<String> = HashSet::new();
+    // Where there is a file no game would back up, by subfolder: a hidden one, or
+    // one that looks like a game and not a save. Only a subfolder that stays whole
+    // takes it along.
+    let mut unclaimed: HashSet<String> = HashSet::new();
     // Outside an emulator's own folder every file has to be a game's save, so the
     // first that is not ends the walk.
     let seen_whole = walk_files(dir, max, |rel, path| {
         if !fileclass::classify(rel, &[]).is_backed_up() || is_left_by_tools(rel) {
             return true;
         }
-        if rel.split('/').any(|s| s.starts_with('.')) {
+        if rel.split('/').any(|s| s.starts_with('.')) || is_the_game(rel, path) {
             let sub = rel.split_once('/').map_or("", |(sub, _)| sub);
-            hidden.insert(sub.to_string());
+            unclaimed.insert(sub.to_string());
         } else {
             let file = Loose::new(rel, path);
             if !known && (!file.save || file.card) {
@@ -433,12 +483,12 @@ fn split_up_to(dir: &Path, max: usize) -> Option<Vec<LooseGame>> {
             root.extend(own);
         } else if known && own.is_empty() {
             parts.push(whole_folder(owner, &path, sub, inside));
-            hidden.remove(sub);
+            unclaimed.remove(sub);
         } else {
             return None;
         }
     }
-    if !hidden.is_empty() {
+    if !unclaimed.is_empty() {
         return None;
     }
     names.extend(evidence(&root));
@@ -454,13 +504,11 @@ fn split_up_to(dir: &Path, max: usize) -> Option<Vec<LooseGame>> {
     if parts.iter().all(|g| g.stem.is_empty()) {
         return None;
     }
-    // RetroArch keeps the states in a tree of their own, so a game has a save in
-    // each and needs a slug for each.
     if owner.is_some_and(|d| d.id == "retroarch-states") {
-        for g in parts.iter_mut().filter(|g| !g.stem.is_empty()) {
-            g.name.push_str(" (states)");
-            g.slug.push_str("-states");
-        }
+        parts
+            .iter_mut()
+            .filter(|g| !g.stem.is_empty())
+            .for_each(mark_states);
     }
     tell_apart(&mut parts);
     parts.sort_by_key(|g| g.name.to_lowercase());
@@ -622,7 +670,7 @@ fn loose_in(dir: &Path) -> Vec<LooseGame> {
     }
     let mut by_stem: BTreeMap<String, Found> = BTreeMap::new();
     for_each_file(dir, |rel, path| {
-        if !fileclass::classify(rel, &[]).is_backed_up() {
+        if !fileclass::classify(rel, &[]).is_backed_up() || is_the_game(rel, path) {
             return true;
         }
         let stem = rule::stem_of(rel);
@@ -826,6 +874,7 @@ fn names_here(dir: &Path) -> Vec<String> {
 
 /// The games whose ROM is found for the save folder `dir`, saved in it or not.
 pub fn games_with_rom(dir: &Path) -> Vec<LooseGame> {
+    let dir = &saves_in(dir).0;
     let consoles = console_dirs(dir);
     if !consoles.is_empty() {
         return consoles.iter().flat_map(|d| games_with_rom(d)).collect();
@@ -864,6 +913,7 @@ pub struct GroupHome {
 }
 
 pub fn home_in(dir: &Path, stem: &str) -> GroupHome {
+    let dir = &saves_in(dir).0;
     // Given the folder over the consoles' own, the one that has the game.
     if let Some(home) = console_dirs(dir)
         .iter()
@@ -1084,6 +1134,9 @@ mod tests {
         }
         // In a subfolder that stays whole it goes with the rest.
         assert_eq!(folder("whole", "PSP/.odd"), Some(3));
+        // The same for what looks like a game: it could be a copy someone keeps.
+        assert_eq!(folder("copy", "old saves.zip"), None);
+        assert_eq!(folder("eboot", "PSP/GAME/X/EBOOT.PBP"), Some(3));
     }
 
     #[test]
@@ -1215,6 +1268,109 @@ mod tests {
         let doubt = home_in(&saves, "Mario (Europe)");
         assert!(!doubt.found && doubt.path.ends_with("Mario (Europe).*"));
         assert!(!home_in(&saves, "Metroid").found);
+    }
+
+    /// The folder of the whole RetroBat, with the games in it.
+    fn retrobat() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("RetroBat");
+        write(
+            &dir,
+            &[
+                "emulationstation/emulatorLauncher.cfg",
+                "saves/gb/Tetris.srm",
+                "saves/nes/Tetris.srm",
+                "saves/snes/Chrono Trigger.srm",
+                "saves/snes/libretro.snes9x/Chrono Trigger.state1",
+                "roms/gb/Tetris.gb",
+                "roms/nes/Tetris.nes",
+                "roms/snes/Chrono Trigger.sfc",
+                "roms/snes/Super Metroid.sfc",
+            ],
+        );
+        (tmp, dir)
+    }
+
+    #[test]
+    fn the_folder_of_the_whole_program_gives_what_its_saves_do() {
+        let (_tmp, dir) = retrobat();
+        let games = loose_games(&dir);
+        assert_eq!(games, loose_games(&dir.join("saves")));
+        let mut slugs: Vec<&str> = games.iter().map(|g| g.slug.as_str()).collect();
+        slugs.sort_unstable();
+        assert_eq!(
+            slugs,
+            ["emu-gb-tetris", "emu-nes-tetris", "emu-snes-chrono-trigger"]
+        );
+        for g in &games {
+            let files = FileGroup::of(Path::new(&g.path)).unwrap().files();
+            assert_eq!(files.len(), g.files, "{}", g.name);
+            assert!(files.iter().all(|(rel, _)| !rule::is_rom(rel)));
+        }
+
+        // A save that comes from another machine lands where the emulator reads it.
+        let home = home_in(&dir, "Super Metroid");
+        assert!(home.found);
+        assert_eq!(
+            PathBuf::from(home.path),
+            dir.join("saves/snes/Super Metroid.*")
+        );
+        assert!(games_with_rom(&dir)
+            .iter()
+            .any(|g| g.slug == "emu-snes-super-metroid"));
+    }
+
+    #[test]
+    fn a_portable_retroarch_keeps_saves_and_states_apart() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(
+            tmp.path(),
+            &[
+                "saves/Tetris.srm",
+                "saves/Zelda.srm",
+                "states/Tetris.state",
+                "states/Zelda.state",
+                "thumbnails/Named_Boxarts/Tetris.png",
+            ],
+        );
+        let games = loose_games(tmp.path());
+        let slugs: Vec<&str> = games.iter().map(|g| g.slug.as_str()).collect();
+        assert_eq!(
+            slugs,
+            [
+                "emu-tetris",
+                "emu-zelda",
+                "emu-tetris-states",
+                "emu-zelda-states"
+            ]
+        );
+        assert!(games.iter().all(|g| g.files == 1));
+    }
+
+    /// mGBA, DeSmuME and the rest save next to the game unless told otherwise.
+    #[test]
+    fn a_save_next_to_its_game_goes_without_it() {
+        use crate::backup::{walk_source, SourceFilter};
+        let tmp = tempfile::tempdir().unwrap();
+        let gba = tmp.path().join("gba");
+        write(&gba, &["Kirby.gba", "Kirby.sav", "Zelda.gba", "Zelda.sav"]);
+        std::fs::File::create(gba.join("Kirby.bin"))
+            .and_then(|f| f.set_len(700 << 20))
+            .unwrap();
+        let games = loose_games(&gba);
+        assert_eq!(games.len(), 2);
+        assert!(games.iter().all(|g| g.files == 1 && g.bytes < 100));
+        let kirby = PathBuf::from(&games[0].path);
+        let filter = SourceFilter::for_slug(&games[0].slug);
+        let rels: Vec<String> = walk_source(&kirby, &filter)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.relative_path)
+            .collect();
+        assert_eq!(rels, [mark(), "Kirby.sav".to_string()]);
+        assert!(crate::agent::dir_size_bytes(&kirby) < 100);
+        std::fs::remove_file(gba.join("Kirby.sav")).unwrap();
+        assert!(!exists(&kirby), "the game alone is nothing to back up");
     }
 
     // ---- the shared folder through the engine's own steps
