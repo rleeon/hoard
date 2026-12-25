@@ -18,6 +18,7 @@ pub mod diagnose;
 mod elevate;
 pub mod history;
 pub mod kv;
+pub mod opened;
 pub mod pick;
 pub mod picked;
 pub mod run;

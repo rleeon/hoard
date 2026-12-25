@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result};
 
 use super::history::{self, Launch};
-use super::{elevate, split_args, Wrapping};
+use super::{elevate, opened, split_args, Wrapping};
 
 /// A started program. On Windows one that wants administrator goes through the shell,
 /// which can ask for it, and leaves a process handle instead of a child.
@@ -58,7 +58,8 @@ fn start(command: &mut Command) -> std::io::Result<Started> {
 
 /// Starts `argv` inside `wrapping` and waits for it. The exit code is the
 /// game's; one that died to a signal reads as 1. With `slug`, the game's
-/// stderr goes to its log and the run to the history (see [`history`]).
+/// stderr goes to its log and the run to the history (see [`history`]), and the
+/// service knows it is open (see [`opened`]).
 pub fn run(
     wrapping: &Wrapping,
     argv: &[String],
@@ -108,6 +109,12 @@ pub fn run(
             return Err(e).with_context(|| format!("could not start {program}"));
         }
     };
+    // Not before it starts: the wait for the cloud is not play.
+    let open = slug.and_then(|s| {
+        opened::mark(s)
+            .inspect_err(|e| tracing::warn!(error = %format!("{e:#}"), "run: could not say the game is open"))
+            .ok()
+    });
     // A game that logs every frame would fill the disk over an evening.
     let done = Arc::new(AtomicBool::new(false));
     if let Some(file) = log.as_ref().and_then(|(_, f)| f.try_clone().ok()) {
@@ -123,6 +130,7 @@ pub fn run(
     }
     let code = game.wait().with_context(|| format!("lost {program}"))?;
     done.store(true, Ordering::Relaxed);
+    drop(open);
     note(code.or(Some(1)), None);
     if let Some(after) = &wrapping.after {
         if let Err(e) = side_program(after) {

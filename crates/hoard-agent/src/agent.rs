@@ -6539,10 +6539,11 @@ fn process_poll(
     // 35 minutes without closing). They are resolved separately so the "one game at a
     // time" guard below can be applied to them.
     let mut weak_running: HashSet<String> = HashSet::new();
-    // Playtime "only what you play": slugs of Steam games that are running but tracked
-    // by no slot (neither a real save nor the catalogue). They count for the Wrapped
-    // anyway; see `steam_index` and the attribution below.
-    let mut steam_running: HashSet<String> = HashSet::new();
+    // Playtime "only what you play": slugs of games that are running, by Steam's word or
+    // because Hoard opened them, and may be tracked by no slot (neither a real save nor
+    // the catalogue). They count for the Wrapped anyway; see `steam_index` and the
+    // attribution below.
+    let mut slotless_running: HashSet<String> = HashSet::new();
     for (pid, proc) in sys.processes() {
         // Under Wine the kernel names the loader, not the game: see `process_image`.
         let image = crate::process_image::Image::of(*pid, proc);
@@ -6672,7 +6673,7 @@ fn process_poll(
             if let Some(exe) = exe {
                 if crate::correlation::is_game_like(&name, Some(exe)) {
                     if let Some(slug) = steam_index.slug_for_exe(exe) {
-                        steam_running.insert(slug.to_string());
+                        slotless_running.insert(slug.to_string());
                     }
                 }
             }
@@ -6811,7 +6812,7 @@ fn process_poll(
                 }
             }
             if let Some(slug) = slug {
-                steam_running.insert(slug.to_string());
+                slotless_running.insert(slug.to_string());
             }
         }
     }
@@ -6825,6 +6826,14 @@ fn process_poll(
                 }
             }
         }
+    }
+    // What Hoard itself opened and still waits for is being played. No name to match,
+    // no guess to make.
+    for slug in crate::launch::opened::slugs() {
+        if let Some(ids) = saves_of.get(slug.as_str()) {
+            running.extend(ids.iter().map(|id| id.to_string()));
+        }
+        slotless_running.insert(slug);
     }
     // Forget PIDs that have exited so a relaunch of the same game re-triggers.
     reported_heavy.retain(|pid| sys.processes().contains_key(pid));
@@ -6908,15 +6917,15 @@ fn process_poll(
                 .map(|s| (id.clone(), s.save.game_slug.clone()))
         })
         .collect();
-    // Add the played-but-untracked Steam games no slot already counts (which avoids
+    // Add the played-but-untracked games no slot already counts (which avoids
     // double counting by slug). The synthetic `save_id` is stable across ticks (it is
     // the anchor key in `PlaytimeStore::accrue`) and its prefix makes it obvious in
     // logs.
-    if !steam_running.is_empty() {
+    if !slotless_running.is_empty() {
         let counted: HashSet<String> = running_games.iter().map(|(_, s)| s.clone()).collect();
-        for slug in &steam_running {
+        for slug in &slotless_running {
             if !counted.contains(slug) {
-                running_games.push((format!("playtime:steam:{slug}"), slug.clone()));
+                running_games.push((format!("playtime:slotless:{slug}"), slug.clone()));
             }
         }
     }
@@ -7074,9 +7083,9 @@ fn process_poll(
         playtime.flush_if_due(playtime_path, now_ms);
     }
 
-    // An untracked Steam game that is running also keeps the fast cadence: otherwise
+    // An untracked game that is running also keeps the fast cadence: otherwise
     // the idle interval could exceed `accrue`'s cap and undercount its hours.
-    !running.is_empty() || !steam_running.is_empty()
+    !running.is_empty() || !slotless_running.is_empty()
 }
 
 #[cfg(test)]
