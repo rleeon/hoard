@@ -201,7 +201,7 @@ enum Commands {
         action: commands::compat::CompatCommand,
     },
     /// Games: search the catalog, see why detection finds or misses one, the
-    /// played list, and the catalog in use
+    /// played list, the ignored ones, and the catalog in use
     Games {
         #[command(subcommand)]
         action: commands::games::GameCommand,
@@ -470,6 +470,9 @@ const JSON_COMMANDS: &[&str] = &[
     "sync backup",
     "games diagnose",
     "games played",
+    "games ignore",
+    "games unignore",
+    "games ignored",
     "games steam-cloud",
     "games cloud",
     "games catalog",
@@ -1097,6 +1100,9 @@ mod tests {
             vec!["snapshots", "list", "some-save"],
             vec!["sync", "backup", "--all"],
             vec!["games", "played"],
+            vec!["games", "ignore", "rust", "valorant"],
+            vec!["games", "unignore", "rust"],
+            vec!["games", "ignored"],
             vec!["games", "steam-cloud", "factorio"],
             vec!["games", "cloud", "factorio"],
             vec!["saves", "--steam-cloud", "hide"],

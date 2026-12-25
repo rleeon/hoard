@@ -8,8 +8,9 @@ use serde::Serialize;
 use hoard_agent::detection::DetectionTrace;
 use hoard_agent::library::PlaytimeGameInfo;
 use hoard_agent::manifest::Os;
+use hoard_agent::playtime::PlaytimeStore;
 use hoard_agent::state::CliState;
-use hoard_agent::{catalog, cloud_auth, detection, library, session};
+use hoard_agent::{catalog, cloud_auth, detection, library, playtime_catalog, session};
 use hoard_core::ipc::{CatalogInfo, Payload, Request};
 
 use crate::commands::link;
@@ -69,6 +70,25 @@ pub enum GameCommand {
         #[arg(long, value_name = "SLUG")]
         include: Vec<String>,
     },
+    /// Take games out, like "Remove this game" in the app: they leave the
+    /// Collection, detection skips them, and their hours and backups stop on
+    /// this device. The cloud versions, the files on disk and the hours they
+    /// already have stay. `hoard games unignore` brings one back.
+    Ignore {
+        /// Game slugs (`hoard saves`, `hoard scan` and `hoard games played` show them)
+        #[arg(required = true, value_name = "SLUG")]
+        slugs: Vec<String>,
+    },
+    /// Bring ignored games back: the next scan can find them and their hours
+    /// count again. A save that was backed up here has to be tracked again.
+    Unignore {
+        /// Game slugs (`hoard games ignored` shows them)
+        #[arg(required = true, value_name = "SLUG")]
+        slugs: Vec<String>,
+    },
+    /// The games taken out on this device: Settings › Detection › Ignored
+    /// games in the app. Reads only.
+    Ignored,
     /// Which games Steam Cloud already syncs, by the catalog. With no slugs,
     /// the ones in the Library: the saves tracked here and the last scan's
     /// list. `--steam-cloud hide` on `hoard saves` and `hoard scan` leaves
@@ -101,6 +121,9 @@ pub async fn run(cmd: GameCommand) -> Result<()> {
         GameCommand::Art { query } => art(query).await,
         GameCommand::Diagnose { slug } => diagnose(slug).await,
         GameCommand::Played { exclude, include } => played(exclude, include).await,
+        GameCommand::Ignore { slugs } => ignore(slugs).await,
+        GameCommand::Unignore { slugs } => unignore(slugs).await,
+        GameCommand::Ignored => ignored(),
         GameCommand::SteamCloud { slugs } => steam_cloud(slugs).await,
         GameCommand::Cloud { slug } => game_cloud(slug).await,
         GameCommand::Catalog { refresh } => catalog_status(refresh).await,
@@ -414,6 +437,144 @@ async fn played_games() -> Result<Vec<PlaytimeGameInfo>> {
     tokio::task::spawn_blocking(library::playtime_games).await?
 }
 
+// ---- ignored games
+
+#[derive(Serialize)]
+pub struct IgnoredGame {
+    pub slug: String,
+    pub display_name: String,
+}
+
+#[derive(Serialize)]
+pub struct IgnoredOut {
+    pub games: Vec<IgnoredGame>,
+}
+
+#[derive(Serialize)]
+pub struct IgnoreOut {
+    /// The games asked about, once each.
+    pub games: Vec<IgnoredGame>,
+    pub action: &'static str,
+    /// Ids of the saves no longer backed up here. Always empty for `unignore`.
+    pub untracked: Vec<String>,
+    /// Whether the service has it already.
+    pub applied: String,
+}
+
+async fn ignore(slugs: Vec<String>) -> Result<()> {
+    let slugs = each_once(slugs);
+    let mut known = library_slugs().await?;
+    known.extend(slugs_with_hours());
+    // Ignoring a typo would answer Ok and leave the real game where it was.
+    for slug in &slugs {
+        if !known.contains(slug)
+            && catalog::game(slug).is_none()
+            && playtime_catalog::by_slug(slug).is_none()
+        {
+            return Err(output::err(
+                "not_found",
+                format!(
+                    "no game {slug} here or in the catalog; `hoard games search` finds the slug"
+                ),
+            ));
+        }
+    }
+    let mut untracked = Vec::new();
+    for slug in &slugs {
+        untracked.extend(library::ignore_slug(slug)?);
+    }
+    changed("ignore", slugs, untracked).await
+}
+
+async fn unignore(slugs: Vec<String>) -> Result<()> {
+    let slugs = each_once(slugs);
+    session::set_context_offline();
+    let (state, _) = CliState::load_default()?;
+    if let Some(slug) = slugs.iter().find(|s| !state.is_ignored(s)) {
+        return Err(output::err(
+            "not_found",
+            format!("{slug} isn't ignored; `hoard games ignored` lists the ones that are"),
+        ));
+    }
+    for slug in &slugs {
+        library::unignore_slug(slug)?;
+    }
+    changed("unignore", slugs, Vec::new()).await
+}
+
+fn ignored() -> Result<()> {
+    session::set_context_offline();
+    let (state, _) = CliState::load_default()?;
+    let slugs: BTreeSet<String> = state.ignored_slugs.into_iter().collect();
+    let out = IgnoredOut {
+        games: slugs.into_iter().map(named).collect(),
+    };
+    output::emit(&out, |out| {
+        if out.games.is_empty() {
+            println!("no games are ignored on this device");
+            return;
+        }
+        println!("{:<32} NAME", "SLUG");
+        for g in &out.games {
+            println!("{:<32} {}", g.slug, g.display_name);
+        }
+    })
+}
+
+/// Tells the service, which reads the watched saves and the uncounted games from
+/// `state.json`, and answers.
+async fn changed(action: &'static str, slugs: Vec<String>, untracked: Vec<String>) -> Result<()> {
+    let out = IgnoreOut {
+        games: slugs.into_iter().map(named).collect(),
+        action,
+        untracked,
+        applied: link::notify_reload().await.to_string(),
+    };
+    output::emit(&out, |out| {
+        let verb = if out.action == "ignore" {
+            "ignoring"
+        } else {
+            "no longer ignoring"
+        };
+        for g in &out.games {
+            println!("{verb} {} ({})", g.display_name, g.slug);
+        }
+        if !out.untracked.is_empty() {
+            println!(
+                "{} save(s) no longer backed up here. The cloud copies are untouched.",
+                out.untracked.len()
+            );
+        }
+        println!("{}", out.applied);
+    })
+}
+
+fn named(slug: String) -> IgnoredGame {
+    IgnoredGame {
+        display_name: library::display_name_for_slug(&slug),
+        slug,
+    }
+}
+
+/// Trimmed and without repeats, in the order given.
+fn each_once(slugs: Vec<String>) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    slugs
+        .iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && seen.insert(s.clone()))
+        .collect()
+}
+
+/// A game with hours shows in the Collection even when nothing else knows it.
+fn slugs_with_hours() -> Vec<String> {
+    PlaytimeStore::default_path()
+        .map(|path| PlaytimeStore::load(&path).summary().by_game)
+        .unwrap_or_default()
+        .into_keys()
+        .collect()
+}
+
 // ---- steam cloud
 
 #[derive(Serialize)]
@@ -426,7 +587,7 @@ pub struct SteamCloudOut {
 
 async fn steam_cloud(slugs: Vec<String>) -> Result<()> {
     let slugs = if slugs.is_empty() {
-        library_slugs().await?
+        library_slugs().await?.into_iter().collect()
     } else {
         slugs
     };
@@ -449,16 +610,16 @@ async fn steam_cloud(slugs: Vec<String>) -> Result<()> {
 
 /// The Library as this machine knows it without the network: what it tracks and
 /// what the last scan found, each slug once.
-async fn library_slugs() -> Result<Vec<String>> {
+async fn library_slugs() -> Result<BTreeSet<String>> {
     session::set_context_offline();
-    tokio::task::spawn_blocking(|| -> Result<Vec<String>> {
+    tokio::task::spawn_blocking(|| -> Result<BTreeSet<String>> {
         let (state, _) = CliState::load_default()?;
         let mut slugs: BTreeSet<String> =
             state.saves.values().map(|s| s.game_slug.clone()).collect();
         if let Some(cached) = library::load_detection_from_disk() {
             slugs.extend(cached.report.games.into_iter().map(|g| g.slug));
         }
-        Ok(slugs.into_iter().collect())
+        Ok(slugs)
     })
     .await?
 }
