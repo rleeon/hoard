@@ -4,9 +4,15 @@
    *
    *  The box that picks several (`PickedBar.svelte`) is the mouse's alone: it
    *  shows while the pointer is over the cover, never on the one the arrows or a
-   *  controller lit, and stays on the picked ones. */
+   *  controller lit, and stays on the picked ones.
+   *
+   *  Out of sight it is an empty box of its size (`far`): still there for the
+   *  arrows and a screen reader, with nothing in it to paint. A frame of a cover
+   *  growing cost twice as much with 400 games as with 60, all of it in covers
+   *  nobody was looking at. */
   import { Pin } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
+  import { nearView } from "../../lib/actions/nearView";
   import Cover from "../../lib/components/Cover.svelte";
   import StateMark from "./StateMark.svelte";
   import type { ConsoleGame, GameState } from "./model";
@@ -33,6 +39,8 @@
     /** Missing for a double of the test library. */
     onbox?: () => void;
   } = $props();
+
+  let near = $state(false);
 </script>
 
 <div
@@ -41,6 +49,8 @@
   class="cx-tile"
   class:sel={selected}
   class:picked
+  class:far={!near}
+  use:nearView={(v) => (near = v)}
   data-tile
   data-nav-start={selected ? "" : undefined}
   data-slug={game.slug}
@@ -54,28 +64,30 @@
     }
   }}
 >
-  <Cover
-    appId={(game.doubleOf ?? game).steamAppId}
-    slug={(game.doubleOf ?? game).slug}
-    {name}
-    class="cx-cover"
-  />
-  {#if pinned}<span class="pin"><Pin size="0.85em" /></span>{/if}
-  <StateMark {status} {now} tile />
-  {#if onbox}
-    <button
-      type="button"
-      class="cx-tpick"
-      class:on={picked}
-      tabindex="-1"
-      data-nav-skip
-      role="checkbox"
-      aria-checked={picked}
-      aria-label={$_("many.pick", { values: { name } })}
-      onclick={(e) => {
-        e.stopPropagation();
-        onbox();
-      }}><span class="cx-check" aria-checked={picked} aria-hidden="true"></span></button
-    >
+  {#if near}
+    <Cover
+      appId={(game.doubleOf ?? game).steamAppId}
+      slug={(game.doubleOf ?? game).slug}
+      {name}
+      class="cx-cover"
+    />
+    {#if pinned}<span class="pin"><Pin size="0.85em" /></span>{/if}
+    <StateMark {status} {now} tile />
+    {#if onbox}
+      <button
+        type="button"
+        class="cx-tpick"
+        class:on={picked}
+        tabindex="-1"
+        data-nav-skip
+        role="checkbox"
+        aria-checked={picked}
+        aria-label={$_("many.pick", { values: { name } })}
+        onclick={(e) => {
+          e.stopPropagation();
+          onbox();
+        }}><span class="cx-check" aria-checked={picked} aria-hidden="true"></span></button
+      >
+    {/if}
   {/if}
 </div>

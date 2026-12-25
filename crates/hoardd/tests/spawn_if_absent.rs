@@ -16,13 +16,16 @@ use hoard_core::ipc::Request;
 use hoardd::client::{Client, DAEMON_BIN_ENV};
 use hoardd::endpoint::{Endpoint, ENDPOINT_ENV};
 
-/// The freshly built binary plus the engine off, once per test process (the tests
-/// run on parallel threads and writing the environment is global).
+/// The freshly built binary, the engine off and a log of its own (a daemon cuts
+/// `hoardd.log` when it is long, and that would be the one of whoever runs this),
+/// once per test process: the tests run on parallel threads and writing the
+/// environment is global.
 fn ensure_env() {
     static SETUP: OnceLock<()> = OnceLock::new();
     SETUP.get_or_init(|| {
         std::env::set_var("HOARDD_NO_ENGINE", "1");
         std::env::set_var(DAEMON_BIN_ENV, env!("CARGO_BIN_EXE_hoardd"));
+        std::env::set_var("XDG_CACHE_HOME", env!("CARGO_TARGET_TMPDIR"));
     });
 }
 

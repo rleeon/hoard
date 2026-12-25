@@ -424,8 +424,8 @@ pub async fn server_logs_excerpt(client: &crate::api::ApiClient) -> Result<Strin
     Ok(out)
 }
 
-/// `hoardd.log` is written by the same formatter as stderr, colours included,
-/// and `\x1b[2m` in a text file is noise to whoever opens it.
+/// Up to 1.3 the service wrote `hoardd.log` in the terminal's colours, and `\x1b[2m`
+/// in a text file is noise to whoever opens it.
 fn strip_ansi(line: &str) -> std::borrow::Cow<'_, str> {
     if !line.contains('\x1b') {
         return line.into();
@@ -463,7 +463,7 @@ fn newest(dir: &Path, prefix: &str) -> Option<PathBuf> {
 }
 
 /// The last `max` bytes, starting at a line boundary.
-async fn tail(path: &Path, max: u64) -> std::io::Result<String> {
+pub async fn tail(path: &Path, max: u64) -> std::io::Result<String> {
     let mut f = tokio::fs::File::open(path).await?;
     let len = f.metadata().await?.len();
     let start = len.saturating_sub(max);

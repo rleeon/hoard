@@ -33,6 +33,7 @@ mod hashcache;
 pub mod install;
 pub mod junkdirs;
 pub mod keychain;
+pub mod known_dirs;
 pub mod launch;
 pub mod launchers;
 pub mod learned;

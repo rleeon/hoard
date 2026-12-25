@@ -381,16 +381,16 @@ pub fn info(slug: &str) -> Result<GameLaunch> {
     let display_name = detected
         .as_ref()
         .map(|d| d.display_name.clone())
-        .or_else(|| entry.map(|e| e.display_name.clone()))
-        .or_else(|| title_entry.map(|t| t.display_name.clone()))
+        .or_else(|| entry.map(|e| e.display_name.to_string()))
+        .or_else(|| title_entry.map(|t| t.display_name.to_string()))
         .unwrap_or_else(|| slug.to_string());
-    let install_dirs: &[String] = entry.map_or(&[], |e| &e.install_dirs);
-    let launch_exes: &[String] = entry
-        .map(|e| e.launch_exes.as_slice())
-        .or_else(|| title_entry.map(|t| t.launch_exes.as_slice()))
+    let install_dirs: &[&str] = entry.map_or(&[], |e| e.install_dirs);
+    let launch_exes: &[&str] = entry
+        .map(|e| e.launch_exes)
+        .or_else(|| title_entry.map(|t| t.launch_exes))
         .unwrap_or(&[]);
-    let launch_paths: &[String] = entry.map_or(&[], |e| &e.launch_paths);
-    let lutris_slug = entry.and_then(|e| e.lutris_slug.as_deref());
+    let launch_paths: &[&str] = entry.map_or(&[], |e| e.launch_paths);
+    let lutris_slug = entry.and_then(|e| e.lutris_slug);
 
     let catalog_app = detected
         .as_ref()
@@ -402,7 +402,7 @@ pub fn info(slug: &str) -> Result<GameLaunch> {
         steam_ids.push(id);
     }
     if let Some(e) = entry {
-        for &id in &e.steam_extra_ids {
+        for &id in e.steam_extra_ids {
             if !steam_ids.contains(&id) {
                 steam_ids.push(id);
             }
@@ -681,14 +681,14 @@ pub fn pick_in_folder(slug: &str, dir: &Path) -> Result<Vec<pick::Candidate>> {
         .then(|| hoard_manifest::ludusavi::find_title_by_slug(slug))
         .flatten();
     let display_name = entry
-        .map(|e| e.display_name.as_str())
-        .or_else(|| title_entry.map(|t| t.display_name.as_str()))
+        .map(|e| e.display_name)
+        .or_else(|| title_entry.map(|t| t.display_name))
         .unwrap_or(slug);
-    let launch_exes: &[String] = entry
-        .map(|e| e.launch_exes.as_slice())
-        .or_else(|| title_entry.map(|t| t.launch_exes.as_slice()))
+    let launch_exes: &[&str] = entry
+        .map(|e| e.launch_exes)
+        .or_else(|| title_entry.map(|t| t.launch_exes))
         .unwrap_or(&[]);
-    let launch_paths: &[String] = entry.map_or(&[], |e| &e.launch_paths);
+    let launch_paths: &[&str] = entry.map_or(&[], |e| e.launch_paths);
     Ok(pick::candidates(
         dir,
         &pick::Hints {
@@ -715,9 +715,9 @@ const BIN_SUBDIRS: &[&str] = &[
 fn learned_exe(
     slug: &str,
     display_name: &str,
-    install_dirs: &[String],
-    launch_exes: &[String],
-    launch_paths: &[String],
+    install_dirs: &[&str],
+    launch_exes: &[&str],
+    launch_paths: &[&str],
     saves: &[String],
     found: &[String],
 ) -> Option<PathBuf> {
@@ -771,9 +771,9 @@ fn exe_matches_game(
     exe: &Path,
     slug: &str,
     display_name: &str,
-    install_dirs: &[String],
-    launch_exes: &[String],
-    launch_paths: &[String],
+    install_dirs: &[&str],
+    launch_exes: &[&str],
+    launch_paths: &[&str],
     hits: u32,
 ) -> bool {
     let Some(leaf) = exe.file_name().and_then(|f| f.to_str()) else {
@@ -783,7 +783,7 @@ fn exe_matches_game(
         return false;
     }
     let exe_str = exe.to_string_lossy();
-    let owner = hoard_manifest::ludusavi::find_by_exe(&exe_str).map(|e| e.slug.as_str());
+    let owner = hoard_manifest::ludusavi::find_by_exe(&exe_str).map(|e| e.slug);
     if owner.is_some_and(|other| other != slug) {
         return false;
     }
@@ -810,7 +810,7 @@ fn exe_matches_game(
     }
     let refs = [slug, display_name]
         .into_iter()
-        .chain(install_dirs.iter().map(String::as_str));
+        .chain(install_dirs.iter().copied());
     for reference in refs {
         if candidates.iter().any(|c| label_matches(c, reference)) {
             return true;
@@ -862,7 +862,7 @@ fn label_matches(candidate: &str, reference: &str) -> bool {
     !ref_toks.is_empty() && ref_toks.iter().all(|t| cand_toks.iter().any(|c| c == t))
 }
 
-fn install_dir_of_exe(exe: &Path, install_dirs: &[String]) -> Option<PathBuf> {
+fn install_dir_of_exe(exe: &Path, install_dirs: &[&str]) -> Option<PathBuf> {
     let climb = exe_ancestors(exe);
     if let Some(named) = climb.iter().find(|d| {
         d.file_name()
@@ -1526,8 +1526,8 @@ mod tests {
             Path::new("/Games/Factorio/bin/x64/factorio.exe"),
             "offworld-trading-company",
             "Offworld Trading Company",
-            &["Offworld Trading Company".into()],
-            &["offworld.exe".into()],
+            &["Offworld Trading Company"],
+            &["offworld.exe"],
             &[],
             100,
         ));
@@ -1535,8 +1535,8 @@ mod tests {
             Path::new("/Program Files/MiniTool Partition Wizard 13/partitionwizard.exe"),
             "kerbal-space-program",
             "Kerbal Space Program",
-            &["Kerbal Space Program".into()],
-            &["ksp_x64.exe".into()],
+            &["Kerbal Space Program"],
+            &["ksp_x64.exe"],
             &[],
             100,
         ));
@@ -1544,8 +1544,8 @@ mod tests {
             Path::new("/Games/Fallout 3 Game of the Year Edition/Fallout3.exe"),
             "fallout-3",
             "Fallout 3",
-            &["Fallout 3 goty".into()],
-            &["fallout3.exe".into()],
+            &["Fallout 3 goty"],
+            &["fallout3.exe"],
             &[],
             1,
         ));
@@ -1585,7 +1585,7 @@ mod tests {
     fn install_dir_of_exe_skips_binary_subfolders() {
         let dir = install_dir_of_exe(
             Path::new("/Ubisoft/Anno 1800 End of an Era/Bin/Win64/Anno1800.exe"),
-            &["Anno 1800".into()],
+            &["Anno 1800"],
         );
         assert_eq!(
             dir.as_deref(),

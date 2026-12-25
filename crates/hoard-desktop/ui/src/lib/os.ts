@@ -32,6 +32,27 @@ export function tagOs(): OsTag {
   return tag;
 }
 
+/** Puts `cpu-paint` on `<html>` when no GPU paints the page, where two things
+ *  moving at once is one too many (`--switch-wait`, `console.css`). WebKitGTK has
+ *  to be asked from outside: a canvas can have the GPU there while the page does
+ *  not. */
+export async function tagPaint(): Promise<void> {
+  const os = osTag();
+  let cpu = false;
+  if (os === "linux") {
+    const { windowPaintsOnCpu } = await import("./api");
+    cpu = await windowPaintsOnCpu().catch(() => false);
+  } else if (os === "windows") {
+    await new Promise((idle) => requestIdleCallback(idle));
+    // By name: asked for a fast context only, Chromium still hands out SwiftShader's.
+    const gl = document.createElement("canvas").getContext("webgl");
+    const info = gl?.getExtension("WEBGL_debug_renderer_info");
+    cpu = !gl || (!!info && /swiftshader|basic render/i.test(String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))));
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+  document.documentElement.classList.toggle("cpu-paint", cpu);
+}
+
 export function isWindows(): boolean {
   return osTag() === "windows";
 }

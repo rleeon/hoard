@@ -109,8 +109,8 @@ pub fn prefix_owners(
         }
         let owner = match catalog_entry(&shortcut.name) {
             Some(entry) => PrefixOwner {
-                slug: entry.slug.clone(),
-                display_name: entry.display_name.clone(),
+                slug: entry.slug.to_string(),
+                display_name: entry.display_name.to_string(),
             },
             None if unifideck.contains(&shortcut.app_id) => PrefixOwner {
                 slug: crate::library::catalog_slug(

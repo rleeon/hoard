@@ -27,9 +27,10 @@ fn endpoint_in(dir: &std::path::Path) -> Endpoint {
 #[tokio::test]
 async fn a_deliberate_shutdown_stays_down() {
     // The freshly built binary, with the engine off: a test must not start syncing
-    // the saves of whoever runs it.
+    // the saves of whoever runs it, nor write in their log.
     std::env::set_var("HOARDD_NO_ENGINE", "1");
     std::env::set_var(DAEMON_BIN_ENV, env!("CARGO_BIN_EXE_hoardd"));
+    std::env::set_var("XDG_CACHE_HOME", env!("CARGO_TARGET_TMPDIR"));
     let dir = tempfile::tempdir().unwrap();
     let endpoint = endpoint_in(dir.path());
 

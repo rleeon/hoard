@@ -7181,7 +7181,7 @@ mod tests {
             .flat_map(|e| e.launch_exes.iter())
             .filter(|x| x.ends_with(".exe") && !x.contains('/') && !x.contains('\\'))
             .filter(|x| crate::correlation::is_game_like(x, None))
-            .find_map(|x| hoard_manifest::ludusavi::title_for_exe(x).map(|t| (x.clone(), t)))
+            .find_map(|x| hoard_manifest::ludusavi::title_for_exe(x).map(|t| (x.to_string(), t)))
             .filter(|(_, t)| canon_token(t).len() >= MIN_IDENTITY_TOKEN_LEN)
             .expect("the manifest names some executable");
         let path = PathBuf::from("/home/u/Games/zzqx").join(&exe);

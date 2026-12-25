@@ -139,7 +139,11 @@ fn init_tracing() -> Option<tracing_appender::non_blocking::WorkerGuard> {
 
     let (file_layer, guard) = match log_writer() {
         Some((writer, guard)) => (
-            Some(tracing_subscriber::fmt::layer().with_writer(writer)),
+            Some(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .with_writer(writer),
+            ),
             Some(guard),
         ),
         None => (None, None),
@@ -162,7 +166,6 @@ fn log_writer() -> Option<(
 )> {
     let dir = hoard_agent::config::CliConfig::logs_dir().ok()?;
     std::fs::create_dir_all(&dir).ok()?;
-    Some(tracing_appender::non_blocking(
-        tracing_appender::rolling::never(dir, "hoardd.log"),
-    ))
+    let log = hoardd::logfile::LogFile::open(dir.join("hoardd.log")).ok()?;
+    Some(tracing_appender::non_blocking(log))
 }

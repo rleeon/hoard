@@ -51,6 +51,7 @@ pub mod engine;
 mod hold;
 pub mod journal;
 pub mod launch;
+pub mod logfile;
 pub mod notify;
 pub mod runner;
 pub mod server;

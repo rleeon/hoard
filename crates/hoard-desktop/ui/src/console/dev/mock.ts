@@ -8,9 +8,10 @@
  * `/mock-covers` (`vite.config.ts`); without it every game shows its initial.
  *
  * More switches in the query: `&frame` draws the window's own frame, as on
- * Windows, `&tour` plays the welcome tour, and `&oldserver` answers like a
- * server that can't pin, secure or name versions, or cap a game's, and
- * `&selfhosted` is one of the user's own, with a trash. The folder picker always
+ * Windows, `&cpu` says no GPU paints the page, `&tour` plays the welcome tour,
+ * and `&oldserver` answers like a server that can't pin, secure or name
+ * versions, or cap a game's, and `&selfhosted` is one of the user's own, with a
+ * trash. The folder picker always
  * answers an emulator's shared folder, or `&pick=<path>`.
  */
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
@@ -516,6 +517,8 @@ const STORES: Record<string, api.StoreGame> = {
         return prefs;
       case "window_titlebar":
         return { own: query.has("frame"), toggleable: true };
+      case "window_paints_on_cpu":
+        return query.has("cpu");
       case "set_sync_mode":
         prefs.manual_only = args.mode === "manual";
         if (args.mode !== "manual") prefs.global_sync = args.mode === "full_sync";

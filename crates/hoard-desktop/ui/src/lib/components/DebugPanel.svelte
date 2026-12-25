@@ -355,6 +355,7 @@
     applyStage({ ...$stageTune, veil: { ...$stageTune.veil, [key]: value } });
   }
   const MOTION_ROWS: { key: keyof StageMotion; label: string; max: number }[] = [
+    { key: "wait", label: "wait", max: 400 },
     { key: "fadeOut", label: "fade out", max: 600 },
     { key: "fadeIn", label: "fade in", max: 900 },
   ];

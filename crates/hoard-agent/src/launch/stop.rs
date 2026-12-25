@@ -103,8 +103,8 @@ fn extend_with_store_dirs(slug: &str, out: &mut Vec<String>) {
         .then(|| hoard_manifest::ludusavi::find_title_by_slug(slug))
         .flatten();
     let display_name = entry
-        .map(|e| e.display_name.as_str())
-        .or_else(|| title_entry.map(|t| t.display_name.as_str()))
+        .map(|e| e.display_name)
+        .or_else(|| title_entry.map(|t| t.display_name))
         .unwrap_or(slug);
     let steam_id = entry
         .and_then(|e| e.steam_app_id)
@@ -119,12 +119,12 @@ fn extend_with_store_dirs(slug: &str, out: &mut Vec<String>) {
             push_safe_dir(out, &app.install_dir);
         }
     }
-    let install_dirs: &[String] = entry.map_or(&[], |e| &e.install_dirs);
-    let launch_exes: &[String] = entry
-        .map(|e| e.launch_exes.as_slice())
-        .or_else(|| title_entry.map(|t| t.launch_exes.as_slice()))
+    let install_dirs: &[&str] = entry.map_or(&[], |e| e.install_dirs);
+    let launch_exes: &[&str] = entry
+        .map(|e| e.launch_exes)
+        .or_else(|| title_entry.map(|t| t.launch_exes))
         .unwrap_or(&[]);
-    let lutris_slug = entry.and_then(|e| e.lutris_slug.as_deref());
+    let lutris_slug = entry.and_then(|e| e.lutris_slug);
     let stores = super::stores::installed(os);
     if let Some(store) = super::stores::find(
         &stores,

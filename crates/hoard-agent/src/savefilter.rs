@@ -182,7 +182,7 @@ pub fn catalog_tags_config_as_save(slug: &str, dir: &std::path::Path) -> bool {
         .iter()
         .chain(entry.paths.linux.iter())
         .chain(entry.paths.mac.iter())
-        .filter(|p| p.tags.iter().any(|t| t == "save") && p.tags.iter().any(|t| t == "config"))
+        .filter(|p| p.tags.contains(&"save") && p.tags.contains(&"config"))
         .any(|p| {
             // The literal folders after the last placeholder or wildcard: what
             // the folder's path has to end in.
@@ -294,7 +294,7 @@ mod tests {
     #[test]
     fn degenerate_patterns_never_become_shields() {
         for e in hoard_manifest::ludusavi::catalog().iter().take(4000) {
-            for s in shields_for_slug(&e.slug) {
+            for s in shields_for_slug(e.slug) {
                 assert!(is_useful_shield(&s), "{} shielded with {s}", e.slug);
             }
         }

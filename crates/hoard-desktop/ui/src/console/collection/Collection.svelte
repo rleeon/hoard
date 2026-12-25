@@ -568,6 +568,7 @@
     onpointermove={onGridPointerMove}
     onpointerleave={() => (hovered = null)}
     data-nav-region
+    data-nav-even
     role="listbox"
     aria-label={$_("console.collection")}
     tabindex="-1"

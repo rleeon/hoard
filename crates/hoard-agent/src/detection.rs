@@ -31,23 +31,25 @@
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Result;
-use hoard_manifest::ludusavi::{self, LudusaviEntry};
+use hoard_manifest::ludusavi::{self, LudusaviEntry, LudusaviSavePath};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 
 use crate::correlation::{self, CorrelationStore};
 use crate::emulators;
 use crate::junkdirs;
+use crate::known_dirs::KnownDirs;
 use crate::launchers::{self, LauncherApp};
 use crate::manifest::Os;
 use crate::pathexpand::{
-    self, expand_path_in_prefix, expand_path_in_prefix_as_user, expand_path_scoped,
-    expand_registry_path,
+    self, expand_path_in_prefix, expand_path_in_prefix_as_user, expand_path_in_prefix_in,
+    expand_path_scoped, expand_path_scoped_in, expand_registry_path, PROTON_USER,
 };
 use crate::retrobat::{self, RetroBat};
 use crate::roots;
@@ -298,13 +300,15 @@ pub struct DetectionStats {
     pub manual_orphaned: usize,
 }
 
-/// Cap on how many filesystem stats we run concurrently. 32 is well below
-/// any reasonable file-descriptor limit while still saturating an SSD.
-const FS_PARALLELISM: usize = 32;
+/// How many tasks look at the disk at once. Two, so a network folder that hangs
+/// does not hold up the rest. More is no faster and only has the threads wait on
+/// each other: at 32, measured on 12 cores, a pass took the same 0.4 s and 1.9 s of
+/// CPU instead of 0.6.
+const FS_PARALLELISM: usize = 2;
 
-/// Granularity of the progress callback. Firing once per game on a 20k-entry
-/// catalog would spam the IPC channel; we batch by chunks of this many.
-const PROGRESS_CHUNK: usize = 256;
+/// How many games of the catalogue one task looks for, and so how often the
+/// progress callback fires: once per game would spam the IPC channel.
+const CATALOG_CHUNK: usize = 256;
 
 /// Folder names we treat as "this is the saves directory". Comparison is
 /// case-insensitive and exact-on-segment: a directory called `Saves` matches,
@@ -437,10 +441,10 @@ where
             continue;
         };
         by_slug.insert(
-            entry.slug.clone(),
+            entry.slug.to_string(),
             DetectedGame {
-                slug: entry.slug.clone(),
-                display_name: entry.display_name.clone(),
+                slug: entry.slug.to_string(),
+                display_name: entry.display_name.to_string(),
                 // Steam tells us where the game is *installed*, not where it
                 // writes saves. Leaving `found_paths` empty is critical: the
                 // UI's track() falls back to the folder picker when this is
@@ -490,9 +494,9 @@ where
         stats.launcher_fuzzy += fuzzy;
     }
 
-    // Filesystem heuristic: spawn one blocking task per game, gated by the
-    // semaphore. Each task expands every Windows/Linux/Mac template that
-    // applies to the current OS and stat()s every candidate path.
+    // Filesystem heuristic: blocking tasks of `CATALOG_CHUNK` games each, gated
+    // by the semaphore. Every Windows/Linux/Mac template that applies to the
+    // current OS is expanded and its candidate paths are looked up on disk.
     // `<base>`-relative templates need to know where each game is installed.
     // Built once, shared by every task.
     // `<root>` is the storefront root, and Steam is not the only storefront
@@ -510,98 +514,81 @@ where
         "install-dir index built (resolves <base>)"
     );
 
+    let known = Arc::new(KnownDirs::for_one_pass());
+    let wanted: Vec<&LudusaviEntry> = catalog
+        .iter()
+        .filter(|entry| !paths_for_os(entry, os).is_empty())
+        .collect();
     let mut tasks = Vec::new();
-    for entry in catalog {
-        let templates: Vec<String> = paths_for_os(entry, os);
-        if templates.is_empty() {
-            continue;
-        }
-        let slug = entry.slug.clone();
-        let display_name = entry.display_name.clone();
-        let scope = scope_for(
-            entry,
-            &install_index,
-            &store_roots,
-            by_slug
-                .get(&entry.slug)
-                .and_then(|g| g.install_dir.as_deref()),
-            found_installs
-                .get(&entry.slug)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
-        );
+    for chunk in wanted.chunks(CATALOG_CHUNK) {
+        let batch: Vec<_> = chunk
+            .iter()
+            .map(|entry| {
+                let scope = scope_for(
+                    entry,
+                    &install_index,
+                    &store_roots,
+                    by_slug
+                        .get(entry.slug)
+                        .and_then(|g| g.install_dir.as_deref()),
+                    found_installs
+                        .get(entry.slug)
+                        .map(Vec::as_slice)
+                        .unwrap_or_default(),
+                );
+                ((*entry).clone(), scope)
+            })
+            .collect();
         let permit = semaphore.clone().acquire_owned().await?;
-        tasks.push(tokio::task::spawn_blocking(move || {
+        let known = known.clone();
+        let task = tokio::task::spawn_blocking(move || {
             // _permit drops at end of closure, releasing the slot.
             let _permit = permit;
-            let mut hits: Vec<PathBuf> = Vec::new();
-            let mut seen: HashSet<PathBuf> = HashSet::new();
-            let mut root_matched = false;
-            for tmpl in &templates {
-                let candidates = expand_path_scoped(tmpl, os, &scope);
-                if candidates.is_empty() {
-                    // Unknown placeholder or unset env var; pathexpand
-                    // already returns vec![] for those. Useful to log
-                    // once per *unknown* template so the agent log can
-                    // tell us what's missing in pathexpand.
-                    if !tmpl.is_empty() && tmpl.starts_with('<') {
-                        tracing::trace!(template = %tmpl, "expand_path returned no candidates");
-                    }
-                    continue;
-                }
-                for candidate in candidates {
-                    if !candidate.exists() {
-                        continue;
-                    }
-                    if seen.insert(candidate.clone()) {
-                        hits.push(candidate);
-                        root_matched = true;
+            let mut found = Vec::new();
+            for (entry, scope) in batch {
+                // One template nobody foresaw costs its game, not the whole batch.
+                let hits = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                    catalog_hits(&entry, os, &scope, &known)
+                }));
+                match hits {
+                    Ok(Some((refined, clean))) => found.push((entry, refined, clean)),
+                    Ok(None) => {}
+                    Err(_) => {
+                        tracing::warn!(slug = entry.slug, "filesystem-heuristic task panicked");
                     }
                 }
             }
-            // Refine root-pointing hits down to their save subdirectory
-            // (or drop them entirely so the UI shows the amber alert).
-            let (refined, clean) = refine_catalog_hits(&slug, hits);
-            if refined.is_empty() && root_matched {
-                // The fs heuristic saw the game on disk but the refinement
-                // discarded every hit (either an override demanded a subdir
-                // that doesn't exist yet, or the general heuristic found no
-                // save-named subdir under the root). Keep the slug in the
-                // report with no path so the UI shows an amber alert
-                // prompting the user to pick a folder instead of silently
-                // dropping the game.
-                Some((slug, display_name, Vec::new(), Vec::new()))
-            } else if refined.is_empty() {
-                None
-            } else {
-                Some((slug, display_name, refined, clean))
-            }
-        }));
+            found
+        });
+        tasks.push((chunk.len(), task));
     }
 
-    let total_tasks = tasks.len();
-    progress(0, total_tasks);
+    let total = wanted.len();
+    progress(0, total);
 
     let mut done = 0usize;
-    for t in tasks {
-        match t.await {
-            Ok(Some((slug, display_name, hits, clean))) => {
-                stats.fs_template_slugs += 1;
-                let existed = by_slug.contains_key(&slug);
-                merge_fs_hit_graded(&mut by_slug, slug.clone(), display_name, hits, &corr_store);
-                note_catalog_exact(&mut by_slug, &slug, existed, clean);
+    for (games, task) in tasks {
+        match task.await {
+            Ok(found) => {
+                for (entry, hits, clean) in found {
+                    stats.fs_template_slugs += 1;
+                    let existed = by_slug.contains_key(entry.slug);
+                    merge_fs_hit_graded(
+                        &mut by_slug,
+                        entry.slug.to_string(),
+                        entry.display_name.to_string(),
+                        hits,
+                        &corr_store,
+                    );
+                    note_catalog_exact(&mut by_slug, entry.slug, existed, clean);
+                }
             }
-            Ok(None) => {}
             Err(e) => {
-                tracing::warn!(error = %e, "filesystem-heuristic task panicked");
+                tracing::warn!(error = %e, "filesystem-heuristic task failed");
             }
         }
-        done += 1;
-        // Batch progress events so we don't spam the IPC channel for every
-        // single one of the catalog's ~20k entries.
-        if done.is_multiple_of(PROGRESS_CHUNK) {
-            progress(done, total_tasks);
-        }
+        done += games;
+        progress(done, total);
     }
 
     // Registry expand (1.5.2): catalog entries with `registry` keys point at
@@ -617,7 +604,7 @@ where
         }
         let mut hits: Vec<PathBuf> = Vec::new();
         let mut seen: HashSet<PathBuf> = HashSet::new();
-        for reg in &entry.registry {
+        for reg in entry.registry {
             for candidate in expand_registry_path(reg) {
                 if !candidate.exists() {
                     continue;
@@ -636,18 +623,18 @@ where
             count = hits.len(),
             "registry expand produced filesystem hits"
         );
-        let (refined, clean) = refine_catalog_hits(&entry.slug, hits);
+        let (refined, clean) = refine_catalog_hits(entry.slug, hits);
         if refined.is_empty() {
             continue;
         }
-        let existed = by_slug.contains_key(&entry.slug);
+        let existed = by_slug.contains_key(entry.slug);
         merge_fs_hit(
             &mut by_slug,
-            entry.slug.clone(),
-            entry.display_name.clone(),
+            entry.slug.to_string(),
+            entry.display_name.to_string(),
             refined,
         );
-        note_catalog_exact(&mut by_slug, &entry.slug, existed, clean);
+        note_catalog_exact(&mut by_slug, entry.slug, existed, clean);
     }
     stats.registry_slugs = registry_hits;
     if registry_hits > 0 {
@@ -667,10 +654,11 @@ where
             };
             let mut hits: Vec<PathBuf> = Vec::new();
             let mut seen: HashSet<PathBuf> = HashSet::new();
-            for tmpl in entry.paths.windows.iter().map(|p| &p.path) {
-                let candidates = expand_path_in_prefix(tmpl, &prefix.prefix_root);
+            for tmpl in entry.paths.windows.iter().map(|p| p.path) {
+                let candidates =
+                    expand_path_in_prefix_in(tmpl, &prefix.prefix_root, PROTON_USER, &known);
                 for candidate in candidates {
-                    if !candidate.exists() {
+                    if !known.exists(&candidate) {
                         continue;
                     }
                     if seen.insert(candidate.clone()) {
@@ -682,7 +670,7 @@ where
             // a game's root goes down to its save subfolder. Unrefined, a prefix
             // offered every file of one folder as a candidate of its own
             // (Automation's five `.sav`, the 06-11-2026 catalogue sweep).
-            let (refined, clean) = refine_catalog_hits(&entry.slug, hits);
+            let (refined, clean) = refine_catalog_hits(entry.slug, hits);
             if refined.is_empty() {
                 continue;
             }
@@ -690,14 +678,14 @@ where
             // exists from the Steam cross-reference, promote to Both/High;
             // otherwise create a fresh entry.
             stats.proton_slugs += 1;
-            let existed = by_slug.contains_key(&entry.slug);
+            let existed = by_slug.contains_key(entry.slug);
             merge_fs_hit(
                 &mut by_slug,
-                entry.slug.clone(),
-                entry.display_name.clone(),
+                entry.slug.to_string(),
+                entry.display_name.to_string(),
                 refined,
             );
-            note_catalog_exact(&mut by_slug, &entry.slug, existed, clean);
+            note_catalog_exact(&mut by_slug, entry.slug, existed, clean);
         }
     }
 
@@ -766,6 +754,7 @@ where
         let mut tasks = Vec::new();
         for (root, user, only) in targets {
             let permit = semaphore.clone().acquire_owned().await?;
+            let known = known.clone();
             tasks.push(tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 let mut found: Vec<(String, String, Vec<PathBuf>)> = Vec::new();
@@ -777,9 +766,9 @@ where
                     }
                     let mut hits: Vec<PathBuf> = Vec::new();
                     let mut seen: HashSet<PathBuf> = HashSet::new();
-                    for tmpl in entry.paths.windows.iter().map(|p| &p.path) {
-                        for candidate in expand_path_in_prefix_as_user(tmpl, &root, &user) {
-                            if candidate.exists() && seen.insert(candidate.clone()) {
+                    for tmpl in entry.paths.windows.iter().map(|p| p.path) {
+                        for candidate in expand_path_in_prefix_in(tmpl, &root, &user, &known) {
+                            if known.exists(&candidate) && seen.insert(candidate.clone()) {
                                 hits.push(candidate);
                             }
                         }
@@ -791,9 +780,13 @@ where
                     // graded by `note_catalog_exact`, though: a prefix nobody vouches
                     // for is one signal, not two, and stays below `High` (and
                     // automatic tracking) unless its owner is known.
-                    let (refined, _) = refine_catalog_hits(&entry.slug, hits);
+                    let (refined, _) = refine_catalog_hits(entry.slug, hits);
                     if !refined.is_empty() {
-                        found.push((entry.slug.clone(), entry.display_name.clone(), refined));
+                        found.push((
+                            entry.slug.to_string(),
+                            entry.display_name.to_string(),
+                            refined,
+                        ));
                     }
                 }
                 (root, found)
@@ -859,7 +852,7 @@ where
                 let Some(entry) = hoard_manifest::ludusavi::find_by_steam_app_id(app.app_id) else {
                     continue;
                 };
-                let shields = crate::savefilter::shields_for_slug(&entry.slug);
+                let shields = crate::savefilter::shields_for_slug(entry.slug);
                 let mut hits: Vec<PathBuf> = Vec::new();
                 let mut seen: HashSet<PathBuf> = HashSet::new();
                 for ud in &user_dirs {
@@ -876,8 +869,8 @@ where
                 cloud_hits += 1;
                 merge_fs_hit(
                     &mut by_slug,
-                    entry.slug.clone(),
-                    entry.display_name.clone(),
+                    entry.slug.to_string(),
+                    entry.display_name.to_string(),
                     hits,
                 );
             }
@@ -918,7 +911,7 @@ where
             // An appid resolves to the catalog entry; without one, the folder
             // name is the best label available (it's usually the game's).
             let (slug, display_name) = match hit.app_id.and_then(ludusavi::find_by_steam_app_id) {
-                Some(entry) => (entry.slug.clone(), entry.display_name.clone()),
+                Some(entry) => (entry.slug.to_string(), entry.display_name.to_string()),
                 None => {
                     let name = hit
                         .app_id
@@ -1194,7 +1187,7 @@ where
     // stronger structural signal (Steam install, appid prefix) is left alone.
     {
         let catalog_by_slug: HashMap<&str, &LudusaviEntry> =
-            catalog.iter().map(|e| (e.slug.as_str(), e)).collect();
+            catalog.iter().map(|e| (e.slug, e)).collect();
         let steam_here = crate::catalog::SteamHere::now();
         for (slug, game) in by_slug.iter_mut() {
             let entry = catalog_by_slug.get(slug.as_str());
@@ -1251,7 +1244,7 @@ where
         );
     }
 
-    progress(total_tasks, total_tasks);
+    progress(total, total);
 
     let mut games: Vec<DetectedGame> = by_slug.into_values().collect();
     games.sort_by(|a, b| a.display_name.cmp(&b.display_name));
@@ -1556,7 +1549,7 @@ fn scope_for(
     if let Some(p) = steam_install {
         install_dirs.push(p.to_path_buf());
     }
-    for name in &entry.install_dirs {
+    for name in entry.install_dirs {
         if let Some(p) = index.get(&name.to_lowercase()) {
             if !install_dirs.contains(p) {
                 install_dirs.push(p.clone());
@@ -1602,7 +1595,7 @@ fn found_install_dirs(
             continue;
         }
         if let Some(dir) = install_root_from_exe(entry, exe, os) {
-            out.entry(entry.slug.clone()).or_default().push(dir);
+            out.entry(entry.slug.to_string()).or_default().push(dir);
         }
     }
     for (slug, dir) in install_dirs_in_games_folders(catalog, &roots::game_install_roots(os)) {
@@ -1641,8 +1634,9 @@ fn install_root_from_exe(entry: &LudusaviEntry, exe: &Path, os: Os) -> Option<Pa
     if let Some(dir) = named {
         return Some(dir.to_path_buf());
     }
-    let templates: Vec<String> = paths_for_os(entry, os)
-        .into_iter()
+    let templates: Vec<&str> = paths_for_os(entry, os)
+        .iter()
+        .map(|p| p.path)
         .filter(|t| t.starts_with("<base>"))
         .collect();
     climb
@@ -1696,7 +1690,7 @@ fn install_dirs_in_games_folders(
             continue;
         };
         if holds_launch_exe(dir, entry) {
-            out.push((entry.slug.clone(), dir.clone()));
+            out.push((entry.slug.to_string(), dir.clone()));
         }
     }
     out
@@ -1710,7 +1704,7 @@ fn holds_launch_exe(dir: &Path, entry: &LudusaviEntry) -> bool {
         if entry.launch_exes.is_empty() {
             name.ends_with(".exe")
         } else {
-            entry.launch_exes.contains(&name)
+            entry.launch_exes.contains(&name.as_str())
         }
     };
     let mut stack = vec![(dir.to_path_buf(), 0usize)];
@@ -1737,16 +1731,49 @@ fn holds_launch_exe(dir: &Path, entry: &LudusaviEntry) -> bool {
     false
 }
 
-/// Pull the list of save-path template strings that apply to the requested
-/// OS for a single Ludusavi entry. Strips constraints and tags: detection only
-/// cares about the path itself.
-fn paths_for_os(entry: &LudusaviEntry, os: Os) -> Vec<String> {
-    let slot = match os {
-        Os::Windows => &entry.paths.windows,
-        Os::Linux => &entry.paths.linux,
-        Os::Mac => &entry.paths.mac,
-    };
-    slot.iter().map(|p| p.path.clone()).collect()
+/// The save-path templates of one Ludusavi entry for the requested OS.
+fn paths_for_os(entry: &LudusaviEntry, os: Os) -> &'static [LudusaviSavePath] {
+    match os {
+        Os::Windows => entry.paths.windows,
+        Os::Linux => entry.paths.linux,
+        Os::Mac => entry.paths.mac,
+    }
+}
+
+/// What the catalogue's templates for one game find on this disk: its folders,
+/// and which of them are clean (see [`refine_catalog_hits`]). `None` when there is
+/// nothing of it here.
+fn catalog_hits(
+    entry: &LudusaviEntry,
+    os: Os,
+    scope: &pathexpand::PathScope,
+    known: &KnownDirs,
+) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let mut hits: Vec<PathBuf> = Vec::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    for tmpl in paths_for_os(entry, os).iter().map(|p| p.path) {
+        let candidates = expand_path_scoped_in(tmpl, os, scope, known);
+        if candidates.is_empty() && tmpl.starts_with('<') {
+            // Unknown placeholder or unset env var, or a wildcard with no match.
+            tracing::trace!(template = %tmpl, "expand_path returned no candidates");
+        }
+        for candidate in candidates {
+            if known.exists(&candidate) && seen.insert(candidate.clone()) {
+                hits.push(candidate);
+            }
+        }
+    }
+    if hits.is_empty() {
+        return None;
+    }
+    // Refine root-pointing hits down to their save subdirectory (or drop them
+    // entirely so the UI shows the amber alert).
+    //
+    // With hits and nothing left of them, the game is on disk but either an
+    // override demanded a subdir that doesn't exist yet, or no save-named subdir
+    // was under the root. The slug stays in the report with no path so the UI
+    // prompts for a folder instead of silently dropping the game.
+    Some(refine_catalog_hits(entry.slug, hits))
 }
 
 /// Slug-based fallback for Steam apps whose `app_id` didn't show up in the
@@ -1770,7 +1797,7 @@ fn apply_steam_name_fallback(
     }
     let matched_appids: HashSet<u64> = by_slug.values().filter_map(|g| g.steam_app_id).collect();
     let catalog_by_slug: HashMap<&str, &LudusaviEntry> =
-        catalog.iter().map(|e| (e.slug.as_str(), e)).collect();
+        catalog.iter().map(|e| (e.slug, e)).collect();
 
     let mut added = 0usize;
     let mut fuzzy_added = 0usize;
@@ -1793,14 +1820,14 @@ fn apply_steam_name_fallback(
                 (entry, true)
             }
         };
-        if by_slug.contains_key(&entry.slug) {
+        if by_slug.contains_key(entry.slug) {
             continue;
         }
         by_slug.insert(
-            entry.slug.clone(),
+            entry.slug.to_string(),
             DetectedGame {
-                slug: entry.slug.clone(),
-                display_name: entry.display_name.clone(),
+                slug: entry.slug.to_string(),
+                display_name: entry.display_name.to_string(),
                 found_paths: Vec::new(),
                 path_confidences: Vec::new(),
                 path_reasons: Vec::new(),
@@ -1875,7 +1902,7 @@ fn apply_launcher_name_fallback(
         return (0, 0);
     }
     let catalog_by_slug: HashMap<&str, &LudusaviEntry> =
-        catalog.iter().map(|e| (e.slug.as_str(), e)).collect();
+        catalog.iter().map(|e| (e.slug, e)).collect();
 
     let mut exact_added = 0usize;
     let mut fuzzy_added = 0usize;
@@ -1891,7 +1918,7 @@ fn apply_launcher_name_fallback(
                 (entry, true)
             }
         };
-        match by_slug.get_mut(&entry.slug) {
+        match by_slug.get_mut(entry.slug) {
             Some(existing) => {
                 // Already linked by Steam appid or another launcher, so keep
                 // the stronger row but stamp install_dir if it's still
@@ -1904,10 +1931,10 @@ fn apply_launcher_name_fallback(
             }
             None => {
                 by_slug.insert(
-                    entry.slug.clone(),
+                    entry.slug.to_string(),
                     DetectedGame {
-                        slug: entry.slug.clone(),
-                        display_name: entry.display_name.clone(),
+                        slug: entry.slug.to_string(),
+                        display_name: entry.display_name.to_string(),
                         found_paths: Vec::new(),
                         path_confidences: Vec::new(),
                         path_reasons: Vec::new(),
@@ -1976,7 +2003,7 @@ fn build_prefix_root_by_slug(os: Os) -> HashMap<String, PathBuf> {
                 let Some(entry) = ludusavi::find_by_steam_app_id(appid) else {
                     continue;
                 };
-                entry.slug.clone()
+                entry.slug.to_string()
             }
             // Lutris names its prefix directory after its own game slug, and
             // the manifest carries that slug (`id.lutris`, 4.1k entries), so
@@ -2130,8 +2157,8 @@ fn launcher_owner(prefix: &wine_prefixes::WinePrefix) -> Option<shortcuts::Prefi
         });
     if let Some(entry) = entry {
         return Some(shortcuts::PrefixOwner {
-            slug: entry.slug.clone(),
-            display_name: entry.display_name.clone(),
+            slug: entry.slug.to_string(),
+            display_name: entry.display_name.to_string(),
         });
     }
     let title = game.title?;
@@ -2834,12 +2861,12 @@ fn apply_manual_overrides(
             applied += 1;
             continue;
         }
-        if let Some(entry) = catalog.iter().find(|e| &e.slug == slug) {
+        if let Some(entry) = catalog.iter().find(|e| e.slug == slug) {
             by_slug.insert(
                 slug.clone(),
                 DetectedGame {
-                    slug: entry.slug.clone(),
-                    display_name: entry.display_name.clone(),
+                    slug: entry.slug.to_string(),
+                    display_name: entry.display_name.to_string(),
                     found_paths: vec![path.clone()],
                     path_confidences: vec![Confidence::High],
                     path_reasons: vec![String::new()],
@@ -3128,7 +3155,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
     // Install folders of games no launcher knows: an exe seen running, or a
     // folder in a games folder.
     let found = found_install_dirs(std::slice::from_ref(entry), &corr_store, os)
-        .remove(&entry.slug)
+        .remove(entry.slug)
         .unwrap_or_default();
     if install_dir_hint.is_none() {
         install_dir_hint = found.first().cloned();
@@ -3157,10 +3184,10 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
     );
     let mut raw_hits: Vec<PathBuf> = Vec::new();
     let mut seen: HashSet<PathBuf> = HashSet::new();
-    for tmpl in &templates {
+    for tmpl in templates.iter().map(|p| p.path) {
         let mut step = TraceStep {
             kind: "filesystem".into(),
-            template: Some(tmpl.clone()),
+            template: Some(tmpl.to_string()),
             expanded: Vec::new(),
             kept: Vec::new(),
             dropped: Vec::new(),
@@ -3168,7 +3195,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
         let candidates = expand_path_scoped(tmpl, os, &diag_scope);
         if candidates.is_empty() {
             step.dropped.push(DroppedPath {
-                path: tmpl.clone(),
+                path: tmpl.to_string(),
                 reason: if tmpl.starts_with("<base>") && diag_scope.install_dirs.is_empty() {
                     "template is relative to the install dir (<base>) and the game's \
                      install folder wasn't found on this machine"
@@ -3200,10 +3227,10 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
     // Catalog `registry` keys point at HKEY_* values holding the save dir.
     // Hits feed the same refinement as template hits, mirroring the real
     // pipeline. On non-Windows `expand_registry_path` returns nothing.
-    for reg in &entry.registry {
+    for reg in entry.registry {
         let mut step = TraceStep {
             kind: "registry".into(),
-            template: Some(reg.key.clone()),
+            template: Some(reg.key.to_string()),
             expanded: Vec::new(),
             kept: Vec::new(),
             dropped: Vec::new(),
@@ -3211,7 +3238,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
         let candidates = expand_registry_path(reg);
         if candidates.is_empty() {
             step.dropped.push(DroppedPath {
-                path: reg.key.clone(),
+                path: reg.key.to_string(),
                 reason: "expand_registry_path produced no candidates \
                          (non-Windows host, or key/value missing)"
                     .into(),
@@ -3243,7 +3270,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
                 if prefix.app_id != appid {
                     continue;
                 }
-                for tmpl in entry.paths.windows.iter().map(|p| &p.path) {
+                for tmpl in entry.paths.windows.iter().map(|p| p.path) {
                     let mut step = TraceStep {
                         kind: "proton_prefix".into(),
                         template: Some(format!(
@@ -3258,7 +3285,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
                     let candidates = expand_path_in_prefix(tmpl, &prefix.prefix_root);
                     if candidates.is_empty() {
                         step.dropped.push(DroppedPath {
-                            path: tmpl.clone(),
+                            path: tmpl.to_string(),
                             reason: "expand_path_in_prefix produced no candidates \
                                      (placeholder doesn't map to a Wine path)"
                                 .into(),
@@ -3331,7 +3358,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
                     kept: Vec::new(),
                     dropped: Vec::new(),
                 };
-                for tmpl in entry.paths.windows.iter().map(|p| &p.path) {
+                for tmpl in entry.paths.windows.iter().map(|p| p.path) {
                     for c in expand_path_in_prefix_as_user(tmpl, &prefix.prefix_root, &user) {
                         step.expanded.push(c.display().to_string());
                         if c.exists() {
@@ -3412,7 +3439,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
         }
         for hit in hits {
             let hit_slug = match hit.app_id.and_then(ludusavi::find_by_steam_app_id) {
-                Some(e) => e.slug.clone(),
+                Some(e) => e.slug.to_string(),
                 None => ludusavi::slugify(&hit.folder),
             };
             step.expanded.push(hit.path.display().to_string());
@@ -3488,7 +3515,7 @@ pub async fn diagnose(slug: &str, os: Os, state: &CliState) -> DetectionTrace {
         } else {
             let discoveries = aggressive_discover_with(
                 slug,
-                &entry.display_name,
+                entry.display_name,
                 install_dir_hint.as_deref(),
                 prefix_root.as_deref(),
                 AGGRESSIVE_WALK_TIMEOUT,
@@ -5589,7 +5616,7 @@ fn attribute_game_name_in(
     //    Expedition 33 saves in `AppData/Local/Sandfall/Saved/SaveGames`, and
     //    without this it was named "Sandfall", its studio's folder.
     if let Some(entry) = catalog_game_for_path(path) {
-        return Some(entry.display_name.clone());
+        return Some(entry.display_name.to_string());
     }
     // 4. The save's first ancestor with a name of its own, when it is a manifest
     //    game. `.../Saved Games/Surviving Mars Relaunched/<steamid>` is one.
@@ -5602,7 +5629,7 @@ fn attribute_game_name_in(
     //    Relaunched`, `... Definitive Edition`). Without this every edition
     //    becomes a phantom game with a name of its own.
     if let Some(entry) = ancestor.as_deref().and_then(ludusavi::find_by_name_prefix) {
-        return Some(entry.display_name.clone());
+        return Some(entry.display_name.to_string());
     }
     // 6. The appid the path files the save under, in Steam's own tree or a
     //    cracked copy's: `Documents/SKIDROW/746850/SteamEmu/Saves` is that game's,
@@ -5672,7 +5699,7 @@ fn catalog_game_for_path(path: &Path) -> Option<&'static ludusavi::LudusaviEntry
                 .chain(entry.paths.linux.iter())
                 .chain(entry.paths.mac.iter());
             for t in templates {
-                let Some(run) = template_literal_run(&t.path) else {
+                let Some(run) = template_literal_run(t.path) else {
                     continue;
                 };
                 let slot = index.entry(run[0].clone()).or_default();
@@ -5835,7 +5862,7 @@ fn is_shared_folder_name(name: &str) -> bool {
     let shared = SHARED.get_or_init(|| {
         let mut games: HashMap<String, HashSet<usize>> = HashMap::new();
         for (i, entry) in ludusavi::catalog().iter().enumerate() {
-            let title = hoard_core::ids::canon_token(&entry.display_name);
+            let title = hoard_core::ids::canon_token(entry.display_name);
             let templates = entry
                 .paths
                 .windows
@@ -7194,19 +7221,13 @@ mod tests {
     /// path templates are empty because the fallback path never touches
     /// them: it only matches by slug and copies display_name.
     fn synthetic_entry(slug: &str, display_name: &str, app_id: Option<u64>) -> LudusaviEntry {
-        LudusaviEntry {
+        hoard_manifest::ludusavi::GameRecord {
             slug: slug.into(),
             display_name: display_name.into(),
             steam_app_id: app_id,
-            paths: hoard_manifest::ludusavi::LudusaviPaths::default(),
-            registry: Vec::new(),
-            install_dirs: Vec::new(),
-            launch_exes: Vec::new(),
-            launch_paths: Vec::new(),
-            steam_extra_ids: Vec::new(),
-            lutris_slug: None,
-            cloud_steam: false,
+            ..Default::default()
         }
+        .leak()
     }
 
     fn synthetic_steam_app(app_id: u64, name: &str, install: &str) -> SteamApp {
@@ -9924,7 +9945,7 @@ mod tests {
             return; // trimmed catalogue in this build: nothing to check
         };
         let resolved = ludusavi::find_by_name_prefix("Surviving Mars Relaunched");
-        assert_eq!(resolved.map(|e| &e.slug), Some(&entry.slug));
+        assert_eq!(resolved.map(|e| e.slug), Some(entry.slug));
         // And the guardrail: a single-word title does not swallow another game.
         assert!(
             ludusavi::find_by_name_prefix("Fallout New Vegas").is_none_or(|e| e.slug != "fallout")
@@ -10184,7 +10205,7 @@ mod tests {
 #[cfg(test)]
 mod found_install_tests {
     use super::*;
-    use hoard_manifest::ludusavi::{LudusaviPaths, LudusaviSavePath};
+    use hoard_manifest::ludusavi::{GameRecord, PathsRecord, SavePathRecord};
 
     fn game(
         slug: &str,
@@ -10192,29 +10213,24 @@ mod found_install_tests {
         exe: &str,
         base_template: Option<&str>,
     ) -> LudusaviEntry {
-        LudusaviEntry {
+        GameRecord {
             slug: slug.into(),
             display_name: slug.into(),
-            steam_app_id: None,
-            paths: LudusaviPaths {
+            paths: PathsRecord {
                 linux: base_template
-                    .map(|t| LudusaviSavePath {
+                    .map(|t| SavePathRecord {
                         path: t.into(),
-                        constraints: Vec::new(),
-                        tags: Vec::new(),
+                        ..Default::default()
                     })
                     .into_iter()
                     .collect(),
                 ..Default::default()
             },
-            registry: Vec::new(),
             install_dirs: vec![install_dir.into()],
             launch_exes: vec![exe.into()],
-            launch_paths: Vec::new(),
-            steam_extra_ids: Vec::new(),
-            lutris_slug: None,
-            cloud_steam: false,
+            ..Default::default()
         }
+        .leak()
     }
 
     fn touch(path: &Path) {

@@ -26,6 +26,12 @@
 //! 2. **Compile-time embedded** blobs (~1.7 MB of zstd for ~11.6 MB of JSON).
 //!    Always available, always works offline.
 //!
+//! In memory the catalogue is not the JSON's shape: the files hold a
+//! [`GameRecord`] per game, with its own strings, and loading packs them into
+//! [`LudusaviEntry`], which borrows from one block of text shared by every game
+//! ([`pack`]). It stays for the life of the process in a service that never exits,
+//! and as loose strings it was 60 MB in 650,000 allocations for 4 MB of text.
+//!
 //! Both resolve lazily on first call and cache in a `OnceLock`. After
 //! [`save_runtime_override`] writes a new file, the next *process* picks it
 //! up; we deliberately don't hot-swap the cached slice mid-run because that
@@ -69,11 +75,13 @@
 //! [1]: https://github.com/mtkennerly/ludusavi-manifest
 //! [2]: https://www.pcgamingwiki.com/
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
+
+use crate::pack::{read_each, Index, Pack};
 
 /// Compact JSON produced by the `regenerate_embedded_catalog` generator,
 /// zstd-compressed: ~10 MB of JSON becomes ~1 MB of binary. Decompressed
@@ -103,59 +111,55 @@ const TITLES_ZST: &[u8] = include_bytes!("../data/ludusavi-titles.json.zst");
 /// they are not two loose `OnceLock`s.
 static MANIFEST_DATA: OnceLock<(Vec<LudusaviEntry>, Vec<TitleEntry>)> = OnceLock::new();
 
-/// One game from the Ludusavi catalog.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// One game from the Ludusavi catalog, as every lookup hands it out.
+///
+/// Its text and lists live in the catalogue's shared block, so copying an entry
+/// copies pointers. [`GameRecord`] is the same game with its own strings, which is
+/// what the files and the YAML conversion use.
+#[derive(Debug, Clone)]
 pub struct LudusaviEntry {
     /// Stable slug derived from `display_name`. Used as the catalog key.
-    pub slug: String,
+    pub slug: &'static str,
     /// The pretty title (the YAML's top-level key).
-    pub display_name: String,
+    pub display_name: &'static str,
     /// Steam application id, if known.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steam_app_id: Option<u64>,
-    /// Per-OS save-path templates with optional store/tag constraints.
+    /// Per-OS save-path templates.
     pub paths: LudusaviPaths,
     /// Windows registry locations where the game stores save data. Each
     /// entry is a `HKEY_*` key (and optionally a value name); expansion to
     /// a filesystem path happens at detection time and is a no-op on
     /// non-Windows hosts. See ADR 0011.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub registry: Vec<RegistryPath>,
+    pub registry: &'static [RegistryPath],
     /// Folder names the game installs into, from the manifest's
     /// `installDir:` block. These are what `<base>` and `<game>` in a save
     /// template resolve to: `<base>/saves` means "the `saves` folder inside
     /// wherever this game is installed". Without them, ~15.7k templates in
     /// the manifest expand to nothing at all.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub install_dirs: Vec<String>,
+    pub install_dirs: &'static [&'static str],
     /// Executable **basenames** (lowercased) taken from the manifest's
     /// `launch:` block, so `<base>/Binaries/Win64/EYE.exe` contributes
     /// `eye.exe`. This is the community-maintained answer to "which process
     /// means the user is playing this game", which the agent otherwise has
     /// to guess from the slug. Ambiguous names shared by several games are
-    /// vetoed at lookup time, not here (see `exe_index`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub launch_exes: Vec<String>,
+    /// vetoed at lookup time, not here (see [`Indexes::exe_claims`]).
+    pub launch_exes: &'static [&'static str],
     /// Executable paths relative to `<base>` (lowercased, forward slashes), so
     /// the launcher disambiguates binaries that share a filename across folders.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub launch_paths: Vec<String>,
+    pub launch_paths: &'static [&'static str],
     /// Additional Steam appids the same game ships under: regional SKUs,
     /// demos, dev builds (`id.steamExtra` upstream). An installed app whose
     /// id only matches here is still this game, and without them the appid
     /// cross-reference silently misses it.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub steam_extra_ids: Vec<u64>,
+    pub steam_extra_ids: &'static [u64],
     /// Lutris game slug (`id.lutris` upstream). Lutris names its prefix
     /// directory after this, so it resolves a prefix to a game exactly
     /// instead of by slugifying the folder name and hoping.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lutris_slug: Option<String>,
+    pub lutris_slug: Option<&'static str>,
     /// The game declares Steam Cloud support (`cloud.steam` upstream).
     /// Purely informational, surfaced to the user as "Steam already syncs
     /// this one". It must **never** change detection confidence, ordering,
     /// or auto-track priority.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cloud_steam: bool,
 }
 
@@ -167,14 +171,11 @@ pub struct LudusaviEntry {
 /// "what game is this process / appid?", which is what phase-4 attribution
 /// and the untracked-process notice need in order to stop naming a save
 /// after whatever happened to be running.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct TitleEntry {
-    #[serde(rename = "n")]
-    pub display_name: String,
-    #[serde(default, rename = "s", skip_serializing_if = "Option::is_none")]
+    pub display_name: &'static str,
     pub steam_app_id: Option<u64>,
-    #[serde(default, rename = "e", skip_serializing_if = "Vec::is_empty")]
-    pub launch_exes: Vec<String>,
+    pub launch_exes: &'static [&'static str],
 }
 
 /// A single Windows registry location from the Ludusavi catalog.
@@ -183,50 +184,196 @@ pub struct TitleEntry {
 /// (`HKEY_CURRENT_USER/Software/Foo/Bar`). `value` is the optional named
 /// value inside that key; `None` means the consumer should read the
 /// subkey's default value (Ludusavi's convention).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct RegistryPath {
-    /// Full registry key path, hive prefix included.
+    pub key: &'static str,
+    pub value: Option<&'static str>,
+}
+
+/// Per-OS bundle of save paths in the Ludusavi catalog.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct LudusaviPaths {
+    pub windows: &'static [LudusaviSavePath],
+    pub linux: &'static [LudusaviSavePath],
+    pub mac: &'static [LudusaviSavePath],
+}
+
+/// One save-path template inside [`LudusaviPaths`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+pub struct LudusaviSavePath {
+    /// Template using Ludusavi placeholders: `<winAppData>/Game/Saves`,
+    /// `<home>/.config/...`, etc. Expand with `hoard-agent::pathexpand`.
+    pub path: &'static str,
+    /// `when` clauses from Ludusavi: which storefront(s) the path applies to.
+    pub constraints: &'static [LudusaviConstraint],
+    /// Ludusavi tags (`save`, `config`, `screenshots`, …). The conversion
+    /// script keeps only entries tagged `save` (or untagged), so this is
+    /// almost always `["save"]` in the embedded catalog.
+    pub tags: &'static [&'static str],
+}
+
+/// One `when` clause from a Ludusavi save-path entry.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize)]
+pub struct LudusaviConstraint {
+    /// Ludusavi storefront (`steam`, `gog`, `epic`, `microsoft`, …).
+    /// `None` means the path applies to every store.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub store: Option<&'static str>,
+}
+
+// ---- the shape on disk
+
+/// A [`LudusaviEntry`] with its own strings: one element of
+/// `ludusavi-catalog.json`, and what [`convert_yaml`] makes.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GameRecord {
+    pub slug: String,
+    pub display_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam_app_id: Option<u64>,
+    pub paths: PathsRecord,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registry: Vec<RegistryRecord>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub install_dirs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launch_exes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launch_paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steam_extra_ids: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lutris_slug: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloud_steam: bool,
+}
+
+/// One element of `ludusavi-titles.json`. The keys are one letter because there
+/// are 31,000 of them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TitleRecord {
+    #[serde(rename = "n")]
+    pub display_name: String,
+    #[serde(default, rename = "s", skip_serializing_if = "Option::is_none")]
+    pub steam_app_id: Option<u64>,
+    #[serde(default, rename = "e", skip_serializing_if = "Vec::is_empty")]
+    pub launch_exes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RegistryRecord {
     pub key: String,
-    /// Specific value name to read inside `key`. `None` means default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
 }
 
-/// Per-OS bundle of save paths in the Ludusavi catalog.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct LudusaviPaths {
+pub struct PathsRecord {
     #[serde(default)]
-    pub windows: Vec<LudusaviSavePath>,
+    pub windows: Vec<SavePathRecord>,
     #[serde(default)]
-    pub linux: Vec<LudusaviSavePath>,
+    pub linux: Vec<SavePathRecord>,
     #[serde(default)]
-    pub mac: Vec<LudusaviSavePath>,
+    pub mac: Vec<SavePathRecord>,
 }
 
-/// One save-path template inside [`LudusaviPaths`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LudusaviSavePath {
-    /// Template using Ludusavi placeholders: `<winAppData>/Game/Saves`,
-    /// `<home>/.config/...`, etc. Expand with `hoard-agent::pathexpand`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SavePathRecord {
     pub path: String,
-    /// `when` clauses from Ludusavi: which storefront(s) the path applies
-    /// to. An empty `store` field means "any store".
     #[serde(default)]
-    pub constraints: Vec<LudusaviConstraint>,
-    /// Ludusavi tags (`save`, `config`, `screenshots`, …). The conversion
-    /// script keeps only entries tagged `save` (or untagged), so this is
-    /// almost always `["save"]` in the embedded catalog.
+    pub constraints: Vec<ConstraintRecord>,
     #[serde(default)]
     pub tags: Vec<String>,
 }
 
-/// One `when` clause from a Ludusavi save-path entry.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct LudusaviConstraint {
-    /// Ludusavi storefront (`steam`, `gog`, `epic`, `microsoft`, …).
-    /// `None` means the path applies to every store.
+pub struct ConstraintRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub store: Option<String>,
+}
+
+/// The arenas a catalogue is packed into, one per kind of thing.
+#[derive(Default)]
+struct Packer {
+    text: Pack<u8>,
+    names: Pack<&'static str>,
+    ids: Pack<u64>,
+    registry: Pack<RegistryPath>,
+    paths: Pack<LudusaviSavePath>,
+    constraints: Pack<LudusaviConstraint>,
+}
+
+impl Packer {
+    fn list(&mut self, of: &[String]) -> &'static [&'static str] {
+        let names: Vec<&'static str> = of.iter().map(|s| self.text.text(s)).collect();
+        self.names.keep(&names)
+    }
+
+    fn constraints(&mut self, of: &[ConstraintRecord]) -> &'static [LudusaviConstraint] {
+        let constraints: Vec<LudusaviConstraint> = of
+            .iter()
+            .map(|c| LudusaviConstraint {
+                store: c.store.as_deref().map(|s| self.text.text(s)),
+            })
+            .collect();
+        self.constraints.keep(&constraints)
+    }
+
+    fn save_paths(&mut self, of: &[SavePathRecord]) -> &'static [LudusaviSavePath] {
+        let paths: Vec<LudusaviSavePath> = of
+            .iter()
+            .map(|p| LudusaviSavePath {
+                path: self.text.text(&p.path),
+                constraints: self.constraints(&p.constraints),
+                tags: self.list(&p.tags),
+            })
+            .collect();
+        self.paths.keep(&paths)
+    }
+
+    fn game(&mut self, r: &GameRecord) -> LudusaviEntry {
+        let registry: Vec<RegistryPath> = r
+            .registry
+            .iter()
+            .map(|k| RegistryPath {
+                key: self.text.text(&k.key),
+                value: k.value.as_deref().map(|v| self.text.text(v)),
+            })
+            .collect();
+        LudusaviEntry {
+            slug: self.text.text(&r.slug),
+            display_name: self.text.text(&r.display_name),
+            steam_app_id: r.steam_app_id,
+            paths: LudusaviPaths {
+                windows: self.save_paths(&r.paths.windows),
+                linux: self.save_paths(&r.paths.linux),
+                mac: self.save_paths(&r.paths.mac),
+            },
+            registry: self.registry.keep(&registry),
+            install_dirs: self.list(&r.install_dirs),
+            launch_exes: self.list(&r.launch_exes),
+            launch_paths: self.list(&r.launch_paths),
+            steam_extra_ids: self.ids.keep(&r.steam_extra_ids),
+            lutris_slug: r.lutris_slug.as_deref().map(|l| self.text.text(l)),
+            cloud_steam: r.cloud_steam,
+        }
+    }
+
+    fn title(&mut self, r: &TitleRecord) -> TitleEntry {
+        TitleEntry {
+            display_name: self.text.text(&r.display_name),
+            steam_app_id: r.steam_app_id,
+            launch_exes: self.list(&r.launch_exes),
+        }
+    }
+}
+
+impl GameRecord {
+    /// This game on its own as an entry, never freed. For tests that need one the
+    /// catalogue does not have.
+    pub fn leak(&self) -> LudusaviEntry {
+        Packer::default().game(self)
+    }
 }
 
 /// Errors from runtime override / refresh operations.
@@ -253,18 +400,15 @@ pub fn runtime_override_path() -> Option<PathBuf> {
     Some(dirs.cache_dir().join(RUNTIME_OVERRIDE_REL))
 }
 
-/// `true` when a loaded override carries no `launch:`/`installDir:` data at
-/// all, which for a real manifest is impossible (~18k of ~21k entries have
-/// one or the other) and therefore means the file was written by a build
-/// from before those fields existed. Checking a bounded prefix keeps this
-/// O(1) on a 20k-entry catalog.
-fn is_outdated_override(entries: &[LudusaviEntry]) -> bool {
-    let mut sample = entries.iter().take(2000);
-    !entries.is_empty()
-        && (!sample
-            .clone()
-            .any(|e| !e.launch_exes.is_empty() || !e.install_dirs.is_empty())
-            || !sample.any(|e| !e.launch_paths.is_empty()))
+/// `true` when an override carries no `launch:`/`installDir:` data at all, which
+/// for a real manifest is impossible (~18k of ~21k entries have one or the other)
+/// and therefore means the file was written by a build from before those fields
+/// existed. A key is only written when its list has something, so the text says it
+/// without parsing a game.
+fn is_outdated_override(json: &str) -> bool {
+    let has = |key: &str| json.contains(key);
+    has("\"slug\"")
+        && (!(has("\"launch_exes\"") || has("\"install_dirs\"")) || !has("\"launch_paths\""))
 }
 
 /// Sibling of [`runtime_override_path`] for the title-only index.
@@ -276,10 +420,10 @@ pub fn titles_override_path() -> Option<PathBuf> {
 /// Load the title index override, or `None` to fall back to the embedded
 /// one. A missing file is normal: an override written by an older build
 /// updated the catalog only.
-fn load_titles_override() -> Option<Vec<TitleEntry>> {
+fn load_titles_override(packer: &mut Packer) -> Option<Vec<TitleEntry>> {
     let path = titles_override_path()?;
     let text = std::fs::read_to_string(&path).ok()?;
-    match serde_json::from_str::<Vec<TitleEntry>>(&text) {
+    match pack_titles(text.as_bytes(), packer) {
         Ok(entries) => Some(entries),
         Err(e) => {
             tracing::warn!(path = %path.display(), error = %e,
@@ -289,10 +433,28 @@ fn load_titles_override() -> Option<Vec<TitleEntry>> {
     }
 }
 
+fn pack_titles(json: &[u8], packer: &mut Packer) -> serde_json::Result<Vec<TitleEntry>> {
+    let mut out = Vec::new();
+    read_each(json, |r: TitleRecord| out.push(packer.title(&r)))?;
+    out.shrink_to_fit();
+    Ok(out)
+}
+
+fn pack_games(json: &[u8], packer: &mut Packer) -> serde_json::Result<Vec<LudusaviEntry>> {
+    let mut out = Vec::new();
+    read_each(json, |mut r: GameRecord| {
+        if drop_shared_paths(&mut r) {
+            out.push(packer.game(&r));
+        }
+    })?;
+    out.shrink_to_fit();
+    Ok(out)
+}
+
 /// Try to load a runtime override from the cache dir. Returns `None` if
 /// the file is absent, unreadable, or doesn't parse, in which case the
 /// caller falls back to the embedded catalog.
-fn load_runtime_override() -> Option<Vec<LudusaviEntry>> {
+fn load_runtime_override(packer: &mut Packer) -> Option<Vec<LudusaviEntry>> {
     let path = runtime_override_path()?;
     if !path.exists() {
         return None;
@@ -311,14 +473,14 @@ fn load_runtime_override() -> Option<Vec<LudusaviEntry>> {
     // `<base>` template until the next refresh. Detect it by shape and
     // ignore it: the embedded catalog is complete, and the daily refresh
     // rewrites the override in the new form.
-    match serde_json::from_str::<Vec<LudusaviEntry>>(&text) {
-        Ok(entries) if is_outdated_override(&entries) => {
-            tracing::info!(
-                path = %path.display(),
-                "catalog override predates launch/installDir data; using the embedded catalog until the next refresh"
-            );
-            None
-        }
+    if is_outdated_override(&text) {
+        tracing::info!(
+            path = %path.display(),
+            "catalog override predates launch/installDir data; using the embedded catalog until the next refresh"
+        );
+        return None;
+    }
+    match pack_games(text.as_bytes(), packer) {
         Ok(entries) => {
             tracing::info!(
                 path = %path.display(),
@@ -366,9 +528,10 @@ pub fn is_loaded() -> bool {
 /// can no longer do is land halfway.
 fn manifest_data() -> &'static (Vec<LudusaviEntry>, Vec<TitleEntry>) {
     MANIFEST_DATA.get_or_init(|| {
-        let data = (load_catalog(), load_titles());
-        // Worth a line of its own: it is about 50 MB the first time anything asks,
-        // and which process pays for it is the thing to check. It should be the
+        let mut packer = Packer::default();
+        let data = (load_catalog(&mut packer), load_titles(&mut packer));
+        // Worth a line of its own: it is the biggest thing the process holds, and
+        // which process pays for it is the thing to check. It should be the
         // service, never the window.
         tracing::info!(
             games = data.0.len(),
@@ -379,10 +542,8 @@ fn manifest_data() -> &'static (Vec<LudusaviEntry>, Vec<TitleEntry>) {
     })
 }
 
-fn load_catalog() -> Vec<LudusaviEntry> {
-    let mut entries = load_runtime_override().unwrap_or_else(embedded_catalog);
-    drop_shared_paths(&mut entries);
-    entries
+fn load_catalog(packer: &mut Packer) -> Vec<LudusaviEntry> {
+    load_runtime_override(packer).unwrap_or_else(|| embedded_catalog(packer))
 }
 
 // ---- paths that are not one game's
@@ -395,36 +556,34 @@ fn load_catalog() -> Vec<LudusaviEntry> {
 /// none with one of Edge of Nowhere (Dec 2026).
 const SHARED_PATHS: &[(&str, &str)] = &[("edge-of-nowhere", "<home>/.insomniac/InsomniacEngine")];
 
-/// Take the [`SHARED_PATHS`] out of the games they were given to. Done on load,
-/// so a downloaded catalogue is corrected the same as the embedded one. A game
-/// left with no save path at all leaves the catalogue, which only holds games
-/// with one (its title stays in the titles list).
-fn drop_shared_paths(entries: &mut Vec<LudusaviEntry>) {
-    entries.retain_mut(|entry| {
-        let mut touched = false;
-        for (slug, path) in SHARED_PATHS {
-            if entry.slug != *slug {
-                continue;
-            }
-            touched = true;
-            let paths = &mut entry.paths;
-            for list in [&mut paths.windows, &mut paths.linux, &mut paths.mac] {
-                list.retain(|p| p.path != *path);
-            }
+/// Take the [`SHARED_PATHS`] out of the game they were given to. Done on load,
+/// so a downloaded catalogue is corrected the same as the embedded one. `false`
+/// for a game left with no save path at all, which leaves the catalogue: it only
+/// holds games with one (its title stays in the titles list).
+fn drop_shared_paths(game: &mut GameRecord) -> bool {
+    let mut touched = false;
+    for (slug, path) in SHARED_PATHS {
+        if game.slug != *slug {
+            continue;
         }
-        let paths = &entry.paths;
-        let left = paths.windows.len() + paths.linux.len() + paths.mac.len() + entry.registry.len();
-        !touched || left > 0
-    });
+        touched = true;
+        let paths = &mut game.paths;
+        for list in [&mut paths.windows, &mut paths.linux, &mut paths.mac] {
+            list.retain(|p| p.path != *path);
+        }
+    }
+    let paths = &game.paths;
+    let left = paths.windows.len() + paths.linux.len() + paths.mac.len() + game.registry.len();
+    !touched || left > 0
 }
 
 #[cfg(feature = "bundled-catalog")]
-fn embedded_catalog() -> Vec<LudusaviEntry> {
+fn embedded_catalog(packer: &mut Packer) -> Vec<LudusaviEntry> {
     // The embedded blob was emitted by our own generator; a decode
     // failure is a build-time invariant violation, not user-facing.
     let json = zstd::decode_all(CATALOG_ZST)
         .unwrap_or_else(|e| panic!("embedded ludusavi catalog must decompress: {e}"));
-    serde_json::from_slice(&json).unwrap_or_else(|e| {
+    pack_games(&json, packer).unwrap_or_else(|e| {
         tracing::error!("embedded Ludusavi catalog parse failed: {e}");
         panic!("embedded ludusavi-catalog.json must parse: {e}");
     })
@@ -436,28 +595,25 @@ fn embedded_catalog() -> Vec<LudusaviEntry> {
 /// hand), which is little but works; aborting the start would turn a licensing
 /// decision into an app that does not open.
 #[cfg(not(feature = "bundled-catalog"))]
-fn embedded_catalog() -> Vec<LudusaviEntry> {
+fn embedded_catalog(_: &mut Packer) -> Vec<LudusaviEntry> {
     tracing::warn!(
         "built without the bundled catalogue: detection stays thin until one is downloaded"
     );
     Vec::new()
 }
 
-fn load_titles() -> Vec<TitleEntry> {
-    if let Some(override_) = load_titles_override() {
-        return override_;
-    }
-    embedded_titles()
+fn load_titles(packer: &mut Packer) -> Vec<TitleEntry> {
+    load_titles_override(packer).unwrap_or_else(|| embedded_titles(packer))
 }
 
 #[cfg(feature = "bundled-catalog")]
-fn embedded_titles() -> Vec<TitleEntry> {
+fn embedded_titles(packer: &mut Packer) -> Vec<TitleEntry> {
     // Softer failure than the catalog: without the title index we
     // fall back to naming things after the process, which is worse
     // but not broken.
     zstd::decode_all(TITLES_ZST)
         .ok()
-        .and_then(|json| serde_json::from_slice(&json).ok())
+        .and_then(|json| pack_titles(&json, packer).ok())
         .unwrap_or_else(|| {
             tracing::error!("embedded Ludusavi title index unreadable");
             Vec::new()
@@ -465,7 +621,7 @@ fn embedded_titles() -> Vec<TitleEntry> {
 }
 
 #[cfg(not(feature = "bundled-catalog"))]
-fn embedded_titles() -> Vec<TitleEntry> {
+fn embedded_titles(_: &mut Packer) -> Vec<TitleEntry> {
     Vec::new()
 }
 
@@ -480,166 +636,135 @@ pub fn titles() -> &'static [TitleEntry] {
     &manifest_data().1
 }
 
-/// Lazily-built lookup tables over [`catalog`] and [`titles`].
+/// Lazily-built lookup tables over [`catalog`] and [`titles`], which they number
+/// one after the other: a position past the catalogue is a title.
+///
+/// An [`Index`] keeps no names, only hashes, so a lookup checks the entry it lands
+/// on. The key a table is built with and the check at its lookup have to agree.
 struct Indexes {
-    by_app_id: HashMap<u64, usize>,
-    by_slug: HashMap<&'static str, usize>,
-    title_by_slug: HashMap<String, usize>,
-    /// Lutris game slug → catalog index, for naming a Lutris prefix.
-    by_lutris: HashMap<&'static str, usize>,
-    /// Canonical name (letters+digits only) → catalog index. Recognises the
-    /// same game across the spellings a *folder* uses: `StardewValley`,
-    /// `stardew-valley` and `Stardew Valley` all collapse to one key, which
-    /// `slugify` alone can't do (it never splits CamelCase).
-    by_canon: HashMap<String, usize>,
-    /// Executable basename → catalog index. Only names owned by exactly one
-    /// game are present (see [`exe_owner`] for why).
-    exe_to_slug: HashMap<&'static str, usize>,
-    /// Executable basename → display name, across catalog **and** titles.
-    /// Same uniqueness rule.
-    exe_to_title: HashMap<&'static str, &'static str>,
-    /// Runtimes and executable basenames claimed by more than one game.
-    shared_exes: HashSet<&'static str>,
-    /// Steam appid → display name, across catalog and titles.
-    app_id_to_title: HashMap<u64, &'static str>,
-    /// Canonical name to display name, across catalog **and** titles. The twin of
-    /// [`Indexes::by_canon`] for *naming*: a game with no save path is not in the
-    /// catalog, so `by_canon` does not find it and a folder named after it ended up
-    /// as a phantom game with a raw name.
-    canon_to_title: HashMap<String, &'static str>,
+    /// Primary appids of the catalogue, then its secondary ones, then the titles'.
+    /// In that order because the first match wins: a primary `steam.id` must
+    /// always beat another game's `steamExtra` listing the same number.
+    by_app_id: Index,
+    by_slug: Index,
+    title_by_slug: Index,
+    /// Lutris game slug, for naming a Lutris prefix.
+    by_lutris: Index,
+    /// Canonical name (letters+digits only). Recognises the same game across the
+    /// spellings a *folder* uses: `StardewValley`, `stardew-valley` and
+    /// `Stardew Valley` all collapse to one key, which `slugify` alone can't do
+    /// (it never splits CamelCase).
+    by_canon: Index,
+    /// Executable basename, one per game that claims it. See
+    /// [`Indexes::exe_claims`].
+    by_exe: Index,
 }
 
 static INDEXES: OnceLock<Indexes> = OnceLock::new();
 
-/// Build the lookup tables once. The uniqueness rule for executables is
-/// load-bearing: 692 names in the manifest (`game.exe` ×730, `launcher.exe`,
-/// `nw.exe`, `dosbox.exe`, `scummvm.exe` and friends) are shared by several games,
-/// and
-/// treating one of those as "you are playing X" would attribute sessions,
-/// playtime and save folders to an arbitrary title. A name owned by more than
-/// one game is therefore dropped from the index entirely rather than resolved
-/// to a guess, the same rule the agent's correlation filter already applies.
+/// What a position in [`Indexes`] stands for.
+fn at(position: usize) -> (&'static str, Option<u64>, &'static [&'static str]) {
+    let games = catalog();
+    match games.get(position) {
+        Some(e) => (e.display_name, e.steam_app_id, e.launch_exes),
+        None => {
+            let t = &titles()[position - games.len()];
+            (t.display_name, t.steam_app_id, t.launch_exes)
+        }
+    }
+}
+
 fn indexes() -> &'static Indexes {
     INDEXES.get_or_init(|| {
-        let cat = catalog();
-        let tit = titles();
+        let games = catalog();
+        let all = 0..games.len() + titles().len();
 
-        let mut by_app_id = HashMap::with_capacity(cat.len());
-        let mut by_slug = HashMap::with_capacity(cat.len());
-        let mut by_lutris = HashMap::new();
-        let mut by_canon: HashMap<String, usize> = HashMap::with_capacity(cat.len());
-        for (i, e) in cat.iter().enumerate() {
+        let mut by_app_id = Index::builder();
+        for (i, e) in games.iter().enumerate() {
             if let Some(id) = e.steam_app_id {
-                by_app_id.entry(id).or_insert(i);
-            }
-            by_slug.entry(e.slug.as_str()).or_insert(i);
-            if let Some(l) = e.lutris_slug.as_deref() {
-                by_lutris.entry(l).or_insert(i);
-            }
-            let canon = hoard_core::ids::canon_token(&e.display_name);
-            // Demasiado corto ⇒ colisiona con cualquier carpeta ("go", "if").
-            if canon.len() >= hoard_core::ids::MIN_IDENTITY_TOKEN_LEN {
-                by_canon.entry(canon).or_insert(i);
+                by_app_id.add(&id, i);
             }
         }
-        // Secondary appids in a second pass: a primary `steam.id` must always
-        // win over another game's `steamExtra` listing the same number.
-        for (i, e) in cat.iter().enumerate() {
-            for id in &e.steam_extra_ids {
-                by_app_id.entry(*id).or_insert(i);
+        for (i, e) in games.iter().enumerate() {
+            for id in e.steam_extra_ids {
+                by_app_id.add(id, i);
+            }
+        }
+        for i in games.len()..all.end {
+            if let Some(id) = at(i).1 {
+                by_app_id.add(&id, i);
             }
         }
 
-        // Count owners before inserting, so an ambiguous name is never kept. A
-        // runtime or launcher starts out ambiguous: it names the program that
-        // runs a game, never the game, even when the catalogue lists it for one
-        // title only (`steam` for Stygian: Reign of the Old Ones put that name on
-        // folders written by anything launched from Steam on a Deck).
-        let mut exe_owners: HashMap<&str, u32> = RUNTIME_EXES.iter().map(|x| (*x, 2)).collect();
-        for e in cat {
-            for x in &e.launch_exes {
-                *exe_owners.entry(x.as_str()).or_default() += 1;
+        let mut by_slug = Index::builder();
+        let mut by_lutris = Index::builder();
+        for (i, e) in games.iter().enumerate() {
+            by_slug.add(e.slug, i);
+            if let Some(l) = e.lutris_slug {
+                by_lutris.add(l, i);
             }
         }
-        let mut exe_to_slug = HashMap::new();
-        for (i, e) in cat.iter().enumerate() {
-            for x in &e.launch_exes {
-                if exe_owners.get(x.as_str()) == Some(&1) {
-                    exe_to_slug.insert(x.as_str(), i);
-                }
-            }
-        }
-
-        // The title index widens the same map: a name is unique only if no
-        // *other* game, catalog or title-only, also claims it.
-        let mut title_owners: HashMap<&str, u32> = exe_owners;
-        for t in tit {
-            for x in &t.launch_exes {
-                *title_owners.entry(x.as_str()).or_default() += 1;
-            }
-        }
-        let mut exe_to_title = HashMap::new();
-        let mut app_id_to_title = HashMap::new();
-        for (name, exes, app) in cat
-            .iter()
-            .map(|e| (e.display_name.as_str(), &e.launch_exes, e.steam_app_id))
-            .chain(
-                tit.iter()
-                    .map(|t| (t.display_name.as_str(), &t.launch_exes, t.steam_app_id)),
-            )
-        {
-            for x in exes {
-                if title_owners.get(x.as_str()) == Some(&1) {
-                    exe_to_title.insert(x.as_str(), name);
-                }
-            }
-            if let Some(id) = app {
-                app_id_to_title.entry(id).or_insert(name);
-            }
-        }
-
-        // And the canonical name, with the same rule: the catalog first, and the
-        // title-only entries fill the gaps it does not cover.
-        let mut canon_to_title: HashMap<String, &'static str> =
-            HashMap::with_capacity(cat.len() + tit.len());
-        for (name, canon) in cat
-            .iter()
-            .map(|e| e.display_name.as_str())
-            .chain(tit.iter().map(|t| t.display_name.as_str()))
-            .map(|name| (name, hoard_core::ids::canon_token(name)))
-        {
-            if canon.len() >= hoard_core::ids::MIN_IDENTITY_TOKEN_LEN {
-                canon_to_title.entry(canon).or_insert(name);
-            }
-        }
-
-        let shared_exes: HashSet<&'static str> = title_owners
-            .into_iter()
-            .filter(|(_, count)| *count > 1)
-            .map(|(name, _)| name)
-            .collect();
-
-        let mut title_by_slug: HashMap<String, usize> = HashMap::with_capacity(tit.len());
-        for (i, t) in tit.iter().enumerate() {
-            let slug = slugify(&t.display_name);
+        let mut title_by_slug = Index::builder();
+        for (i, t) in titles().iter().enumerate() {
+            let slug = slugify(t.display_name);
             if !slug.is_empty() {
-                title_by_slug.entry(slug).or_insert(i);
+                title_by_slug.add(slug.as_str(), i);
+            }
+        }
+
+        let mut by_canon = Index::builder();
+        let mut by_exe = Index::builder();
+        for i in all {
+            let (name, _, exes) = at(i);
+            let canon = hoard_core::ids::canon_token(name);
+            // Too short and it collides with any folder ("go", "if").
+            if canon.len() >= hoard_core::ids::MIN_IDENTITY_TOKEN_LEN {
+                by_canon.add(canon.as_str(), i);
+            }
+            for x in exes {
+                by_exe.add(*x, i);
             }
         }
 
         Indexes {
-            by_app_id,
-            by_slug,
-            title_by_slug,
-            by_lutris,
-            by_canon,
-            exe_to_slug,
-            exe_to_title,
-            shared_exes,
-            app_id_to_title,
-            canon_to_title,
+            by_app_id: by_app_id.build(),
+            by_slug: by_slug.build(),
+            title_by_slug: title_by_slug.build(),
+            by_lutris: by_lutris.build(),
+            by_canon: by_canon.build(),
+            by_exe: by_exe.build(),
         }
     })
+}
+
+impl Indexes {
+    /// The games claiming the executable `leaf`, catalogue first, then titles.
+    ///
+    /// Whoever asks resolves a name only when exactly one game claims it, and that
+    /// rule is load-bearing: 692 names in the manifest (`game.exe` ×730,
+    /// `launcher.exe`, `nw.exe`, `dosbox.exe`, `scummvm.exe` and friends) are
+    /// shared by several games, and treating one of those as "you are playing X"
+    /// would attribute sessions, playtime and save folders to an arbitrary title.
+    /// It is the same rule the agent's correlation filter already applies.
+    fn exe_claims<'a>(&'a self, leaf: &'a str) -> impl Iterator<Item = usize> + 'a {
+        self.by_exe
+            .candidates(leaf)
+            .filter(move |i| at(*i).2.contains(&leaf))
+    }
+}
+
+/// A runtime or launcher names the program that runs a game, never the game, even
+/// when the catalogue lists it for one title only (`steam` for Stygian: Reign of
+/// the Old Ones put that name on folders written by anything launched from Steam
+/// on a Deck).
+fn is_runtime(leaf: &str) -> bool {
+    RUNTIME_EXES.contains(&leaf)
+}
+
+/// The only item of `claims`, or `None` when there is none or more than one.
+fn only(mut claims: impl Iterator<Item = usize>) -> Option<usize> {
+    let first = claims.next()?;
+    claims.next().is_none().then_some(first)
 }
 
 /// Look up a catalog entry by a **folder-ish** name: case, spacing and
@@ -653,7 +778,12 @@ pub fn find_by_canon_name(name: &str) -> Option<&'static LudusaviEntry> {
     if canon.len() < hoard_core::ids::MIN_IDENTITY_TOKEN_LEN {
         return None;
     }
-    indexes().by_canon.get(&canon).map(|i| &catalog()[*i])
+    let games = catalog();
+    indexes()
+        .by_canon
+        .candidates(canon.as_str())
+        .filter_map(|i| games.get(i))
+        .find(|e| hoard_core::ids::canon_token(e.display_name) == canon)
 }
 
 /// Display name for a **folder-ish** name, from the catalog or the title-only
@@ -669,31 +799,50 @@ pub fn title_for_canon_name(name: &str) -> Option<&'static str> {
     if canon.len() < hoard_core::ids::MIN_IDENTITY_TOKEN_LEN {
         return None;
     }
-    indexes().canon_to_title.get(&canon).copied()
+    indexes()
+        .by_canon
+        .candidates(canon.as_str())
+        .map(|i| at(i).0)
+        .find(|name| hoard_core::ids::canon_token(name) == canon)
 }
 
 /// Look up a catalog entry by its Lutris slug (the prefix directory name
 /// Lutris creates), so a Lutris prefix resolves to a game exactly.
 pub fn find_by_lutris_slug(slug: &str) -> Option<&'static LudusaviEntry> {
+    let slug = slug.to_ascii_lowercase();
     indexes()
         .by_lutris
-        .get(slug.to_ascii_lowercase().as_str())
-        .map(|i| &catalog()[*i])
+        .candidates(slug.as_str())
+        .map(|i| &catalog()[i])
+        .find(|e| e.lutris_slug == Some(slug.as_str()))
 }
 
 /// Look up a Ludusavi entry by Steam app id.
 pub fn find_by_steam_app_id(app_id: u64) -> Option<&'static LudusaviEntry> {
-    indexes().by_app_id.get(&app_id).map(|i| &catalog()[*i])
+    let games = catalog();
+    indexes()
+        .by_app_id
+        .candidates(&app_id)
+        .filter_map(|i| games.get(i))
+        .find(|e| e.steam_app_id == Some(app_id) || e.steam_extra_ids.contains(&app_id))
 }
 
 /// Look up a Ludusavi entry by its exact slug.
 pub fn find_by_slug(slug: &str) -> Option<&'static LudusaviEntry> {
-    indexes().by_slug.get(slug).map(|i| &catalog()[*i])
+    indexes()
+        .by_slug
+        .candidates(slug)
+        .map(|i| &catalog()[i])
+        .find(|e| e.slug == slug)
 }
 
 /// Look up a title-only entry (games without save paths) by slug.
 pub fn find_title_by_slug(slug: &str) -> Option<&'static TitleEntry> {
-    indexes().title_by_slug.get(slug).map(|i| &titles()[*i])
+    indexes()
+        .title_by_slug
+        .candidates(slug)
+        .map(|i| &titles()[i])
+        .find(|t| slugify(t.display_name) == slug)
 }
 
 /// The catalog game this executable belongs to, when exactly one claims it.
@@ -708,29 +857,39 @@ pub fn find_title_by_slug(slug: &str) -> Option<&'static TitleEntry> {
 /// ambiguous name resolves to nothing at all.
 pub fn find_by_exe(exe: &str) -> Option<&'static LudusaviEntry> {
     let leaf = exe_leaf(exe);
-    indexes()
-        .exe_to_slug
-        .get(leaf.as_str())
-        .map(|i| &catalog()[*i])
+    if is_runtime(&leaf) {
+        return None;
+    }
+    let games = catalog();
+    let mine = indexes().exe_claims(&leaf).filter(|i| *i < games.len());
+    only(mine).map(|i| &games[i])
 }
 
 /// `true` for runtimes (`java`, `steam`, `python3`, ...) and executable names
 /// claimed by more than one game in the catalog or title index.
 pub fn is_shared_exe(exe: &str) -> bool {
     let leaf = exe_leaf(exe);
-    indexes().shared_exes.contains(leaf.as_str())
+    is_runtime(&leaf) || indexes().exe_claims(&leaf).nth(1).is_some()
 }
 
 /// Display name for an executable, from the catalog or the title-only
 /// index. Wider than [`find_by_exe`]: it also names games we can't track.
 pub fn title_for_exe(exe: &str) -> Option<&'static str> {
     let leaf = exe_leaf(exe);
-    indexes().exe_to_title.get(leaf.as_str()).copied()
+    if is_runtime(&leaf) {
+        return None;
+    }
+    only(indexes().exe_claims(&leaf)).map(|i| at(i).0)
 }
 
 /// Display name for a Steam appid, from the catalog or the title index.
 pub fn title_for_app_id(app_id: u64) -> Option<&'static str> {
-    indexes().app_id_to_title.get(&app_id).copied()
+    indexes()
+        .by_app_id
+        .candidates(&app_id)
+        .map(at)
+        .find(|(_, id, _)| *id == Some(app_id))
+        .map(|(name, ..)| name)
 }
 
 /// Normalise an executable reference to the lowercase basename the index
@@ -796,7 +955,7 @@ pub fn find_by_name_prefix(name: &str) -> Option<&'static LudusaviEntry> {
         }
         // `starts_with` FIRST: only then is `entry.slug.len()` known to be a
         // char boundary of `query`, and slicing at it safe.
-        if !query.starts_with(&entry.slug) || !query[entry.slug.len()..].starts_with('-') {
+        if !query.starts_with(entry.slug) || !query[entry.slug.len()..].starts_with('-') {
             continue;
         }
         if best.is_none_or(|b| entry.slug.len() > b.slug.len()) {
@@ -826,14 +985,14 @@ pub(crate) fn fuzzy_match_in<'a>(
         if max_len == 0 {
             continue;
         }
-        let distance = strsim::levenshtein(&query, &entry.slug) as f32 / max_len as f32;
+        let distance = strsim::levenshtein(&query, entry.slug) as f32 / max_len as f32;
         if distance >= threshold {
             continue;
         }
         // Sequel veto: "dark-souls-ii" and "dark-souls-iii" are one edit
         // apart, far inside any useful threshold, but never the same game.
         // A numeral mismatch disqualifies the candidate outright.
-        if numeral_signature(&entry.slug) != query_numerals {
+        if numeral_signature(entry.slug) != query_numerals {
             continue;
         }
         match best {
@@ -964,14 +1123,14 @@ struct YamlSteamRef {
     id: u64,
 }
 
-/// Parse Ludusavi YAML and emit our compact [`LudusaviEntry`] catalog.
+/// Parse Ludusavi YAML and emit our compact [`GameRecord`] catalog.
 ///
 /// This is the in-Rust port of `data/convert-ludusavi.py` so the desktop
 /// can refresh the catalog at runtime without shelling out to Python.
 /// Behaviour matches the Python script byte-for-byte: same skip rules
 /// (alias, no-paths, non-save tags), same OS expansion of empty
 /// `when:` clauses, same slug rules.
-pub fn convert_yaml_to_catalog(yaml_text: &str) -> Result<Vec<LudusaviEntry>, CatalogError> {
+pub fn convert_yaml_to_catalog(yaml_text: &str) -> Result<Vec<GameRecord>, CatalogError> {
     Ok(convert_yaml(yaml_text)?.0)
 }
 
@@ -985,9 +1144,7 @@ pub fn convert_yaml_to_catalog(yaml_text: &str) -> Result<Vec<LudusaviEntry>, Ca
 /// (see [`TitleEntry`]). Keeping them out of the catalog proper matters:
 /// every detection pass iterates the catalog, so tripling its length to
 /// carry names would slow down the scan for no detection benefit.
-pub fn convert_yaml(
-    yaml_text: &str,
-) -> Result<(Vec<LudusaviEntry>, Vec<TitleEntry>), CatalogError> {
+pub fn convert_yaml(yaml_text: &str) -> Result<(Vec<GameRecord>, Vec<TitleRecord>), CatalogError> {
     let games = match convert_by_entry(yaml_text) {
         Some(games) => games,
         None => serde_yaml::from_str::<BTreeMap<String, YamlEntry>>(yaml_text)?
@@ -1001,8 +1158,8 @@ pub fn convert_yaml(
 /// One manifest entry, already cut down to what the catalogue keeps. It is what
 /// the conversion holds per game while it reads the rest, instead of the raw YAML.
 struct Converted {
-    paths: LudusaviPaths,
-    registry: Vec<RegistryPath>,
+    paths: PathsRecord,
+    registry: Vec<RegistryRecord>,
     launch_exes: Vec<String>,
     launch_paths: Vec<String>,
     steam_app_id: Option<u64>,
@@ -1099,7 +1256,7 @@ fn convert_by_entry(yaml_text: &str) -> Option<BTreeMap<String, Converted>> {
     Some(games)
 }
 
-fn finish_conversion(games: BTreeMap<String, Converted>) -> (Vec<LudusaviEntry>, Vec<TitleEntry>) {
+fn finish_conversion(games: BTreeMap<String, Converted>) -> (Vec<GameRecord>, Vec<TitleRecord>) {
     let mut out = Vec::with_capacity(games.len());
     let mut titles = Vec::new();
     let mut seen_slugs: HashSet<String> = HashSet::with_capacity(games.len());
@@ -1124,7 +1281,7 @@ fn finish_conversion(games: BTreeMap<String, Converted>) -> (Vec<LudusaviEntry>,
             // No save path anywhere: keep the name only, and only when it
             // can actually be looked up by something.
             if steam_app_id.is_some() || !launch_exes.is_empty() {
-                titles.push(TitleEntry {
+                titles.push(TitleRecord {
                     display_name,
                     steam_app_id,
                     launch_exes,
@@ -1148,7 +1305,7 @@ fn finish_conversion(games: BTreeMap<String, Converted>) -> (Vec<LudusaviEntry>,
             }
         }
 
-        out.push(LudusaviEntry {
+        out.push(GameRecord {
             slug,
             display_name,
             steam_app_id,
@@ -1164,7 +1321,7 @@ fn finish_conversion(games: BTreeMap<String, Converted>) -> (Vec<LudusaviEntry>,
     }
 
     out.sort_by(|a, b| a.slug.cmp(&b.slug));
-    titles.sort_by(|a: &TitleEntry, b: &TitleEntry| a.display_name.cmp(&b.display_name));
+    titles.sort_by(|a: &TitleRecord, b: &TitleRecord| a.display_name.cmp(&b.display_name));
     (out, titles)
 }
 
@@ -1290,9 +1447,9 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), CatalogError> {
     })
 }
 
-/// Convert a Ludusavi `files:` block into per-OS `LudusaviSavePath`s.
-fn transform_files(files: &BTreeMap<String, YamlPath>) -> LudusaviPaths {
-    let mut out = LudusaviPaths::default();
+/// Convert a Ludusavi `files:` block into per-OS `SavePathRecord`s.
+fn transform_files(files: &BTreeMap<String, YamlPath>) -> PathsRecord {
+    let mut out = PathsRecord::default();
 
     for (path_template, p) in files {
         // Keep only save paths. Many entries have no tags at all -- we
@@ -1317,12 +1474,12 @@ fn transform_files(files: &BTreeMap<String, YamlPath>) -> LudusaviPaths {
             v
         };
 
-        let constraints: Vec<LudusaviConstraint> = if p.when.is_empty() {
-            vec![LudusaviConstraint { store: None }]
+        let constraints: Vec<ConstraintRecord> = if p.when.is_empty() {
+            vec![ConstraintRecord { store: None }]
         } else {
             p.when
                 .iter()
-                .map(|w| LudusaviConstraint {
+                .map(|w| ConstraintRecord {
                     store: w.store.clone(),
                 })
                 .collect()
@@ -1334,7 +1491,7 @@ fn transform_files(files: &BTreeMap<String, YamlPath>) -> LudusaviPaths {
             p.tags.clone()
         };
 
-        let entry = LudusaviSavePath {
+        let entry = SavePathRecord {
             path: path_template.clone(),
             constraints,
             tags,
@@ -1353,17 +1510,17 @@ fn transform_files(files: &BTreeMap<String, YamlPath>) -> LudusaviPaths {
     out
 }
 
-/// Convert a Ludusavi `registry:` block into a flat `Vec<RegistryPath>`.
+/// Convert a Ludusavi `registry:` block into a flat `Vec<RegistryRecord>`.
 ///
-/// Each map key becomes the `RegistryPath::key`. We never populate
+/// Each map key becomes the `RegistryRecord::key`. We never populate
 /// `value` here: Ludusavi's upstream YAML doesn't carry per-value
 /// metadata, so callers default to reading the subkey's default value
 /// (handled by `pathexpand::expand_registry_path` on Windows). Order is
 /// stable thanks to `BTreeMap`.
-fn transform_registry(registry: &BTreeMap<String, serde::de::IgnoredAny>) -> Vec<RegistryPath> {
+fn transform_registry(registry: &BTreeMap<String, serde::de::IgnoredAny>) -> Vec<RegistryRecord> {
     registry
         .keys()
-        .map(|k| RegistryPath {
+        .map(|k| RegistryRecord {
             key: k.clone(),
             value: None,
         })
@@ -1400,7 +1557,7 @@ mod tests {
 
     #[test]
     fn a_folder_several_games_write_names_none_of_them() {
-        let mut entries: Vec<LudusaviEntry> = serde_json::from_value(serde_json::json!([
+        let mut entries: Vec<GameRecord> = serde_json::from_value(serde_json::json!([
             {"slug": "edge-of-nowhere", "display_name": "Edge of Nowhere", "paths": {"windows": [
                 {"path": "<home>/.insomniac/InsomniacEngine"},
                 {"path": "<winDocuments>/Edge of Nowhere"},
@@ -1410,7 +1567,7 @@ mod tests {
             ]}},
         ]))
         .unwrap();
-        drop_shared_paths(&mut entries);
+        assert!(entries.iter_mut().all(drop_shared_paths));
         let paths = |i: usize| -> Vec<&str> {
             entries[i]
                 .paths
@@ -1424,14 +1581,13 @@ mod tests {
         assert_eq!(paths(1), ["<home>/.insomniac/InsomniacEngine"]);
 
         // With nothing else to look in, the game leaves the catalogue.
-        let mut alone: Vec<LudusaviEntry> = serde_json::from_value(serde_json::json!([
+        let mut alone: Vec<GameRecord> = serde_json::from_value(serde_json::json!([
             {"slug": "edge-of-nowhere", "display_name": "Edge of Nowhere", "paths": {"windows": [
                 {"path": "<home>/.insomniac/InsomniacEngine"},
             ]}},
         ]))
         .unwrap();
-        drop_shared_paths(&mut alone);
-        assert!(alone.is_empty());
+        assert!(!drop_shared_paths(&mut alone[0]));
     }
 
     const SPLIT_SAMPLE: &str = r#"---
@@ -1469,7 +1625,7 @@ Zeta:
     HKEY_CURRENT_USER/Software/Zeta: {}
 "#;
 
-    fn whole(yaml: &str) -> (Vec<LudusaviEntry>, Vec<TitleEntry>) {
+    fn whole(yaml: &str) -> (Vec<GameRecord>, Vec<TitleRecord>) {
         let parsed: BTreeMap<String, YamlEntry> = serde_yaml::from_str(yaml).unwrap();
         finish_conversion(
             parsed
@@ -1561,11 +1717,7 @@ Zeta:
         let cat = catalog();
         let mut seen = std::collections::HashSet::with_capacity(cat.len());
         for e in cat {
-            assert!(
-                seen.insert(&e.slug),
-                "duplicate slug in catalog: {}",
-                e.slug
-            );
+            assert!(seen.insert(e.slug), "duplicate slug in catalog: {}", e.slug);
         }
     }
 
@@ -1628,19 +1780,13 @@ Game X:
     /// Builds a minimal [`LudusaviEntry`] for fuzzy-match tests so the
     /// behaviour is deterministic (no dependency on the embedded ~20k catalog).
     fn entry(slug: &str, steam_app_id: Option<u64>) -> LudusaviEntry {
-        LudusaviEntry {
+        GameRecord {
             slug: slug.to_string(),
             display_name: slug.to_string(),
             steam_app_id,
-            paths: LudusaviPaths::default(),
-            registry: Vec::new(),
-            install_dirs: Vec::new(),
-            launch_exes: Vec::new(),
-            launch_paths: Vec::new(),
-            steam_extra_ids: Vec::new(),
-            lutris_slug: None,
-            cloud_steam: false,
+            ..Default::default()
         }
+        .leak()
     }
 
     #[test]
@@ -1668,7 +1814,7 @@ Game X:
         assert!(
             hit.is_none_or(|e| e.slug != "civilization-v"),
             "destiny should not collapse onto civilization-v: got {:?}",
-            hit.map(|e| &e.slug)
+            hit.map(|e| e.slug)
         );
     }
 
@@ -1716,7 +1862,7 @@ Game X:
     fn parses_registry_field_from_entry() {
         // Deserialise a synthetic catalog entry whose JSON includes the
         // new `registry` field. Verifies the schema accepts the field
-        // and turns it into a `Vec<RegistryPath>` with a single key and
+        // and turns it into a `Vec<RegistryRecord>` with a single key and
         // `value: None` (the Ludusavi default).
         let json = r#"{
             "slug": "skyrim",
@@ -1726,7 +1872,7 @@ Game X:
                 { "key": "HKEY_CURRENT_USER/Software/Bethesda Softworks/Skyrim" }
             ]
         }"#;
-        let entry: LudusaviEntry = serde_json::from_str(json).expect("entry parses");
+        let entry: GameRecord = serde_json::from_str(json).expect("entry parses");
         assert_eq!(entry.registry.len(), 1);
         assert_eq!(
             entry.registry[0].key,
@@ -1744,14 +1890,14 @@ Game X:
             "display_name": "Stardew Valley",
             "paths": { "windows": [], "linux": [], "mac": [] }
         }"#;
-        let entry: LudusaviEntry = serde_json::from_str(json).expect("entry parses");
+        let entry: GameRecord = serde_json::from_str(json).expect("entry parses");
         assert!(entry.registry.is_empty());
     }
 
     #[test]
     fn convert_yaml_extracts_registry_keys() {
         // The upstream YAML's `registry:` block must surface as
-        // `RegistryPath`s on the resulting catalog entry, even when the
+        // `RegistryRecord`s on the resulting catalog entry, even when the
         // entry also has `files:`.
         let yaml = "\
 Skyrim:
@@ -1865,13 +2011,13 @@ Nameless:
         // Against the real embedded catalog: an executable that belongs to
         // exactly one game resolves, and one shared by hundreds must not.
         assert_eq!(
-            find_by_exe("factorio.exe").map(|e| e.slug.as_str()),
+            find_by_exe("factorio.exe").map(|e| e.slug),
             Some("factorio"),
             "a unique executable should resolve to its game"
         );
         // Path form and casing are normalised to the same key.
         assert_eq!(
-            find_by_exe("/home/u/.factorio/bin/x64/Factorio.exe").map(|e| e.slug.as_str()),
+            find_by_exe("/home/u/.factorio/bin/x64/Factorio.exe").map(|e| e.slug),
             Some("factorio"),
         );
         // `game.exe` is claimed by ~730 games; resolving it to any one of
@@ -1899,12 +2045,18 @@ Nameless:
 
     #[test]
     fn override_without_launch_paths_counts_as_outdated() {
-        let mut old = entry("elden-ring", Some(1245620));
+        let mut old = GameRecord {
+            slug: "elden-ring".into(),
+            ..Default::default()
+        };
+        let json = |game: &GameRecord| serde_json::to_string(&[game]).unwrap();
+        assert!(is_outdated_override(&json(&old)));
         old.launch_exes.push("eldenring.exe".into());
-        assert!(is_outdated_override(&[old.clone()]));
+        assert!(is_outdated_override(&json(&old)));
         old.launch_paths.push("game/eldenring.exe".into());
-        assert!(!is_outdated_override(&[old]));
-        assert!(!is_outdated_override(catalog()));
+        assert!(!is_outdated_override(&json(&old)));
+        // An empty catalogue has nothing to be old.
+        assert!(!is_outdated_override("[]"));
     }
 
     #[test]

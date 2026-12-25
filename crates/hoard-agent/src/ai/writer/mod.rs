@@ -174,7 +174,7 @@ fn ask(exe: &Path, dir: &Path, save_name: &str, book: bool) -> WriterVerdict {
     if known.iter().any(|e| writes_there(e, &canon, dir)) {
         return settled(Fit::Fits);
     }
-    let title = known.first().map(|e| e.display_name.as_str());
+    let title = known.first().map(|e| e.display_name);
     let m = model();
     let mut p = m.probability(&exe_str, title, &folder_segments(&dir.to_string_lossy()));
     // A saga is where names mislead: `CivilizationV.exe` reads 0.71 on Civilization
@@ -210,10 +210,10 @@ fn catalogued(exe: &str) -> Vec<&'static LudusaviEntry> {
 }
 
 fn templates(e: &LudusaviEntry) -> impl Iterator<Item = String> + '_ {
-    [&e.paths.windows, &e.paths.linux, &e.paths.mac]
+    [e.paths.windows, e.paths.linux, e.paths.mac]
         .into_iter()
         .flatten()
-        .filter_map(|p| normalize_catalog_template(&p.path))
+        .filter_map(|p| normalize_catalog_template(p.path))
         // `<gamedir>/save` names no game: every title has one.
         .filter(|(t, _)| !t.starts_with("<gamedir>"))
         .map(|(t, _)| t)
@@ -227,7 +227,7 @@ fn writes_there(e: &LudusaviEntry, canon: &str, dir: &Path) -> bool {
     if templates(e).any(|t| under(canon, &t) || (canon.contains('/') && under(&t, canon))) {
         return true;
     }
-    e.steam_app_id.iter().chain(&e.steam_extra_ids).any(|id| {
+    e.steam_app_id.iter().chain(e.steam_extra_ids).any(|id| {
         let id = id.to_string();
         dir.components()
             .any(|c| c.as_os_str().to_str() == Some(id.as_str()))

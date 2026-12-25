@@ -124,6 +124,7 @@
   opacity: 0;
   transition-duration: var(--switch-out, 110ms);
   transition-timing-function: ease-in;
+  transition-delay: var(--switch-wait, 0ms);
 }
 .cx-stage .wash {
   opacity: 0;
@@ -150,7 +151,16 @@
 .cx-stage::after {
   content: "";
   position: absolute;
+  inset: 0 0 auto;
+  height: var(--veil-top-reach, 20%);
+  background: linear-gradient(to bottom, rgb(0 0 0 / var(--veil-top, 0.8)), transparent);
+}
+/* All of it only while the panel asks for more than the top: laid over the
+   whole window it was painted again under every frame of a cover growing, on
+   the CPU where there is no GPU. */
+html[data-stage-veil] .cx-stage::after {
   inset: 0;
+  height: auto;
   background:
     linear-gradient(to bottom, rgb(0 0 0 / var(--veil-top, 0.8)), transparent var(--veil-top-reach, 20%)),
     linear-gradient(
@@ -166,7 +176,9 @@
       rgb(0 0 0 / var(--veil-x3, 0)) var(--veil-x3-at, 0%)
     );
 }
-.cx-stage.deep::after {
+html .cx-stage.deep::after {
+  inset: 0;
+  height: auto;
   background: rgb(0 0 0 / var(--veil-deep, 0.78));
 }
 
@@ -516,6 +528,12 @@
    short one, the cover and everything else moved sideways by its width. */
 .cx-app :is(.cx-grid, .cx-page, .cx-setnav).scroll {
   scrollbar-gutter: stable;
+}
+/* What moves in one column is that column's business: without this, one cover
+   growing had the whole window laid out again. Anything fixed to the window
+   has to be portalled out of them, as the menus and dialogs are. */
+.cx-app :is(.cx-grid, .cx-page).scroll {
+  contain: strict;
 }
 .cx-app :is(.cx-grid, .cx-page, .cx-setnav).scroll {
   -webkit-mask-image:
@@ -1435,7 +1453,10 @@ html[data-focus-look="mine"] .cx-grid {
 /* The others while a cover is lit (`lit`, `Collection.svelte`): a dark sheet
    over each, and the cover itself a little see-through, so the game's art
    behind shows. Both fade on opacity alone. */
-.cx-tile::after {
+.cx-tile.far::after {
+  content: none;
+}
+.cx-tile:not(.far)::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1452,7 +1473,7 @@ html[data-focus-look="mine"] .cx-grid {
 .cx-grid.lit > .cx-tile:not([data-hot])::after {
   opacity: var(--focus-dim, var(--dim));
 }
-.cx-grid.lit > .cx-tile.picked:not([data-hot]) {
+.cx-grid.lit > :is(.cx-tile.picked, .cx-tile.far):not([data-hot]) {
   opacity: 1;
 }
 .cx-grid.lit > .cx-tile.picked:not([data-hot])::after {
@@ -1694,6 +1715,14 @@ html[data-focus-look="deck"] .cx-tile[data-hot]::before {
 }
 
 /* ---- a new game on the page: out, changed, back in (`switch.ts`) */
+/* With no GPU the cover grows first and the page and its art follow, quicker.
+   All of it at once was 33 frames a second while the cover grew; this is 60.
+   With a GPU both are 60, and it stays as it was. */
+html.cpu-paint {
+  --switch-wait: 180ms;
+  --switch-out: 70ms;
+  --switch-in: 150ms;
+}
 .cx-switch {
   transition: opacity var(--switch-in, 240ms) ease-out;
 }
@@ -1701,6 +1730,7 @@ html[data-focus-look="deck"] .cx-tile[data-hot]::before {
   opacity: 0;
   transition-duration: var(--switch-out, 110ms);
   transition-timing-function: ease-in;
+  transition-delay: var(--switch-wait, 0ms);
 }
 
 /* ---- the page: one scroll from the filters to the last row */

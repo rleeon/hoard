@@ -436,10 +436,10 @@ pub fn name_matches(steam_name: &str, slug: &str) -> bool {
 pub fn resolve_processes(game_slug: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     if let Some(entry) = ludusavi::find_by_slug(game_slug) {
-        for exe in &entry.launch_exes {
+        for exe in entry.launch_exes {
             let unambiguous = ludusavi::find_by_exe(exe).is_some_and(|e| e.slug == game_slug);
             if unambiguous && !out.iter().any(|p| p.eq_ignore_ascii_case(exe)) {
-                out.push(exe.clone());
+                out.push(exe.to_string());
             }
         }
     }
@@ -610,10 +610,10 @@ fn resolve_playtime_meta(slug: &str) -> (String, Option<u64>) {
         return (g.display_name.to_string(), catalog_steam_id(slug));
     }
     if let Some(e) = hoard_manifest::ludusavi::find_by_slug(slug) {
-        return (e.display_name.clone(), e.steam_app_id);
+        return (e.display_name.to_string(), e.steam_app_id);
     }
     if let Some(t) = hoard_manifest::ludusavi::find_title_by_slug(slug) {
-        return (t.display_name.clone(), t.steam_app_id);
+        return (t.display_name.to_string(), t.steam_app_id);
     }
     (prettify_slug(slug), None)
 }
@@ -647,8 +647,8 @@ fn installed_playtime_candidates(os: Os) -> Vec<PlaytimeCandidate> {
             // game catalog or the title-only index.
             if let Some(e) = hoard_manifest::ludusavi::find_by_steam_app_id(id) {
                 out.push(PlaytimeCandidate {
-                    slug: e.slug.clone(),
-                    display_name: e.display_name.clone(),
+                    slug: e.slug.to_string(),
+                    display_name: e.display_name.to_string(),
                     steam_app_id: Some(id),
                 });
             } else if let Some(title) = hoard_manifest::ludusavi::title_for_app_id(id) {
@@ -663,8 +663,8 @@ fn installed_playtime_candidates(os: Os) -> Vec<PlaytimeCandidate> {
         let slug = hoard_manifest::ludusavi::slugify(&name);
         if let Some(e) = hoard_manifest::ludusavi::find_by_slug(&slug) {
             out.push(PlaytimeCandidate {
-                slug: e.slug.clone(),
-                display_name: e.display_name.clone(),
+                slug: e.slug.to_string(),
+                display_name: e.display_name.to_string(),
                 steam_app_id: e.steam_app_id,
             });
         } else if let Some(title) = hoard_manifest::ludusavi::title_for_canon_name(&name) {
@@ -678,7 +678,7 @@ fn installed_playtime_candidates(os: Os) -> Vec<PlaytimeCandidate> {
         } else if let Some(t) = hoard_manifest::ludusavi::find_title_by_slug(&slug) {
             out.push(PlaytimeCandidate {
                 slug,
-                display_name: t.display_name.clone(),
+                display_name: t.display_name.to_string(),
                 steam_app_id: t.steam_app_id,
             });
         }
@@ -1414,8 +1414,8 @@ pub fn catalog_slug(slug: &str, display_name: Option<&str>) -> String {
     display_name
         .and_then(ludusavi::find_by_canon_name)
         .or_else(|| ludusavi::find_by_canon_name(slug))
-        .map(|e| e.slug.clone())
-        .unwrap_or_else(|| slug.to_string())
+        .map_or(slug, |e| e.slug)
+        .to_string()
 }
 
 /// If detection did not offer `path` for `slug` on this machine, the user found

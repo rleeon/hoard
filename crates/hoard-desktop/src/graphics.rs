@@ -413,6 +413,43 @@ pub fn log(choice: &Choice) {
     }
 }
 
+// ---- does the page have a GPU
+
+/// What takes the GPU from the page, whoever set it: a step of the ladder, safe
+/// graphics or the user. The last two are how a CPU-only machine is tried out.
+const CPU_VARS: [&str; 4] = [
+    "WEBKIT_DISABLE_DMABUF_RENDERER",
+    "WEBKIT_DISABLE_COMPOSITING_MODE",
+    "WEBKIT_SKIA_ENABLE_CPU_RENDERING",
+    "LIBGL_ALWAYS_SOFTWARE",
+];
+
+/// Whether `view` is painted on the CPU. WebKit's own policy is what tells the
+/// distro patch apart; a virtual machine keeps the usual policy and has no card
+/// to open.
+pub(crate) fn paints_on_cpu(view: &webkit2gtk::WebView) -> bool {
+    use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
+    let refused = WebViewExt::settings(view)
+        .is_some_and(|s| s.hardware_acceleration_policy() == HardwareAccelerationPolicy::Never);
+    refused
+        || CPU_VARS
+            .iter()
+            .any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty() && v != "0"))
+        || !has_render_node(Path::new("/dev/dri"))
+}
+
+/// Asks for the permission without opening the node: opening it wakes the NVIDIA
+/// card of a hybrid laptop.
+fn has_render_node(dri: &Path) -> bool {
+    const READ_WRITE: i32 = 6;
+    std::fs::read_dir(dri).is_ok_and(|nodes| {
+        nodes.flatten().any(|n| {
+            n.file_name().to_string_lossy().starts_with("renderD")
+                && gtk::glib::access(n.path(), READ_WRITE) == 0
+        })
+    })
+}
+
 // ---- a cursor size of 0
 
 /// The AppImage carries GTK 3.24.33 (it is built on Ubuntu 22.04 for its glibc),
@@ -542,6 +579,16 @@ mod tests {
         );
         assert_eq!(next(1, true, false), 2);
         assert_eq!(next(2, true, false), 3);
+    }
+
+    #[test]
+    fn a_card_without_a_node_we_can_open_is_no_gpu() {
+        let dri = tempfile::tempdir().unwrap();
+        assert!(!has_render_node(&dri.path().join("missing")));
+        std::fs::write(dri.path().join("card0"), "").unwrap();
+        assert!(!has_render_node(dri.path()));
+        std::fs::write(dri.path().join("renderD128"), "").unwrap();
+        assert!(has_render_node(dri.path()));
     }
 
     #[test]

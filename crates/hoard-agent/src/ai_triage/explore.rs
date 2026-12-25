@@ -38,55 +38,9 @@ const MAX_TOTAL_VISITS: usize = 4_000;
 
 // ---- catalog reference book
 
-#[derive(Debug)]
-struct CatalogEntryJson {
-    slug: String,
-    display_name: String,
-    steam_app_id: Option<u64>,
-    steam_extra_ids: Vec<u64>,
-    install_dirs: Vec<String>,
-    paths: CatalogPathsJson,
-}
-
-#[derive(Debug, Default)]
-struct CatalogPathsJson {
-    windows: Vec<CatalogPathItemJson>,
-    linux: Vec<CatalogPathItemJson>,
-    mac: Vec<CatalogPathItemJson>,
-}
-
-#[derive(Debug)]
-struct CatalogPathItemJson {
-    path: String,
-}
-
-impl From<&hoard_manifest::ludusavi::LudusaviEntry> for CatalogEntryJson {
-    fn from(e: &hoard_manifest::ludusavi::LudusaviEntry) -> Self {
-        let items = |v: &[hoard_manifest::ludusavi::LudusaviSavePath]| {
-            v.iter()
-                .map(|p| CatalogPathItemJson {
-                    path: p.path.clone(),
-                })
-                .collect()
-        };
-        CatalogEntryJson {
-            slug: e.slug.clone(),
-            display_name: e.display_name.clone(),
-            steam_app_id: e.steam_app_id,
-            steam_extra_ids: e.steam_extra_ids.clone(),
-            install_dirs: e.install_dirs.clone(),
-            paths: CatalogPathsJson {
-                windows: items(&e.paths.windows),
-                linux: items(&e.paths.linux),
-                mac: items(&e.paths.mac),
-            },
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 struct GameMeta {
-    slug: String,
+    slug: &'static str,
 }
 
 #[derive(Debug, Default)]
@@ -95,16 +49,14 @@ pub(crate) struct CatalogBook {
     by_install_dir: HashMap<String, GameMeta>,
     by_exact_canon: HashMap<String, GameMeta>,
     ancestor_prefixes: HashSet<String>,
-    by_gamedir_exact: HashSet<(String, String)>,
-    gamedir_ancestors: HashSet<(String, String)>,
+    by_gamedir_exact: HashSet<(&'static str, String)>,
+    gamedir_ancestors: HashSet<(&'static str, String)>,
     by_name_key: HashMap<String, Option<GameMeta>>,
     /// Titles only (display name, slug, install dirs), `None` when two games share one.
     /// Unlike `by_name_key` it carries no template segments, so a studio name never reads
     /// as a game when the peek resolves a name found inside a file.
     by_title_key: HashMap<String, Option<GameMeta>>,
-    pub(crate) by_slug_templates: HashMap<String, Vec<String>>,
-    pub(crate) by_slug_appids: HashMap<String, Vec<u64>>,
-    pub(crate) by_slug_aliases: HashMap<String, Vec<String>>,
+    by_slug_templates: HashMap<&'static str, Vec<String>>,
 }
 
 enum PeekIdentityVerdict {
@@ -343,56 +295,23 @@ impl CatalogBook {
     /// Indexes the catalogue hoardd already holds: the downloaded copy, or the one
     /// built into the binary.
     pub(crate) fn from_catalog(os_kind: u8) -> Self {
-        let entries: Vec<CatalogEntryJson> = hoard_manifest::ludusavi::catalog()
-            .iter()
-            .map(CatalogEntryJson::from)
-            .collect();
+        let mut book = CatalogBook::default();
 
-        let mut book = CatalogBook {
-            ..Default::default()
-        };
+        for e in hoard_manifest::ludusavi::catalog() {
+            let meta = GameMeta { slug: e.slug };
 
-        for e in entries {
-            let meta = GameMeta {
-                slug: e.slug.clone(),
-            };
-
-            if let Some(aid) = e.steam_app_id {
-                book.by_appid.entry(aid).or_insert_with(|| meta.clone());
-                book.by_slug_appids
-                    .entry(meta.slug.clone())
-                    .or_default()
-                    .push(aid);
+            for aid in e.steam_app_id.iter().chain(e.steam_extra_ids) {
+                book.by_appid.entry(*aid).or_insert(meta);
             }
-            for aid in e.steam_extra_ids {
-                book.by_appid.entry(aid).or_insert_with(|| meta.clone());
-                book.by_slug_appids
-                    .entry(meta.slug.clone())
-                    .or_default()
-                    .push(aid);
-            }
-            {
-                let aliases = book.by_slug_aliases.entry(meta.slug.clone()).or_default();
-                let dk = norm_key(&e.display_name);
-                if !dk.is_empty() && !aliases.contains(&dk) {
-                    aliases.push(dk);
-                }
-                for idir in &e.install_dirs {
-                    let ik = norm_key(idir);
-                    if !ik.is_empty() && !aliases.contains(&ik) {
-                        aliases.push(ik);
-                    }
-                }
-            }
-            for idir in &e.install_dirs {
+            for idir in e.install_dirs {
                 let k = idir.trim().to_lowercase();
                 if !k.is_empty() {
-                    book.by_install_dir.entry(k).or_insert_with(|| meta.clone());
+                    book.by_install_dir.entry(k).or_insert(meta);
                 }
             }
-            for raw in [e.display_name.as_str(), e.slug.as_str()]
+            for raw in [e.display_name, e.slug]
                 .into_iter()
-                .chain(e.install_dirs.iter().map(String::as_str))
+                .chain(e.install_dirs.iter().copied())
             {
                 let k = norm_key(raw);
                 if k.len() < 4 || is_generic_name_key(&k) {
@@ -400,7 +319,7 @@ impl CatalogBook {
                 }
                 match book.by_title_key.get(&k) {
                     None => {
-                        book.by_title_key.insert(k, Some(meta.clone()));
+                        book.by_title_key.insert(k, Some(meta));
                     }
                     Some(Some(m)) if m.slug != meta.slug => {
                         book.by_title_key.insert(k, None);
@@ -423,35 +342,35 @@ impl CatalogBook {
                                 }
                             }
                         })
-                        .or_insert_with(|| Some(m.clone()));
+                        .or_insert(Some(*m));
                 };
 
-            insert_name(&mut book.by_name_key, &e.slug, &meta);
-            insert_name(&mut book.by_name_key, &e.display_name, &meta);
+            insert_name(&mut book.by_name_key, e.slug, &meta);
+            insert_name(&mut book.by_name_key, e.display_name, &meta);
 
             // On Linux, Proton/Wine games use Windows paths, so load both Windows and Linux paths.
-            let mut path_lists: Vec<&[CatalogPathItemJson]> = Vec::new();
+            let mut path_lists = Vec::new();
             match os_kind {
-                OS_WINDOWS => path_lists.push(&e.paths.windows),
+                OS_WINDOWS => path_lists.push(e.paths.windows),
                 OS_LINUX => {
-                    path_lists.push(&e.paths.linux);
-                    path_lists.push(&e.paths.windows);
+                    path_lists.push(e.paths.linux);
+                    path_lists.push(e.paths.windows);
                 }
-                OS_MACOS => path_lists.push(&e.paths.mac),
+                OS_MACOS => path_lists.push(e.paths.mac),
                 _ => {
-                    path_lists.push(&e.paths.windows);
-                    path_lists.push(&e.paths.linux);
+                    path_lists.push(e.paths.windows);
+                    path_lists.push(e.paths.linux);
                 }
             }
 
             for list in path_lists {
                 for item in list {
-                    let Some((canon, is_single_file)) = normalize_catalog_template(&item.path)
+                    let Some((canon, is_single_file)) = normalize_catalog_template(item.path)
                     else {
                         continue;
                     };
                     if !is_single_file {
-                        let tlist = book.by_slug_templates.entry(meta.slug.clone()).or_default();
+                        let tlist = book.by_slug_templates.entry(meta.slug).or_default();
                         if !tlist.contains(&canon) {
                             tlist.push(canon.clone());
                         }
@@ -461,20 +380,17 @@ impl CatalogBook {
                         // Game-relative templates must stay scoped to their own slug so
                         // `<gamedir>/game` from one title never flags another title's assets dir.
                         if !is_single_file {
-                            book.by_gamedir_exact
-                                .insert((meta.slug.clone(), canon.clone()));
+                            book.by_gamedir_exact.insert((meta.slug, canon.clone()));
                         }
                         for end in 2..segs.len() {
                             book.gamedir_ancestors
-                                .insert((meta.slug.clone(), segs[..end].join("/")));
+                                .insert((meta.slug, segs[..end].join("/")));
                         }
                         continue;
                     }
 
                     if !is_single_file {
-                        book.by_exact_canon
-                            .entry(canon.clone())
-                            .or_insert_with(|| meta.clone());
+                        book.by_exact_canon.entry(canon.clone()).or_insert(meta);
                     }
 
                     // Register ancestor prefixes so the explorer knows a deeper catalog save exists.
@@ -498,7 +414,7 @@ impl CatalogBook {
         if lookup_key.starts_with("<gamedir>/") {
             return context_game.is_some_and(|m| {
                 self.gamedir_ancestors
-                    .contains(&(m.slug.clone(), lookup_key.to_string()))
+                    .contains(&(m.slug, lookup_key.to_string()))
             });
         }
         self.ancestor_prefixes.contains(lookup_key)
@@ -508,7 +424,7 @@ impl CatalogBook {
         let full = norm_key(raw);
         if full.len() >= 4 {
             if let Some(Some(m)) = self.by_title_key.get(&full) {
-                return Some(m.clone());
+                return Some(*m);
             }
         }
         if !allow_spans {
@@ -528,7 +444,7 @@ impl CatalogBook {
                     continue;
                 }
                 if let Some(Some(m)) = self.by_title_key.get(&k) {
-                    return Some(m.clone());
+                    return Some(*m);
                 }
             }
         }
@@ -555,14 +471,10 @@ impl CatalogBook {
         }
         for aid in &id.appids {
             if let Some(m) = self.by_appid.get(aid) {
-                weak.push(m.clone());
+                weak.push(*m);
             }
         }
-        let slugs: HashSet<&str> = strong
-            .iter()
-            .chain(weak.iter())
-            .map(|m| m.slug.as_str())
-            .collect();
+        let slugs: HashSet<&str> = strong.iter().chain(weak.iter()).map(|m| m.slug).collect();
         if slugs.len() >= 2 {
             return PeekIdentityVerdict::Listing;
         }
@@ -586,9 +498,9 @@ impl CatalogBook {
             if let Some(meta) = context_game {
                 let exact = self
                     .by_gamedir_exact
-                    .contains(&(meta.slug.clone(), lookup_key.to_string()));
+                    .contains(&(meta.slug, lookup_key.to_string()));
                 return CatalogMatch {
-                    slug: meta.slug.clone(),
+                    slug: meta.slug.to_string(),
                     is_exact: exact,
                     from_catalog: true,
                     is_strong_catalog: true,
@@ -597,7 +509,7 @@ impl CatalogBook {
         }
         if let Some(meta) = self.by_exact_canon.get(lookup_key) {
             return CatalogMatch {
-                slug: meta.slug.clone(),
+                slug: meta.slug.to_string(),
                 is_exact: true,
                 from_catalog: true,
                 is_strong_catalog: true,
@@ -611,7 +523,7 @@ impl CatalogBook {
                     if let Ok(aid) = seg.parse::<u64>() {
                         if let Some(meta) = self.by_appid.get(&aid) {
                             return CatalogMatch {
-                                slug: meta.slug.clone(),
+                                slug: meta.slug.to_string(),
                                 is_exact: false,
                                 from_catalog: true,
                                 is_strong_catalog: true,
@@ -626,7 +538,7 @@ impl CatalogBook {
                 if let Ok(aid) = seg.parse::<u64>() {
                     if let Some(meta) = self.by_appid.get(&aid) {
                         return CatalogMatch {
-                            slug: meta.slug.clone(),
+                            slug: meta.slug.to_string(),
                             is_exact: false,
                             from_catalog: true,
                             is_strong_catalog: true,
@@ -638,7 +550,7 @@ impl CatalogBook {
         if let Some(aid) = context_appid {
             if let Some(meta) = self.by_appid.get(&aid) {
                 return CatalogMatch {
-                    slug: meta.slug.clone(),
+                    slug: meta.slug.to_string(),
                     is_exact: false,
                     from_catalog: true,
                     is_strong_catalog: true,
@@ -647,7 +559,7 @@ impl CatalogBook {
         }
         if let Some(meta) = context_game {
             return CatalogMatch {
-                slug: meta.slug.clone(),
+                slug: meta.slug.to_string(),
                 is_exact: false,
                 from_catalog: true,
                 is_strong_catalog: true,
@@ -658,7 +570,7 @@ impl CatalogBook {
             let k = norm_key(seg);
             if let Some(Some(meta)) = self.by_name_key.get(&k) {
                 return CatalogMatch {
-                    slug: meta.slug.clone(),
+                    slug: meta.slug.to_string(),
                     is_exact: false,
                     from_catalog: true,
                     is_strong_catalog: false,
@@ -1764,7 +1676,7 @@ fn add_wine_prefix_roots(
                     path: upath.join("Documents/Steam"),
                     dangerous: false,
                     context_appid: appid,
-                    context_game: meta.clone(),
+                    context_game: meta,
                     install_root: None,
                 },
             );
@@ -1784,7 +1696,7 @@ fn add_wine_prefix_roots(
                     path: upath.join(sub),
                     dangerous: false,
                     context_appid: appid,
-                    context_game: meta.clone(),
+                    context_game: meta,
                     install_root: None,
                 },
             );
@@ -2240,7 +2152,7 @@ impl<'a> Explorer<'a> {
                     let lists_it_too = self
                         .book
                         .by_slug_templates
-                        .get(&owner.slug)
+                        .get(owner.slug.as_str())
                         .is_some_and(|t| t.contains(&lookup_key));
                     if !cat_match.is_strong_catalog
                         || owner.outranks(&cat_match.slug) && !lists_it_too
@@ -2329,9 +2241,9 @@ impl<'a> Explorer<'a> {
                     if !cat_match.is_strong_catalog {
                         match self.book.resolve_identity(&disk.identity) {
                             PeekIdentityVerdict::Strong(meta) => {
-                                ctx.slug = Some(meta.slug.clone());
+                                ctx.slug = Some(meta.slug.to_string());
                                 cat_match = CatalogMatch {
-                                    slug: meta.slug,
+                                    slug: meta.slug.to_string(),
                                     is_exact: false,
                                     from_catalog: true,
                                     is_strong_catalog: true,
@@ -2343,9 +2255,9 @@ impl<'a> Explorer<'a> {
                                 identity_strong = true;
                             }
                             PeekIdentityVerdict::Weak(meta) if !cat_match.from_catalog => {
-                                ctx.slug = Some(meta.slug.clone());
+                                ctx.slug = Some(meta.slug.to_string());
                                 cat_match = CatalogMatch {
-                                    slug: meta.slug,
+                                    slug: meta.slug.to_string(),
                                     is_exact: false,
                                     from_catalog: true,
                                     is_strong_catalog: false,

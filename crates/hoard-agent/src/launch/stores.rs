@@ -83,9 +83,9 @@ pub fn find<'a>(
     all: &'a [Installed],
     slug: &str,
     name: &str,
-    install_dirs: &[String],
+    install_dirs: &[&str],
     lutris_slug: Option<&str>,
-    launch_exes: &[String],
+    launch_exes: &[&str],
 ) -> Option<&'a Installed> {
     if let Some(ls) = lutris_slug.filter(|s| !s.is_empty()) {
         if let Some(hit) = all
@@ -107,7 +107,7 @@ pub fn find<'a>(
     }
     let unique_exes: Vec<&str> = launch_exes
         .iter()
-        .map(String::as_str)
+        .copied()
         .filter(|e| !hoard_manifest::ludusavi::is_shared_exe(e))
         .collect();
     if !unique_exes.is_empty() {
@@ -1128,7 +1128,7 @@ fn battlenet_installed() -> Vec<Installed> {
 /// localised games folder) and Steam libraries. Matches case-insensitively on
 /// `install_dirs`, then by normalised name.
 pub fn guess_install_dir(
-    install_dirs: &[String],
+    install_dirs: &[&str],
     display_name: &str,
     os: Os,
     steam_libs: &[PathBuf],
@@ -1164,7 +1164,7 @@ pub fn guess_install_dir(
 
 fn guess_install_dir_in(
     roots: &[PathBuf],
-    install_dirs: &[String],
+    install_dirs: &[&str],
     display_name: &str,
 ) -> Option<PathBuf> {
     let wanted_exact: Vec<String> = install_dirs
@@ -1222,7 +1222,7 @@ fn guess_install_dir_in(
 pub fn system_shortcut_exe(
     slug: &str,
     display_name: &str,
-    launch_exes: &[String],
+    launch_exes: &[&str],
     os: Os,
 ) -> Option<PathBuf> {
     let wanted_names: Vec<String> = [super::norm(slug), super::norm(display_name)]
@@ -1231,7 +1231,7 @@ pub fn system_shortcut_exe(
         .collect();
     let unique_exes: Vec<&str> = launch_exes
         .iter()
-        .map(String::as_str)
+        .copied()
         .filter(|e| !hoard_manifest::ludusavi::is_shared_exe(e))
         .collect();
     match os {
@@ -1649,7 +1649,7 @@ mod tests {
             entry("Hades II", "/g/Hades2"),
             entry("Something", "/g/HadesGame"),
         ];
-        let dirs = vec!["HadesGame".to_string()];
+        let dirs = ["HadesGame"];
         assert_eq!(
             find(&all, "hades", "Hades", &dirs, None, &[]).unwrap().name,
             "Something"
@@ -1749,7 +1749,7 @@ mod tests {
         std::fs::create_dir_all(&game_dir).unwrap();
         let got = guess_install_dir_in(
             &[tmp.path().to_path_buf()],
-            &["Stardew Valley".into()],
+            &["Stardew Valley"],
             "Stardew Valley",
         );
         assert_eq!(got, Some(game_dir));

@@ -16,7 +16,7 @@
 
 import { writable } from "svelte/store";
 
-import { SWITCH_IN_MS, SWITCH_OUT_MS } from "../../console/switch";
+import { SWITCH_IN_MS, SWITCH_OUT_MS, SWITCH_WAIT_MS } from "../../console/switch";
 
 import type { CloudAccount } from "./cloud";
 
@@ -515,8 +515,9 @@ export type StageVeil = {
 };
 
 /** How a new game comes on screen (`console/switch.ts`): its page and art
- *  fade out over `fadeOut` ms and back in over `fadeIn`. */
+ *  stay for `wait` ms, fade out over `fadeOut` and back in over `fadeIn`. */
 export type StageMotion = {
+  wait: number;
   fadeOut: number;
   fadeIn: number;
 };
@@ -592,6 +593,7 @@ export const STAGE_DEFAULTS: StageTune = {
     y: 30,
   },
   motion: {
+    wait: SWITCH_WAIT_MS,
     fadeOut: SWITCH_OUT_MS,
     fadeIn: SWITCH_IN_MS,
   },
@@ -690,6 +692,7 @@ export const stageTune = writable<StageTune>(STAGE_DEFAULTS);
 
 const STAGE_KEY = "hoard-debug-stage";
 const MOTION_PROPS: Record<keyof StageMotion, string> = {
+  wait: "--switch-wait",
   fadeOut: "--switch-out",
   fadeIn: "--switch-in",
 };
@@ -735,6 +738,9 @@ export function applyStage(t: StageTune | null): void {
     if (t && t.veil[k] !== STAGE_DEFAULTS.veil[k]) root.setProperty(prop, `${t.veil[k]}${unit}`);
     else root.removeProperty(prop);
   }
+  const { deep: _d, y: _y, ...over } = VEIL_PROPS;
+  const veiled = Object.values(over).some(([prop]) => root.getPropertyValue(prop) !== "");
+  document.documentElement.toggleAttribute("data-stage-veil", veiled);
   for (const [k, prop] of Object.entries(MOTION_PROPS) as [keyof StageMotion, string][]) {
     if (t && t.motion[k] !== STAGE_DEFAULTS.motion[k]) root.setProperty(prop, `${t.motion[k]}ms`);
     else root.removeProperty(prop);

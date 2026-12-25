@@ -815,9 +815,9 @@ mod bench {
 
         let mut leaves: HashMap<String, ()> = HashMap::new();
         for entry in ludusavi::catalog() {
-            for set in [&entry.paths.windows, &entry.paths.linux, &entry.paths.mac] {
+            for set in [entry.paths.windows, entry.paths.linux, entry.paths.mac] {
                 for p in set {
-                    if let Some(leaf) = leaf_dir_name(&p.path) {
+                    if let Some(leaf) = leaf_dir_name(p.path) {
                         leaves.insert(leaf.to_lowercase(), ());
                     }
                 }

@@ -16,24 +16,37 @@ use crate::commands::window::{background, send_intent, stash_main, WindowLife, M
 /// Sets the shortcut, `None` for none. The previous one is released first.
 #[tauri::command]
 pub fn hotkey_bind(app: AppHandle, accel: Option<String>) -> Result<(), String> {
-    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
     let life = app.state::<WindowLife>();
     let mut current = life.hotkey_accel.lock().unwrap();
-    if let Some(old) = current.take() {
-        let _ = app.global_shortcut().unregister(old.as_str());
+    let previous = current.take();
+    register(&app, previous.as_deref(), accel.as_deref())?;
+    *current = accel;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn register(app: &AppHandle, _previous: Option<&str>, accel: Option<&str>) -> Result<(), String> {
+    let app = app.clone();
+    crate::x11_shortcut::bind(accel, move || hotkey_toggle(app.clone()))
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn register(app: &AppHandle, previous: Option<&str>, accel: Option<&str>) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    if let Some(old) = previous {
+        let _ = app.global_shortcut().unregister(old);
     }
     let Some(accel) = accel else {
         return Ok(());
     };
     app.global_shortcut()
-        .on_shortcut(accel.as_str(), |app, _, event| {
+        .on_shortcut(accel, |app, _, event| {
             if event.state == ShortcutState::Pressed {
                 hotkey_toggle(app.clone());
             }
         })
-        .map_err(|e| e.to_string())?;
-    *current = Some(accel);
-    Ok(())
+        .map_err(|e| e.to_string())
 }
 
 /// Over the game or back to it. Also what the console's "Back to the game"

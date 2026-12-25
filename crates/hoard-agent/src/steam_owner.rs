@@ -38,7 +38,7 @@ pub fn by_prefix(app_id: u64) -> Option<SteamOwner> {
 
 fn by_app_id(app_id: u64, beats_catalogue: bool) -> Option<SteamOwner> {
     let (slug, display_name) = match ludusavi::find_by_steam_app_id(app_id) {
-        Some(e) => (e.slug.clone(), e.display_name.clone()),
+        Some(e) => (e.slug.to_string(), e.display_name.to_string()),
         None => {
             let title = ludusavi::title_for_app_id(app_id)?;
             let slug = crate::library::catalog_slug(&ludusavi::slugify(title), Some(title));
@@ -98,7 +98,7 @@ impl SteamOwner {
                 .flat_map(char::to_lowercase)
                 .collect()
         };
-        let (ours, theirs) = (letters(&self.display_name), letters(&named.display_name));
+        let (ours, theirs) = (letters(&self.display_name), letters(named.display_name));
         !ours.contains(&theirs) && !theirs.contains(&ours)
     }
 }

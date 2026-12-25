@@ -1221,6 +1221,11 @@ export function windowTitlebar(): Promise<Titlebar> {
   return invoke<Titlebar>("window_titlebar");
 }
 
+/** Linux only: whether WebKit paints the page on the CPU. */
+export function windowPaintsOnCpu(): Promise<boolean> {
+  return invoke<boolean>("window_paints_on_cpu");
+}
+
 /** A line for the app's log file, from the interface (see `commands/misc.rs`). */
 export function uiLog(topic: string, message: string): Promise<void> {
   return invoke<void>("ui_log", { topic, message });

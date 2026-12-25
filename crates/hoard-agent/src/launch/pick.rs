@@ -129,9 +129,9 @@ const NON_GAME_ON_PATH: &[&str] = &[
 pub struct Hints<'a> {
     pub name: &'a str,
     /// Lowercased executable names from the catalogue.
-    pub launch_exes: &'a [String],
+    pub launch_exes: &'a [&'a str],
     /// Lowercased install-relative paths from the catalogue (`binaries/win64/game.exe`).
-    pub launch_paths: &'a [String],
+    pub launch_paths: &'a [&'a str],
     pub os: Os,
 }
 
@@ -142,11 +142,12 @@ pub fn candidates(dir: &Path, hints: &Hints) -> Vec<Candidate> {
     type Key = (PathBuf, String, Vec<String>, Vec<String>, Os);
     type Cache = Mutex<Vec<(Key, Instant, Vec<Candidate>)>>;
     static CACHE: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
+    let own = |list: &[&str]| list.iter().map(|s| s.to_string()).collect();
     let key: Key = (
         dir.to_path_buf(),
         hints.name.to_string(),
-        hints.launch_exes.to_vec(),
-        hints.launch_paths.to_vec(),
+        own(hints.launch_exes),
+        own(hints.launch_paths),
         hints.os,
     );
     let cache = CACHE.get_or_init(Default::default);
@@ -264,18 +265,18 @@ fn mac_bundle_size(bundle: &Path) -> u64 {
 /// A game the system installed (`/usr/games/openttd`, a Flatpak's exported
 /// command) has no install folder to search: it is on `PATH` under its own
 /// name or one of the catalogue's executable names.
-pub fn on_path(slug: &str, launch_exes: &[String]) -> Option<Candidate> {
+pub fn on_path(slug: &str, launch_exes: &[&str]) -> Option<Candidate> {
     let path = std::env::var_os("PATH")?;
     on_path_in(slug, launch_exes, &path)
 }
 
-fn on_path_in(slug: &str, launch_exes: &[String], path: &std::ffi::OsStr) -> Option<Candidate> {
+fn on_path_in(slug: &str, launch_exes: &[&str], path: &std::ffi::OsStr) -> Option<Candidate> {
     let mut names: Vec<String> = vec![slug.to_string(), slug.replace('-', "")];
     names.extend(
         launch_exes
             .iter()
             .filter(|e| !e.contains('.') || e.ends_with(".x86_64") || e.ends_with(".sh"))
-            .cloned(),
+            .map(|e| e.to_string()),
     );
     // Short names are commands first (`go`, `ed`), games second. Runtimes and
     // names claimed by several games (`java`, `steam`, `dosbox`, `run.sh`)
@@ -402,9 +403,9 @@ fn score(
     hints: &Hints,
 ) -> i32 {
     let mut s = 0i32;
-    if hints.launch_paths.iter().any(|p| p == rel) {
+    if hints.launch_paths.contains(&rel) {
         s += 130;
-    } else if hints.launch_exes.iter().any(|e| e == name) {
+    } else if hints.launch_exes.contains(&name) {
         s += 100;
     }
     let stem =
@@ -495,10 +496,9 @@ mod tests {
         let root = tmp.path().join("EYE");
         file(&root.join("EYE.exe"), 300_000);
         file(&root.join("Binaries/Win64/eye_divine.exe"), 20_000_000);
-        let names = vec!["eye_divine.exe".to_string()];
         let hints = Hints {
             name: "E.Y.E: Divine Cybermancy",
-            launch_exes: &names,
+            launch_exes: &["eye_divine.exe"],
             launch_paths: &[],
             os: Os::Windows,
         };
@@ -511,12 +511,10 @@ mod tests {
         let root = tmp.path().join("Sample");
         file(&root.join("alpha/game.exe"), 60_000_000);
         file(&root.join("Binaries/Win64/game.exe"), 5_000_000);
-        let exes = vec!["game.exe".to_string()];
-        let paths = vec!["binaries/win64/game.exe".to_string()];
         let hints = Hints {
             name: "Sample",
-            launch_exes: &exes,
-            launch_paths: &paths,
+            launch_exes: &["game.exe"],
+            launch_paths: &["binaries/win64/game.exe"],
             os: Os::Windows,
         };
         let got = walk(&root, &hints);
@@ -628,10 +626,7 @@ mod tests {
             std::fs::write(&p, b"#!/bin/sh\n").unwrap();
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let exes: Vec<String> = ["java", "steam", "dosbox", "run.sh"]
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let exes = ["java", "steam", "dosbox", "run.sh"];
         assert_eq!(on_path_in("necesse", &exes, tmp.path().as_os_str()), None);
     }
 }

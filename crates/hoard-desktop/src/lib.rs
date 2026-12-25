@@ -16,6 +16,8 @@ mod state;
 mod titlebar;
 mod tray;
 mod tray_text;
+#[cfg(target_os = "linux")]
+mod x11_shortcut;
 
 use hoard_agent::config::CliConfig;
 use hoard_agent::prefs::Prefs;
@@ -92,6 +94,20 @@ fn install_panic_logger() {
     }));
 }
 
+/// Days of the window's own log to keep.
+const LOG_DAYS: usize = 14;
+
+fn agent_log(
+    dir: &std::path::Path,
+) -> anyhow::Result<tracing_appender::rolling::RollingFileAppender> {
+    std::fs::create_dir_all(dir)?;
+    Ok(tracing_appender::rolling::Builder::new()
+        .rotation(tracing_appender::rolling::Rotation::DAILY)
+        .filename_prefix("agent.log")
+        .max_log_files(LOG_DAYS)
+        .build(dir)?)
+}
+
 /// Best-effort text of a panic payload (`panic!("literal")` and
 /// `panic!("{fmt}")` cover everything we throw in practice).
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
@@ -138,9 +154,8 @@ pub fn run() {
     // We deliberately let log-init failures fall through to "stdout-only":
     // a corrupt cache_dir shouldn't keep the app from starting.
     let _file_guard = match CliConfig::logs_dir() {
-        Ok(dir) => match std::fs::create_dir_all(&dir) {
-            Ok(()) => {
-                let appender = tracing_appender::rolling::daily(&dir, "agent.log");
+        Ok(dir) => match agent_log(&dir) {
+            Ok(appender) => {
                 let (nb_writer, guard) = tracing_appender::non_blocking(appender);
                 let _ = registry
                     .with(
@@ -212,9 +227,6 @@ pub fn run() {
         // is forwarded to the frontend via the `deep-link://new-url` event
         // and consumed by the cloud store in /account.
         .plugin(tauri_plugin_deep_link::init())
-        // Global shortcuts. None is bound here: the UI asks for its own through
-        // `hotkey_bind` (Alt+H out of the box).
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(AppState::from_disk())
         .manage(TrayController::default())
         .manage(AutomaticScheduler::default())
@@ -235,6 +247,7 @@ pub fn run() {
             commands::window::ui_ready,
             commands::window::window_take_intent,
             titlebar::window_titlebar,
+            commands::window::window_paints_on_cpu,
             // The shortcut that brings the app over a game, and the keyboards.
             commands::hotkey::hotkey_bind,
             commands::hotkey::hotkey_toggle,
@@ -433,6 +446,11 @@ pub fn run() {
             commands::cloud_feed::notification_dismiss,
         ])
         .setup(|app| {
+            // Alt+H out of the box, set by the UI through `hotkey_bind`. Linux has
+            // its own listener for it (`x11_shortcut.rs`).
+            #[cfg(not(target_os = "linux"))]
+            app.handle()
+                .plugin(tauri_plugin_global_shortcut::Builder::new().build())?;
             #[cfg(target_os = "linux")]
             graphics::guard_cursor_size();
 

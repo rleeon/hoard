@@ -37,6 +37,9 @@ glib = "0.18"
 # Game controllers (`gamepad.rs`), for a controller Steam is not turning into
 # keys: Ubuntu's WebKitGTK has no Gamepad API. Pure Rust, no libudev to build.
 evdev = "0.13"
+# The global shortcut (`x11_shortcut.rs`). Already in the tree through the plugin
+# the other systems use for it.
+x11rb = { version = "0.13", features = ["xkb"] }
 # To reload the page when its web process dies (`window.rs`). The version Tauri
 # already pulls in.
 webkit2gtk = "2.0"

@@ -45,6 +45,26 @@ struct Meta {
     version: u8,
     updated_at: u64,
     games: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    copy: Option<SourceCopy>,
+}
+
+/// The upstream file the stored copy was made from, so that a refresh can ask for
+/// it only if there is a newer one: it is 18 MB down, and converting it is the
+/// highest the service's memory ever gets.
+#[derive(Debug, Serialize, Deserialize)]
+struct SourceCopy {
+    etag: String,
+    /// The Hoard that converted it. Another one may keep fields this one dropped.
+    made_by: String,
+    /// What was written. A copy of another size is not the one this describes.
+    size_bytes: u64,
+}
+
+impl SourceCopy {
+    fn still_good(&self, size_bytes: u64) -> bool {
+        self.made_by == env!("CARGO_PKG_VERSION") && self.size_bytes == size_bytes
+    }
 }
 
 fn meta_path() -> Option<PathBuf> {
@@ -66,13 +86,26 @@ fn now_secs() -> u64 {
 
 /// Download the upstream manifest, convert it and store it as the runtime
 /// override. `stage` hears `downloading`, `parsing`, `saving` and `done`, for a UI
-/// that wants to say which.
+/// that wants to say which; when upstream has nothing newer it goes straight to
+/// `done`.
 ///
 /// The process that runs this keeps using the catalogue it loaded: the new one is
 /// picked up by the next start, because swapping it under a running sweep would
 /// make one report out of two catalogues.
 pub async fn refresh(stage: impl Fn(&'static str)) -> anyhow::Result<CatalogUpdate> {
-    let url = hoard_manifest::ludusavi::DEFAULT_UPSTREAM_URL;
+    refresh_from(hoard_manifest::ludusavi::DEFAULT_UPSTREAM_URL, stage).await
+}
+
+async fn refresh_from(url: &str, stage: impl Fn(&'static str)) -> anyhow::Result<CatalogUpdate> {
+    let path = hoard_manifest::ludusavi::runtime_override_path()
+        .ok_or_else(|| anyhow::anyhow!("no cache dir on this system"))?;
+    let stored_bytes = || std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    let stored = read_meta().filter(|m| {
+        m.copy
+            .as_ref()
+            .is_some_and(|c| c.still_good(stored_bytes()))
+    });
+
     stage("downloading");
     tracing::info!(url, "fetching Ludusavi manifest");
     // The YAML is ~17 MB and GitHub raw is usually quick; the ceiling is for a
@@ -81,13 +114,38 @@ pub async fn refresh(stage: impl Fn(&'static str)) -> anyhow::Result<CatalogUpda
         .user_agent(concat!("hoard-agent/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(60))
         .build()?;
-    let yaml = client
-        .get(url)
-        .send()
-        .await?
-        .error_for_status()?
-        .text()
-        .await?;
+    let mut request = client.get(url);
+    if let Some(copy) = stored.as_ref().and_then(|m| m.copy.as_ref()) {
+        request = request.header(reqwest::header::IF_NONE_MATCH, &copy.etag);
+    }
+    let response = request.send().await?.error_for_status()?;
+    let done = |meta: Meta| {
+        // Best effort: without it Settings says "unknown" instead of a date, and the
+        // next check refreshes again, which is the safe side to err on.
+        if let (Some(at), Ok(json)) = (meta_path(), serde_json::to_vec(&meta)) {
+            let _ = std::fs::write(at, json);
+        }
+        stage("done");
+        CatalogUpdate {
+            games: meta.games,
+            updated_at: meta.updated_at,
+            size_bytes: stored_bytes(),
+            path: path.display().to_string(),
+        }
+    };
+    if let (reqwest::StatusCode::NOT_MODIFIED, Some(meta)) = (response.status(), stored) {
+        tracing::info!("the stored catalogue is still the latest");
+        return Ok(done(Meta {
+            updated_at: now_secs(),
+            ..meta
+        }));
+    }
+    let etag = response
+        .headers()
+        .get(reqwest::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_string);
+    let yaml = response.text().await?;
     tracing::info!(bytes = yaml.len(), "manifest downloaded");
 
     stage("parsing");
@@ -96,29 +154,16 @@ pub async fn refresh(stage: impl Fn(&'static str)) -> anyhow::Result<CatalogUpda
             .await??;
 
     stage("saving");
-    let path = hoard_manifest::ludusavi::runtime_override_path()
-        .ok_or_else(|| anyhow::anyhow!("no cache dir on this system"))?;
-    let size_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    let updated_at = now_secs();
-    if let Some(mp) = meta_path() {
-        let meta = Meta {
-            version: 1,
-            updated_at,
-            games,
-        };
-        // Best effort: without it Settings says "unknown" instead of a date, and the
-        // next check refreshes again, which is the safe side to err on.
-        if let Ok(json) = serde_json::to_vec(&meta) {
-            let _ = std::fs::write(&mp, json);
-        }
-    }
-    stage("done");
-    Ok(CatalogUpdate {
+    Ok(done(Meta {
+        version: 1,
+        updated_at: now_secs(),
         games,
-        updated_at,
-        size_bytes,
-        path: path.display().to_string(),
-    })
+        copy: etag.map(|etag| SourceCopy {
+            etag,
+            made_by: env!("CARGO_PKG_VERSION").to_string(),
+            size_bytes: stored_bytes(),
+        }),
+    }))
 }
 
 /// The catalogue in use. It loads it when nothing has yet, which is why only the
@@ -198,7 +243,7 @@ impl SteamHere {
             e.cloud_steam
                 && e.steam_app_id
                     .iter()
-                    .chain(&e.steam_extra_ids)
+                    .chain(e.steam_extra_ids)
                     .any(|id| self.apps.contains(id))
         })
     }
@@ -362,7 +407,7 @@ pub fn search(query: Option<&str>, limit: usize) -> Vec<hoard_core::wire::Game> 
             })
         })
         .collect();
-    hits.sort_by(|a, b| a.slug.cmp(&b.slug));
+    hits.sort_by(|a, b| a.slug.cmp(b.slug));
     hits.into_iter().filter_map(as_game).take(limit).collect()
 }
 
@@ -373,8 +418,8 @@ pub fn game(slug: &str) -> Option<hoard_core::wire::Game> {
 
 fn as_game(e: &hoard_manifest::ludusavi::LudusaviEntry) -> Option<hoard_core::wire::Game> {
     Some(hoard_core::wire::Game {
-        slug: hoard_core::ids::GameSlug::parse(&e.slug).ok()?,
-        display_name: e.display_name.clone(),
+        slug: hoard_core::ids::GameSlug::parse(e.slug).ok()?,
+        display_name: e.display_name.to_string(),
         engine: None,
         save_paths_json: serde_json::to_string(&e.paths).ok(),
     })
@@ -386,7 +431,8 @@ pub fn facts(slug: &str) -> hoard_core::ipc::GameFacts {
         steam_app_id: steam_app_id(slug),
         shields: crate::savefilter::shields_for_slug(slug),
         install_saves: crate::savefilter::install_save_patterns(slug),
-        display_name: hoard_manifest::ludusavi::find_by_slug(slug).map(|e| e.display_name.clone()),
+        display_name: hoard_manifest::ludusavi::find_by_slug(slug)
+            .map(|e| e.display_name.to_string()),
     }
 }
 
@@ -400,10 +446,10 @@ pub const ART_SEARCH_LIMIT: usize = 24;
 pub fn art_search(query: &str, limit: usize) -> Vec<hoard_core::ipc::ArtMatch> {
     let catalogue = hoard_manifest::ludusavi::catalog()
         .iter()
-        .map(|e| (e.display_name.as_str(), e.steam_app_id));
+        .map(|e| (e.display_name, e.steam_app_id));
     let titles = hoard_manifest::ludusavi::titles()
         .iter()
-        .map(|t| (t.display_name.as_str(), t.steam_app_id));
+        .map(|t| (t.display_name, t.steam_app_id));
     art_matches(query, catalogue.chain(titles), limit)
 }
 
@@ -706,7 +752,7 @@ mod art_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{steam_autocloud_folders, SteamCloudFilter, SteamHere, STEAM_AUTOCLOUD_MARK};
+    use super::*;
 
     /// The catalogue's flag is about the Steam edition: a copy Steam never saw
     /// is not in Steam Cloud, installed from elsewhere or not.
@@ -786,5 +832,68 @@ mod tests {
             );
         }
         assert!("Hide".parse::<SteamCloudFilter>().is_err());
+    }
+
+    /// Asked again, upstream says nothing changed and the stored catalogue stays as
+    /// it was; asked with that copy gone, the whole file comes down again.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_refresh_downloads_only_what_changed() {
+        use std::io::{BufRead, BufReader, Write};
+
+        // Loaded first: otherwise a test on another thread could load the one-game
+        // catalogue this one stores.
+        hoard_manifest::ludusavi::catalog();
+        let _guard = crate::test_lock::ENV
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let cache = tempfile::tempdir().unwrap();
+        let before = std::env::var_os("XDG_CACHE_HOME");
+        std::env::set_var("XDG_CACHE_HOME", cache.path());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let upstream = std::thread::spawn(move || {
+            let yaml = "Some Game:\n  files:\n    <home>/some-game:\n      tags: [save]\n";
+            let mut answered = Vec::new();
+            for _ in 0..3 {
+                let (mut sock, _) = listener.accept().unwrap();
+                let asked_with = BufReader::new(sock.try_clone().unwrap())
+                    .lines()
+                    .map_while(Result::ok)
+                    .take_while(|l| !l.is_empty())
+                    .find(|l| l.eq_ignore_ascii_case("if-none-match: \"v1\""));
+                let (status, body) = match asked_with {
+                    Some(_) => ("304 Not Modified", ""),
+                    None => ("200 OK", yaml),
+                };
+                write!(
+                    sock,
+                    "HTTP/1.1 {status}\r\netag: \"v1\"\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+                answered.push(status);
+            }
+            answered
+        });
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let first = rt.block_on(refresh_from(&url, |_| ())).unwrap();
+        let again = rt.block_on(refresh_from(&url, |_| ())).unwrap();
+        assert_eq!((first.games, again.games), (1, 1));
+        assert_eq!(first.size_bytes, again.size_bytes);
+        std::fs::remove_file(&first.path).unwrap();
+        rt.block_on(refresh_from(&url, |_| ())).unwrap();
+        assert!(std::path::Path::new(&first.path).is_file());
+
+        match before {
+            Some(v) => std::env::set_var("XDG_CACHE_HOME", v),
+            None => std::env::remove_var("XDG_CACHE_HOME"),
+        }
+        assert_eq!(
+            upstream.join().unwrap(),
+            ["200 OK", "304 Not Modified", "200 OK"]
+        );
     }
 }

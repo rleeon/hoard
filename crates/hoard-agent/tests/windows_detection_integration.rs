@@ -344,14 +344,14 @@ fn gog_fixture_yields_detected_game() {
 #[test]
 fn registry_expand_returns_empty_on_linux() {
     let reg = RegistryPath {
-        key: "HKEY_CURRENT_USER/Software/Foo".to_string(),
+        key: "HKEY_CURRENT_USER/Software/Foo",
         value: None,
     };
     assert!(expand_registry_path(&reg).is_empty());
 
     let reg = RegistryPath {
-        key: "HKEY_LOCAL_MACHINE/Software/Foo/Bar".to_string(),
-        value: Some("SavePath".to_string()),
+        key: "HKEY_LOCAL_MACHINE/Software/Foo/Bar",
+        value: Some("SavePath"),
     };
     assert!(expand_registry_path(&reg).is_empty());
 }

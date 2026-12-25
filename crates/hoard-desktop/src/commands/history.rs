@@ -1114,6 +1114,10 @@ pub struct LogLine {
     pub source: &'static str,
 }
 
+/// How much of each file is read for that tail: several times the longest one, and
+/// not the whole file, which for the service's was 96 MB of the window's memory.
+const MAX_TAIL_BYTES: u64 = 4 * 1024 * 1024;
+
 /// Read the tail of the most recent rolling log files, the window's and the
 /// service's, merged in time order. `max_lines` is capped server-side so a
 /// malicious frontend can't ask us to slurp 200 MB.
@@ -1123,7 +1127,7 @@ pub struct LogLine {
 /// restores) lives in the service. Reading only the first is why a bug report
 /// gathered with the copy button could not show a failed token refresh.
 #[tauri::command]
-pub fn tail_logs(max_lines: Option<usize>) -> Result<Vec<LogLine>, String> {
+pub async fn tail_logs(max_lines: Option<usize>) -> Result<Vec<LogLine>, String> {
     let cap = max_lines.unwrap_or(500).min(5000);
     let dir = CliConfig::logs_dir().map_err(|e| e.to_string())?;
     if !dir.exists() {
@@ -1135,7 +1139,8 @@ pub fn tail_logs(max_lines: Option<usize>) -> Result<Vec<LogLine>, String> {
         let Some(path) = newest_log(&dir, prefix)? else {
             continue;
         };
-        let text = std::fs::read_to_string(&path)
+        let text = hoard_agent::feedback::tail(&path, MAX_TAIL_BYTES)
+            .await
             .map_err(|e| format!("reading {}: {e}", path.display()))?;
         let lines: Vec<&str> = text.lines().collect();
         // Trim per file before merging: two files at the cap is twice the work

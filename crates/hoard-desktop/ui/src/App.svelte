@@ -40,7 +40,7 @@
   import LanguageMenu from "./console/LanguageMenu.svelte";
   import NotificationsPanel from "./lib/components/NotificationsPanel.svelte";
   import { initServerNotifications } from "./lib/stores/notifications";
-  import { tagOs } from "./lib/os";
+  import { tagOs, tagPaint } from "./lib/os";
   import {
     loadTourSeen,
     loadWelcomeSeen,
@@ -318,6 +318,7 @@
 
     // `is-<os>` on <html>, which the global stylesheet keys the font stack off.
     tagOs();
+    void tagPaint();
 
     await Promise.all([hydrateAuth(), hydrateCloud()]);
     // A window rebuilt from the tray goes back to the page it was on; a fresh

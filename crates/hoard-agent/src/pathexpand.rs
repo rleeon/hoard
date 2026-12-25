@@ -14,6 +14,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::known_dirs::KnownDirs;
 use crate::manifest::Os;
 
 /// Expand a single template into zero or more concrete paths. Unknown
@@ -121,10 +122,25 @@ pub const NON_STEAM_STORE_ROOTS: &[StoreRootLayout] = &[StoreRootLayout {
 /// template whose scope placeholder has no candidates yields nothing; the
 /// game isn't installed here, so there is nothing to stat.
 pub fn expand_path_scoped(template: &str, os: Os, scope: &PathScope) -> Vec<PathBuf> {
-    tidy_all(expand_path_scoped_raw(template, os, scope))
+    expand_path_scoped_in(template, os, scope, &KnownDirs::none())
 }
 
-fn expand_path_scoped_raw(template: &str, os: Os, scope: &PathScope) -> Vec<PathBuf> {
+/// [`expand_path_scoped`] for a pass over the catalogue.
+pub fn expand_path_scoped_in(
+    template: &str,
+    os: Os,
+    scope: &PathScope,
+    known: &KnownDirs,
+) -> Vec<PathBuf> {
+    tidy_all(expand_path_scoped_raw(template, os, scope, known))
+}
+
+fn expand_path_scoped_raw(
+    template: &str,
+    os: Os,
+    scope: &PathScope,
+    known: &KnownDirs,
+) -> Vec<PathBuf> {
     let substituted = substitute_inline(template);
     let Some((placeholder, tail)) = split_placeholder(&substituted) else {
         // A literal that isn't absolute would resolve against the process
@@ -132,7 +148,7 @@ fn expand_path_scoped_raw(template: &str, os: Os, scope: &PathScope) -> Vec<Path
         if !is_absolute_literal(&substituted) {
             return Vec::new();
         }
-        return expand_path_globbed(&substituted, os);
+        return expand_path_globbed_raw(&substituted, os, known);
     };
 
     let scoped_bases: Option<&[PathBuf]> = match placeholder.as_str() {
@@ -141,7 +157,7 @@ fn expand_path_scoped_raw(template: &str, os: Os, scope: &PathScope) -> Vec<Path
         _ => None,
     };
     let Some(bases) = scoped_bases else {
-        return expand_path_globbed(&substituted, os);
+        return expand_path_globbed_raw(&substituted, os, known);
     };
 
     let tail_clean = tail.trim_start_matches(['/', '\\']);
@@ -159,9 +175,9 @@ fn expand_path_scoped_raw(template: &str, os: Os, scope: &PathScope) -> Vec<Path
             .strip_prefix("**/")
             .or_else(|| tail_clean.strip_prefix("**\\"));
         if let Some(rest) = globstar_rest.filter(|r| !r.is_empty()) {
-            expand_globstar(base, rest, &mut out, true);
+            expand_globstar(base, rest, &mut out, true, known);
         } else if has_glob(tail_clean) {
-            expand_glob_tail(base, tail_clean, &mut out);
+            expand_glob_tail(base, tail_clean, &mut out, known);
         } else {
             out.push(base.join(tail_clean));
         }
@@ -299,10 +315,10 @@ fn glob_match(pattern: &str, name: &str) -> bool {
 /// When the tail has no glob the result is identical to [`expand_path`] ???
 /// no filesystem access, pure join.
 pub fn expand_path_globbed(template: &str, os: Os) -> Vec<PathBuf> {
-    tidy_all(expand_path_globbed_raw(template, os))
+    tidy_all(expand_path_globbed_raw(template, os, &KnownDirs::none()))
 }
 
-fn expand_path_globbed_raw(template: &str, os: Os) -> Vec<PathBuf> {
+fn expand_path_globbed_raw(template: &str, os: Os, known: &KnownDirs) -> Vec<PathBuf> {
     let (placeholder, tail) = match split_placeholder(template) {
         Some(parts) => parts,
         None => {
@@ -316,7 +332,7 @@ fn expand_path_globbed_raw(template: &str, os: Os) -> Vec<PathBuf> {
                     PathBuf::from("")
                 };
                 let tail = template.trim_start_matches(['/', '\\']);
-                expand_glob_tail(&base, tail, &mut out);
+                expand_glob_tail(&base, tail, &mut out, known);
                 return out;
             }
             return vec![PathBuf::from(template)];
@@ -341,14 +357,14 @@ fn expand_path_globbed_raw(template: &str, os: Os) -> Vec<PathBuf> {
     }
     let mut out = Vec::new();
     for base in bases {
-        expand_glob_tail(&base, tail_clean, &mut out);
+        expand_glob_tail(&base, tail_clean, &mut out, known);
     }
     out
 }
 
 /// Walk `tail` (a relative path with possible glob segments) starting from
 /// `base`, appending resolved directory candidates to `out`.
-fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
+fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>, known: &KnownDirs) {
     let tail = tail.trim_start_matches(['/', '\\']);
     if tail.is_empty() {
         out.push(base.to_path_buf());
@@ -361,7 +377,7 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
     let rest = rest.trim_start_matches(['/', '\\']);
 
     if first == "**" && !rest.is_empty() {
-        expand_globstar(base, rest, out, false);
+        expand_globstar(base, rest, out, false, known);
         return;
     }
 
@@ -370,8 +386,12 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
         if rest.is_empty() {
             out.push(next);
         } else {
-            expand_glob_tail(&next, rest, out);
+            expand_glob_tail(&next, rest, out, known);
         }
+        return;
+    }
+
+    if !known.may_exist(base) {
         return;
     }
 
@@ -434,7 +454,7 @@ fn expand_glob_tail(base: &Path, tail: &str, out: &mut Vec<PathBuf>) {
             }
             count += 1;
             let next = base.join(name);
-            expand_glob_tail(&next, rest, out);
+            expand_glob_tail(&next, rest, out, known);
         }
     }
 }
@@ -502,8 +522,14 @@ const GLOBSTAR_BUDGET: usize = 10_000;
 ///
 /// `spread` returns instead every folder holding a match, for when the folder in
 /// front of `**` is not one to offer (a game's installation).
-fn expand_globstar(base: &Path, rest: &str, out: &mut Vec<PathBuf>, spread: bool) {
-    if !base.is_dir() {
+fn expand_globstar(
+    base: &Path,
+    rest: &str,
+    out: &mut Vec<PathBuf>,
+    spread: bool,
+    known: &KnownDirs,
+) {
+    if !known.may_exist(base) || !base.is_dir() {
         return;
     }
     let file_pattern = !rest.contains(['/', '\\']);
@@ -514,7 +540,8 @@ fn expand_globstar(base: &Path, rest: &str, out: &mut Vec<PathBuf>, spread: bool
     while let Some((dir, depth)) = queue.pop_front() {
         if !file_pattern {
             let mut found = Vec::new();
-            expand_glob_tail(&dir, rest, &mut found);
+            // The walk below reads each folder once anyway: nothing to remember.
+            expand_glob_tail(&dir, rest, &mut found, &KnownDirs::none());
             for p in found {
                 if !out.contains(&p) {
                     out.push(p);
@@ -550,6 +577,9 @@ fn expand_globstar(base: &Path, rest: &str, out: &mut Vec<PathBuf>, spread: bool
     }
 }
 
+/// The Windows user in every prefix Proton makes.
+pub(crate) const PROTON_USER: &str = "steamuser";
+
 /// Expand a Ludusavi Windows template against a Proton/Wine prefix root.
 ///
 /// `prefix` points at the `pfx/` directory of one Steam compatdata entry
@@ -566,7 +596,7 @@ fn expand_globstar(base: &Path, rest: &str, out: &mut Vec<PathBuf>, spread: bool
 pub fn expand_path_in_prefix(template: &str, prefix: &Path) -> Vec<PathBuf> {
     // Proton always names its single Windows user `steamuser`; keep that as
     // the back-compatible default so existing Steam callers don't change.
-    expand_path_in_prefix_as_user(template, prefix, "steamuser")
+    expand_path_in_prefix_as_user(template, prefix, PROTON_USER)
 }
 
 /// Like [`expand_path_in_prefix`] but for a specific Windows user inside the
@@ -574,10 +604,25 @@ pub fn expand_path_in_prefix(template: &str, prefix: &Path) -> Vec<PathBuf> {
 /// launchers) name their user after the host login (`$USER`), not
 /// `steamuser`, so the caller must pass the real user-dir name.
 pub fn expand_path_in_prefix_as_user(template: &str, prefix: &Path, user: &str) -> Vec<PathBuf> {
-    tidy_all(expand_path_in_prefix_as_user_raw(template, prefix, user))
+    expand_path_in_prefix_in(template, prefix, user, &KnownDirs::none())
 }
 
-fn expand_path_in_prefix_as_user_raw(template: &str, prefix: &Path, user: &str) -> Vec<PathBuf> {
+/// [`expand_path_in_prefix_as_user`] for a pass over the catalogue.
+pub fn expand_path_in_prefix_in(
+    template: &str,
+    prefix: &Path,
+    user: &str,
+    known: &KnownDirs,
+) -> Vec<PathBuf> {
+    tidy_all(expand_path_in_prefix_raw(template, prefix, user, known))
+}
+
+fn expand_path_in_prefix_raw(
+    template: &str,
+    prefix: &Path,
+    user: &str,
+    known: &KnownDirs,
+) -> Vec<PathBuf> {
     // Same inline substitution the native path does, with the prefix's own
     // Windows user instead of the host login. Without it `<storeUserId>` stayed
     // literal inside a prefix, so every template that carries one mid-path (the
@@ -599,7 +644,7 @@ fn expand_path_in_prefix_as_user_raw(template: &str, prefix: &Path, user: &str) 
         if tail_clean.is_empty() {
             out.push(base);
         } else if has_glob(tail_clean) {
-            expand_glob_tail(&base, tail_clean, &mut out);
+            expand_glob_tail(&base, tail_clean, &mut out, known);
         } else {
             out.push(base.join(tail_clean));
         }
@@ -964,7 +1009,7 @@ pub fn expand_registry_path(reg: &hoard_manifest::ludusavi::RegistryPath) -> Vec
         Ok(k) => k,
         Err(_) => return Vec::new(),
     };
-    let value_name: &str = reg.value.as_deref().unwrap_or("");
+    let value_name: &str = reg.value.unwrap_or("");
     let raw: String = match key.get_value(value_name) {
         Ok(s) => s,
         Err(_) => return Vec::new(),
@@ -1245,13 +1290,13 @@ mod tests {
     #[test]
     fn expand_registry_returns_empty_on_unix() {
         let reg = hoard_manifest::ludusavi::RegistryPath {
-            key: "HKEY_CURRENT_USER/Software/Acme/Game".to_string(),
+            key: "HKEY_CURRENT_USER/Software/Acme/Game",
             value: None,
         };
         assert!(expand_registry_path(&reg).is_empty());
         let reg = hoard_manifest::ludusavi::RegistryPath {
-            key: "HKEY_LOCAL_MACHINE/Software/Acme/Game".to_string(),
-            value: Some("SavePath".to_string()),
+            key: "HKEY_LOCAL_MACHINE/Software/Acme/Game",
+            value: Some("SavePath"),
         };
         assert!(expand_registry_path(&reg).is_empty());
     }
@@ -1347,18 +1392,33 @@ mod tests {
         std::fs::write(games.join("SaveList/Slot1.sav"), b"x").unwrap();
         std::fs::write(games.join("Minimap/Map.sav"), b"x").unwrap();
         let mut out = Vec::new();
-        expand_glob_tail(tmp.path(), "Saved/SaveGames/**/*.sav", &mut out);
+        expand_glob_tail(
+            tmp.path(),
+            "Saved/SaveGames/**/*.sav",
+            &mut out,
+            &KnownDirs::none(),
+        );
         assert_eq!(out, vec![games.clone()]);
 
         // Only deep matches still name the folder in front of `**`.
         std::fs::remove_file(games.join("Save_ClanData.sav")).unwrap();
         let mut out = Vec::new();
-        expand_glob_tail(tmp.path(), "Saved/SaveGames/**/*.sav", &mut out);
+        expand_glob_tail(
+            tmp.path(),
+            "Saved/SaveGames/**/*.sav",
+            &mut out,
+            &KnownDirs::none(),
+        );
         assert_eq!(out, vec![games.clone()]);
 
         // And no match anywhere is no hit.
         let mut out = Vec::new();
-        expand_glob_tail(tmp.path(), "Saved/SaveGames/**/*.exr", &mut out);
+        expand_glob_tail(
+            tmp.path(),
+            "Saved/SaveGames/**/*.exr",
+            &mut out,
+            &KnownDirs::none(),
+        );
         assert!(out.is_empty(), "got {out:?}");
     }
 
@@ -1404,7 +1464,7 @@ mod tests {
             std::fs::write(tmp.path().join(d).join("slot.sav"), b"x").unwrap();
         }
         let mut out = Vec::new();
-        expand_glob_tail(tmp.path(), "**/Saves/*.sav", &mut out);
+        expand_glob_tail(tmp.path(), "**/Saves/*.sav", &mut out, &KnownDirs::none());
         out.sort();
         let mut want = vec![
             tmp.path().join("Saves"),
@@ -1444,8 +1504,8 @@ mod tests {
             .expect("set value");
 
         let reg = hoard_manifest::ludusavi::RegistryPath {
-            key: format!("HKEY_CURRENT_USER/{}", subkey.replace('\\', "/")),
-            value: Some("SavePath".to_string()),
+            key: format!("HKEY_CURRENT_USER/{}", subkey.replace('\\', "/")).leak(),
+            value: Some("SavePath"),
         };
         let out = expand_registry_path(&reg);
         assert_eq!(out, vec![PathBuf::from("C:\\Users\\Tester\\Saves\\Game")]);
@@ -1613,7 +1673,7 @@ mod tests {
         }
         std::fs::write(tmp.path().join("SAVE01.SAV"), b"save").unwrap();
         let mut out = Vec::new();
-        expand_glob_tail(tmp.path(), "*.sav", &mut out);
+        expand_glob_tail(tmp.path(), "*.sav", &mut out, &KnownDirs::none());
         assert_eq!(out, vec![tmp.path().to_path_buf()]);
     }
 }

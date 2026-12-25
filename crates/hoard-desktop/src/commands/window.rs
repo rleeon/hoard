@@ -487,6 +487,27 @@ pub(crate) fn end_web_processes(app: &AppHandle) {
     let _ = app;
 }
 
+/// Whether the page is painted without a GPU (`tagPaint`, `os.ts`). On Windows
+/// the page finds out by itself, and a Mac always has one.
+#[tauri::command]
+pub async fn window_paints_on_cpu(window: WebviewWindow) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let asked = window.with_webview(move |webview| {
+            let _ = tx.send(crate::graphics::paints_on_cpu(&webview.inner()));
+        });
+        let on_cpu = asked.is_ok() && rx.await.unwrap_or(false);
+        tracing::info!(on_cpu, "graphics: asked who paints the page");
+        on_cpu
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window;
+        false
+    }
+}
+
 /// Reloads the main page when WebKitGTK's web process dies under it. WebKitGTK
 /// does not bring a page back by itself: the window stays on its last frame, or
 /// blank, until the user quits. The same budget as WebView2's recovery keeps an

@@ -41,6 +41,9 @@
  * (several ids, the first one on screen). The buttons drawn over a cover all
  * sit inside the cover's own box, which no measuring sorts out.
  *
+ * A container of same-sized stops in rows (the covers) is marked
+ * `data-nav-even`: an arrow inside it only looks at the rows around.
+ *
  * It only takes an arrow nobody else wanted: a component with arrows of its own
  * (an open `Select`, a slider) calls `preventDefault` first. Inside a text field
  * Left and Right move the caret until it reaches either end of the text.
@@ -199,6 +202,25 @@ function zoneStep(from: DOMRect, dir: Dir, origin: HTMLElement, pool: HTMLElemen
     }
   }
   return best && landingIn(best, pool, from, dir);
+}
+
+/** In an even grid (`data-nav-even`), what one arrow can reach without leaving
+ *  it: the rest of `el`'s row and the whole rows next to it. Measuring every
+ *  control on the page took 28 ms a press with 400 covers. */
+function nearRows(el: HTMLElement): HTMLElement[] {
+  if (!el.parentElement?.hasAttribute("data-nav-even")) return [];
+  const near: HTMLElement[] = [];
+  for (const way of ["previousElementSibling", "nextElementSibling"] as const) {
+    let top = el.offsetTop;
+    let rows = 0;
+    for (let next = el[way]; next instanceof HTMLElement; next = next[way] as Element | null) {
+      if (!next.matches(FOCUSABLE)) continue;
+      if (next.offsetTop !== top && ++rows > 1) break;
+      top = next.offsetTop;
+      near.push(next);
+    }
+  }
+  return near;
 }
 
 /** Two areas side by side, for most of the height of both. */
@@ -873,7 +895,8 @@ function onKeydown(e: KeyboardEvent): void {
 
   // Inside a layer the arrows stay in it, until its edge.
   const layer = origin ? layerOf(origin, root) : null;
-  const pool = candidates(root, layer);
+  let measured: HTMLElement[] | null = null;
+  const pool = () => (measured ??= candidates(root, layer));
   e.preventDefault();
   let target: HTMLElement | null;
   if (from) {
@@ -883,31 +906,33 @@ function onKeydown(e: KeyboardEvent): void {
     // Zones, chosen over plain distance on 13-12-2026 after trying both with a
     // controller. Inside a layer or a dialog, distance as before.
     const zoned = !!origin && layer === null && root === document;
-    target = origin && !zoned ? linked(origin, dir, pool) : null;
+    target = origin && !zoned ? linked(origin, dir, pool()) : null;
     if (zoned && origin) {
-      target = zoneStep(from, dir, origin, pool);
+      target = zoneStep(from, dir, origin, nearRows(origin)) ?? zoneStep(from, dir, origin, pool());
       const leaving = !target || zoneOf(target) !== zoneOf(origin);
       if ((dir === "down" && leaving) || (dir === "up" && reading === origin)) {
         if (readOn(origin, dir)) return;
       }
     } else if (!target) {
-      const boxes = pool.filter((el) => el !== origin).map((el) => ({ el, r: rectOf(el) }));
+      const boxes = pool()
+        .filter((el) => el !== origin)
+        .map((el) => ({ el, r: rectOf(el) }));
       target = pick(from, dir, region, boxes, layer !== null);
     }
     // Into a page in layers from beside it (the sidebar).
     const page = target?.closest<HTMLElement>("[data-nav-page]");
-    if (page && region !== page && root === document) target = startOf(page, pool) ?? target;
+    if (page && region !== page && root === document) target = startOf(page, pool()) ?? target;
   } else {
-    target = layer ? firstOnScreen(pool) : begin(root);
+    target = layer ? firstOnScreen(pool()) : begin(root);
   }
   // Nothing that way, and the focus on nothing (what had it is gone): the
   // arrows were dead until one happened to point at something.
-  if (!target && !active) target = origin && pool.includes(origin) ? origin : begin(root);
+  if (!target && !active) target = origin && pool().includes(origin) ? origin : begin(root);
   // Into a row of tabs from outside it: onto the open one. A tab opens when the
   // arrows reach it, so landing on the nearest changed the page on the way up.
   const tabs = target?.closest('[role="tablist"]');
   if (tabs && !(origin && tabs.contains(origin))) {
-    target = pool.find((el) => tabs.contains(el) && el.getAttribute("aria-selected") === "true") ?? target;
+    target = pool().find((el) => tabs.contains(el) && el.getAttribute("aria-selected") === "true") ?? target;
   }
   if (target) {
     move(target);

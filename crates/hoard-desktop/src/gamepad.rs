@@ -13,10 +13,11 @@
 //! Only what navigating needs goes across: the d-pad and the left stick as four
 //! directions, the bottom and right face buttons, and the two bumpers.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode};
@@ -49,10 +50,15 @@ pub fn spawn(app: AppHandle) {
     }
 }
 
+/// Tells a node from another one that later takes its name, and from itself once
+/// the system lets the user read it: both change the second number.
+type Stamp = (u64, i64, i64);
+
 /// Looks for new controllers every two seconds, so one plugged in later is
-/// picked up, and gives each its own reader.
+/// picked up, and gives each its own reader. A node is opened once, not on every
+/// look: that wakes the device up.
 fn watch(app: AppHandle) {
-    let open: Arc<Mutex<HashSet<PathBuf>>> = Arc::default();
+    let seen: Arc<Mutex<HashMap<PathBuf, Stamp>>> = Arc::default();
     let next_pad = AtomicUsize::new(0);
     loop {
         if let Ok(dir) = std::fs::read_dir("/dev/input") {
@@ -62,7 +68,15 @@ fn watch(app: AppHandle) {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| n.starts_with("event"));
-                if !is_event || open.lock().map_or(true, |o| o.contains(&path)) {
+                let (true, Ok(node)) = (is_event, entry.metadata()) else {
+                    continue;
+                };
+                let stamp = (node.ino(), node.ctime(), node.ctime_nsec());
+                let before = seen
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(path.clone(), stamp);
+                if before == Some(stamp) {
                     continue;
                 }
                 // Most nodes are not ours to open (keyboards, the mouse): that
@@ -74,17 +88,17 @@ fn watch(app: AppHandle) {
                     continue;
                 }
                 tracing::info!(name = device.name().unwrap_or("?"), "controller found");
-                if let Ok(mut o) = open.lock() {
-                    o.insert(path.clone());
-                }
                 let pad = next_pad.fetch_add(1, Ordering::Relaxed);
-                let (app, open) = (app.clone(), open.clone());
+                let (app, seen) = (app.clone(), seen.clone());
                 let _ = std::thread::Builder::new()
                     .name("gamepad-read".into())
                     .spawn(move || {
                         read(&app, device, pad);
-                        if let Ok(mut o) = open.lock() {
-                            o.remove(&path);
+                        // Looked at again if it is still there: it may only have
+                        // failed. Not if the name is another controller's by now.
+                        let mut seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+                        if seen.get(&path) == Some(&stamp) {
+                            seen.remove(&path);
                         }
                     });
             }

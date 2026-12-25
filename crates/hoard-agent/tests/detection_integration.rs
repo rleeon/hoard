@@ -210,7 +210,7 @@ fn first_linux_expansion(slug: &str) -> PathBuf {
         .linux
         .first()
         .unwrap_or_else(|| panic!("slug {slug} has no linux save-path templates"));
-    expand_path(&template.path, Os::Linux)
+    expand_path(template.path, Os::Linux)
         .into_iter()
         .next()
         .unwrap_or_else(|| {
@@ -235,7 +235,7 @@ fn first_windows_expansion(slug: &str) -> PathBuf {
         .windows
         .first()
         .unwrap_or_else(|| panic!("slug {slug} has no windows save-path templates"));
-    expand_path(&template.path, Os::Windows)
+    expand_path(template.path, Os::Windows)
         .into_iter()
         .next()
         .unwrap_or_else(|| {
@@ -448,7 +448,7 @@ fn steam_name_fallback_picks_up_no_appid_entries() {
             .find(|e| {
                 e.steam_app_id.is_none()
                     && !e.display_name.is_empty()
-                    && ludusavi::slugify(&e.display_name) == e.slug
+                    && ludusavi::slugify(e.display_name) == e.slug
             })
             .expect(
                 "catalog must contain at least one no-appid entry whose name slugifies cleanly",
@@ -465,7 +465,7 @@ fn steam_name_fallback_picks_up_no_appid_entries() {
         }
 
         let install_dir = "FallbackInstallDir";
-        let steamapps = build_steam_install(home, &[(appid, &entry.display_name, install_dir)]);
+        let steamapps = build_steam_install(home, &[(appid, entry.display_name, install_dir)]);
 
         let state = CliState::default();
         let report = block_on_detect(Os::Linux, &state);
