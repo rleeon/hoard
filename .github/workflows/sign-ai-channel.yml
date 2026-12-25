@@ -1,0 +1,137 @@
+name: Sign AI channel
+
+# Edits and signs the file every Hoard reads from rleeon/hoard-ai to know how
+# often to check and what mode each model runs in. The signing key lives only in
+# this repository, so the file is signed here and comes out as an artifact. It
+# reaches users once both files are committed over there, under `channel/`.
+#
+# Nothing is published from here, and no Hoard release is involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      every:
+        description: "Minutes between checks (15-10080); blank keeps it"
+        required: false
+        default: ""
+        type: string
+      saves_mode:
+        description: "Saves model mode; blank keeps it"
+        required: false
+        default: ""
+        type: choice
+        options: ["", "off", "judge", "detector"]
+      percent:
+        description: "Share of machines in detector mode (0-100, or all); blank keeps it"
+        required: false
+        default: ""
+        type: string
+      process:
+        description: "Process model; blank keeps it"
+        required: false
+        default: ""
+        type: choice
+        options: ["", "on", "off"]
+      compress:
+        description: "Compression model; blank keeps it"
+        required: false
+        default: ""
+        type: choice
+        options: ["", "on", "off"]
+      models_tag:
+        description: "Pin the models of this hoard-ai release; blank keeps them"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-ai-channel
+  cancel-in-progress: false
+
+jobs:
+  edit:
+    name: Edit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: rleeon/hoard-ai
+          ref: main
+          persist-credentials: false
+
+      - name: Fetch the release's model entries
+        if: ${{ inputs.models_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODELS_TAG: ${{ inputs.models_tag }}
+        run: gh release download "$MODELS_TAG" -R rleeon/hoard-ai -p channel-models.json -D /tmp/models
+
+      - name: Edit the channel
+        env:
+          EVERY: ${{ inputs.every }}
+          MODE: ${{ inputs.saves_mode }}
+          PERCENT: ${{ inputs.percent }}
+          PROCESS: ${{ inputs.process }}
+          COMPRESS: ${{ inputs.compress }}
+          MODELS_TAG: ${{ inputs.models_tag }}
+        run: |
+          set -euo pipefail
+          args=()
+          [ -z "$EVERY" ] || args+=(--every "$EVERY")
+          [ -z "$MODE" ] || args+=(--saves-mode "$MODE")
+          [ -z "$PERCENT" ] || args+=(--percent "$PERCENT")
+          [ -z "$PROCESS" ] || args+=(--process "$PROCESS")
+          [ -z "$COMPRESS" ] || args+=(--compress "$COMPRESS")
+          [ -z "$MODELS_TAG" ] || args+=(--models /tmp/models/channel-models.json)
+          python3 -I scripts/channel.py set channel/channel.json "${args[@]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-unsigned
+          path: channel/channel.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # No checkout here: as in `release.yml`, the key never shares a runner with
+  # code fetched from somewhere else.
+  sign:
+    name: Sign
+    needs: edit
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: channel-unsigned
+          path: channel
+
+      - name: Sign (minisign)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_KEY_PASSWORD: ${{ secrets.MINISIGN_KEY_PASSWORD }}
+          # `MINISIGN_PUBKEY` in crates/hoard-agent/src/install/fetch.rs.
+          PUBKEY: RWSeOL1nHXZI9oa+WOdrc6yVasLPeBurvGWnERo4tN9F+YIQn7ipx3eO
+        run: |
+          set -euo pipefail
+          if [ -z "${MINISIGN_SECRET_KEY:-}" ]; then
+            echo "::error::MINISIGN_SECRET_KEY is not set"
+            exit 1
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq minisign
+          umask 077
+          trap 'rm -f minisign.key' EXIT
+          printf '%s' "$MINISIGN_SECRET_KEY" > minisign.key
+          printf '%s\n' "${MINISIGN_KEY_PASSWORD:-}" | \
+            minisign -S -s minisign.key -m channel/channel.json
+          minisign -V -P "$PUBKEY" -m channel/channel.json
+          chmod 644 channel/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: channel-signed
+          path: channel/*
+          if-no-files-found: error
+          retention-days: 7
