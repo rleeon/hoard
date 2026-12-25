@@ -49,6 +49,7 @@ use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
 
 mod box_art;
+mod libretro;
 mod steamgriddb;
 mod vndb;
 
@@ -337,7 +338,9 @@ async fn source_bytes(
 /// had Demon Slayer's box) and Steam's own poster cut from the header (Rune
 /// Classic's). Each portrait written since carries its stamp
 /// (`{stem}_600x900.gen`), see [`keep_portrait`].
-const PORTRAIT_GENERATION: u32 = 1;
+///
+/// 2 on 25-12-2026: an emulator's logo gave way to a cover in the index.
+const PORTRAIT_GENERATION: u32 = 2;
 
 /// Whether the portrait at `path` was stored under this [`PORTRAIT_GENERATION`].
 async fn portrait_is_current(path: &Path) -> bool {
@@ -483,13 +486,26 @@ async fn look_up(
             if known_artless {
                 return Err(format!("cover {slug}: no art anywhere"));
             }
-            // An emulator's title is a number only the index can name: a store
-            // search for "emu ryujinx 0000000000000001" can only find some
-            // other game.
             if slug.starts_with("emu-") {
+                return match emulated_cover(&slug, dir).await {
+                    Fetch::Bytes((bytes, adult)) => {
+                        keep_portrait(dir, &portrait, &marker, &bytes).await;
+                        stamp_adult(&portrait, adult).await;
+                        let _ = tokio::fs::write(&own, b"").await;
+                        Ok(bytes)
+                    }
+                    Fetch::Missing => {
+                        mark_artless(dir, &marker).await;
+                        hoard_agent::telemetry::no_cover(&slug, "emulator");
+                        Err(format!("cover {slug}: no art for this title"))
+                    }
+                    Fetch::Unavailable => Err(format!("cover {slug}: art unreachable")),
+                };
+            }
+            // A console is a picture in our list or nothing: it is no game.
+            if slug.starts_with(CONSOLE) {
                 mark_artless(dir, &marker).await;
-                hoard_agent::telemetry::no_cover(&slug, "emulator");
-                return Err(format!("cover {slug}: emulator not in the index"));
+                return Err(format!("cover {slug}: console not in the index"));
             }
             let name = store_name(app, &slug).await;
             let names = std::iter::once(name.clone()).chain(shorter_name(&name));
@@ -663,6 +679,125 @@ async fn look_up(
     let _ = tokio::fs::create_dir_all(&dir).await;
     let _ = tokio::fs::write(&landscape, &bytes).await;
     Ok(bytes)
+}
+
+// ---- a console's games
+
+/// The key of a console's own picture is this and its name in a slug
+/// (`console:snes`): no game's slug has a colon.
+const CONSOLE: &str = "console:";
+
+/// The cover of a game saved by an emulator, for a slug that says which game it is:
+/// a console game's by its title, a converted PS5 game's by its name. What an emulator
+/// keeps under a number of its own is only ever in the index.
+async fn emulated_cover(slug: &str, dir: &Path) -> Fetch<(Vec<u8>, bool)> {
+    let prefs = art_prefs();
+    if hoard_agent::anyps5::is_slug(slug) {
+        let game = converted_game(slug).await;
+        let name = ps5_name(slug, game.as_ref());
+        let found = match steam_store_exact(&name).await {
+            Ok(Some(id)) => plain(fetch_portrait(id).await),
+            Ok(None) => Fetch::Missing,
+            Err(()) => Fetch::Unavailable,
+        };
+        let found = match found {
+            Fetch::Missing => other_store_cover(&name, &prefs).await,
+            found => found,
+        };
+        // Its square icon, from the game itself, when nobody has a poster.
+        return match (found, game) {
+            (Fetch::Missing, Some(game)) => match tokio::fs::read(game.icon()).await {
+                Ok(icon) if !icon.is_empty() => Fetch::Bytes((icon, false)),
+                _ => Fetch::Missing,
+            },
+            (found, _) => found,
+        };
+    }
+    match plain(libretro::of_slug(slug, libretro::Picture::Box, dir).await) {
+        Fetch::Missing => {}
+        found => return found,
+    }
+    // A hack or a translation is in no list of what was sold, but people draw it a
+    // cover. The stores are not asked: they would have today's game of that name.
+    match (libretro::title_of(slug), prefs.steamgriddb_key.as_deref()) {
+        (Some(title), Some(key)) => steamgriddb::cover(&search_name(title), key, prefs.adult).await,
+        _ => Fetch::Missing,
+    }
+}
+
+/// The wide art of a game saved by an emulator, and where it came from, for the slugs
+/// [`emulated_cover`] knows.
+async fn emulated_hero(slug: &str, dir: &Path) -> Fetch<(Vec<u8>, &'static str, bool)> {
+    let of = |got: Fetch<(Vec<u8>, bool)>, from| match got {
+        Fetch::Bytes((bytes, adult)) => Fetch::Bytes((bytes, from, adult)),
+        Fetch::Missing => Fetch::Missing,
+        Fetch::Unavailable => Fetch::Unavailable,
+    };
+    match libretro::of_slug(slug, libretro::Picture::Screen, dir).await {
+        Fetch::Missing => {}
+        Fetch::Unavailable => return Fetch::Unavailable,
+        Fetch::Bytes(bytes) => {
+            let made = tokio::task::spawn_blocking(move || console_screen(&bytes)).await;
+            if let Ok(Some(screen)) = made {
+                return Fetch::Bytes((screen, "libretro", false));
+            }
+        }
+    }
+    let prefs = art_prefs();
+    match (libretro::title_of(slug), prefs.steamgriddb_key.as_deref()) {
+        (Some(title), Some(key)) => of(
+            steamgriddb::hero(&search_name(title), key, prefs.adult).await,
+            "steamgriddb",
+        ),
+        _ => Fetch::Missing,
+    }
+}
+
+/// As wide for its height as a console's screen is cut to: a window's shape or about,
+/// so the page has nothing to fill at its sides.
+const SCREEN_ASPECT: f32 = 1.6;
+/// How wide a console's screen is blown up to, at least.
+const SCREEN_WIDTH: u32 = 1024;
+
+/// A console's screen as wide art. They are 160 to 640 pixels across and nearly
+/// square: blown up by whole pixels, which stay sharp when the window stretches it,
+/// and cut to a window's shape, a little more off the bottom than off the top.
+fn console_screen(bytes: &[u8]) -> Option<Vec<u8>> {
+    let art = limited_reader(bytes)?.decode().ok()?;
+    let (w, h) = (art.width(), art.height());
+    let keep = h.min((w as f32 / SCREEN_ASPECT).round().max(1.0) as u32);
+    let art = art.crop_imm(0, (h - keep) * 3 / 10, w, keep);
+    let times = SCREEN_WIDTH.div_ceil(w.max(1)).clamp(1, 8);
+    let nearest = image::imageops::FilterType::Nearest;
+    Some(encode(&art.resize_exact(w * times, keep * times, nearest))?.0)
+}
+
+/// The PS5 game `slug` names, if it is on this machine: it brings its own art.
+async fn converted_game(slug: &str) -> Option<hoard_agent::anyps5::Game> {
+    let slug = slug.to_string();
+    tokio::task::spawn_blocking(move || hoard_agent::anyps5::find(&slug))
+        .await
+        .ok()?
+}
+
+/// The name to look a PS5 game up by: its own, else its slug's words.
+fn ps5_name(slug: &str, game: Option<&hoard_agent::anyps5::Game>) -> String {
+    match game {
+        Some(game) => game.title.clone(),
+        None => search_name(slug.trim_start_matches("emu-ps5-")),
+    }
+}
+
+/// The picture a PS5 game shows behind itself on the console, no larger than it is
+/// ever drawn: they come at 3840x2160.
+async fn ps5_background(game: &hoard_agent::anyps5::Game) -> Option<Vec<u8>> {
+    let bytes = tokio::fs::read(game.background()).await.ok()?;
+    tokio::task::spawn_blocking(move || {
+        let art = limited_reader(&bytes)?.decode().ok()?;
+        Some(encode(&no_wider_than(art, STAGE_MAX_WIDTH)?)?.0)
+    })
+    .await
+    .ok()?
 }
 
 // ---- scaled copies
@@ -1023,8 +1158,9 @@ fn covers_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 /// see [`set_custom_cover`]). Then the wide art is looked for in this order,
 /// and kept once found:
 ///
-///   1. our index's `heroes`, for a game a store has under another name
-///      (Minecraft's is the Microsoft Store's);
+///   1. our index's `heroes`, for an emulator and for a game a store has under
+///      another name (Minecraft's is the Microsoft Store's), and for a console
+///      game its screen (see [`emulated_hero`]);
 ///   2. Steam, by the app id detection found, the catalog's, or a store result
 ///      named exactly like the game: its library hero (1920x620), else a
 ///      screenshot of the game (Rune Classic has no hero);
@@ -1143,10 +1279,37 @@ async fn find_wide_art(
             }
         }
     }
-    // An emulator's title is a serial or a number, which no store search can
-    // name: its cover (the disc's box, see `box_art`) stands in.
-    if slug.is_some_and(|s| s.starts_with("emu-")) {
-        return Fetch::Missing;
+    // A PS5 game is one the stores may have, by the name it carries.
+    let mut ps5 = None;
+    if let Some(slug) = slug.filter(|s| hoard_agent::anyps5::is_slug(s)) {
+        let game = converted_game(slug).await;
+        if let Some(game) = &game {
+            if let Some(bytes) = ps5_background(game).await {
+                return Fetch::Bytes((bytes, "game", false));
+            }
+        }
+        ps5 = Some(ps5_name(slug, game.as_ref()));
+    }
+    // Any other emulator's title goes by our list and the console's own pictures.
+    // One that is only a serial or a number has its cover stand in, or its
+    // emulator's wide art when the emulator's is all the cover it has.
+    if let Some(slug) = slug.filter(|s| s.starts_with("emu-") && ps5.is_none()) {
+        match emulated_hero(slug, dir).await {
+            Fetch::Missing => {}
+            found => return found,
+        }
+        let _ = source_bytes(app, cover, dir).await;
+        let own = dir.join(format!("{}{PORTRAIT_SUFFIX}.own", cover.stem()));
+        let index = load_index(dir).await;
+        return match index.and_then(|i| emulator_hero_url_in(&i, slug)) {
+            Some(url) if !tokio::fs::try_exists(&own).await.unwrap_or(true) => {
+                match fetch(&url).await {
+                    Fetch::Bytes(bytes) => Fetch::Bytes((bytes, "index", false)),
+                    Fetch::Missing | Fetch::Unavailable => Fetch::Unavailable,
+                }
+            }
+            _ => Fetch::Missing,
+        };
     }
     let known = match (cover, detected) {
         (CoverKey::Steam(id), _) => Some(*id),
@@ -1155,10 +1318,16 @@ async fn find_wide_art(
     };
     let app_id = match (known, slug) {
         (Some(id), _) => Some(id),
-        (None, Some(slug)) => match steam_store_exact(&store_name(app, slug).await).await {
-            Ok(found) => found,
-            Err(()) => return Fetch::Unavailable,
-        },
+        (None, Some(slug)) => {
+            let name = match &ps5 {
+                Some(name) => name.clone(),
+                None => store_name(app, slug).await,
+            };
+            match steam_store_exact(&name).await {
+                Ok(found) => found,
+                Err(()) => return Fetch::Unavailable,
+            }
+        }
         (None, None) => None,
     };
     if let Some(app_id) = app_id {
@@ -1174,6 +1343,7 @@ async fn find_wide_art(
         }
     }
     let name = match (app_id, slug) {
+        _ if ps5.is_some() => ps5,
         (Some(id), _) => match (appdetails_name(id).await, slug) {
             (Some(name), _) => Some(name),
             (None, Some(slug)) => Some(store_name(app, slug).await),
@@ -1252,6 +1422,19 @@ fn screenshot_url(json: &serde_json::Value, id: &str) -> Option<String> {
 /// predates them has none).
 fn hero_url_in(index: &serde_json::Value, slug: &str) -> Option<String> {
     index.get("heroes")?.get(slug)?.as_str().map(str::to_string)
+}
+
+/// The wide art the index has for the emulator of the title `slug`, dropping segments
+/// off its end as [`url_in`] does.
+fn emulator_hero_url_in(index: &serde_json::Value, slug: &str) -> Option<String> {
+    let mut key = slug;
+    loop {
+        if let Some(found) = hero_url_in(index, key) {
+            return Some(found);
+        }
+        let rest = key.strip_prefix("emu-")?;
+        key = &key[.."emu-".len() + rest.rfind('-')?];
+    }
 }
 
 /// Steam's wide art for `app_id`: the guessable path first, then wherever the
@@ -1572,7 +1755,9 @@ const PORTRAIT_SUFFIX: &str = "_600x900";
 /// left Rust, Counter-Strike 2 and Dota 2 on the letter tile.
 ///
 /// 6: VNDB, and SteamGridDB with the person's own key (discussion #140).
-const LOOKUP_STRATEGY: u32 = 6;
+///
+/// 7: console games by their title, and their screen as wide art.
+const LOOKUP_STRATEGY: u32 = 7;
 
 /// Steam publishes vertical art for older games later on, so a negative
 /// verdict also expires with time, not just with a better search.
@@ -1662,6 +1847,10 @@ async fn index_lookup(slug: &str, dir: &std::path::Path) -> Option<String> {
 /// `emu-any-0100f2c0115b6000` is Tears of the Kingdom whether Eden, Yuzu or
 /// Ryujinx runs it, one row in the list for the six Switch emulators.
 fn url_in(index: &serde_json::Value, slug: &str) -> Option<String> {
+    if let Some(console) = slug.strip_prefix(CONSOLE) {
+        let url = index.get("consoles")?.get(console)?.as_str()?;
+        return Some(url.to_string());
+    }
     let covers = index.get("covers")?;
     let url = |key: &str| covers.get(key).and_then(|u| u.as_str()).map(str::to_string);
     if let Some(found) = title_url_in(index, slug) {
@@ -3086,9 +3275,13 @@ enum Fetch<T = Vec<u8>> {
 
 /// GET an image URL, classifying the outcome. See [`Fetch`].
 async fn fetch(url: &str) -> Fetch {
-    let resp = match reqwest::get(url).await {
-        Ok(r) => r,
-        Err(_) => return Fetch::Unavailable,
+    // With a name: Wikimedia, where the consoles' photos are, refuses who gives none.
+    let agent = concat!("hoard-desktop/", env!("CARGO_PKG_VERSION"));
+    let asked = reqwest::Client::new()
+        .get(url)
+        .header(reqwest::header::USER_AGENT, agent);
+    let Ok(resp) = asked.send().await else {
+        return Fetch::Unavailable;
     };
     // "Too many requests" and "timed out" are the server turning us away for
     // now, not an answer about the asset. Taken as one, a burst of covers at
@@ -4376,6 +4569,42 @@ mod tests {
     async fn no_marker_means_ask() {
         let dir = tempfile::tempdir().unwrap();
         assert!(!marker_still_stands(&dir.path().join("nada.none")).await);
+    }
+
+    #[test]
+    fn a_consoles_photo_and_an_emulators_wide_art_come_from_their_own_lists() {
+        let index = serde_json::json!({
+            "covers": { "emu-eden": "eden.png" },
+            "heroes": { "emu-eden": "eden-wide.png" },
+            "consoles": { "snes": "snes.jpg" },
+        });
+        let photo = |key: &str| super::url_in(&index, key);
+        assert_eq!(photo("console:snes").as_deref(), Some("snes.jpg"));
+        assert_eq!(photo("console:lynx"), None);
+        // A game with no art of its own is never shown as its console.
+        assert_eq!(photo("emu-snes-chrono-trigger"), None);
+
+        let wide = |slug: &str| super::emulator_hero_url_in(&index, slug);
+        assert_eq!(
+            wide("emu-eden-0100f2c0115b6000").as_deref(),
+            Some("eden-wide.png")
+        );
+        assert_eq!(wide("emu-snes-chrono-trigger"), None);
+    }
+
+    #[test]
+    fn a_consoles_screen_is_cut_wide_and_keeps_its_pixels() {
+        let mut screen = image::RgbImage::new(256, 224);
+        for (x, y, px) in screen.enumerate_pixels_mut() {
+            *px = image::Rgb([x as u8, y as u8, 0]);
+        }
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(screen)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let made = super::console_screen(png.get_ref()).unwrap();
+        let made = image::load_from_memory(&made).unwrap();
+        assert_eq!((made.width(), made.height()), (1024, 640));
     }
 
     #[test]
