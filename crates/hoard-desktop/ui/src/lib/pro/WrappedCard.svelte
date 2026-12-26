@@ -229,7 +229,7 @@
   const played = $derived.by(() => {
     if (facts.totalSecs <= 0) return { hours: "0", hoursUnit: $_("wrapped.hours") };
     const [hours, unit] = shortHours(facts.totalSecs).split(" ");
-    return { hours, hoursUnit: unit === "h" ? $_("wrapped.hours") : unit };
+    return { hours, hoursUnit: facts.totalSecs >= 3600 ? $_("wrapped.hours") : unit };
   });
 
   const cardData = $derived<CardData>({

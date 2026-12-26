@@ -53,6 +53,7 @@ import type {
   TrayStateName,
 } from "../api";
 import * as api from "../api";
+import { gameTitle } from "./gameNames";
 import { hydratePrefs } from "./prefs";
 import { seedWatcher } from "./live";
 import { toastSuccess } from "./toasts";
@@ -343,9 +344,7 @@ function applyEvent(ev: AgentEvent, at: number = Date.now()) {
       //, a restore isn't a backup lifecycle transition.
       patch(ev.save_id, { last_version: ev.version_num });
       // Beyond that it's a one-shot adoption side-effect, but we do want to
-      // surface a toast so the user notices files appeared under `~`. The
-      // `game_slug` is what we have to hand; resolving to display_name would
-      // require another store dependency just for cosmetics.
+      // surface a toast so the user notices files appeared under `~`.
       // Not while replaying the journal: a restore that landed last night is
       // history, and the Library row already shows its version.
       if (!replaying) {
@@ -353,7 +352,7 @@ function applyEvent(ev: AgentEvent, at: number = Date.now()) {
         toastSuccess(
           t("library.auto_restored_toast", {
             values: {
-              name: ev.game_slug,
+              name: get(gameTitle)(ev.game_slug),
               version: ev.version_num,
               count: ev.files_extracted,
             },
@@ -425,12 +424,12 @@ function applyEvent(ev: AgentEvent, at: number = Date.now()) {
       switch (ev.kind) {
         case "server_limit":
           msg = get(i18n)("library.backup_too_large_server_toast", {
-            values: { name: ev.game_slug, limit: formatBytes(ev.limit_bytes) },
+            values: { name: get(gameTitle)(ev.game_slug), limit: formatBytes(ev.limit_bytes) },
           });
           break;
         case "proxy":
           msg = get(i18n)("library.backup_too_large_proxy_toast", {
-            values: { name: ev.game_slug },
+            values: { name: get(gameTitle)(ev.game_slug) },
           });
           break;
         default:
@@ -438,13 +437,13 @@ function applyEvent(ev: AgentEvent, at: number = Date.now()) {
             ev.limit_bytes > 0
               ? get(i18n)("library.backup_too_large_toast", {
                   values: {
-                    name: ev.game_slug,
+                    name: get(gameTitle)(ev.game_slug),
                     limit: formatBytes(ev.limit_bytes),
                     size: formatBytes(ev.actual_bytes),
                   },
                 })
               : get(i18n)("library.backup_too_large_generic_toast", {
-                  values: { name: ev.game_slug },
+                  values: { name: get(gameTitle)(ev.game_slug) },
                 });
       }
       patch(ev.save_id, { state: "failed", error: msg, will_retry: false });
@@ -458,7 +457,7 @@ function applyEvent(ev: AgentEvent, at: number = Date.now()) {
       // row amber "partial" and warn once.
       const msg = get(i18n)("library.backup_trimmed_toast", {
         values: {
-          name: ev.game_slug,
+          name: get(gameTitle)(ev.game_slug),
           omitted: ev.omitted_files,
           size: formatBytes(ev.omitted_bytes),
         },

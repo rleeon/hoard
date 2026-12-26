@@ -15,7 +15,7 @@ import type {
   TrackedSave,
 } from "../../lib/api";
 import type { SaveActivity } from "../../lib/stores/agent";
-import { decimalMark, titleFromSharedPath } from "../../lib/utils/format";
+import { decimalMark, inWords, titleFromSharedPath } from "../../lib/utils/format";
 
 export type Kind = "tracked" | "cloud" | "detected" | "played";
 
@@ -332,10 +332,16 @@ export function countByKind(games: ConsoleGame[], storeCloud: ReadonlySet<string
   return c;
 }
 
-/** "64 h", "1.5 h", "40 min": hours played, short enough for a cover. */
-export function shortHours(seconds: number): string {
+/** "64 h", "1.5 h", "40 min": hours played, short enough for a cover, with the
+ *  unit as the language shortens it ("64 Std.", "64 時間"). `symbol` keeps the
+ *  bare "h" and "min" in all of them, for a chart's labels: twelve in a row
+ *  leave no room for "12,5 Std.". */
+export function shortHours(seconds: number, symbol = false): string {
   const h = seconds / 3600;
-  if (h >= 10) return `${Math.round(h)} h`;
-  if (h >= 1) return `${h.toFixed(1).replace(/\.0$/, "").replace(".", decimalMark())} h`;
-  return `${Math.round(seconds / 60)} min`;
+  if (h < 1) {
+    const m = Math.round(seconds / 60);
+    return symbol ? `${m} min` : inWords("history.dur_m", { m });
+  }
+  const n = h >= 10 ? String(Math.round(h)) : h.toFixed(1).replace(/\.0$/, "").replace(".", decimalMark());
+  return symbol ? `${n} h` : inWords("history.dur_h", { h: n });
 }

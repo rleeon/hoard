@@ -273,20 +273,26 @@
     };
   });
 
-  // A backup that lands changes versions and sizes: read them again, once,
-  // after the burst (a game saving three folders at once is one reload).
+  // A backup that lands changes versions and sizes, and so does a version
+  // brought down from the cloud: read them again, once, after the burst (a
+  // game saving three folders at once is one reload).
   let reloadTimer: ReturnType<typeof setTimeout> | undefined;
   function reloadSoon(): void {
     clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => void loadAll(), 1200);
   }
   const lastState = new Map<string, string>();
+  const lastVersion = new Map<string, number | undefined>();
   const wasRunning = new Set<string>();
   const unsubActivity = activity.subscribe((map) => {
     let landed = false;
     for (const [id, a] of Object.entries(map)) {
       if (lastState.get(id) !== a.state && (a.state === "ok" || a.state === "partial")) landed = true;
       lastState.set(id, a.state);
+      // A restore leaves `state` alone: only the version says it landed. The
+      // page said v7828 with v7831 on disk (26-12-2026).
+      if (lastVersion.get(id) !== a.last_version) landed = true;
+      lastVersion.set(id, a.last_version);
       const running = a.running_since != null;
       if (wasRunning.has(id) && !running) {
         wasRunning.delete(id);
@@ -642,7 +648,7 @@
       />
     {:else}
       {#if loaded && !waitingServer}
-        <p class="cx-empty" style="grid-column: 1 / -1">{$_("console.empty")}</p>
+        <p class="cx-empty" style="grid-column: 1 / -1">{$_(query ? "console.find_none" : "console.empty")}</p>
       {/if}
     {/each}
   </div>

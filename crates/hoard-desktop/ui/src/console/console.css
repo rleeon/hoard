@@ -1961,6 +1961,10 @@ button.cx-chip:hover:not(:disabled) {
   font-size: calc(var(--u) * 14);
   text-shadow: var(--halo);
 }
+/* German shortens hours to "Std.", and the line broke for less than a pixel. */
+.cx-meta:lang(de) {
+  column-gap: calc(var(--u) * 12);
+}
 /* The state at the head of a game's page: the words in plain ink, the colour
    on the icon only, as on the covers. Green words here broke the rule of green
    for Play and a switch that is on, and read as decoration (Dec 2026). */
@@ -1983,12 +1987,30 @@ button.cx-chip:hover:not(:disabled) {
   margin-top: calc(var(--u) * 16);
 }
 
-/* One line that slides sideways: the arrows scroll it as they go. */
+/* One line, always whole. Seven tabs (Linux) in Spanish, French or Portuguese
+   lost the last one at 16:10, a Deck's screen: the sides of each tab are
+   springs (`::before`, `::after`) that give what is missing and no more. In a
+   squarer window that is not enough and the letter gives too: `--w` is the room
+   there is, the window less the grid's column and this padding, for `--n` tabs
+   of 6.4em, the longest language as WebKitGTK draws it (it rounds each letter
+   up). Not a container of its own, which would turn `--u` into its unit. */
 .cx-dtabs {
+  --w: calc(100cqw - var(--u) * 530);
   padding: 0 calc(var(--u) * 40) calc(var(--u) * 12);
 }
 .cx-dtabs .cx-seg {
-  font-size: calc(var(--u) * 14.5);
+  font-size: min(var(--u) * 14.5, (var(--w) - var(--u) * 18) / (var(--n) * 6.4) - var(--u) * 1.8);
+}
+.cx-dtabs .cx-dt {
+  flex-shrink: 1;
+  min-width: 0;
+  gap: 0;
+  padding-inline: calc(var(--u) * 4);
+}
+.cx-dtabs .cx-dt::before,
+.cx-dtabs .cx-dt::after {
+  content: "";
+  width: calc(var(--u) * 11);
 }
 .cx-dt,
 .cx-sep {
@@ -2571,11 +2593,22 @@ button.cx-where:hover {
   height: 100%;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   align-items: center;
   gap: calc(var(--u) * 4);
 }
+/* The bar's own room, the figure's line over the tallest left out of it. In
+   one box with the words, whatever did not fit was taken off the tall bars:
+   24 h and 32 h stood the same. */
+.cx-gsbars .bar {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  padding-top: calc(var(--u) * 20);
+}
 .cx-gsbars i {
+  position: relative;
   width: 100%;
   min-height: calc(var(--u) * 3);
   border-radius: calc(var(--u) * 6);
@@ -2585,6 +2618,10 @@ button.cx-where:hover {
   background: var(--acc);
 }
 .cx-gsbars em {
+  position: absolute;
+  bottom: calc(100% + var(--u) * 4);
+  left: 50%;
+  transform: translateX(-50%);
   font-style: normal;
   font-size: calc(var(--u) * 11);
   font-weight: 700;

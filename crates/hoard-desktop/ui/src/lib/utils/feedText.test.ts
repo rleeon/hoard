@@ -11,11 +11,18 @@ function summarise(entry: Partial<FeedEntry> & Pick<FeedEntry, "kind">) {
     seen = { key, values: opts?.values };
     return key;
   }) as unknown as Translate;
-  feedSummary({ id: 1, at: 0, ...entry }, t);
+  feedSummary({ id: 1, at: 0, ...entry }, t, (slug) => (slug === "elden-ring" ? "Elden Ring" : slug));
   return seen;
 }
 
 describe("feedSummary", () => {
+  it("names a game by its title, not by its slug", () => {
+    expect(summarise({ kind: "auto_restored", game_slug: "elden-ring", version: 7 })?.values).toEqual({
+      name: "Elden Ring",
+      version: 7,
+    });
+  });
+
   it("names a row without a slug after a short save id, then a dash", () => {
     expect(summarise({ kind: "game_started", save_id: "0123456789abcdef" })?.values).toEqual({
       name: "01234567",
@@ -31,21 +38,21 @@ describe("feedSummary", () => {
         summarise({ ...row, too_large_kind: "server_limit", bytes: 0, limit_bytes: 512 * 1024 ** 2 }),
       ).toEqual({
         key: "library.backup_too_large_server_toast",
-        values: { name: "elden-ring", limit: "512 MB" },
+        values: { name: "Elden Ring", limit: "512 MB" },
       });
     });
 
     it("blames the proxy, with no sizes it cannot know", () => {
       expect(summarise({ ...row, too_large_kind: "proxy" })).toEqual({
         key: "library.backup_too_large_proxy_toast",
-        values: { name: "elden-ring" },
+        values: { name: "Elden Ring" },
       });
     });
 
     it("reads a row without a kind as the plan cap, with both sizes", () => {
       expect(summarise({ ...row, bytes: 3 * 1024 ** 3, limit_bytes: 1024 ** 3 })).toEqual({
         key: "activity.backup_too_large",
-        values: { name: "elden-ring", size: "3 GB", limit: "1 GB" },
+        values: { name: "Elden Ring", size: "3 GB", limit: "1 GB" },
       });
     });
 

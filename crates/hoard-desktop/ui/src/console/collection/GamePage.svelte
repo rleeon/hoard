@@ -735,7 +735,7 @@
     </div>
   </div>
 
-  <div class="cx-dtabs">
+  <div class="cx-dtabs" style:--n={tabs.length}>
     <div class="cx-seg" role="tablist" use:glide>
       {#each tabs as t (t)}
         <button

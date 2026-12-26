@@ -17,6 +17,7 @@
    * (`max_snapshot_size_mb`). Rows now show two lines and open on demand.
    */
   import { _ } from "svelte-i18n";
+  import { gameTitle } from "../stores/gameNames";
   import { feedRelativeTime, feedSummary } from "../utils/feedText";
   import { fly } from "svelte/transition";
   import {
@@ -132,7 +133,7 @@
   ]);
 
   const relativeTime = (at: number) => feedRelativeTime(at, $_);
-  const summary = (e: FeedEntry) => feedSummary(e, $_);
+  const summary = (e: FeedEntry) => feedSummary(e, $_, $gameTitle);
 
   async function hidePanel() {
     // Closed from the keys, they go back to the button that opened it rather

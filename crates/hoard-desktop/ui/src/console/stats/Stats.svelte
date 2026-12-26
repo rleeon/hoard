@@ -290,7 +290,7 @@
               onclick={() => (picked = picked === m.key ? null : m.key)}
               onfocus={() => byKeys() && (picked = m.key)}
               ><span class="cap">{$fmtDate(keyDate(m.key), { month: "short" })}</span>{#if m.secs > 0}<span
-                  class="h">{shortHours(m.secs)}</span
+                  class="h">{shortHours(m.secs, true)}</span
                 >{/if}</button
             >
             <div class="g">

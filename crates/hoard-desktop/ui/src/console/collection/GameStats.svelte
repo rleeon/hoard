@@ -61,8 +61,11 @@
       <div class="cx-gsbars">
         {#each months as m (m.month.getTime())}
           <div class="col" class:top={m.secs === monthPeak}>
-            {#if m.secs > 0}<em>{shortHours(m.secs)}</em>{/if}
-            <i style:height="{(m.secs / monthPeak) * 100}%"></i>
+            <div class="bar">
+              <i style:height="{(m.secs / monthPeak) * 100}%"
+                >{#if m.secs > 0}<em>{shortHours(m.secs, true)}</em>{/if}</i
+              >
+            </div>
             <span>{$fmtDate(m.month, { month: "short" })}</span>
           </div>
         {/each}
@@ -76,8 +79,11 @@
       <div class="cx-gsbars">
         {#each week as secs, i (i)}
           <div class="col" class:top={secs === weekPeak}>
-            {#if secs > 0}<em>{shortHours(secs)}</em>{/if}
-            <i style:height="{(secs / weekPeak) * 100}%"></i>
+            <div class="bar">
+              <i style:height="{(secs / weekPeak) * 100}%"
+                >{#if secs > 0}<em>{shortHours(secs, true)}</em>{/if}</i
+              >
+            </div>
             <span>{weekday(i, "narrow")}</span>
           </div>
         {/each}

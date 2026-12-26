@@ -37,8 +37,9 @@ export function feedRelativeTime(at: number, $_: Translate): string {
   return $_("activity.time_hours_ago", { values: { count: hours } });
 }
 
-export function feedSummary(e: FeedEntry, $_: Translate): string {
-  const name = e.game_slug ?? e.save_id?.slice(0, 8) ?? "—";
+/** `titleOf` is `$gameTitle`, handed in for the same reason as `$_`. */
+export function feedSummary(e: FeedEntry, $_: Translate, titleOf: (slug: string) => string): string {
+  const name = e.game_slug ? titleOf(e.game_slug) : (e.save_id?.slice(0, 8) ?? "—");
   switch (e.kind) {
     case "watcher_armed":
       return $_("activity.watcher_armed", { values: { name } });

@@ -416,12 +416,16 @@
           <p class="body">{$_(step.bodyKey)}</p>
         </div>
       {/key}
-      <div class="dots" aria-hidden="true">
-        {#each steps as _s, k (k)}<i class:on={k === i} class:done={k < i}></i>{/each}
+      <!-- The three buttons in one row left the card in six of the eight
+           languages (German by 114 px): the way out goes beside the dots, and
+           each pair fits the narrowest card there is. -->
+      <div class="foot">
+        <div class="dots" aria-hidden="true">
+          {#each steps as _s, k (k)}<i class:on={k === i} class:done={k < i}></i>{/each}
+        </div>
+        <button type="button" class="skip" onclick={onClose}>{$_("tour.skip")}<Glyph btn="b" /></button>
       </div>
       <div class="acts">
-        <button type="button" class="skip" onclick={onClose}>{$_("tour.skip")}<Glyph btn="b" /></button>
-        <span class="sp"></span>
         {#if !isFirst}
           <button type="button" class="back" onclick={prev}><ArrowLeft size="1.05em" />{$_("tour.back")}</button>
         {/if}
@@ -474,10 +478,16 @@
     line-height: 1.5;
     color: oklch(0.86 0.006 160);
   }
+  .tour-cx .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: calc(var(--u) * 10);
+    margin-top: calc(var(--u) * 14);
+  }
   .tour-cx .dots {
     display: flex;
     gap: calc(var(--u) * 6);
-    margin-top: calc(var(--u) * 18);
   }
   .tour-cx .dots i {
     width: calc(var(--u) * 8);
@@ -497,10 +507,7 @@
     display: flex;
     align-items: center;
     gap: calc(var(--u) * 10);
-    margin-top: calc(var(--u) * 16);
-  }
-  .tour-cx .sp {
-    flex: 1;
+    margin-top: calc(var(--u) * 12);
   }
   .tour-cx button {
     display: inline-flex;
@@ -523,7 +530,9 @@
     transform: scale(0.97);
   }
   .tour-cx .skip {
-    padding-right: calc(var(--u) * 10);
+    height: calc(var(--u) * 36);
+    padding: 0 calc(var(--u) * 8) 0 calc(var(--u) * 14);
+    font-size: calc(var(--u) * 14);
   }
   .tour-cx .skip,
   .tour-cx .back {
@@ -535,6 +544,7 @@
     background: color-mix(in oklab, var(--ink) 15%, transparent);
   }
   .tour-cx .go {
+    margin-left: auto;
     padding: 0 calc(var(--u) * 10) 0 calc(var(--u) * 20);
     background: var(--ink);
     color: oklch(0.16 0.01 160);

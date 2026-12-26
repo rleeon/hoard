@@ -40,6 +40,14 @@ export function decimalMark(): string {
   return (1.5).toLocaleString(intlLocale(spoken.current)).charAt(1);
 }
 
+const say = fromStore(_);
+
+/** A message in the language on screen, for the plain functions that print one.
+ *  Through `fromStore` as well, so what they print changes with the language. */
+export function inWords(key: string, values: Record<string, string | number>): string {
+  return say.current(key, { values });
+}
+
 /** The size units, smallest first. French counts in octets: "38 Mo", "1,1 Go". */
 export function byteUnits(): string[] {
   const o = intlLocale(spoken.current) === "fr" ? "o" : "B";
