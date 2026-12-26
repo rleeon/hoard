@@ -275,16 +275,15 @@
     </p>
   </div>
 
-  {#if detected}
-    {@const cta = primary ?? downloads[detected].assets[0]}
+  {#if detected && primary}
     <div class="reveal mt-10 flex flex-col items-center gap-3" use:reveal>
       <a
-        href={cta.href}
+        href={primary.href}
         class="glow pop-self rounded-lg border border-emerald-800/80 bg-black px-8 py-3 font-medium text-emerald-500 ring-focus transition-colors hover:border-emerald-600 hover:text-emerald-400"
       >
         {$_('download.cta_for', { values: { platform: downloads[detected].name } })}
       </a>
-      <p class="font-mono text-xs text-ink-faint">{cta.sublabel}</p>
+      <p class="font-mono text-xs text-ink-faint">{primary.sublabel}</p>
     </div>
   {/if}
 

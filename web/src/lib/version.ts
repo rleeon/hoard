@@ -10,6 +10,7 @@ const SEED_DATE: string = __HOARD_RELEASE_DATE__;
 
 /** The "latest release" page, always points at the current version. */
 export const RELEASES_LATEST = `https://github.com/${REPO}/releases/latest`;
+const LATEST_DOWNLOAD = `${RELEASES_LATEST}/download`;
 export const ALL_RELEASES = `https://github.com/${REPO}/releases`;
 export const CHANGELOG_URL = `https://github.com/${REPO}/blob/main/CHANGELOG.md`;
 
@@ -39,16 +40,14 @@ export type ReleaseInfo = { v: string; date: string; assets: ReleaseAssets };
 function assetsFor(v: string): ReleaseAssets {
   const base = `https://github.com/${REPO}/releases/download/v${v}`;
   return {
-    // Hoard Setup is younger than the tarballs, so a release from before it
-    // existed lists none of these, and a URL built from the convention would
-    // be a 404 wearing a plausible filename, which is worse than not offering
-    // the download at all. No guess for these: either the release names the
-    // file or the page does not offer it.
-    setupWindows: null,
-    setupWindowsArm64: null,
-    setupMacos: null,
-    setupLinux: null,
-    setupLinuxArm64: null,
+    // Hoard Setup carries no version in its name, so `latest/download` always
+    // reaches the newest one. The page has to offer something before the API
+    // answers, and when it never does (a rate limit, an ad blocker).
+    setupWindows: `${LATEST_DOWNLOAD}/HoardSetup-x86_64.exe`,
+    setupWindowsArm64: `${LATEST_DOWNLOAD}/HoardSetup-aarch64.exe`,
+    setupMacos: `${LATEST_DOWNLOAD}/HoardSetup-aarch64.zip`,
+    setupLinux: `${LATEST_DOWNLOAD}/HoardSetup-x86_64`,
+    setupLinuxArm64: `${LATEST_DOWNLOAD}/HoardSetup-aarch64`,
     cliLinuxX64: `${base}/hoard-${v}-linux-x86_64.tar.gz`,
     cliLinuxArm64: `${base}/hoard-${v}-linux-aarch64.tar.gz`,
     cliMacosArm64: `${base}/hoard-${v}-macos-aarch64.tar.gz`,
