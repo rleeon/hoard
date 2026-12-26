@@ -408,6 +408,10 @@ fn spawn_detached(target: &std::path::Path) -> std::io::Result<()> {
         // Its own session, so it survives our `app.exit(0)` a moment later.
         let mut c = Command::new("setsid");
         c.arg(target);
+        // `setsid` is a host binary, and the new AppImage must not inherit the
+        // old mount's loader paths or our WEBKIT_* overrides.
+        #[cfg(target_os = "linux")]
+        crate::commands::misc::host_env_std(&mut c);
         c
     } else {
         Command::new(target)

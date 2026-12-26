@@ -17,7 +17,7 @@ Hoard sichert jeden Spielstand automatisch, sobald das Spiel ihn fertig geschrie
 - **Für Einzel-PC-Backups genauso gebaut wie für Multi-Geräte-Sync.** Schon auf einem einzigen Rechner liefert Hoard automatische Backups bei jedem Speichern plus eine Kopie außerhalb des Geräts (3-2-1-Regel), damit ein kaputter Spielstand, ein defekter Mod oder eine ausgefallene SSD deinen Fortschritt nicht vernichten. Kommt ein zweiter PC oder ein Steam Deck dazu, synchronisiert sich dieselbe Historie von selbst, auch wenn das andere Gerät aus ist.
 - **Jede Version bleibt erhalten und wird mit SHA-256 geprüft.** Jeder Spielstand ist eine Version, zu der du per Klick in der App oder mit `hoard restore` zurückkannst, auch nach einem Festplattenausfall oder einer Neuinstallation. Jede Datei wird beim Hoch- und Herunterladen per SHA-256 geprüft, und Hoard sichert alles, was ersetzt wird, sodass selbst eine Wiederherstellung umkehrbar bleibt.
 - **Breiteste automatische Erkennung:** über 20.000 Spiele über das PCGamingWiki-Community-Manifest plus 10 Erkennungssignale (Steam-, Epic-, GOG- und Xbox-Launcher, Proton- und Wine-Präfixe, laufende Prozesse, Dateisystem-Scan, Windows-Registry, Voreinstellungen für 21 Emulatoren von PCSX2, Dolphin und RPCS3 bis Ryujinx, Cemu, DuckStation und RetroArch sowie eigene Ordner für alles andere).
-- **Windows, Linux, macOS und SteamOS**, mit derselben Desktop-App auf allen vier Systemen, In-Game-HUD, Headless-CLI für Server und eigenem [Decky-Loader-Plugin](/download#decky) für Benachrichtigungen im Spielmodus und manuellen Upload.
+- **Windows, Linux, macOS und SteamOS**, mit derselben Desktop-App auf allen vier Systemen, Headless-CLI für Server und eigenem [Decky-Loader-Plugin](/download#decky) für Backups, Wiederherstellungen und Status im Spielmodus.
 
 **Am besten, wenn:** du die zuverlässigste Lösung zum Einrichten und Vergessen für automatische Spielstand-Backups, Versionshistorie und Geräte-Sync willst, kostenlos in der EU-Cloud oder selbst gehostet.
 
@@ -139,7 +139,7 @@ Der neueste Name hier, als kostenlose Beta für Windows. Tachyon erkennt Spielst
 
 Auf dem Deck selbst übernehmen ein paar Decky-Loader-Plugins einen Teil der Arbeit aus dem Spielmodus heraus. Decky Cloud Save synchronisiert Ordner über rclone mit OneDrive, Google Drive oder Dropbox, nachdem ein Spiel geschlossen wurde; der Autor pflegt es nicht mehr und verweist auf zwei Nachfolger, Decky Ludusavi (eine Spielmodus-Oberfläche für Ludusavi) und SDH-GameSync (ein Fork, der Spielstände beim Start jedes Spiels herunter- und beim Beenden hochlädt). Steamback behält lokal die zehn neuesten Snapshots von Spielen, die Steam Cloud nutzen, aufgenommen beim Beenden.
 
-Hoard hat ebenfalls ein eigenes [Decky-Loader-Plugin](/download#decky): Die Sync-Engine läuft auch ohne es automatisch im Hintergrund, und das Plugin ergänzt Benachrichtigungen im Spielmodus (Uploads, Wiederherstellungen, Fehler) sowie einen manuellen Upload-Button.
+Hoard hat ebenfalls ein eigenes [Decky-Loader-Plugin](/download#decky): Die Sync-Engine läuft auch ohne es automatisch im Hintergrund, und das Plugin ergänzt Benachrichtigungen im Spielmodus (Uploads, Wiederherstellungen, Fehler), die Spieleliste mit Live-Status, Backups, Versions-Wiederherstellung, Pause, Erkennung neuer Spiele und Updates.
 
 **Am besten, wenn:** du vor allem auf dem Deck spielst und etwas willst, das du bedienen kannst, ohne den Spielmodus zu verlassen.
 

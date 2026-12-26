@@ -692,10 +692,10 @@
 
 <ErrorDialog error={$errorDialog} onClose={dismissError} />
 
-<!-- Por encima de todo lo demás, y montado siempre: es quien pregunta al
-     servicio en qué punto va la actualización y quien tapa la pantalla cuando
-     ya no hay nada útil que hacer debajo (plazo vencido, instalación en curso,
-     o una ventana que se quedó atrás del servicio que ya se relevó). -->
+<!-- Always mounted above everything else: asks the service where an update
+     stands and covers the screen when nothing underneath can usefully run
+     (expired deadline, install in progress, or a window left behind by a
+     restarted service). -->
 <UpdateGate />
 
 <!-- "Liberar espacio" lives at the shell level, not inside Account: it's needed

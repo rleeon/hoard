@@ -354,6 +354,12 @@ const APPIMAGE_GTK: &[&str] = &[
 /// program: see [`open_external`].
 #[cfg(target_os = "linux")]
 pub(crate) fn host_env(c: &mut tokio::process::Command) {
+    host_env_std(c.as_std_mut());
+}
+
+/// Same AppImage environment scrub as [`host_env`] for `std::process::Command`.
+#[cfg(target_os = "linux")]
+pub(crate) fn host_env_std(c: &mut std::process::Command) {
     // AppImage-injected loader/toolkit vars: restore the pre-AppImage value
     // if AppRun stashed it as `<VAR>_ORIG`, otherwise drop it entirely so
     // the child falls back to the host defaults.

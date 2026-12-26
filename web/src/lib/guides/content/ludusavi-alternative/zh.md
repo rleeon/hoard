@@ -23,7 +23,7 @@ updated: 2026-12-23
 
 对比中常见的一个误解，是把 Hoard 和 Ludusavi 放在一起时说 Hoard“收费”或“受限”。事实正好相反：
 
-- **Hoard 本身完全免费开源（AGPL-3.0）：** 桌面应用、CLI、游戏内 HUD、Decky Loader 插件和服务端全部免费。
+- **Hoard 本身完全免费开源（AGPL-3.0）：** 桌面应用、CLI、Decky Loader 插件和服务端全部免费。
 - **免费附带可选的欧盟托管云（Hoard One）：** 和必须自己找网盘并配置 Rclone 的 Ludusavi 不同，Hoard 直接提供开箱即用的欧盟托管服务器 **Hoard One**，**永久免费版**包含 **2 GB、3 台设备、不限游戏数量和完整版本历史**，无需信用卡，也是我们推荐给所有人的最省心方案。
 - **为什么 2 GB 够用且基本触不到上限：** 常见游戏存档只有几 KB 到几 MB，而且 Hoard 按内容哈希对所有版本去重。未变化的文件在整个版本历史中只存一份，相比整文件夹复制可节省 **10 倍到 100 倍**空间，再加上 zstd 压缩加快传输并降低自托管磁盘占用。绝大多数玩家一直用免费 2 GB 就足够了。Pro（1.99 欧元/月，100 GB、无限设备）只面向超大游戏库，完全可选。
 - **随时可切到无配额自托管：** 在自己的 PC、NAS 或树莓派上运行 `hoard-server`（本地磁盘或 S3 兼容存储），**没有我们设的配额、没有我们这边的账号，也没有发往我们的遥测**。
@@ -39,7 +39,7 @@ updated: 2026-12-23
 | 存档识别 | PCGamingWiki 清单（20,000+）+ 10 种信号（启动器、进程、Proton/Wine、磁盘扫描、21 模拟器） | 社区清单 + 手动路径 |
 | 版本历史与空间效率 | 保留所有版本，内容哈希去重（省 10-100 倍空间）+ zstd + SHA-256 | 自行清理的本地版本备份 |
 | 模拟器支持 | 支持（21 款内置预设 + 自定义文件夹） | 支持 |
-| 交互界面 | 桌面应用、CLI、游戏内 HUD、原生 Steam Deck Decky 插件 | 桌面应用、CLI、第三方 Decky 插件 |
+| 交互界面 | 桌面应用、CLI、原生 Steam Deck Decky 插件 | 桌面应用、CLI、第三方 Decky 插件 |
 | 价格与许可 | 免费（AGPL-3.0）；可选云 Pro €1.99/月；自托管无限制 | 免费（MIT） |
 
 ## Ludusavi 做得好的地方
@@ -54,7 +54,7 @@ Ludusavi（作者 mtkennerly）是一款简洁的 MIT 开源工具，提供 Wind
 - **你已经维护好了一套 Rclone 远端和 Playnite 自动化流程并且很满意。** 如果你已经花时间搭好，只想把备份留在现有 Drive 或 Dropbox 文件夹，Ludusavi 很契合。
 - **你明确需要宽松的 MIT 许可证**（例如将代码嵌入闭源软件），而不是 AGPL-3.0。
 
-此外，Steam Deck 的 Decky Loader 支持已不再是 Ludusavi 独有：[Hoard 的 Decky 插件](/download#decky)在后台自动同步之上还提供实时状态、游戏模式通知和手动上传按钮。
+此外，Steam Deck 的 Decky Loader 支持已不再是 Ludusavi 独有：[Hoard 的 Decky 插件](/download#decky)在后台自动同步之上还提供实时状态、游戏模式通知、游戏列表、备份、任意版本恢复、暂停、检测新游戏以及更新 Hoard。
 
 ## Ludusavi 对比 GameSave Manager
 

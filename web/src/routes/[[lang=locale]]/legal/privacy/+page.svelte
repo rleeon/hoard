@@ -111,12 +111,6 @@
           escriba por Discord.
         </li>
         <li>
-          <strong>Uso de Hoard Screen</strong>: cuándo se abre y se cierra la superposición,
-          cuánto dura la sesión y qué <em>tipo</em> de paneles se montan y cuántos. Nunca se
-          envía un título de ventana, un nombre de aplicación ni una miniatura: el contenido de
-          tu pantalla no sale de tu equipo.
-        </li>
-        <li>
           <strong>Uso de la aplicación</strong> (sólo con Hoard One): el día en que abres la
           aplicación, cuándo restauras una copia a mano, qué pantallas del plan Pro abres y desde
           dónde, y si el pago llegó a abrirse. Nunca se envía a un servidor propio.
@@ -425,12 +419,6 @@
           you did to fix it (the verdict, the game and the <em>shape</em> of the path, with
           personal segments replaced before leaving your machine). This is what lets us improve
           detection without relying on people writing in on Discord.
-        </li>
-        <li>
-          <strong>Hoard Screen usage</strong>: when the overlay opens and closes, how long the
-          session lasted and what <em>type</em> of panels were mounted and how many. No window
-          title, application name or thumbnail is ever sent: the content of your screen does not
-          leave your machine.
         </li>
         <li>
           <strong>App usage</strong> (Hoard One only): the day you open the application, when

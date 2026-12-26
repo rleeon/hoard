@@ -65,7 +65,7 @@ Decks. No desktop required, just set it and forget it.
 ## Three small AIs, on your computer
 
 They are not chatbots and they write nothing. Each one answers a single
-question. Between the three they take up about 160 KB, they run on the CPU and
+question. Between the three they take up about 220 KB, they run on the CPU and
 they need no connection to decide.
 
 | | What it does | Says yes | Says no |
@@ -185,10 +185,12 @@ here is the [installer](https://hoard.services/cli).
 
 ## Steam Deck plugin
 
-Game Mode doesn't show notifications, so Hoard has a plugin for
-[Decky Loader](https://decky.xyz): it tells you when a save is uploaded, fails
-or is restored, and has a Manual Upload button. Install Decky first, then run
-this from Desktop Mode:
+Hoard has a plugin for [Decky Loader](https://decky.xyz) so you can handle your
+saves without leaving Game Mode: notifications for uploads, restores and
+failures, your game list with sync state, back up, restore any version, pause,
+detect and track new games, link cloud-only saves, sign in with a code, update
+Hoard and clear conflict copies. Install Decky first, then run this from
+Desktop Mode:
 
 ```sh
 curl -fLO https://github.com/rleeon/hoard/releases/latest/download/hoard-decky.tar.gz

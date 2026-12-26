@@ -66,8 +66,9 @@ machine too.
 - reads a process's memory
 - reads a process's command line or environment variables
 - injects code, attaches a debugger or loads anything into a game
-- pauses, stops or kills a game (the only processes it stops are its own, to
-  update or uninstall itself)
+- pauses, stops or kills a game on its own (it stops a game only when you click
+  Stop in the app; otherwise the only processes it stops are its own, to update
+  or uninstall itself)
 - needs root or administrator rights to detect or sync on Windows, Linux or macOS
   (the service runs as your user; installing or updating can ask for your
   password, a `.deb` or `.rpm` needs it)
@@ -101,10 +102,9 @@ up nor see those games run. Hoard installed with its own installer reads
 Hoard is safe to use with anti-cheat. It never touches a game's process, for the
 reasons above.
 
-The in-game HUD (`Alt+H`) is an ordinary transparent window on top of the game,
-not something inside it. It is on by default, and you can turn it off in Settings,
-under In-game overlay. The shortcut is registered with the system: Hoard does not
-read your keyboard.
+`Alt+H` brings Hoard's own window to the front full screen and hides it again;
+nothing is injected or drawn inside the game. The shortcut is registered with
+the system: Hoard does not read your keyboard.
 
 On Linux the desktop app reads game controllers from `/dev/input`, so you can
 move around its own interface with them. It reads controllers, never keyboards.
@@ -114,7 +114,8 @@ move around its own interface with them. It reads controllers, never keyboards.
 `crates/hoard-agent/src/correlation.rs`, `crates/hoard-agent/src/process_image.rs`,
 `crates/hoard-agent/src/steam_log.rs`, `crates/hoard-agent/src/lutris.rs`,
 `crates/hoard-desktop/src/gamepad.rs`,
-`crates/hoard-desktop/src/commands/overlay.rs`.
+`crates/hoard-desktop/src/commands/hotkey.rs`,
+`crates/hoard-desktop/src/commands/launch.rs`.
 
 
 ## Filesystem scan
@@ -193,7 +194,7 @@ When you turn it on, Hoard:
 | Files in the folders you track | Your server | Stop tracking the folder |
 | Per version: game name, size, hash, date, device name | Your server | None, the history needs it |
 | Presence: the game you have open and for how long, every 30 seconds | Your server | None |
-| Playtime: seconds per game, per day, per device, including Steam games you do not track | Your server | Settings, "Share my playtime with Wrapple" (on by default, turning it off disables the recap) |
+| Playtime: seconds per game, per day, per device, including Steam games you do not track | Your server | Settings, "Share my playtime for Stats" (on by default, turning it off keeps Stats local to this device) |
 | Warnings and errors from the app, and detection corrections | Your server | Settings, "Send diagnostics" (on by default) |
 | What the three AIs decide while they learn: the folder, program or file, its path and a list of what is inside, never the contents | Hoard One only, never your own server. Deleted after 90 days | Settings, "Send diagnostics" |
 | App usage: days you open it, manual restores, Pro screens | Hoard One only, never your own server | Settings, "Send diagnostics" |
@@ -208,9 +209,12 @@ it is yours.
 before they leave. Only that part: the rest of the path stays, folder names
 included.
 
-**Some downloads have nothing to do with your server.** The game catalogue comes
-from GitHub, the update check goes to GitHub, the cover index comes from
-`hoard.services`, and cover art comes from Steam's public APIs, so those requests
+**Some downloads have nothing to do with your server.** The game catalogue,
+update checks, signed AI channel and model updates (`rleeon/hoard-ai`), and
+GE-Proton or umu builds (when you install them) come from GitHub. Compatibility
+ratings come from ProtonDB (sending only the game's Steam ID). The cover index
+comes from `hoard.services`, and cover art comes from Steam, the Microsoft
+Store, GOG, VNDB and (if you add your own key) SteamGridDB, so those requests
 carry the game's name or ID.
 
 **If you self-host**, nothing above reaches me unless you send a Hoard-help report.

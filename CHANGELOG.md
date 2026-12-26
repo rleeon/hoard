@@ -51,8 +51,8 @@ their uploads in parts.
   it at the top in the order you choose, or secure it with the shield so
   no automatic cleanup deletes it: not for its age, not for the version cap,
   not to make room. You still can. `hoard snapshots mark` does the three.
-- **Three AI models, on your computer.** They are small (about 160 KB between
-  the three), run on the CPU and need no connection.
+- **Three AI models, on your computer.** They are small (about 220 KB across
+  four files for the three models), run on the CPU and need no connection.
   - **Lynceus** tells whether a running program is a game. In doubt, the lists
     Hoard already had decide.
   - **Proteus** looks at a few pieces of each file and picks how to compress it,
@@ -150,6 +150,18 @@ their uploads in parts.
   midnight could land on the day before. A game opened from Hoard now always
   counts, whatever its program is called. The hours already lost can't be
   brought back.
+- **A restore cut short could break a save.** With a full disk, or if the computer
+  went off halfway through an automatic restore, the save was left incomplete,
+  went up as the newest version and replaced the good one on your other devices.
+  Now every file changes or none does.
+- **Games that keep their save in a single file** were never updated from your
+  other devices, and that device stopped uploading.
+- **A conflict that can't be solved** was tried again every ten minutes, forever.
+  Hoard waits longer each time and, after the fifth, stops and tells you.
+- **A file the game never stops writing held back the whole save.** The rest goes
+  up now, and that file follows once the game leaves it alone.
+- **On Windows, some games never uploaded** while they kept their save open,
+  because Windows gives the old size of an open file.
 - **Two devices uploading the same game at once could mix their versions.** One
   device's upload could be closed with the other's files. Each upload now has a
   name of its own.

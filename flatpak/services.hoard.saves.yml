@@ -20,7 +20,7 @@ command: hoard-desktop
 finish-args:
   - --socket=wayland # show the window on Wayland
   - --socket=fallback-x11 # show the window under X11 / XWayland
-  - --device=dri # GPU accel for the webview
+  - --device=all # GPU accel for the webview and /dev/input for gamepads
   - --share=ipc # webkit shared-memory requirement
   - --share=network # cloud sync (self-hosted or Hoard Cloud)
   # Tray icon (tauri-plugin global tray + the community/Pro overlay toggle).

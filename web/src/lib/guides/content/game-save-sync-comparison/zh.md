@@ -17,7 +17,7 @@ Steam 云存档只覆盖你在 Steam 上买的游戏，而且还得开发者开�
 - **既适合单机自动备份，也适合多设备同步。** 就算只有一台电脑，Hoard 也能做到每次存档自动备份外加一份本机之外的副本（符合 3-2-1 备份原则），坏档、装错 MOD 或硬盘故障都不会让你白打。再加一台电脑或 Steam Deck，同一份历史就会自动同步，即使另一台机器关着也没问题。
 - **保留所有版本并做 SHA-256 校验。** 每一次存档都是一个可在应用里一键恢复或用 `hoard restore` 回退的版本，硬盘损坏或重装系统后同样可恢复。上传和恢复都做 SHA-256 校验，替换前还会先备份当前存档，连恢复操作本身也可撤销。
 - **最全面的自动识别：** 涵盖 PCGamingWiki 社区存档清单的 20,000+ 款游戏，外加 10 种识别信号（Steam、Epic、GOG 和 Xbox 启动器、Proton 与 Wine 前缀、运行中进程、磁盘扫描、Windows 注册表、从 PCSX2、Dolphin、RPCS3 到 Ryujinx、Cemu、DuckStation、RetroArch 的 21 款模拟器预设，以及手动添加自定义文件夹）。
-- **Windows、Linux、macOS 和 SteamOS** 全平台同一款桌面应用，带游戏内 HUD、服务器可用的无界面 CLI，以及专为游戏模式提供通知和手动上传按钮的原生 [Decky Loader 插件](/download#decky)。
+- **Windows、Linux、macOS 和 SteamOS** 全平台同一款桌面应用，支持服务器可用的无界面 CLI，以及可在游戏模式中管理备份、恢复和同步状态的原生 [Decky Loader 插件](/download#decky)。
 
 **最适合：** 想要一套装好就不用再操心的完整方案，把自动备份、版本历史和多设备同步一次到位，免费用欧盟托管云或自己托管。
 
@@ -139,7 +139,7 @@ EmuSync 是一款 GPL-3.0 的同步工具，面向 PC 游戏和模拟器存档�
 
 在 Deck 本机上，有几款 Decky Loader 插件能在游戏模式里承担一部分工作。Decky Cloud Save 会在游戏关闭后通过 rclone 把文件夹同步到 OneDrive、Google Drive 或 Dropbox；作者已不再维护它，并推荐了两个后继：Decky Ludusavi（一个给游戏模式用的 Ludusavi 前端）和 SDH-GameSync（一个分支版本，会在每款游戏启动时拉取存档、退出时上传）。Steamback 会为使用 Steam 云的游戏在退出时拍下本地快照，并保留最近十个。
 
-Hoard 也提供自己的 [Decky Loader 插件](/download#decky)：即使不装插件，同步引擎也会在后台自动运行，安装后可在游戏模式中显示上传、恢复与失败通知，并提供手动上传按钮。
+Hoard 也提供自己的 [Decky Loader 插件](/download#decky)：即使不装插件，同步引擎也会在后台自动运行，安装后可在游戏模式中显示上传、恢复与失败通知，并直接查看游戏列表、备份、恢复任意版本、暂停、检测新游戏以及更新 Hoard。
 
 **适合：** 主要在 Deck 上玩，想要不离开游戏模式就能操作的东西。
 

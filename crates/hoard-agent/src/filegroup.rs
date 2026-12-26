@@ -1122,7 +1122,7 @@ mod tests {
             );
             split(&saves).map(|parts| parts.len())
         };
-        // Syncthing's marks, and what the backup leaves out anyway.
+        // Sync-tool marker files and OS/media metadata left out of backups anyway.
         for (i, rel) in [".stignore", ".stfolder/x", "snes/.nomedia", ".DS_Store"]
             .iter()
             .enumerate()

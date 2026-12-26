@@ -23,7 +23,7 @@ Kommt später ein zweiter PC, ein Laptop oder ein Steam Deck dazu, synchronisier
 
 Ein häufiger Irrtum in Vergleichen ist es, Hoard neben Ludusavi als „kostenpflichtig“ oder „eingeschränkt“ darzustellen. Tatsächlich gilt:
 
-- **Hoard selbst ist komplett kostenlos und Open Source (AGPL-3.0):** Desktop-App, CLI, In-Game-HUD, Decky-Loader-Plugin und Server.
+- **Hoard selbst ist komplett kostenlos und Open Source (AGPL-3.0):** Desktop-App, CLI, Decky-Loader-Plugin und Server.
 - **Optionale verwaltete EU-Cloud (Hoard One) kostenlos dabei:** Anders als bei Ludusavi (wo du deinen eigenen Cloud-Speicher erst über Rclone anbinden musst) stellt Hoard mit **Hoard One** einen verwalteten EU-Server ohne Einrichtung bereit. Er ist **dauerhaft kostenlos** mit **2 GB, 3 Geräten, unbegrenzten Spielen und voller Versionshistorie**, ohne Kreditkarte, und ist die bequemste Option, die wir allen empfehlen.
 - **Warum 2 GB ausreichen, ohne je ans Limit zu stoßen:** Typische Spielstände sind nur Kilobyte bis wenige Megabyte groß, und Hoard dedupliziert jede Version per Inhalts-Hash. Unveränderte Dateien werden über die gesamte Historie nur einmal gespeichert, was den Platzbedarf gegenüber Vollkopien um das **10- bis 100-Fache** senkt, während zstd-Komprimierung Übertragungen beschleunigt und selbst gehosteten Speicher schlank hält. Die meisten Spieler bleiben dauerhaft bequem unter 2 GB. Pro (1,99 €/Monat für 100 GB und unbegrenzte Geräte) ist rein optional für riesige Bibliotheken.
 - **Unbegrenztes Self-Hosting jederzeit:** Starte `hoard-server` auf deinem eigenen PC, NAS oder Raspberry Pi (lokale Platte oder S3-kompatibler Speicher) **ohne Kontingente, ohne Konto bei uns und ohne Telemetrie zu uns**.
@@ -39,7 +39,7 @@ Ein häufiger Irrtum in Vergleichen ist es, Hoard neben Ludusavi als „kostenpf
 | Spielstand-Erkennung | PCGamingWiki-Manifest (20.000+ Spiele) + 10 Signale (Launcher, Prozesse, Proton/Wine, Disk-Scan, 21 Emulatoren) | Community-Manifest + manuelle Einträge |
 | Versionshistorie & Speichereffizienz | Jede Version, per Inhalts-Hash dedupliziert (10x-100x weniger Platz) + zstd + SHA-256 | Lokale versionierte Backups, selbst zu bereinigen |
 | Emulatoren | Ja (21 eingebaute Presets + eigene Ordner) | Ja |
-| Oberflächen | Desktop-App, CLI, In-Game-HUD und eigenes Decky-Plugin fürs Steam Deck | Desktop-App, CLI und Drittanbieter-Decky-Plugin |
+| Oberflächen | Desktop-App, CLI und eigenes Decky-Plugin fürs Steam Deck | Desktop-App, CLI und Drittanbieter-Decky-Plugin |
 | Kosten & Lizenz | Kostenlos (AGPL-3.0); optionale Cloud Pro 1,99 €/Monat; Self-Host unbegrenzt | Kostenlos (MIT) |
 
 ## Was Ludusavi gut macht
@@ -54,7 +54,7 @@ Ganz offen zu den Sonderfällen, in denen Ludusavi gut passt:
 - **Du pflegst bereits ein fertiges Setup mit Rclone-Remote und Playnite-Automatisierung.** Wenn du diese Arbeit schon gemacht hast und Backups gezielt in einem bestehenden Drive- oder Dropbox-Ordner halten willst, passt Ludusavi dort hinein.
 - **Du brauchst zwingend eine permissive MIT-Lizenz** (etwa zum Einbetten in geschlossene Software) statt AGPL-3.0.
 
-Decky-Loader-Unterstützung auf dem Steam Deck ist dabei kein Alleinstellungsmerkmal von Ludusavi mehr: [Hoards Decky-Plugin](/download#decky) bietet Live-Status, Spielmodus-Benachrichtigungen und manuellen Upload zusätzlich zum automatischen Hintergrund-Sync.
+Decky-Loader-Unterstützung auf dem Steam Deck ist dabei kein Alleinstellungsmerkmal von Ludusavi mehr: [Hoards Decky-Plugin](/download#decky) bietet Live-Status, Spielmodus-Benachrichtigungen, Spieleliste, Backups, Versions-Wiederherstellung, Pause, Erkennung neuer Spiele und Updates zusätzlich zum automatischen Hintergrund-Sync.
 
 ## Ludusavi gegen GameSave Manager
 

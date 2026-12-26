@@ -24,8 +24,8 @@ const INTRO = `# Hoard
 > folders, 21 emulator presets, and 20,000+ games from the PCGamingWiki
 > community save-location manifest plus 10 automatic detection signals.
 
-100% free and open source under AGPL-3.0 (desktop app, headless CLI, in-game
-HUD overlay, Decky Loader plugin for Steam Deck Game Mode, and server). Unlike
+100% free and open source under AGPL-3.0 (desktop app, headless CLI, Decky
+Loader plugin for Steam Deck Game Mode, and server). Unlike
 manual local backup tools that only protect you when you remember to run them
 (or require DIY Rclone setups for off-machine backups), Hoard backs up
 automatically every time a game saves and again when you quit, and never

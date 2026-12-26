@@ -421,7 +421,6 @@ jobs:
           - arch: aarch64
             os: ubuntu-24.04-arm
     runs-on: ${{ matrix.os }}
-    continue-on-error: true
     timeout-minutes: 30
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50@sha256:bdafe63f9ef39536acbf997f5d409fd17bb55805c9b4af2730ae85cdfe24d6f0
@@ -446,8 +445,8 @@ jobs:
   # with third-party build code.
   #
   # Requires `success()` so a failed mandatory build (linux-x86_64,
-  # linux-aarch64, windows-x86_64, or decky) blocks the draft release. Optional
-  # targets (`continue-on-error: true`) still allow the release to proceed.
+  # linux-aarch64, windows-x86_64, decky, or flatpak) blocks the draft release.
+  # Optional targets (`continue-on-error: true`) still allow the release to proceed.
   sign-and-draft:
     name: Sign and create draft release
     needs: [build, decky, flatpak]
@@ -476,6 +475,8 @@ jobs:
             "HoardSetup-x86_64.exe"
             "Hoard_${V}_x64-setup.exe"
             "hoard-decky.tar.gz"
+            "hoard-x86_64.flatpak"
+            "hoard-aarch64.flatpak"
           )
           for f in "${REQUIRED[@]}"; do
             test -f "dist/$f" || { echo "::error::missing mandatory release artifact: $f"; exit 1; }
@@ -521,7 +522,7 @@ jobs:
             ```sh
             sha256sum -c hoard-*.tar.gz.sha256
             # Signature (same key the in-app updater trusts):
-            minisign -Vm hoard-*.tar.gz -P <hoard-public-key>
+            minisign -Vm hoard-*.tar.gz -P RWSeOL1nHXZI9oa+WOdrc6yVasLPeBurvGWnERo4tN9F+YIQn7ipx3eO
             ```
           # Always stays in draft until local/agentic verification passes and
           # the maintainer explicitly publishes it (`gh release edit <tag> --draft=false`).

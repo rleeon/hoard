@@ -5,7 +5,7 @@
   "api_version": 1,
   "publish": {
     "tags": ["saves", "sync", "backup"],
-    "description": "Hoard save sync in Game Mode: upload and restore notifications, and what the sync service is doing right now.",
+    "description": "Hoard save sync in Game Mode: live status, notifications, back up, restore any version, pause, track new games and update Hoard.",
     "image": "https://hoard.services/icon.png"
   }
 }

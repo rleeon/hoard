@@ -19,7 +19,7 @@ Hoard backs up every save automatically as soon as the game finishes writing it,
 - **Built for single-PC backup as well as multi-device sync.** Even on one computer, Hoard gives you hands-free automatic backups on every save plus an off-machine copy (following the 3-2-1 backup principle) so a corrupted save, bad mod or failed SSD never wipes your progress. Add a second PC or a Steam Deck and the same history syncs automatically, even when the other machine is switched off.
 - **Every version kept and SHA-256 verified.** Every save is a version you can roll back to in one click from the app or with `hoard restore`, including after a disk failure or a fresh OS install. Every file is verified with SHA-256 on upload and restore, and Hoard saves a copy of anything it replaces so even a restore is reversible.
 - **Broadest automatic detection:** 20,000+ games from the PCGamingWiki community save manifest plus 10 detection signals (Steam, Epic, GOG and Xbox launchers, Proton and Wine prefixes, running processes, filesystem scan, Windows registry, 21 emulator presets from PCSX2, Dolphin and RPCS3 to Ryujinx, Cemu, DuckStation and RetroArch, plus custom folders for anything unlisted).
-- **Windows, Linux, macOS and SteamOS**, with the same desktop app on all four, an in-game HUD overlay, a headless CLI for servers and a native [Decky Loader plugin](/download#decky) for Game Mode notifications and manual upload.
+- **Windows, Linux, macOS and SteamOS**, with the same desktop app on all four, a headless CLI for servers and a native [Decky Loader plugin](/download#decky) to manage backups, restores and sync from Game Mode.
 
 **Best if:** you want the most reliable set-and-forget solution for automatic game save backup, version history and cross-device sync, free on managed EU cloud or self-hosted.
 
@@ -141,7 +141,7 @@ The newest name here, in free beta on Windows. Tachyon detects saves for 5,000+ 
 
 On the Deck itself, a few Decky Loader plugins cover part of the job from Game Mode. Decky Cloud Save syncs folders to OneDrive, Google Drive or Dropbox through rclone after a game closes; its author no longer maintains it and points to two successors, Decky Ludusavi (a Game Mode front end for Ludusavi) and SDH-GameSync (a fork that pulls saves when each game launches and pushes them when it closes). Steamback keeps the ten most recent local snapshots of games that use Steam Cloud, taken when you exit.
 
-Hoard also ships its own [Decky Loader plugin](/download#decky): the sync engine already runs automatically in the background without it, and the plugin adds Game Mode notifications (uploads, restores, failures) plus a Manual Upload button.
+Hoard also ships its own [Decky Loader plugin](/download#decky): the sync engine already runs automatically in the background without it, and the plugin adds Game Mode notifications (uploads, restores, failures), your game list with live status, backup and version restore, pause, detection of new games and in-plugin updates.
 
 **Best if:** you play mostly on the Deck and want something you can drive without leaving Game Mode.
 

@@ -17,7 +17,7 @@ Hoard sauvegarde chaque partie automatiquement dès que le jeu finit de l'écrir
 - **Conçu aussi bien pour la sauvegarde sur un seul PC que pour la synchro entre machines.** Même sur un seul ordinateur, Hoard assure des sauvegardes automatiques sans y penser et une copie hors de la machine (principe 3-2-1) afin qu'un fichier corrompu, un mod raté ou un SSD en panne n'effacent jamais votre progression. Ajoutez un second PC ou un Steam Deck et le même historique se synchronise tout seul, même quand l'autre machine est éteinte.
 - **Toutes les versions conservées et vérifiées en SHA-256.** Chaque sauvegarde devient une version restaurable en un clic dans l'application ou avec `hoard restore`, y compris après une panne de disque ou une réinstallation complète. Chaque fichier est vérifié par SHA-256 à l'envoi comme à la restauration, et Hoard garde une copie de ce qu'il remplace pour que même une restauration soit réversible.
 - **La détection automatique la plus large :** plus de 20 000 jeux via le manifeste communautaire PCGamingWiki plus 10 signaux de détection (lanceurs Steam, Epic, GOG et Xbox, préfixes Proton et Wine, processus actifs, analyse du disque, registre Windows, préréglages pour 21 émulateurs de PCSX2, Dolphin et RPCS3 à Ryujinx, Cemu, DuckStation et RetroArch, et dossiers personnalisés pour le reste).
-- **Windows, Linux, macOS et SteamOS**, avec la même application de bureau sur les quatre, une surcouche en jeu, une CLI sans interface pour les serveurs et son propre [plugin Decky Loader](/download#decky) pour les notifications en mode Jeu et l'envoi manuel.
+- **Windows, Linux, macOS et SteamOS**, avec la même application de bureau sur les quatre, une CLI sans interface pour les serveurs et son propre [plugin Decky Loader](/download#decky) pour gérer sauvegardes, restaurations et statut en mode Jeu.
 
 **Le meilleur si :** vous voulez la solution la plus fiable à installer et oublier pour la sauvegarde automatique, l'historique des versions et la synchronisation entre appareils, gratuitement sur cloud UE géré ou auto-hébergé.
 
@@ -139,7 +139,7 @@ Le nom le plus récent de la liste, en bêta gratuite sous Windows. Tachyon dét
 
 Sur le Deck lui-même, quelques plugins Decky Loader couvrent une partie du travail depuis le mode Jeu. Decky Cloud Save synchronise des dossiers avec OneDrive, Google Drive ou Dropbox via rclone après la fermeture d'un jeu ; son auteur ne le maintient plus et renvoie vers deux successeurs, Decky Ludusavi (une interface Ludusavi pour le mode Jeu) et SDH-GameSync (un fork qui récupère les sauvegardes au lancement de chaque jeu et les envoie à sa fermeture). Steamback garde en local les dix instantanés les plus récents des jeux qui utilisent Steam Cloud, pris quand vous quittez.
 
-Hoard propose aussi son propre [plugin Decky Loader](/download#decky) : le moteur de synchro tourne déjà automatiquement en arrière-plan sans lui, et le plugin ajoute les notifications en mode Jeu (envois, restaurations, erreurs) ainsi qu'un bouton d'envoi manuel.
+Hoard propose aussi son propre [plugin Decky Loader](/download#decky) : le moteur de synchro tourne déjà automatiquement en arrière-plan sans lui, et le plugin ajoute les notifications en mode Jeu (envois, restaurations, erreurs), la liste des jeux avec leur état, la sauvegarde, la restauration de n'importe quelle version, la pause, la détection de nouveaux jeux et les mises à jour.
 
 **Le meilleur si :** vous jouez surtout sur le Deck et voulez quelque chose que l'on pilote sans quitter le mode Jeu.
 

@@ -105,6 +105,7 @@
   const DECKY_CMD = `curl -fLO ${LATEST}/hoard-decky.tar.gz\ntar -xzf hoard-decky.tar.gz\ncd hoard-decky && ./decky-install.sh`;
   // `uname -m` says x86_64 or aarch64 on Linux, the same suffixes CI uses.
   const SETUP_LINUX = `${LATEST}/HoardSetup-$(uname -m)`;
+  const FLATPAK_LINUX = `curl -fLo /tmp/hoard.flatpak ${LATEST}/hoard-$(uname -m).flatpak\nflatpak install --user /tmp/hoard.flatpak`;
 
   let setupWindows = $derived(
     forArch(`${LATEST}/HoardSetup-x86_64.exe`, `${LATEST}/HoardSetup-aarch64.exe`)
@@ -146,9 +147,12 @@
         recommended: true,
         code: `curl -fLo /tmp/HoardSetup ${SETUP_LINUX}\nchmod +x /tmp/HoardSetup\n/tmp/HoardSetup --silent`
       },
-      // Built and packaged (flatpak/), not on Flathub yet and no bundle in the
-      // releases, so there is nothing a command could point at.
-      { id: 'flatpak', title: 'Flatpak · Flathub', note: 'download.m_flatpak_soon' },
+      {
+        id: 'flatpak',
+        title: 'Flatpak',
+        note: 'download.m_flatpak_note',
+        code: FLATPAK_LINUX
+      },
       // Setup needs libfontconfig, which a bare server or NAS may not have; the
       // script needs nothing but a shell and stops at the engine there.
       { id: 'sh', title: $_('download.m_script'), note: 'download.m_script_note', code: SH_CMD }
