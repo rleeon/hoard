@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use hoard_core::ids::slugify;
 use hoard_core::kernel::{fileclass, filegroup as rule};
@@ -114,6 +115,48 @@ pub fn exists(path: &Path) -> bool {
         Some(g) => !g.is_empty(),
         None => path.exists(),
     }
+}
+
+/// Whether there is something at `path` worth a copy before it is written over.
+/// A folder that cannot be read counts: the copy then fails out loud instead of
+/// being skipped without a word.
+pub fn has_content(path: &Path) -> bool {
+    match FileGroup::of(path) {
+        Some(g) => !g.is_empty(),
+        None if path.is_dir() => {
+            std::fs::read_dir(path).map_or(true, |mut entries| entries.next().is_some())
+        }
+        None => path.is_file(),
+    }
+}
+
+/// When each of `paths` was last written, `None` for one with nothing in it. The
+/// folder several games share is read once for all of them.
+pub(crate) fn last_writes(paths: &[&Path]) -> Vec<Option<SystemTime>> {
+    let written = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+    let mut newest = vec![None; paths.len()];
+    let mut shared: BTreeMap<PathBuf, Vec<(usize, FileGroup)>> = BTreeMap::new();
+    for (i, path) in paths.iter().enumerate() {
+        match FileGroup::of(path) {
+            Some(g) => shared.entry(g.dir.clone()).or_default().push((i, g)),
+            None if path.is_file() => newest[i] = written(path),
+            None => for_each_file(path, |_, file| {
+                newest[i] = newest[i].max(written(file));
+                true
+            }),
+        }
+    }
+    for (dir, games) in shared {
+        for_each_file(&dir, |rel, file| {
+            for (i, game) in &games {
+                if game.owns(rel) && !is_the_game(rel, file) {
+                    newest[*i] = newest[*i].max(written(file));
+                }
+            }
+            true
+        });
+    }
+    newest
 }
 
 fn for_each_file(dir: &Path, on_file: impl FnMut(&str, &Path) -> bool) {
@@ -946,6 +989,20 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, f.as_bytes()).unwrap();
         }
+    }
+
+    #[test]
+    fn a_file_a_group_and_a_folder_all_count_as_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |rel: &str| dir.path().join(rel);
+        assert!(!has_content(&at("gone")));
+        assert!(!has_content(dir.path()));
+        assert!(!has_content(&at("Zelda.*")));
+        std::fs::write(at("Zelda.srm"), b"x").unwrap();
+        assert!(has_content(dir.path()));
+        assert!(has_content(&at("Zelda.srm")));
+        assert!(has_content(&at("Zelda.*")));
+        assert!(!has_content(&at("Metroid.*")));
     }
 
     #[test]

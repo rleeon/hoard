@@ -2848,7 +2848,7 @@ where
                     if let Some(lep) = make_lepton_for(f, &blob.sha256).await {
                         let len = lep.len() as u64;
                         let lep = bytes::Bytes::from(lep);
-                        let outcome = put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                        put_blob_paced(&f.relative_path, paced_wait_ms, || async {
                             let body = stream::once(std::future::ready(Ok(lep.clone())));
                             client
                                 .put_presigned(lep_url, body, len)
@@ -2856,10 +2856,12 @@ where
                                 .with_context(|| format!("uploading {}", f.relative_path))
                         })
                         .await?;
-                        if matches!(outcome, PutOutcome::Stored) {
-                            if let Ok(mut l) = lepton_committed.lock() {
-                                l.push(blob.sha256.clone());
-                            }
+                        // A 412 counts too: this key only ever holds this content in
+                        // this encoding, left there by an attempt that was cut short.
+                        // Left unsaid, the server looks for the whole blob, does not
+                        // find it and refuses every retry.
+                        if let Ok(mut l) = lepton_committed.lock() {
+                            l.push(blob.sha256.clone());
                         }
                         let done =
                             uploaded.fetch_add(f.size_bytes, Ordering::Relaxed) + f.size_bytes;
@@ -2875,7 +2877,7 @@ where
                     if let Some(v3_blob) = make_v3_standalone_for(save_id, f, &blob.sha256).await {
                         let len = v3_blob.len() as u64;
                         let v3_blob = bytes::Bytes::from(v3_blob);
-                        let outcome = put_blob_paced(&f.relative_path, paced_wait_ms, || async {
+                        put_blob_paced(&f.relative_path, paced_wait_ms, || async {
                             let body = stream::once(std::future::ready(Ok(v3_blob.clone())));
                             client
                                 .put_presigned(v3_url, body, len)
@@ -2883,10 +2885,9 @@ where
                                 .with_context(|| format!("uploading {}", f.relative_path))
                         })
                         .await?;
-                        if matches!(outcome, PutOutcome::Stored) {
-                            if let Ok(mut v) = v3_committed.lock() {
-                                v.push(blob.sha256.clone());
-                            }
+                        // A 412 counts too, as with lepton above.
+                        if let Ok(mut v) = v3_committed.lock() {
+                            v.push(blob.sha256.clone());
                         }
                         patching.keep_v3_base(f, &blob.sha256);
                         let done =

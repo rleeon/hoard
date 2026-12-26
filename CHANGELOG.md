@@ -172,6 +172,9 @@ their uploads in parts.
 - **The service could grow to 2.7 GB of memory** after restoring a folder of large
   files many times.
 - **A restored version could go up again** as a new one after a restart.
+- **Restoring a game that keeps its save in a single file skipped the copy made
+  first,** and said nothing about it.
+- **An update cut short on its way to the disk** was installed as if it were whole.
 - **An empty folder that was never uploaded** no longer asks the server for a
   restore every hour, forever.
 - **Dolphin's Wii saves were dropped.** Adding Dolphin by hand only tracked

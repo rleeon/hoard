@@ -1447,6 +1447,7 @@
   "console.runner_on": "Colocar o Hoard na frente",
   "console.runner_title": "Hoard na frente na Steam",
   "console.runner_desc": "A Steam abre o jogo pelo Hoard: estas opções e a nuvem valem tanto se você abrir na Steam quanto daqui.",
+  "console.runner_flatpak": "A Steam não consegue abrir o Hoard que está dentro do Flatpak. Para usar isto, instale o Hoard com o Hoard Setup.",
   "console.steam_line": "Opções de inicialização na Steam",
   "console.steam_line_none": "Nenhuma",
   "console.cloud_first": "Trazer a nuvem primeiro",

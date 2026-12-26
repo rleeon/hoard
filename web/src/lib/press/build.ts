@@ -43,12 +43,21 @@ function measure(b: Buffer): { width: number; height: number } | null {
   return null;
 }
 
+/** The bold lead of a bullet when it is a sentence. One that only opens it
+ *  ("On a Mac,") says nothing alone, so the rest of that sentence comes along. */
+export function headline(text: string): string {
+  const lead = /^\*\*(.+?)\*\*/.exec(text)?.[1];
+  if (!lead || /[.!?]$/.test(lead)) return lead ?? text;
+  const plain = text.replace(/\*\*/g, '');
+  return /^.+?[.!?](?=\s|$)/.exec(plain)?.[0] ?? plain;
+}
+
 /**
  * The newest *released* block of the CHANGELOG (the `[Unreleased]` heading has
  * no version number, so it never matches). The paragraph between the heading
  * and the first `###` is the maintainer's own summary and is passed through
- * as written; from each section only the bold lead of every bullet is kept,
- * which is the headline a reader skims.
+ * as written; from each section only the [`headline`] of every bullet is kept,
+ * which is what a reader skims.
  */
 export function latestRelease(changelog: string): PressRelease | null {
   const head = /^## \[(\d+\.\d+\.\d+)\][^\n]*?(\d{4}-\d{2}-\d{2})[^\n]*$/m.exec(changelog);
@@ -69,7 +78,7 @@ export function latestRelease(changelog: string): PressRelease | null {
     const bullets = parts[i + 1].split(/^- /m).slice(1);
     const items = bullets
       .map((bullet) => bullet.replace(/\s+/g, ' ').trim())
-      .map((text) => /^\*\*(.+?)\*\*/.exec(text)?.[1] ?? text)
+      .map(headline)
       .filter(Boolean);
     if (items.length) sections.push({ name: parts[i].trim(), items });
   }

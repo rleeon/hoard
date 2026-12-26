@@ -116,6 +116,10 @@ pub async fn apply(
     } else {
         None
     };
+    // In a folder several games share, only this one's files.
+    let dest = home
+        .as_ref()
+        .map_or(dest, |home| home.local_path().to_path_buf());
 
     // What is allowed to be written. The manifest's patterns can only be
     // consulted when we know which game the folder belongs to; a bare `--to` over

@@ -1153,23 +1153,18 @@ impl Daemon {
         let mut hold = RestoreHold::take(&self.engine, &save_id).await;
         let result = async {
             let mut safety_version = None;
-            if backup_first && local_path.exists() {
-                let any_files = std::fs::read_dir(&local_path)
-                    .map(|mut it| it.any(|e| e.is_ok()))
-                    .unwrap_or(false);
-                if any_files {
-                    safety_version = Some(
-                        hoard_agent::restore::upload_safety_copy(
-                            &client,
-                            &save_id,
-                            &game_slug,
-                            &label,
-                            &local_path,
-                            |_, _| {},
-                        )
-                        .await?,
-                    );
-                }
+            if backup_first && hoard_agent::filegroup::has_content(&local_path) {
+                safety_version = Some(
+                    hoard_agent::restore::upload_safety_copy(
+                        &client,
+                        &save_id,
+                        &game_slug,
+                        &label,
+                        &local_path,
+                        |_, _| {},
+                    )
+                    .await?,
+                );
             }
 
             let slug_for_gate = game_slug.clone();

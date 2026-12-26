@@ -1447,6 +1447,7 @@
   "console.runner_on": "Hoard を前に置く",
   "console.runner_title": "Steam で Hoard を前に置く",
   "console.runner_desc": "Steam が Hoard 経由でゲームを起動するので、Steam からでもここからでも、これらのオプションとクラウドが適用されます。",
+  "console.runner_flatpak": "Steam は Flatpak 内の Hoard を起動できません。この機能を使うには、Hoard Setup で Hoard をインストールしてください。",
   "console.steam_line": "Steam の起動オプション",
   "console.steam_line_none": "なし",
   "console.cloud_first": "先にクラウドを取得",

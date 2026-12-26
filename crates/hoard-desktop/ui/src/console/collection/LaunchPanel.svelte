@@ -93,9 +93,12 @@
   const steam = (change: { runner?: boolean; proton?: string }, closeSteam = false) =>
     setSteam(change, closeSteam).catch(() => {});
 
+  /** The Flatpak on its own: Steam cannot open the Hoard inside it. */
+  const cannotWrap = $derived(gl.steam?.can_wrap === false && !gl.steam.wrapped);
+
   /** Something set here only reaches a Steam game with Hoard in front of it. */
   const needsRunner = $derived.by(() => {
-    if (!gl.steam || gl.steam.wrapped) return false;
+    if (!gl.steam || gl.steam.wrapped || cannotWrap) return false;
     const c = cfg;
     return (
       c.gamemode ||
@@ -676,8 +679,12 @@
     </div>
   {/if}
   {#if gl.steam}
-    {@render sw($_("console.runner_title"), $_("console.runner_desc"), gl.steam.wrapped, (v) =>
-      setSteam({ runner: v }),
+    {@render sw(
+      $_("console.runner_title"),
+      cannotWrap ? $_("console.runner_flatpak") : $_("console.runner_desc"),
+      gl.steam.wrapped,
+      (v) => setSteam({ runner: v }),
+      cannotWrap,
     )}
     <div class="cx-row">
       <div>

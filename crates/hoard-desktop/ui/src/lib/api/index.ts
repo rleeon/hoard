@@ -1848,6 +1848,8 @@ export type GameLaunch = {
     compat_tool: string | null;
     compat_tools: { name: string; label: string }[];
     running: boolean;
+    /** Off in a Flatpak with no Hoard outside it; missing from an older service. */
+    can_wrap?: boolean;
   } | null;
   /** The catalogue's Steam id, installed or not. */
   steam_app_id: number | null;

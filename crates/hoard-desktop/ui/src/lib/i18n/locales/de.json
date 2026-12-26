@@ -1447,6 +1447,7 @@
   "console.runner_on": "Hoard davorsetzen",
   "console.runner_title": "Hoard vor dem Spiel in Steam",
   "console.runner_desc": "Steam startet das Spiel über Hoard: Diese Optionen und die Cloud gelten, egal ob du es aus Steam oder von hier startest.",
+  "console.runner_flatpak": "Steam kann das Hoard im Flatpak nicht öffnen. Installiere Hoard mit Hoard Setup, um das zu nutzen.",
   "console.steam_line": "Startoptionen in Steam",
   "console.steam_line_none": "Keine",
   "console.cloud_first": "Zuerst die Cloud holen",

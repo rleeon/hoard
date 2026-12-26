@@ -1447,6 +1447,7 @@
   "console.runner_on": "Put Hoard in front",
   "console.runner_title": "Hoard in front in Steam",
   "console.runner_desc": "Steam opens the game through Hoard, so these options and the cloud apply whether you start it from Steam or from here.",
+  "console.runner_flatpak": "Steam can't open the Hoard inside the Flatpak. Install Hoard with Hoard Setup to use this.",
   "console.steam_line": "Launch options in Steam",
   "console.steam_line_none": "None",
   "console.cloud_first": "Bring the cloud first",

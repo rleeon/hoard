@@ -10,7 +10,9 @@
    * version back at once (Dec 2026, "debería restaurar la última versión sin
    * más"). What makes skipping it safe is the backup first, which it never
    * leaves out; `working` tells that button how it goes, since there is no
-   * dialog to hold the bar.
+   * dialog to hold the bar. It ends when the restore does, the question of
+   * which folder included: a caller with several saves in line changes `save`
+   * for the next one, and the answer to this one would land under it.
    */
   import { onDestroy, onMount } from "svelte";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -71,10 +73,19 @@
     direct = true;
     try {
       await perform(snap, null);
+      if (pickingDestination) await new Promise<void>((done) => (answered = done));
     } finally {
       direct = false;
     }
   }
+
+  /** Lets `restoreNow` go once the folder question is closed, either way. */
+  let answered: (() => void) | null = null;
+  $effect(() => {
+    if (pickingDestination) return;
+    answered?.();
+    answered = null;
+  });
 
   // Every restore starts from the game's setting: the choice made for ONE
   // restore is not remembered. Set before asking for the preview, and the box

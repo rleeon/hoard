@@ -1447,6 +1447,7 @@
   "console.runner_on": "把 Hoard 放到前面",
   "console.runner_title": "在 Steam 中把 Hoard 放到前面",
   "console.runner_desc": "Steam 通过 Hoard 启动游戏，所以无论从 Steam 还是从这里启动，这些选项和云端都会生效。",
+  "console.runner_flatpak": "Steam 无法打开 Flatpak 里的 Hoard。要使用此功能，请用 Hoard Setup 安装 Hoard。",
   "console.steam_line": "Steam 中的启动选项",
   "console.steam_line_none": "无",
   "console.cloud_first": "先同步云端",

@@ -23,6 +23,8 @@ struct MatchCriteria {
     configured_exe: Option<String>,
     install_dirs: Vec<String>,
     process_names: Vec<String>,
+    /// Programs that are running another game: never closed for this one.
+    held: Vec<String>,
 }
 
 /// Sends a close request (`WM_CLOSE` on Windows, `SIGTERM` on Unix) or an
@@ -68,7 +70,9 @@ fn fast_criteria(slug: &str) -> MatchCriteria {
     }
 
     let mut process_names = Vec::new();
+    let mut held = Vec::new();
     if let Ok((state, _)) = crate::state::CliState::load_default() {
+        held = held_by_others(slug, &state.saves);
         for save in state.saves.values().filter(|s| s.game_slug == slug) {
             for proc_name in &save.processes {
                 let lower = proc_name.trim().to_ascii_lowercase();
@@ -92,7 +96,49 @@ fn fast_criteria(slug: &str) -> MatchCriteria {
         configured_exe,
         install_dirs,
         process_names,
+        held,
     }
+}
+
+/// The programs `slug` shares with other games (an emulator's) that are playing
+/// one of those instead. The name cannot say which game is on: the last one to
+/// write its save is, as in `agent::shared_process_is_corroborated`.
+fn held_by_others(
+    slug: &str,
+    saves: &std::collections::HashMap<String, crate::state::SaveState>,
+) -> Vec<String> {
+    let names = |s: &crate::state::SaveState| -> Vec<String> {
+        s.processes
+            .iter()
+            .map(|p| p.trim().to_ascii_lowercase())
+            .filter(|p| !p.is_empty())
+            .collect()
+    };
+    let shared: Vec<_> = saves.values().filter(|s| s.shared_processes).collect();
+    let mut mine: Vec<String> = shared
+        .iter()
+        .filter(|s| s.game_slug == slug)
+        .flat_map(|s| names(s))
+        .collect();
+    mine.sort();
+    mine.dedup();
+    if mine.is_empty() {
+        return mine;
+    }
+    let paths: Vec<&Path> = shared.iter().map(|s| s.local_path.as_path()).collect();
+    let written = crate::filegroup::last_writes(&paths);
+    mine.retain(|name| {
+        let newest = |own: bool| {
+            shared
+                .iter()
+                .zip(&written)
+                .filter(|(s, _)| (s.game_slug == slug) == own && names(s).contains(name))
+                .filter_map(|(_, at)| *at)
+                .max()
+        };
+        newest(false) > newest(true)
+    });
+    mine
 }
 
 fn extend_with_store_dirs(slug: &str, out: &mut Vec<String>) {
@@ -182,6 +228,15 @@ fn process_matches(name: &str, exe: &Path, criteria: &MatchCriteria) -> bool {
     let Some(leaf) = exe.file_name().and_then(|f| f.to_str()) else {
         return false;
     };
+    let name_lower = name.to_ascii_lowercase();
+    let leaf_lower = leaf.to_ascii_lowercase();
+    if criteria
+        .held
+        .iter()
+        .any(|p| p == &name_lower || p == &leaf_lower)
+    {
+        return false;
+    }
     let exe_norm = norm_path(exe);
     if criteria.configured_exe.as_deref() == Some(exe_norm.as_str()) {
         return true;
@@ -194,8 +249,6 @@ fn process_matches(name: &str, exe: &Path, criteria: &MatchCriteria) -> bool {
     {
         return true;
     }
-    let name_lower = name.to_ascii_lowercase();
-    let leaf_lower = leaf.to_ascii_lowercase();
     if criteria
         .process_names
         .iter()
@@ -365,6 +418,7 @@ mod tests {
             configured_exe: Some("c:/custom/run_me.exe".into()),
             install_dirs: vec!["c:/games/factorio".into()],
             process_names: vec!["customproc.exe".into()],
+            held: Vec::new(),
         };
         assert!(process_matches(
             "run_me.exe",
@@ -397,6 +451,69 @@ mod tests {
             Path::new(r"C:\Program Files\MiniTool\partitionwizard.exe"),
             &criteria
         ));
+    }
+
+    fn emulated(slug: &str, path: PathBuf) -> crate::state::SaveState {
+        serde_json::from_value(serde_json::json!({
+            "local_path": path,
+            "game_slug": slug,
+            "label": "default",
+            "processes": ["RetroArch"],
+            "shared_processes": true,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn stop_leaves_an_emulator_that_is_playing_another_game() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |rel: &str, secs: u64| {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"x").unwrap();
+            let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
+        };
+        write("srm/Metroid.srm", 1_000);
+        write("srm/Zelda.srm", 2_000);
+        write("wii/pikmin/save.bin", 1_500);
+        let srm = dir.path().join("srm");
+        let mut saves = std::collections::HashMap::from([
+            ("a".to_string(), emulated("metroid", srm.join("Metroid.*"))),
+            ("b".to_string(), emulated("zelda", srm.join("Zelda.*"))),
+            (
+                "c".to_string(),
+                emulated("pikmin", dir.path().join("wii/pikmin")),
+            ),
+        ]);
+        assert_eq!(held_by_others("zelda", &saves), Vec::<String>::new());
+        assert_eq!(held_by_others("metroid", &saves), ["retroarch"]);
+        assert_eq!(held_by_others("pikmin", &saves), ["retroarch"]);
+
+        // The moment Metroid saves, it is the one being played.
+        write("srm/Metroid.srm", 3_000);
+        assert_eq!(held_by_others("metroid", &saves), Vec::<String>::new());
+        assert_eq!(held_by_others("zelda", &saves), ["retroarch"]);
+
+        // Held wins over everything else that would match, the picked program too.
+        let criteria = MatchCriteria {
+            slug: "zelda".into(),
+            configured_exe: Some("/usr/bin/retroarch".into()),
+            install_dirs: Vec::new(),
+            process_names: vec!["retroarch".into()],
+            held: held_by_others("zelda", &saves),
+        };
+        let exe = Path::new("/usr/bin/retroarch");
+        assert!(!process_matches("retroarch", exe, &criteria));
+
+        // A game with a program of its own is not affected by any of it.
+        saves.get_mut("b").unwrap().shared_processes = false;
+        assert_eq!(held_by_others("zelda", &saves), Vec::<String>::new());
     }
 
     #[test]

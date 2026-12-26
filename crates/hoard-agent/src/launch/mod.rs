@@ -17,6 +17,7 @@ pub mod compat_tools;
 pub mod diagnose;
 mod elevate;
 pub mod history;
+mod host;
 pub mod kv;
 pub mod opened;
 pub mod pick;
@@ -314,6 +315,14 @@ pub struct SteamSide {
     pub compat_tools: Vec<steam::CompatTool>,
     /// Steam is open now, so a change has to close it first.
     pub running: bool,
+    /// Hoard can be put in front. Not from a Flatpak with no Hoard outside it:
+    /// Steam cannot run what only exists in the sandbox.
+    #[serde(default = "yes")]
+    pub can_wrap: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -645,6 +654,7 @@ pub fn info(slug: &str) -> Result<GameLaunch> {
                 Vec::new()
             },
             running: steam::running(),
+            can_wrap: !crate::install::running_under_flatpak() || runner_binary().is_ok(),
         }
     });
 
@@ -1221,12 +1231,24 @@ fn program_start(info: &GameLaunch, program: &str, wine: bool) -> Result<Start> 
 /// with no window (`hoardd::runner`): `hoard` is a console program, and in
 /// front of a game it kept a terminal open behind it all through the game.
 /// Elsewhere there is no such terminal and it is `hoard` itself.
+///
+/// Steam keeps the path for good and opens it from outside, so a copy that only
+/// this process can see is no answer: `/app/bin` in a Flatpak, or the folder an
+/// AppImage is mounted on while it is open. The game would stop starting.
 pub fn runner_binary() -> Result<PathBuf> {
     let bare = runner_name(cfg!(windows));
+    if crate::install::running_under_flatpak() {
+        let installed = crate::install::layout::core_binary(bare)?;
+        if !installed.is_file() {
+            bail!("Steam runs outside the Flatpak and cannot open the Hoard inside it");
+        }
+        return Ok(installed);
+    }
     let name = format!("{bare}{}", std::env::consts::EXE_SUFFIX);
     if let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
+        .filter(|dir| !in_appimage_mount(dir))
     {
         let here = dir.join(&name);
         if here.is_file() {
@@ -1234,6 +1256,11 @@ pub fn runner_binary() -> Result<PathBuf> {
         }
     }
     crate::install::layout::core_binary(bare)
+}
+
+fn in_appimage_mount(dir: &Path) -> bool {
+    dir.components()
+        .any(|c| c.as_os_str().to_string_lossy().starts_with(".mount_"))
 }
 
 /// See [`runner_binary`].
@@ -1256,7 +1283,7 @@ pub fn set_steam_runner(info: &GameLaunch, on: bool) -> Result<()> {
     let libs = crate::steam::detect_steam_libraries(Os::current());
     let line = if on {
         let runner = runner_binary()?;
-        let mut probe = std::process::Command::new(&runner);
+        let mut probe = host::command(&runner);
         probe
             .args(["run", "--probe"])
             .stdout(std::process::Stdio::null())
@@ -1362,6 +1389,10 @@ mod tests {
 
     #[test]
     fn steam_starts_the_service_on_windows_and_hoard_elsewhere() {
+        assert!(in_appimage_mount(Path::new(
+            "/tmp/.mount_HoardAb12/usr/bin"
+        )));
+        assert!(!in_appimage_mount(Path::new("/home/u/.local/bin")));
         assert_eq!(runner_name(true), "hoardd");
         assert_eq!(runner_name(false), "hoard");
     }

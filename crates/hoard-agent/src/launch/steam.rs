@@ -397,6 +397,12 @@ fn save_text(file: &Path, text: &str) -> Result<()> {
 /// Is the Steam client open? Its helper processes (`steamwebhelper`) don't
 /// count: they only live while it does.
 pub fn running() -> bool {
+    if crate::install::running_under_flatpak() {
+        // No answer counts as open: a change Steam undoes on its way out is worse
+        // than being asked to close it.
+        return super::host::process_names()
+            .is_none_or(|names| names.iter().any(|n| is_client(n.as_ref())));
+    }
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
     let mut sys = System::new();
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new());
@@ -433,12 +439,20 @@ pub fn shutdown(libs: &[PathBuf]) -> Result<()> {
                 .spawn()
                 .is_ok()
         };
-        quiet(std::process::Command::new("steam").arg("-shutdown"))
-            || quiet(std::process::Command::new("flatpak").args([
-                "run",
-                "com.valvesoftware.Steam",
-                "-shutdown",
-            ]))
+        if crate::install::running_under_flatpak() {
+            // `flatpak-spawn` starts whether or not the host has the program, so
+            // which Steam to ask is decided out there.
+            const ASK: &str = "if command -v steam >/dev/null; then exec steam -shutdown; fi; \
+                               exec flatpak run com.valvesoftware.Steam -shutdown";
+            quiet(super::host::command("sh").args(["-c", ASK]))
+        } else {
+            quiet(std::process::Command::new("steam").arg("-shutdown"))
+                || quiet(std::process::Command::new("flatpak").args([
+                    "run",
+                    "com.valvesoftware.Steam",
+                    "-shutdown",
+                ]))
+        }
     };
     if !asked {
         bail!("could not ask Steam to close");

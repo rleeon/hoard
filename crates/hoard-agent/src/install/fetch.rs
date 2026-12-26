@@ -249,9 +249,10 @@ pub async fn download_named(version: &str, name: &str, dest_dir: &Path) -> Resul
 }
 
 fn write_into(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let path = dir.join(name);
-    std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
+    // Whole or not there: [`super::stage::already_staged`] takes the name as proof
+    // of a finished download, and half a program would be installed over a good one.
+    crate::atomic_write::write_atomic(&path, bytes)?;
     Ok(path)
 }
 

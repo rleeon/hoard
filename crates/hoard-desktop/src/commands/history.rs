@@ -523,41 +523,33 @@ pub async fn restore_snapshot(
     let mut hold = SaveHold::take(&app, &state, &save_id).await;
 
     // 1) Optional pre-restore backup. Done synchronously so the user can be
-    //    sure the safety net exists before we start overwriting files.
+    //    sure the safety net exists before we start overwriting files. With
+    //    nothing there it is skipped: an empty upload is an error.
     let mut safety_version = None;
-    if backup_first && hoard_agent::filegroup::exists(&local_path) {
-        // Walk the directory; if it's empty, skip the pre-backup, since there's
-        // nothing to preserve and `upload_directory` would fail with a
-        // "no files found" error which would confuse the user.
-        let folder = hoard_agent::filegroup::folder_of(&local_path);
-        let any_files = std::fs::read_dir(&folder)
-            .map(|mut it| it.any(|e| e.is_ok()))
-            .unwrap_or(false);
-        if any_files {
-            emit_phase(&app, &save_id, version, RestorePhase::PreBackup, 0, 0);
-            let progress = |uploaded, total| {
-                emit_phase(
-                    &app,
-                    &save_id,
-                    version,
-                    RestorePhase::PreBackup,
-                    uploaded,
-                    total,
-                )
-            };
-            safety_version = Some(
-                restore::upload_safety_copy(
-                    &client,
-                    &save_id,
-                    &game_slug,
-                    &label,
-                    &local_path,
-                    progress,
-                )
-                .await
-                .map_err(pretty_error)?,
-            );
-        }
+    if backup_first && hoard_agent::filegroup::has_content(&local_path) {
+        emit_phase(&app, &save_id, version, RestorePhase::PreBackup, 0, 0);
+        let progress = |uploaded, total| {
+            emit_phase(
+                &app,
+                &save_id,
+                version,
+                RestorePhase::PreBackup,
+                uploaded,
+                total,
+            )
+        };
+        safety_version = Some(
+            restore::upload_safety_copy(
+                &client,
+                &save_id,
+                &game_slug,
+                &label,
+                &local_path,
+                progress,
+            )
+            .await
+            .map_err(pretty_error)?,
+        );
     }
 
     // The shields go by game, and `restore_gate` reads the game from the row,
