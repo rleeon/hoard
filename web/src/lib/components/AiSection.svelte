@@ -6,9 +6,11 @@
   import { tilt } from '$lib/actions/tilt';
   import { localeHref } from '$lib/i18n/href';
   import AgentsStrip from './AgentsStrip.svelte';
+  import AiModels from './AiModels.svelte';
 
-  // The "AI" section of the home: Hoard runs no AI, the agent is the user's,
-  // and the whole thing is optional. The full story lives on /ai.
+  // The "AI" section of the home, two separate things: Hoard's own three
+  // models, and below them the skill for an agent the user brings, which is
+  // optional. The full story lives on /ai.
   //
   // The terminal is a simulation, and the "?" in its corner says so. What it
   // shows is what the skill makes an agent do (SKILL.md, "Safety rules"): read
@@ -115,15 +117,32 @@
 </script>
 
 <section class="border-t border-line">
+  <div class="mx-auto max-w-6xl px-4 pt-20 sm:px-6 sm:pt-24">
+    <div class="reveal max-w-2xl" use:reveal>
+      <p class="kicker">{$_('aihome.kicker')}</p>
+      <h2 class="mt-3 text-balance text-3xl font-semibold text-ink sm:text-4xl">
+        {$_('aihome.title')}
+      </h2>
+      <p class="mt-3 text-pretty text-ink-soft">{$_('aihome.body')}</p>
+    </div>
+    <div class="mt-12"><AiModels home /></div>
+    <a
+      href={$localeHref('/ai')}
+      class="link-underline mt-10 inline-flex items-center gap-1.5 text-sm font-medium text-ink ring-focus hover:text-white"
+    >
+      {$_('aihome.cta')}
+      <ArrowRight class="h-4 w-4" />
+    </a>
+  </div>
+
   <div class="mx-auto max-w-6xl px-4 pb-14 pt-20 sm:px-6 sm:pb-16 sm:pt-24">
     <div class="grid items-center gap-12 lg:grid-cols-2">
       <div class="reveal min-w-0" use:reveal>
-        <p class="kicker">{$_('aihome.kicker')}</p>
-        <h2 class="mt-3 text-balance text-3xl font-semibold text-ink sm:text-4xl">
-          {$_('aihome.title')}
-        </h2>
+        <h3 class="text-balance text-2xl font-semibold text-ink sm:text-3xl">
+          {$_('aihome.agent_title')}
+        </h3>
         <p class="mt-4 text-pretty leading-relaxed text-ink-soft">
-          {$_('aihome.body')}
+          {$_('aihome.agent_body')}
         </p>
         <ul class="mt-6 space-y-3 text-sm">
           {#each ['p1', 'p2', 'p3'] as p (p)}
@@ -134,10 +153,10 @@
           {/each}
         </ul>
         <a
-          href={$localeHref('/ai')}
+          href={`${$localeHref('/ai')}#agents`}
           class="link-underline mt-7 inline-flex items-center gap-1.5 text-sm font-medium text-ink ring-focus hover:text-white"
         >
-          {$_('aihome.cta')}
+          {$_('aihome.agent_cta')}
           <ArrowRight class="h-4 w-4" />
         </a>
       </div>

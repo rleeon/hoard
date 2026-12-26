@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { _ } from 'svelte-i18n';
   import Button from '$lib/components/Button.svelte';
   import Seo from '$lib/components/Seo.svelte';
@@ -17,10 +18,19 @@
   import { version } from '$lib/version';
   import { Check, Star } from 'lucide-svelte';
 
+  // The tour always plays by itself, on a loop, under reduced-motion too: the
+  // owner's call. The controls only come out where the browser itself refuses
+  // to start it (iOS in low power mode).
+  let tour = $state<HTMLVideoElement>();
+  let blocked = $state(false);
+  onMount(() => {
+    tour?.play().catch(() => (blocked = true));
+  });
 
   // Twelve facts, all of them checkable in the repo, a marquee with four
   // items announces its own loop every few seconds.
   const facts = [
+    'ai',
     'sha',
     'agpl',
     'privacy',
@@ -116,7 +126,7 @@
 
 <Seo path="/" key="home" />
 <svelte:head>
-  <link rel="preload" as="image" href="/WEB.webp" fetchpriority="high" />
+  <link rel="preload" as="image" href="/WEB.webp?v=2" fetchpriority="high" />
   <link rel="preload" as="image" href="/CLI.webp" fetchpriority="high" />
   <!-- eslint-disable-next-line svelte/no-at-html-tags -->
   {@html jsonLd}
@@ -187,15 +197,20 @@
   <div class="relative mx-auto max-w-[84rem] px-4 pt-14 sm:px-6 2xl:pb-7 2xl:pt-4">
     <div class="flex flex-col items-center gap-8 lg:flex-row lg:items-center lg:justify-center lg:gap-7">
       <figure class="tilt relative w-full lg:w-auto" use:tilt>
-        <img
-          src="/WEB.webp"
-          alt={$_('hero.screenshot_alt')}
-          width="1101"
-          height="812"
-          fetchpriority="high"
-          decoding="async"
-          class="block w-full rounded-2xl border border-line-strong shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] lg:h-[22rem] lg:w-auto xl:h-[28rem] 2xl:h-[30rem]"
-        />
+        <video
+          bind:this={tour}
+          src="/app-tour.mp4"
+          poster="/WEB.webp?v=2"
+          aria-label={$_('hero.screenshot_alt')}
+          width="1280"
+          height="720"
+          autoplay
+          muted
+          loop
+          playsinline
+          controls={blocked}
+          class="block h-auto w-full rounded-2xl border border-line-strong shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] lg:h-[19rem] lg:w-auto xl:h-[25rem] 2xl:h-[27rem]"
+        ></video>
       </figure>
       <figure
         class="tilt relative w-full max-w-2xl lg:w-auto lg:max-w-none"
@@ -208,7 +223,7 @@
           height="630"
           fetchpriority="high"
           decoding="async"
-          class="block w-full rounded-2xl border border-line-strong shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] lg:h-[22rem] lg:w-auto xl:h-[28rem] 2xl:h-[30rem]"
+          class="block w-full rounded-2xl border border-line-strong shadow-[0_40px_90px_-40px_rgba(0,0,0,0.9)] lg:h-[19rem] lg:w-auto xl:h-[25rem] 2xl:h-[27rem]"
         />
       </figure>
     </div>
