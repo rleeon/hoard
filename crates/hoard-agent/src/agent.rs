@@ -445,6 +445,10 @@ enum AgentCommand {
     /// on [`kernel::reconcile::BACKUP_FAILURE_BACKOFF_SECS`], the recovery path
     /// that doesn't depend on a new fs event.
     RetryBackupAfterFailure(String),
+    /// Internal: the upload gave up on a file the game was still writing. Same
+    /// contract as [`AgentCommand::RetryBackupAfterFailure`], on the short wait of
+    /// [`kernel::OpResult::SourceBusy`].
+    RetryBackupWhenQuiet(String),
     /// Internal: the upload hit a 409 the reconcile couldn't resolve, so the
     /// server says we're behind, yet there is nothing newer to pull. Same
     /// wedge-avoidance contract as [`AgentCommand::RetryBackupAfterFailure`] (no
@@ -2565,6 +2569,21 @@ async fn run_agent(
                             &cloud_heads,
                         );
                     }
+                    Some(AgentCommand::RetryBackupWhenQuiet(id)) => {
+                        if let Some(slot) = slots.get_mut(&id) {
+                            slot.next_scheduled_backup_at = None;
+                            slot.pending_op_result = Some(kernel::OpResult::SourceBusy);
+                            tracing::info!(
+                                save_id = %id,
+                                wait_secs = kernel::reconcile::SOURCE_BUSY_BACKOFF_SECS,
+                                "agent: the game is still writing this save, trying again shortly"
+                            );
+                        }
+                        reconcile_all(
+                            &mut slots, &api, &events_tx, &cmd_tx, &config, &done_tx,
+                            &cloud_heads,
+                        );
+                    }
                     Some(AgentCommand::ParkBackupConflict { id, error }) => {
                         // A conflict reconciliation cannot resolve. Like the ones
                         // above it is an input to the reducer, with its own
@@ -2968,6 +2987,13 @@ async fn run_agent(
                     slot.first_pending_event_at = None;
                     if let Some(h) = &done.new_set_hash {
                         slot.last_set_hash = Some(h.clone());
+                        // The result clears `has_pending`, and with it whatever the
+                        // game wrote while the upload ran. One more look tells the
+                        // folder from what went up. Not after a partial version: it
+                        // never matches the folder.
+                        if done.committed && !crate::backup::is_partial_signature(h) {
+                            slot.needs_l1 = true;
+                        }
                     }
                     slot.pending_op_result = Some(kernel::OpResult::Ok {
                         version: done.version_num,
@@ -3979,6 +4005,7 @@ async fn run_auto_restore(
         // drifted apart.
         &cloud_id,
         version,
+        &save.local_path,
         &staging,
         crate::restore::RestoreOptions {
             skip_verify: false,
@@ -4152,6 +4179,42 @@ enum AutoRestorePull {
     NothingRemote,
 }
 
+/// Why the cloud's copy could not be merged after a 409, by what ends it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MergeFailure {
+    /// The server named a wait, and keeps it.
+    Throttled { retry_after_secs: u32 },
+    /// The way to the server: heals on its own.
+    Connection,
+    /// Anything about this folder or this version: a file where the other
+    /// machine has a folder, no permission, a full disk. Asking again gets the
+    /// same answer, so it climbs the conflict ladder and ends with the user.
+    /// All of it used to go back on the flat ten minutes, for ever, downloading
+    /// the version each time to fail on the same file.
+    Stuck,
+}
+
+fn merge_failure(e: &anyhow::Error) -> MergeFailure {
+    let api = e.chain().find_map(|c| c.downcast_ref::<ApiError>());
+    match api {
+        Some(ApiError::RateLimited {
+            retry_after_seconds,
+            ..
+        }) => MergeFailure::Throttled {
+            retry_after_secs: *retry_after_seconds,
+        },
+        Some(
+            ApiError::Network(_)
+            | ApiError::Unauthorized
+            | ApiError::StorageUnreachable { .. }
+            | ApiError::Server { .. },
+        ) => MergeFailure::Connection,
+        Some(_) => MergeFailure::Stuck,
+        None if e.chain().any(|c| c.is::<reqwest::Error>()) => MergeFailure::Connection,
+        None => MergeFailure::Stuck,
+    }
+}
+
 /// Best-effort tempdir cleanup. We log but never propagate the error: a
 /// leaked staging dir is annoying but not user-visible, and the next restore
 /// sweeps it once it is a week old (`restore::new_staging_dir`).
@@ -4230,26 +4293,27 @@ pub(crate) async fn cleanup_old_conflicts(conflict_root: &Path, retention: Durat
     Ok(())
 }
 
-/// Copy files from `source` into `target` non-destructively, resolving
-/// per-file conflicts via mtime (ADR 0014).
+/// Merge the version staged under `source` into `target` non-destructively,
+/// resolving per-file conflicts via mtime (ADR 0014).
 ///
-/// Walks `source` recursively. For each file:
+/// Decided first, for every file:
 ///
-/// - `target/rel` missing → copy; bump `restored`.
+/// - `target/rel` missing → write it; bump `restored`.
 /// - `target/rel` exists with identical bytes → skip; bump `skipped`.
 /// - `target/rel` exists with different bytes:
 ///   - `local_mtime > remote_mtime + 1s` → local wins, untouched; bump
 ///     `conflicts_resolved_local`.
 ///   - Otherwise (remote newer, or within ±1s tolerance) → remote wins.
-///     If `conflict_backup_dir` is `Some(dir)`, move `target/rel` to
-///     `dir/rel` (creating parents) and bump `conflicts_backed_up`, then
-///     copy `source/rel` over and bump `conflicts_resolved_remote`. If
-///     `conflict_backup_dir` is `None`, *do not* overwrite: bump
-///     `conflicts_resolved_local` as a safety fallback (legacy 1.5.4
-///     behaviour) and log a warn.
+///     If `conflict_backup_dir` is `Some(dir)`, keep `target/rel` as
+///     `dir/rel`, bump `conflicts_backed_up` and
+///     `conflicts_resolved_remote`. If `conflict_backup_dir` is `None`, *do
+///     not* overwrite: bump `conflicts_resolved_local` as a safety fallback
+///     (legacy 1.5.4 behaviour) and log a warn.
 ///
-/// Errors propagate only for I/O failures we can't classify (e.g.
-/// permission denied reading a file we just listed).
+/// Then written all at once or not at all ([`crate::restore::swap_in`]): on an
+/// error `target` is as it was.
+///
+/// `target` can be a single file, for the saves that are one.
 ///
 /// `local_in_cloud` says `target` is still exactly as the last sync left it:
 /// then a file the remote replaces is a version the cloud already keeps, and it
@@ -4261,165 +4325,146 @@ pub(crate) async fn restore_files_into_with(
     filter: &crate::backup::SourceFilter,
     local_in_cloud: bool,
 ) -> Result<RestoreStats> {
+    let staged = {
+        let source = source.to_path_buf();
+        tokio::task::spawn_blocking(move || crate::restore::list_staged(&source)).await??
+    };
+    let names: Vec<String> = staged.iter().map(|p| crate::restore::slashed(p)).collect();
     let narrowing = crate::backup::Narrowing::of(target, filter);
     let group = crate::filegroup::FileGroup::of(target);
+    // A save that is one file: `target` is the file itself, not a folder to
+    // write it into.
+    let single_file = group.is_none() && {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        crate::restore::is_single_file_snapshot(target, &names)
+    };
+    if single_file {
+        crate::restore::ensure_single_file_shape(target, &names)?;
+    }
+    let live_file = target;
     let target = group.as_ref().map_or(target, |g| g.dir.as_path());
     // The name the other machine gave the game, which is not always this one's.
     let whose = match &group {
-        Some(_) => staged_stem(source).await?,
+        Some(_) => kernel::filegroup::only_stem(names.iter().map(String::as_str)),
         None => None,
     };
     let in_prefix = crate::restore::in_wine_prefix(target);
+    // Originals the cloud already has, kept only for as long as the swap can
+    // still be undone. Under staging, so they go when it does.
+    let undo_dir = source.join(".hoard-undo");
     let mut stats = RestoreStats::default();
-    let mut stack: Vec<PathBuf> = vec![source.to_path_buf()];
+    let mut incoming: Vec<crate::restore::Incoming> = Vec::new();
     // Relative paths seen in the remote snapshot. Used after the merge to spot
     // local-only files (in `target`, not in `source`) → `stats.target_only`.
     let mut source_rels: HashSet<PathBuf> = HashSet::new();
 
-    while let Some(dir) = stack.pop() {
-        let mut entries = tokio::fs::read_dir(&dir)
-            .await
-            .with_context(|| format!("reading staging dir {}", dir.display()))?;
-        while let Some(entry) = entries.next_entry().await? {
-            let path = entry.path();
-            let file_type = entry.file_type().await?;
-            if file_type.is_dir() {
-                stack.push(path);
+    for (rel, name) in staged.iter().zip(&names) {
+        let path = source.join(rel);
+        let placed = match &group {
+            Some(g) => {
+                let Some(here) = g.place(name, whose) else {
+                    continue;
+                };
+                PathBuf::from(here)
+            }
+            None => rel.clone(),
+        };
+        let rel = placed.as_path();
+        let dest = if single_file {
+            live_file.to_path_buf()
+        } else {
+            crate::restore::dest_in(target, rel, in_prefix)
+        };
+        // By the name it has on disk, so a file matched under other capitals
+        // does not count as local-only below.
+        source_rels.insert(dest.strip_prefix(target).unwrap_or(rel).to_path_buf());
+        // Nor is the game itself written into a folder that is its install:
+        // heads uploaded before the upload filter carry it, and another
+        // machine's build of the game is not this one's to replace.
+        let size = tokio::fs::metadata(&path).await.map_or(0, |m| m.len());
+        if !single_file && !narrowing.keeps(&crate::restore::slashed(rel), size) {
+            continue;
+        }
+        let dest = crate::restore::through_link(dest)?;
+        // Taken before the comparison: a write that lands after it is seen by
+        // the swap, which then leaves the folder alone.
+        let seen = crate::restore::Seen::at(&dest);
+        let mut keep_at = undo_dir.join(rel);
+        if dest.exists() {
+            if dest.is_dir() {
+                anyhow::bail!(
+                    "{} is a folder here, but a file in this version",
+                    dest.display()
+                );
+            }
+            let (staged, live) = (path.clone(), dest.clone());
+            let same =
+                tokio::task::spawn_blocking(move || crate::restore::same_bytes(&staged, &live))
+                    .await?
+                    .with_context(|| format!("comparing with {}", dest.display()))?;
+            if same {
+                stats.skipped += 1;
                 continue;
             }
-            if !file_type.is_file() {
-                // Skip symlinks, devices and the like: they shouldn't appear in a
-                // hoard snapshot but we'd rather no-op than crash.
-                continue;
-            }
-            let rel = path
-                .strip_prefix(source)
-                .with_context(|| format!("path {} not under source", path.display()))?;
-            let placed = match &group {
-                Some(g) => {
-                    let Some(here) =
-                        g.place(&rel.to_string_lossy().replace('\\', "/"), whose.as_deref())
-                    else {
-                        continue;
-                    };
-                    PathBuf::from(here)
-                }
-                None => rel.to_path_buf(),
-            };
-            let rel = placed.as_path();
-            let dest = crate::restore::dest_in(target, rel, in_prefix);
-            // By the name it has on disk, so a file matched under other capitals
-            // does not count as local-only below.
-            source_rels.insert(dest.strip_prefix(target).unwrap_or(rel).to_path_buf());
-            // Nor is the game itself written into a folder that is its install:
-            // heads uploaded before the upload filter carry it, and another
-            // machine's build of the game is not this one's to replace.
-            let size = entry.metadata().await.map(|m| m.len()).unwrap_or(0);
-            if !narrowing.keeps(&rel.to_string_lossy().replace('\\', "/"), size) {
-                continue;
-            }
-            if dest.exists() {
-                let (staged, live) = (path.clone(), dest.clone());
-                let same =
-                    tokio::task::spawn_blocking(move || crate::restore::same_bytes(&staged, &live))
-                        .await?
-                        .with_context(|| format!("comparing with {}", dest.display()))?;
-                if same {
-                    stats.skipped += 1;
+            // Bytes differ. The resolution policy is the kernel's; this shell
+            // samples the mtime winner and executes the chosen branch. A one-second
+            // tolerance covers FAT32 and friends; remote ties take the local side
+            // so a close call doesn't trash data.
+            let local_wins = local_mtime_wins(&dest, &path).await;
+            match kernel::restore_merge::resolve_conflict(
+                local_wins,
+                conflict_backup_dir.is_some(),
+                local_in_cloud,
+            ) {
+                kernel::restore_merge::ConflictResolution::KeepLocal => {
+                    if local_wins {
+                        tracing::debug!(
+                            rel = %rel.display(),
+                            "auto-restore diff: local wins on mtime"
+                        );
+                    } else {
+                        // Remote looked newer but there's no
+                        // conflict_backup_dir (legacy fallback): never
+                        // destroy local data.
+                        tracing::warn!(
+                            rel = %rel.display(),
+                            "auto-restore diff: remote appears newer but no conflict_backup_dir; keeping local"
+                        );
+                    }
+                    stats.conflicts_resolved_local += 1;
                     continue;
                 }
-                // Bytes differ. The resolution policy is the kernel's; this shell
-                // samples the mtime winner and executes the chosen branch. A one-second
-                // tolerance covers FAT32 and friends; remote ties take the local side
-                // so a close call doesn't trash data.
-                let local_wins = local_mtime_wins(&dest, &path).await;
-                let backup_root = match kernel::restore_merge::resolve_conflict(
-                    local_wins,
-                    conflict_backup_dir.is_some(),
-                    local_in_cloud,
-                ) {
-                    kernel::restore_merge::ConflictResolution::KeepLocal => {
-                        if local_wins {
-                            tracing::debug!(
-                                rel = %rel.display(),
-                                "auto-restore diff: local wins on mtime"
-                            );
-                        } else {
-                            // Remote looked newer but there's no
-                            // conflict_backup_dir (legacy fallback): never
-                            // destroy local data.
-                            tracing::warn!(
-                                rel = %rel.display(),
-                                "auto-restore diff: remote appears newer but no conflict_backup_dir; keeping local"
-                            );
-                        }
-                        stats.conflicts_resolved_local += 1;
-                        continue;
-                    }
-                    kernel::restore_merge::ConflictResolution::TakeRemote => {
-                        let copied = tokio::fs::copy(&path, &dest).await.with_context(|| {
-                            format!("copying {} → {}", path.display(), dest.display())
-                        })?;
-                        preserve_staging_mtime(&path, &dest).await;
-                        stats.conflicts_resolved_remote += 1;
-                        stats.bytes_restored += copied;
-                        continue;
-                    }
-                    kernel::restore_merge::ConflictResolution::BackupThenTakeRemote => {
-                        conflict_backup_dir
-                            .expect("BackupThenTakeRemote is only chosen when a backup dir exists")
-                    }
-                };
-                let backup_dest = backup_root.join(rel);
-                if let Some(parent) = backup_dest.parent() {
-                    tokio::fs::create_dir_all(parent).await.with_context(|| {
-                        format!("creating conflict backup parent dir {}", parent.display())
-                    })?;
+                kernel::restore_merge::ConflictResolution::TakeRemote => {}
+                kernel::restore_merge::ConflictResolution::BackupThenTakeRemote => {
+                    keep_at = conflict_backup_dir
+                        .expect("BackupThenTakeRemote is only chosen when a backup dir exists")
+                        .join(rel);
+                    stats.conflicts_backed_up += 1;
                 }
-                // `rename` first (cheap, atomic). Fall back to copy+remove
-                // when the conflict root is on a different filesystem
-                // (typical when state_dir lives on the system disk and the
-                // save folder is on a different volume).
-                if let Err(e) = tokio::fs::rename(&dest, &backup_dest).await {
-                    tracing::debug!(
-                        rel = %rel.display(),
-                        error = %e,
-                        "auto-restore diff: rename across filesystems failed, falling back to copy"
-                    );
-                    tokio::fs::copy(&dest, &backup_dest)
-                        .await
-                        .with_context(|| {
-                            format!(
-                                "copying {} → {} for conflict backup",
-                                dest.display(),
-                                backup_dest.display()
-                            )
-                        })?;
-                    tokio::fs::remove_file(&dest).await.with_context(|| {
-                        format!("removing local {} after conflict backup", dest.display())
-                    })?;
-                }
-                stats.conflicts_backed_up += 1;
-                let copied = tokio::fs::copy(&path, &dest)
-                    .await
-                    .with_context(|| format!("copying {} → {}", path.display(), dest.display()))?;
-                preserve_staging_mtime(&path, &dest).await;
-                stats.conflicts_resolved_remote += 1;
-                stats.bytes_restored += copied;
-                continue;
             }
-            if let Some(parent) = dest.parent() {
-                tokio::fs::create_dir_all(parent).await.with_context(|| {
-                    format!("creating parent dir {} for restore", parent.display())
-                })?;
-            }
-            let copied = tokio::fs::copy(&path, &dest)
-                .await
-                .with_context(|| format!("copying {} → {}", path.display(), dest.display()))?;
-            preserve_staging_mtime(&path, &dest).await;
+            stats.conflicts_resolved_remote += 1;
+        } else {
             stats.restored += 1;
-            stats.bytes_restored += copied;
         }
+        stats.bytes_restored += size;
+        incoming.push(crate::restore::Incoming {
+            from: path,
+            target: dest,
+            keep_at,
+            decided_on: Some(seen),
+        });
+    }
+
+    if !incoming.is_empty() {
+        let originals = conflict_backup_dir.map(Path::to_path_buf);
+        tokio::task::spawn_blocking(move || {
+            crate::restore::swap_in(incoming, Vec::new(), originals.as_deref())
+        })
+        .await??;
+    }
+    // One file has no neighbours to count.
+    if single_file {
+        return Ok(stats);
     }
 
     // Second pass over `target`: count files the snapshot didn't carry. These
@@ -4473,45 +4518,6 @@ pub(crate) async fn restore_files_into_with(
     }
 
     Ok(stats)
-}
-
-/// The one name the files staged under `source` carry, if they carry one.
-async fn staged_stem(source: &Path) -> Result<Option<String>> {
-    let source = source.to_path_buf();
-    Ok(tokio::task::spawn_blocking(move || {
-        let files = crate::filegroup::relative_files(&source);
-        kernel::filegroup::only_stem(files.iter().map(String::as_str)).map(str::to_string)
-    })
-    .await?)
-}
-
-/// Re-stamp `dest` with `src`'s mtime after a copy. `fs::copy` writes the
-/// destination with mtime=now, but the staging tree carries the snapshot's
-/// original mtimes (restore.rs re-applies them on extraction) and they must
-/// survive into the live folder: a game that picks "continue" by
-/// most-recent file would otherwise see every restored save as brand-new
-/// and load the wrong one, and the follow-up merged-tree upload would
-/// record the inflated mtimes server-side, poisoning future merges on
-/// other devices. Best-effort: a failure only degrades ordering, never data.
-async fn preserve_staging_mtime(src: &Path, dest: &Path) {
-    let mtime = match tokio::fs::metadata(src).await.and_then(|m| m.modified()) {
-        Ok(t) => t,
-        Err(e) => {
-            tracing::warn!(
-                src = %src.display(),
-                error = %e,
-                "restore: couldn't read staging mtime; destination keeps mtime=now"
-            );
-            return;
-        }
-    };
-    if let Err(e) = filetime::set_file_mtime(dest, filetime::FileTime::from_system_time(mtime)) {
-        tracing::warn!(
-            dest = %dest.display(),
-            error = %e,
-            "restore: couldn't re-apply snapshot mtime; destination keeps mtime=now"
-        );
-    }
 }
 
 /// True when the local file's mtime is more than one second newer than the remote
@@ -5146,6 +5152,13 @@ async fn run_backup_with_retry(
             base_version,
             head.as_ref(),
             origin,
+            // Two tries at the whole save first: most files that move come to
+            // rest within seconds. After that the rest doesn't wait for one.
+            if attempt >= 2 {
+                crate::backup::BusyFiles::LeaveOut
+            } else {
+                crate::backup::BusyFiles::Refuse
+            },
             |_, _| {},
             // Emit "uploading…" only once the signature checks have decided a
             // real upload is happening; a Skipped or Unchanged settle stays
@@ -5608,22 +5621,48 @@ async fn run_backup_with_retry(
                         }
                         Err(re) => {
                             let chain = format!("{re:#}");
+                            let why = merge_failure(&re);
                             tracing::warn!(
                                 save_id = %save.save_id,
                                 error = %chain,
+                                ?why,
                                 "agent: backup conflict; reconcile failed, surfacing"
                             );
-                            let _ = events_tx
-                                .send(AgentEvent::BackupFailed {
-                                    save_id: save.save_id.clone(),
-                                    game_slug: save.game_slug.clone(),
-                                    error: chain,
-                                    will_retry: false,
-                                })
-                                .await;
-                            let _ = cmd_tx
-                                .send(AgentCommand::RetryBackupAfterFailure(save.save_id.clone()))
-                                .await;
+                            let id = save.save_id.clone();
+                            let (event, next) = match why {
+                                MergeFailure::Throttled { retry_after_secs } => (
+                                    AgentEvent::BackupThrottled {
+                                        save_id: id.clone(),
+                                        game_slug: save.game_slug.clone(),
+                                        label: save.label.clone(),
+                                        retry_after_secs,
+                                    },
+                                    AgentCommand::ParkBackupThrottled {
+                                        id,
+                                        retry_after_secs,
+                                    },
+                                ),
+                                MergeFailure::Connection => (
+                                    AgentEvent::BackupFailed {
+                                        save_id: id.clone(),
+                                        game_slug: save.game_slug.clone(),
+                                        error: chain,
+                                        will_retry: true,
+                                    },
+                                    AgentCommand::RetryBackupAfterFailure(id),
+                                ),
+                                MergeFailure::Stuck => (
+                                    AgentEvent::BackupFailed {
+                                        save_id: id.clone(),
+                                        game_slug: save.game_slug.clone(),
+                                        error: chain.clone(),
+                                        will_retry: false,
+                                    },
+                                    AgentCommand::ParkBackupConflict { id, error: chain },
+                                ),
+                            };
+                            let _ = events_tx.send(event).await;
+                            let _ = cmd_tx.send(next).await;
                             return;
                         }
                     }
@@ -6098,12 +6137,13 @@ async fn run_backup_with_retry(
                 // intermediate attempts stay in the log, or one flaky burst paints the
                 // feed with a dozen failure rows.
                 if !will_retry {
+                    let still_writing = e.chain().any(|c| c.is::<crate::backup::FileChanged>());
                     let _ = events_tx
                         .send(AgentEvent::BackupFailed {
                             save_id: save.save_id.clone(),
                             game_slug: save.game_slug.clone(),
                             error: chain,
-                            will_retry,
+                            will_retry: still_writing,
                         })
                         .await;
                     // Out of retries, but the slot must not be left wedged. We
@@ -6115,8 +6155,13 @@ async fn run_backup_with_retry(
                     // a fresh fs event could break the deadlock, so a save whose
                     // game was already closed just sat there. Hand the retry
                     // back to the agent loop instead.
+                    let id = save.save_id.clone();
                     let _ = cmd_tx
-                        .send(AgentCommand::RetryBackupAfterFailure(save.save_id.clone()))
+                        .send(if still_writing {
+                            AgentCommand::RetryBackupWhenQuiet(id)
+                        } else {
+                            AgentCommand::RetryBackupAfterFailure(id)
+                        })
                         .await;
                     return;
                 }
@@ -8768,6 +8813,155 @@ mod tests {
             0,
             "nothing parked"
         );
+    }
+
+    /// One file of two can't be written: the one that could goes back too, so the
+    /// save is never half one version and half another.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_merge_that_fails_halfway_leaves_the_save_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let (source, target, backup) = (
+            tmp.path().join("source"),
+            tmp.path().join("target"),
+            tmp.path().join("backup"),
+        );
+        let old = std::time::SystemTime::now() - Duration::from_secs(600);
+        for name in ["a.sav", "new.sav", "slots/b.sav"] {
+            write_file(&source.join(name), b"from the cloud");
+        }
+        for name in ["a.sav", "slots/b.sav"] {
+            write_file(&target.join(name), b"played here");
+            set_mtime(&target.join(name), old);
+        }
+        let slots = target.join("slots");
+        std::fs::set_permissions(&slots, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // Root writes anywhere, so there is nothing to see as root.
+        if std::fs::write(slots.join("probe"), b"").is_ok() {
+            return;
+        }
+
+        for local_in_cloud in [false, true] {
+            // The first pass moved nothing it did not bring back, but the staged
+            // files that were placed are gone from staging.
+            for name in ["a.sav", "new.sav", "slots/b.sav"] {
+                write_file(&source.join(name), b"from the cloud");
+            }
+            let err = restore_files_into_with(
+                &target,
+                &source,
+                Some(&backup),
+                &crate::backup::SourceFilter::default(),
+                local_in_cloud,
+            )
+            .await
+            .unwrap_err();
+            assert!(format!("{err:#}").contains("b.sav"), "{err:#}");
+            for name in ["a.sav", "slots/b.sav"] {
+                assert_eq!(std::fs::read(target.join(name)).unwrap(), b"played here");
+                let at = std::fs::metadata(target.join(name))
+                    .unwrap()
+                    .modified()
+                    .unwrap();
+                assert!(at.elapsed().unwrap() > Duration::from_secs(500), "{name}");
+            }
+            assert!(!target.join("new.sav").exists());
+        }
+        std::fs::set_permissions(&slots, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let left: Vec<_> = std::fs::read_dir(&target)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(left.len(), 2, "no temporary files behind: {left:?}");
+    }
+
+    /// A save that is one file was taken for a folder to write into, and every
+    /// automatic restore of one ended in "File exists".
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_save_that_is_one_file_is_replaced_in_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (source, backup) = (tmp.path().join("source"), tmp.path().join("backup"));
+        let save = tmp.path().join("game/super.hot");
+        write_file(&source.join("super.hot"), b"from the cloud");
+        write_file(&save, b"played here");
+        write_file(&tmp.path().join("game/other.txt"), b"not ours");
+        let old = std::time::SystemTime::now() - Duration::from_secs(600);
+        set_mtime(&save, old);
+
+        let stats = restore_files_into(
+            &save,
+            &source,
+            Some(&backup),
+            &crate::backup::SourceFilter::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(&save).unwrap(), b"from the cloud");
+        assert_eq!(
+            std::fs::read(backup.join("super.hot")).unwrap(),
+            b"played here"
+        );
+        assert_eq!(stats.files_written(), 1);
+        assert_eq!(stats.target_only, 0, "its neighbours are not the save");
+
+        // And with the file gone, which is a new machine.
+        std::fs::remove_file(&save).unwrap();
+        write_file(&source.join("super.hot"), b"from the cloud");
+        restore_files_into(
+            &save,
+            &source,
+            Some(&backup),
+            &crate::backup::SourceFilter::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(&save).unwrap(), b"from the cloud");
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_folders_version_is_refused_by_a_save_that_is_one_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        let save = tmp.path().join("super.hot");
+        write_file(&source.join("super.hot"), b"a");
+        write_file(&source.join("meta.sav"), b"b");
+        write_file(&save, b"played here");
+        let err = restore_files_into(
+            &save,
+            &source,
+            None,
+            &crate::backup::SourceFilter::default(),
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{err:#}").contains("is a single file"), "{err:#}");
+        assert_eq!(std::fs::read(&save).unwrap(), b"played here");
+        assert_eq!(merge_failure(&err), MergeFailure::Stuck);
+    }
+
+    #[test]
+    fn a_failed_merge_is_told_apart_by_what_ends_it() {
+        let wait = anyhow::Error::new(ApiError::RateLimited {
+            kind: crate::api::RateLimitKind::Budget,
+            retry_after_seconds: 1800,
+            body: String::new(),
+        })
+        .context("downloading the version");
+        assert_eq!(
+            merge_failure(&wait),
+            MergeFailure::Throttled {
+                retry_after_secs: 1800
+            }
+        );
+        let down = anyhow::Error::new(ApiError::Server {
+            status: 503,
+            body: String::new(),
+        });
+        assert_eq!(merge_failure(&down), MergeFailure::Connection);
+        let disk = anyhow::Error::new(std::io::Error::from_raw_os_error(28)).context("writing");
+        assert_eq!(merge_failure(&disk), MergeFailure::Stuck);
     }
 
     /// Local newer than remote (well past the 1s tolerance) → local wins.

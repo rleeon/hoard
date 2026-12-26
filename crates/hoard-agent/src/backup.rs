@@ -431,9 +431,11 @@ where
                         .with_context(|| format!("stating {}", path.display()))?
                         .len();
                     if on_disk < offset + part_len {
-                        bail!(
-                            "{relative_path} changed while uploading (shrank from {total_len} to {on_disk} bytes)"
-                        );
+                        return Err(FileChanged {
+                            relative_path: relative_path.to_string(),
+                            detail: format!("shrank from {total_len} to {on_disk} bytes"),
+                        }
+                        .into());
                     }
                 }
                 file.seek(std::io::SeekFrom::Start(offset))
@@ -467,9 +469,7 @@ where
                         format!("uploading {relative_path} (part {}/{parts})", idx + 1)
                     })?;
                 let out = {
-                    let s = sent
-                        .lock()
-                        .map_err(|_| anyhow!("upload hasher poisoned"))?;
+                    let s = sent.lock().map_err(|_| anyhow!("upload hasher poisoned"))?;
                     Sent {
                         digest: s.digest.clone(),
                         len: s.len,
@@ -524,6 +524,18 @@ where
 #[error("no files found in {path}")]
 pub struct EmptySource {
     pub path: PathBuf,
+}
+
+/// A file changed between being declared and being sent. Typed because the
+/// answer is to take that file from a copy ([`Steady`]), not to wait and hope.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "{relative_path} changed while it was being uploaded ({detail}). \
+     Nothing is committed; the next backup will pick up the new contents."
+)]
+pub struct FileChanged {
+    pub relative_path: String,
+    pub detail: String,
 }
 
 /// The tracked folder cannot be a game's: a whole profile, a system root, an
@@ -788,6 +800,12 @@ const UNREADABLE_MARKER: &[u8] = b"\x01hoard:unreadable\x01";
 /// themselves; they are still checked once, so an upgrade isn't a change.
 const CONTENT_SIG_V2: &str = "v2.";
 
+/// Sentinel cheap signature stored when a backup skipped one or more
+/// unreadable files. It never matches a real 64-hex cheap hash, so the next
+/// sweep runs the content signature check (hitting `HashCache` for readable
+/// files) and uploads the skipped file once it becomes readable again.
+const PARTIAL_CHEAP_SIG: &str = "partial";
+
 /// A content signature over the sorted `(relative_path, sha256)` set.
 ///
 /// Unlike [`compute_set_signature`] this looks at the bytes, so it is only used as
@@ -812,14 +830,12 @@ const CONTENT_SIG_V2: &str = "v2.";
 /// the file stays unreadable, which is what stops it retrying in a loop, and
 /// changes it the moment it can be read again, which is exactly when it has to be
 /// uploaded again.
-/// Sentinel cheap signature stored when a backup skipped one or more
-/// unreadable files. It never matches a real 64-hex cheap hash, so the next
-/// sweep runs the content signature check (hitting `HashCache` for readable
-/// files) and uploads the skipped file once it becomes readable again.
-const PARTIAL_CHEAP_SIG: &str = "partial";
-
+///
+/// `left_out` are files of this save the version goes without; they are marked
+/// the same way.
 async fn compute_content_signature(
     files: &[UploadFile],
+    left_out: &[UnreadableFile],
     cache: &std::sync::Mutex<crate::hashcache::HashCache>,
     legacy: bool,
 ) -> (String, Option<String>, bool) {
@@ -829,7 +845,22 @@ async fn compute_content_signature(
     let mut old = legacy.then(Sha256::new);
     let mut buf = vec![0u8; 128 * 1024];
     let mut had_unreadable = false;
-    for f in files {
+    let mut entries: Vec<(&str, Option<&UploadFile>)> = files
+        .iter()
+        .map(|f| (f.relative_path.as_str(), Some(f)))
+        .chain(left_out.iter().map(|u| (u.relative_path.as_str(), None)))
+        .collect();
+    if !left_out.is_empty() {
+        entries.sort_by_key(|(rel, _)| *rel);
+    }
+    for (rel, file) in entries {
+        let Some(f) = file else {
+            h.update(rel.as_bytes());
+            h.update([0u8]);
+            h.update(UNREADABLE_MARKER);
+            h.update([0u8]);
+            continue;
+        };
         h.update(f.relative_path.as_bytes());
         h.update([0u8]);
         if let Some(o) = old.as_mut() {
@@ -996,6 +1027,11 @@ fn split_signature(sig: Option<&str>) -> (Option<&str>, Option<&str>) {
             None => (Some(s), None),
         },
     }
+}
+
+/// Does this signature belong to a version that went up without some file?
+pub(crate) fn is_partial_signature(sig: &str) -> bool {
+    split_signature(Some(sig)).0 == Some(PARTIAL_CHEAP_SIG)
 }
 
 fn join_signature(cheap: &str, content: &str) -> String {
@@ -1283,6 +1319,21 @@ pub fn walk_source(root: &Path, filter: &SourceFilter) -> Result<Vec<UploadFile>
     )
 }
 
+/// Size and dates of a file the walk found.
+///
+/// Windows is asked about the file itself, not the folder listing: the listing
+/// waits for the game to close its handle, so a save held open all session was
+/// walked at its old size and hashed at the real one, and the server turned that
+/// pair down every time (Dec 2026). About 30 µs a file.
+fn file_meta(entry: &std::fs::DirEntry, path: &Path) -> std::io::Result<std::fs::Metadata> {
+    if cfg!(windows) {
+        if let Ok(meta) = std::fs::metadata(path) {
+            return Ok(meta);
+        }
+    }
+    entry.metadata()
+}
+
 /// [`walk_source`] past the single-file case, with the narrowing and the marks'
 /// source in hand so a test can run it without the state folder.
 fn walk_narrowed(
@@ -1353,7 +1404,7 @@ fn walk_narrowed(
                 // is skipped with a warning rather than failing the whole
                 // upload: one unreadable transient file shouldn't lose the
                 // backup of everything else.
-                let meta = match entry.metadata() {
+                let meta = match file_meta(&entry, &path) {
                     Ok(m) => m,
                     Err(e) => {
                         tracing::warn!(path = %path.display(), error = %e, "skipping unreadable file");
@@ -1451,25 +1502,273 @@ where
     // its in-flight uploads.
     F: Fn(u64, u64) + Send + Sync,
 {
-    let cache = std::sync::Mutex::new(crate::hashcache::HashCache::open(source));
-    let outcome = upload_directory_with(
-        client,
-        save_id,
-        game_slug,
-        label,
-        source,
-        None,
-        base_version,
-        head,
-        origin,
-        progress,
-        &cache,
-    )
-    .await;
+    let source = crate::filegroup::canonicalize(source)
+        .with_context(|| format!("source path does not exist: {}", source.display()))?;
+    // A folder or a single file; anything else (a socket, a device) is not a
+    // save.
+    if FileGroup::of(&source).is_none() && !source.is_dir() && !source.is_file() {
+        bail!("source must be a folder or a file: {}", source.display());
+    }
+    let mut steady = Steady::new(walk_source(&source, &SourceFilter::for_slug(game_slug))?);
+    let cache = std::sync::Mutex::new(crate::hashcache::HashCache::open(&source));
+    let outcome = loop {
+        let tried = upload_directory_with(
+            client,
+            save_id,
+            game_slug,
+            label,
+            &source,
+            steady.files.clone(),
+            base_version,
+            head,
+            origin,
+            &progress,
+            &cache,
+        )
+        .await;
+        match &tried {
+            Err(e) if steady.settle(e, BusyFiles::Refuse, &cache).await => {}
+            _ => break tried,
+        }
+    };
     if let Ok(c) = cache.lock() {
         c.save();
     }
     outcome
+}
+
+/// What an upload does about a file the game never stops writing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BusyFiles {
+    /// Fail with [`FileChanged`]; whoever called comes back later.
+    Refuse,
+    /// Send the rest and report the file in [`UploadOutcome::unreadable`].
+    LeaveOut,
+}
+
+/// The files of one upload, with the ones the game rewrites along the way
+/// swapped for copies that hold still.
+///
+/// One file changing without pause used to fail the whole save: five attempts
+/// raced it and lost, then ten minutes parked with the game long closed, and
+/// nothing else in the folder went up meanwhile.
+struct Steady {
+    files: Vec<UploadFile>,
+    left_out: Vec<UnreadableFile>,
+    copies: Vec<PathBuf>,
+    rounds: u32,
+}
+
+/// What became of a file somebody else was writing.
+enum Held {
+    Copied(UploadFile),
+    /// Deleted, and it stayed deleted: an autosave the game rotated away.
+    Gone,
+    Busy,
+}
+
+impl Steady {
+    /// A save that keeps finding new files on the move is mid-write as a whole;
+    /// better walked again by the caller than chased from here.
+    const MAX_ROUNDS: u32 = 6;
+
+    fn new(files: Vec<UploadFile>) -> Self {
+        Self {
+            files,
+            left_out: Vec::new(),
+            copies: Vec::new(),
+            rounds: 0,
+        }
+    }
+
+    /// The cheap signature of what went up. A copied file counts with the date and
+    /// size it had when it was copied, so one the game has written since reads as
+    /// a change on the next look.
+    fn cheap_signature(&self, partial: bool) -> String {
+        if partial {
+            PARTIAL_CHEAP_SIG.to_string()
+        } else {
+            compute_set_signature(&self.files)
+        }
+    }
+
+    /// Called with an upload's error. `true` when it was a file on the move and
+    /// it is out of the way, so the upload is worth trying again.
+    async fn settle(
+        &mut self,
+        err: &anyhow::Error,
+        busy: BusyFiles,
+        cache: &std::sync::Mutex<crate::hashcache::HashCache>,
+    ) -> bool {
+        let Some(changed) = err.chain().find_map(|c| c.downcast_ref::<FileChanged>()) else {
+            return false;
+        };
+        self.rounds += 1;
+        if self.rounds > Self::MAX_ROUNDS {
+            return false;
+        }
+        let dir = match upload_staging_dir().await {
+            Ok(dir) => dir,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "upload: nowhere to copy a file the game is writing");
+                return false;
+            }
+        };
+        // Games save several files at a time: one caught moving means its
+        // neighbours may be too, and finding out one failed upload at a time is
+        // slow.
+        let mut moving: Vec<(UploadFile, PathBuf)> = Vec::new();
+        for f in &self.files {
+            let ours = self.copies.contains(&f.absolute_path);
+            if !ours && (f.relative_path == changed.relative_path || moved_since_listed(f).await) {
+                let copy = dir.join(format!("{}.still", uuid::Uuid::new_v4().simple()));
+                moving.push((f.clone(), copy));
+            }
+        }
+        self.copies.extend(moving.iter().map(|(_, c)| c.clone()));
+        let held: Vec<(String, Result<Held>)> = stream::iter(moving)
+            .map(|(f, copy)| {
+                async move {
+                    let held = hold_still(&f, &copy).await;
+                    (f.relative_path, held)
+                }
+                .boxed()
+            })
+            .buffer_unordered(TRANSFER_CONCURRENCY)
+            .collect()
+            .await;
+
+        for (rel, held) in held {
+            if let Ok(mut c) = cache.lock() {
+                c.forget(&rel);
+            }
+            let Some(at) = self.files.iter().position(|f| f.relative_path == rel) else {
+                continue;
+            };
+            match held {
+                Ok(Held::Copied(copy)) => self.files[at] = copy,
+                Ok(Held::Gone) => {
+                    self.files.remove(at);
+                }
+                Ok(Held::Busy) if busy == BusyFiles::LeaveOut => {
+                    self.files.remove(at);
+                    self.left_out.push(UnreadableFile {
+                        relative_path: rel,
+                        error: "the game never stopped writing it".to_string(),
+                    });
+                }
+                Ok(Held::Busy) => return false,
+                Err(e) => {
+                    tracing::warn!(path = %rel, error = %format!("{e:#}"), "upload: couldn't copy a file the game is writing");
+                    return false;
+                }
+            }
+        }
+        !self.files.is_empty()
+    }
+}
+
+impl Drop for Steady {
+    fn drop(&mut self) {
+        for copy in &self.copies {
+            let _ = std::fs::remove_file(copy);
+        }
+    }
+}
+
+/// Is this file no longer the one the walk listed? Shared marks have no date of
+/// their own and never move.
+async fn moved_since_listed(f: &UploadFile) -> bool {
+    if f.modified.is_none() {
+        return false;
+    }
+    match tokio::fs::metadata(&f.absolute_path).await {
+        Ok(m) => m.len() != f.size_bytes || m.modified().ok() != f.modified,
+        Err(_) => true,
+    }
+}
+
+/// Copy `f` to `copy` as it was at one instant.
+///
+/// Read twice with a pause between: when both readings agree, nothing was written
+/// from the end of the first to the start of the second, so the copy is what the
+/// file held at that moment. Dates would be cheaper and don't move for a file
+/// written through a memory map. The pause also asks the game for a breath, so
+/// the copy isn't taken halfway through a save written in pieces.
+async fn hold_still(f: &UploadFile, copy: &Path) -> Result<Held> {
+    const TRIES: u32 = 8;
+    const QUIET: Duration = Duration::from_millis(200);
+    // A multi-GB file is read a couple of times at most, not eight.
+    const BUDGET: Duration = Duration::from_secs(20);
+    let started = std::time::Instant::now();
+    let mut missing = 0;
+    for _ in 0..TRIES {
+        if started.elapsed() > BUDGET {
+            break;
+        }
+        let modified = match tokio::fs::metadata(&f.absolute_path).await {
+            Ok(m) => m.modified().ok(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                // Deleted, or between the delete and the rename of a game that
+                // replaces its save that way.
+                missing += 1;
+                if missing >= 3 {
+                    return Ok(Held::Gone);
+                }
+                tokio::time::sleep(QUIET).await;
+                continue;
+            }
+            Err(_) => None,
+        };
+        missing = 0;
+        let first = copy_hashing(&f.absolute_path, copy).await?;
+        tokio::time::sleep(QUIET).await;
+        let (Some((sha, len)), Ok((again, _))) = (first, hash_and_len(&f.absolute_path).await)
+        else {
+            continue;
+        };
+        if sha == again {
+            return Ok(Held::Copied(UploadFile {
+                relative_path: f.relative_path.clone(),
+                absolute_path: copy.to_path_buf(),
+                size_bytes: len,
+                modified,
+            }));
+        }
+    }
+    Ok(Held::Busy)
+}
+
+/// Copy `from` to `to`, returning the copy's sha and length. `None` when the
+/// source would not be read: it is being replaced, or locked. Failing to write
+/// the copy is an error, that is our own disk.
+async fn copy_hashing(from: &Path, to: &Path) -> Result<Option<(String, u64)>> {
+    use tokio::io::AsyncWriteExt;
+    let Ok(mut src) = tokio::fs::File::open(from).await else {
+        return Ok(None);
+    };
+    let mut dst = tokio::fs::File::create(to)
+        .await
+        .with_context(|| format!("creating {}", to.display()))?;
+    let mut h = Sha256::new();
+    let mut len = 0u64;
+    let mut buf = vec![0u8; 256 * 1024];
+    loop {
+        let n = match src.read(&mut buf).await {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(_) => return Ok(None),
+        };
+        h.update(&buf[..n]);
+        len += n as u64;
+        dst.write_all(&buf[..n])
+            .await
+            .with_context(|| format!("writing {}", to.display()))?;
+    }
+    dst.flush()
+        .await
+        .with_context(|| format!("writing {}", to.display()))?;
+    Ok(Some((hex::encode(h.finalize()), len)))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1479,7 +1778,7 @@ async fn upload_directory_with<F>(
     game_slug: &str,
     label: &str,
     source: &Path,
-    prefetched_files: Option<Vec<UploadFile>>,
+    files: Vec<UploadFile>,
     base_version: Option<i64>,
     head: Option<&ServerHead>,
     origin: VersionOrigin,
@@ -1489,20 +1788,11 @@ async fn upload_directory_with<F>(
 where
     F: Fn(u64, u64) + Send + Sync,
 {
-    let source = crate::filegroup::canonicalize(source)
-        .with_context(|| format!("source path does not exist: {}", source.display()))?;
-    // A folder or a single file; anything else (a socket, a device) is not a
-    // save.
-    if FileGroup::of(&source).is_none() && !source.is_dir() && !source.is_file() {
-        bail!("source must be a folder or a file: {}", source.display());
-    }
-
-    let files = match prefetched_files {
-        Some(f) => f,
-        None => walk_source(&source, &SourceFilter::for_slug(game_slug))?,
-    };
     if files.is_empty() {
-        return Err(EmptySource { path: source }.into());
+        return Err(EmptySource {
+            path: source.to_path_buf(),
+        }
+        .into());
     }
     // A file that will not be read leaves the list here, at the ONE point all four
     // upload paths (cloud, CAS, pack, multipart) pass through, so none of them
@@ -1518,7 +1808,7 @@ where
             .map(|u| u.error.clone())
             .unwrap_or_default();
         return Err(UnreadableSource {
-            path: source,
+            path: source.to_path_buf(),
             count: unreadable.len(),
             first,
         }
@@ -1561,7 +1851,7 @@ where
             save_id,
             game_slug,
             label,
-            &source,
+            source,
             &files,
             total_bytes,
             base_version,
@@ -1586,7 +1876,7 @@ where
         let mut outcome = upload_directory_cas(
             client,
             save_id,
-            &source,
+            source,
             &files,
             total_bytes,
             base_version,
@@ -1711,8 +2001,17 @@ async fn hash_manifest<'a>(
     for f in files {
         hash_futs.push(
             async move {
-                let sha =
+                let (sha, len) =
                     crate::hashcache::sha256(cache, &f.relative_path, &f.absolute_path).await?;
+                // A sha declared with another moment's size is refused after
+                // the bytes have travelled.
+                if len != f.size_bytes {
+                    return Err(FileChanged {
+                        relative_path: f.relative_path.clone(),
+                        detail: format!("{} B when listed, {len} B when read", f.size_bytes),
+                    }
+                    .into());
+                }
                 Ok::<_, anyhow::Error>((f.relative_path.as_str(), sha))
             }
             .boxed(),
@@ -2103,8 +2402,8 @@ where
                         let file = tokio::fs::File::open(&f.absolute_path)
                             .await
                             .with_context(|| format!("opening {}", f.absolute_path.display()))?;
-                        let (stream, sent) = hashing_stream(file);
-                        client
+                        let (stream, sent) = verified_stream(file, &sha, f.size_bytes);
+                        let put = client
                             .cas_upload_blob(
                                 upload_id,
                                 &sha,
@@ -2112,18 +2411,16 @@ where
                                 f.size_bytes,
                                 false,
                             )
-                            .await
-                            .with_context(|| format!("uploading {}", f.relative_path))?;
-                        // The server rejects a blob whose content does not match its
-                        // sha, so cross-contaminated content can no longer slip
-                        // through here. It is checked anyway to give the good message
-                        // ("the game rotated the save mid-upload") rather than the
-                        // server's raw 400.
-                        {
-                            let sent =
-                                sent.lock().map_err(|_| anyhow!("upload hasher poisoned"))?;
+                            .await;
+                        // The server turns a blob down when its content is not its
+                        // sha, so nothing wrong lands either way. Read here all the
+                        // same: "the game rewrote the save" can be acted on, the
+                        // server's 400 and a dropped connection cannot.
+                        let sent = sent.lock().map_err(|_| anyhow!("upload hasher poisoned"))?;
+                        if put.is_ok() || sent.refused {
                             verify_sent(&f.relative_path, &sha, f.size_bytes, &sent)?;
                         }
+                        put.with_context(|| format!("uploading {}", f.relative_path))?;
                         Ok(())
                     })
                     .await?;
@@ -3749,10 +4046,16 @@ fn landed_snapshot(
 /// mtimes, plus a content hash of the concatenation) rather than per-file digests,
 /// so both sides hash on demand.
 pub(crate) async fn hash_file(path: &Path) -> Result<String> {
+    Ok(hash_and_len(path).await?.0)
+}
+
+/// [`hash_file`], with how many bytes went into it.
+pub(crate) async fn hash_and_len(path: &Path) -> Result<(String, u64)> {
     let mut file = tokio::fs::File::open(path)
         .await
         .with_context(|| format!("hashing {}", path.display()))?;
     let mut h = Sha256::new();
+    let mut len = 0u64;
     let mut buf = vec![0u8; 256 * 1024];
     loop {
         let n = file
@@ -3763,8 +4066,9 @@ pub(crate) async fn hash_file(path: &Path) -> Result<String> {
             break;
         }
         h.update(&buf[..n]);
+        len += n as u64;
     }
-    Ok(hex::encode(h.finalize()))
+    Ok((hex::encode(h.finalize()), len))
 }
 
 /// Wrap a file as a streaming reqwest body for the presigned PUT.
@@ -3783,8 +4087,8 @@ impl Sent {
     }
 }
 
-/// The file as a stream, hashing what is *sent* rather than trusting what was read
-/// earlier.
+/// The file as a stream that hashes what is *sent*, rather than trusting what was
+/// read earlier, and won't let a wrong upload finish.
 ///
 /// The hash and the PUT are two separate reads of the same file, and between them
 /// the game may have rotated the save (`save` to `save.bak`, with a new `save` in
@@ -3793,27 +4097,6 @@ impl Sent {
 /// promises. Restoring it hands back a different save, or junk, and nothing along
 /// the way complains. It is the only silent corruption we have found (aug-2026,
 /// about 1.7% of the population at risk).
-///
-/// By hashing the stream itself, it can be checked after the PUT. See
-/// [`verify_sent`] for what is done with the verdict.
-fn hashing_stream(
-    file: tokio::fs::File,
-) -> (
-    impl futures::Stream<Item = std::io::Result<bytes::Bytes>>,
-    std::sync::Arc<std::sync::Mutex<Sent>>,
-) {
-    let sent = std::sync::Arc::new(std::sync::Mutex::new(Sent::default()));
-    let tap = sent.clone();
-    let stream = tokio_util::io::ReaderStream::new(file).inspect_ok(move |chunk| {
-        if let Ok(mut s) = tap.lock() {
-            s.digest.update(chunk);
-            s.len += chunk.len() as u64;
-        }
-    });
-    (stream, sent)
-}
-
-/// [`hashing_stream`] that won't let a wrong upload finish.
 ///
 /// A cloud PUT goes straight to the bucket, which keeps whatever arrives under
 /// the sha it was given, so checking after the PUT is too late: the bytes are
@@ -4334,12 +4617,14 @@ fn verify_sent(
     if actual == declared_sha && sent.len == declared_len {
         return Ok(());
     }
-    bail!(
-        "{relative_path} changed while it was being uploaded \
-         (declared {declared_sha} / {declared_len} B, sent {actual} / {} B). \
-         Nothing is committed; the next backup will pick up the new contents.",
-        sent.len
-    )
+    Err(FileChanged {
+        relative_path: relative_path.to_string(),
+        detail: format!(
+            "declared {declared_sha} / {declared_len} B, sent {actual} / {} B",
+            sent.len
+        ),
+    }
+    .into())
 }
 
 /// Skip-aware wrapper around [`upload_directory`] (ADR 0019).
@@ -4382,6 +4667,7 @@ pub async fn upload_directory_checked<F, G>(
     base_version: Option<i64>,
     head: Option<&ServerHead>,
     origin: VersionOrigin,
+    busy: BusyFiles,
     progress: F,
     on_upload_start: G,
 ) -> Result<BackupResult>
@@ -4435,8 +4721,8 @@ where
     // the actual bytes changed before cutting a snapshot.
     let cache = std::sync::Mutex::new(crate::hashcache::HashCache::open(&canonical));
     let legacy = prev_content.is_some_and(|c| !c.starts_with(CONTENT_SIG_V2));
-    let (content, legacy_content, sig_had_unreadable) =
-        compute_content_signature(&files, &cache, legacy).await;
+    let (mut content, legacy_content, mut sig_had_unreadable) =
+        compute_content_signature(&files, &[], &cache, legacy).await;
     if let Ok(mut c) = cache.lock() {
         let seen: std::collections::HashSet<&str> =
             files.iter().map(|f| f.relative_path.as_str()).collect();
@@ -4459,30 +4745,49 @@ where
     // it now (after every skip/unchanged check) so callers only surface a
     // "uploading…" notice when something actually uploads.
     on_upload_start();
-    let outcome = upload_directory_with(
-        client,
-        save_id,
-        game_slug,
-        label,
-        &canonical,
-        Some(files),
-        base_version,
-        head,
-        origin,
-        progress,
-        &cache,
-    )
-    .await;
+    let mut steady = Steady::new(files);
+    let outcome = loop {
+        let tried = upload_directory_with(
+            client,
+            save_id,
+            game_slug,
+            label,
+            &canonical,
+            steady.files.clone(),
+            base_version,
+            head,
+            origin,
+            &progress,
+            &cache,
+        )
+        .await;
+        match &tried {
+            Err(e) if steady.settle(e, busy, &cache).await => {}
+            _ => break tried,
+        }
+        // What goes up now is not what was signed above, and the signature has to
+        // describe the version: signing the earlier bytes would call the save
+        // unchanged the day the file went back to them.
+        (content, _, sig_had_unreadable) =
+            compute_content_signature(&steady.files, &steady.left_out, &cache, false).await;
+        if !deliberate && prev_content == Some(content.as_str()) {
+            // Only the file left out has moved since the last version, and there
+            // is no use in one version after another without it.
+            return Ok(BackupResult::Unchanged {
+                signature: join_signature(
+                    &steady.cheap_signature(sig_had_unreadable || !steady.left_out.is_empty()),
+                    &content,
+                ),
+            });
+        }
+    };
     if let Ok(c) = cache.lock() {
         c.save();
     }
-    let outcome = outcome?;
-    let cheap_out = if sig_had_unreadable || !outcome.unreadable.is_empty() {
-        PARTIAL_CHEAP_SIG
-    } else {
-        cheap.as_str()
-    };
-    let signature = join_signature(cheap_out, &content);
+    let mut outcome = outcome?;
+    outcome.unreadable.append(&mut steady.left_out);
+    let cheap_out = steady.cheap_signature(sig_had_unreadable || !outcome.unreadable.is_empty());
+    let signature = join_signature(&cheap_out, &content);
     // The content was already up there (D.8.3): there was no upload, but there is a
     // version we are now synced to. It is kept apart from `Uploaded` because the
     // caller must NOT count it as a committing backup: moving the min-interval
@@ -4773,77 +5078,6 @@ mod tests {
         assert_eq!(paced_wait_hint(&err), None);
     }
 
-    /// The stream feeding the PUT has to hash what it sends, not what was read
-    /// earlier. It is checked against `hash_file`, which is the hash declared in
-    /// the manifest: if the two agree over the same file, the later check cannot
-    /// give false positives.
-    #[tokio::test]
-    async fn the_upload_stream_hashes_exactly_what_it_sends() {
-        let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("save.dat");
-        // More than one `ReaderStream` chunk (8 KiB) so the digest really has to
-        // accumulate.
-        let bytes: Vec<u8> = (0..40_000u32).map(|i| (i % 251) as u8).collect();
-        std::fs::write(&path, &bytes).unwrap();
-
-        let file = tokio::fs::File::open(&path).await.unwrap();
-        let (stream, sent) = hashing_stream(file);
-        let drained: u64 = stream
-            .fold(0u64, |acc, chunk| async move {
-                acc + chunk.unwrap().len() as u64
-            })
-            .await;
-
-        // The file's hash is asked for BEFORE the lock is taken: holding one across
-        // an `await` is what `clippy::await_holding_lock` reports, and CI runs
-        // clippy with `-D warnings` over `--all-targets`.
-        let want = hash_file(&path).await.unwrap();
-
-        let sent = sent.lock().unwrap();
-        assert_eq!(drained, bytes.len() as u64);
-        assert_eq!(sent.len, bytes.len() as u64);
-        assert_eq!(sent.sha256(), want);
-        assert!(verify_sent("save.dat", &sent.sha256(), sent.len, &sent).is_ok());
-    }
-
-    /// The rotation, which is the real case: the old `save`'s sha is declared and
-    /// the new one's bytes go out over the socket. Before this the version was
-    /// confirmed anyway and the blob was left lying about its content.
-    #[tokio::test]
-    async fn a_file_rotated_mid_upload_is_caught() {
-        let tmp = tempfile::tempdir().unwrap();
-        let old = tmp.path().join("old.dat");
-        let new_file = tmp.path().join("new.dat");
-        std::fs::write(&old, b"yesterday's save").unwrap();
-        // Same size on purpose: the length is not enough to arbitrate.
-        std::fs::write(&new_file, b"TODAY's save!!!!").unwrap();
-        let sha_old = hash_file(&old).await.unwrap();
-        let len = std::fs::metadata(&old).unwrap().len();
-        assert_ne!(sha_old, hash_file(&new_file).await.unwrap());
-
-        // What is there now (the rotated file) gets uploaded under the declared sha.
-        let file = tokio::fs::File::open(&new_file).await.unwrap();
-        let (stream, sent) = hashing_stream(file);
-        stream.for_each(|_| async {}).await;
-
-        let sent = sent.lock().unwrap();
-        assert_eq!(sent.len, len, "same length: only the sha gives it away");
-        let err = verify_sent("save.dat", &sha_old, len, &sent).unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("changed while it was being uploaded"),
-            "{err}"
-        );
-
-        // And a different size is caught too (a file truncated mid-upload).
-        let corto = Sent {
-            digest: Sha256::new(),
-            len: 3,
-            refused: false,
-        };
-        assert!(verify_sent("save.dat", &corto.sha256(), len, &corto).is_err());
-    }
-
     /// Everything a stream let out, and whether it ended in an error.
     async fn drain(
         stream: impl futures::Stream<Item = std::io::Result<bytes::Bytes>>,
@@ -4873,11 +5107,14 @@ mod tests {
         let (out, failed) = drain(stream).await;
         assert!(!failed);
         assert_eq!(out, bytes.len() as u64);
-        assert!(!sent.lock().unwrap().refused);
+        let sent = sent.lock().unwrap();
+        assert!(!sent.refused);
+        assert!(verify_sent("save.dat", &sha, out, &sent).is_ok());
     }
 
-    /// The rotation again, now on the cloud path: the bucket must never see the
-    /// last byte, or it would keep the new save under the old sha.
+    /// The rotation: the old save's sha is declared and the new one's bytes are
+    /// what is there now, of the same length. The bucket must never see the last
+    /// byte, or it would keep the new save under the old sha.
     #[tokio::test]
     async fn a_verified_stream_never_finishes_a_rotated_file() {
         let tmp = tempfile::tempdir().unwrap();
@@ -4897,7 +5134,16 @@ mod tests {
         assert!(out < a.len() as u64, "sent {out} of {}", a.len());
         let sent = sent.lock().unwrap();
         assert!(sent.refused);
-        assert!(verify_sent("save.dat", &sha_old, a.len() as u64, &sent).is_err());
+        let err = verify_sent("save.dat", &sha_old, a.len() as u64, &sent).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("changed while it was being uploaded"),
+            "{err}"
+        );
+        assert_eq!(
+            err.downcast_ref::<FileChanged>().unwrap().relative_path,
+            "save.dat"
+        );
     }
 
     /// A file that grew is cut off before it can fill the declared length.
@@ -4928,6 +5174,54 @@ mod tests {
         let file = tokio::fs::File::open(&path).await.unwrap();
         let (stream, _) = verified_stream(file, &sha, 0);
         assert_eq!(drain(stream).await, (0, false));
+    }
+
+    /// The listing keeps the old size while the game holds the file open.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_open_is_walked_at_its_real_size() {
+        use std::io::Write;
+        let tmp = tempfile::tempdir().unwrap();
+        let mut game = std::fs::File::create(tmp.path().join("save.dat")).unwrap();
+        for n in 1..=3u64 {
+            game.write_all(&[7u8; 45]).unwrap();
+            let files = walk_source(tmp.path(), &SourceFilter::default()).unwrap();
+            assert_eq!(files[0].size_bytes, 45 * n);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_file_that_rests_is_copied_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let live = tmp.path().join("save.dat");
+        std::fs::write(&live, b"one").unwrap();
+        let f = UploadFile {
+            absolute_path: live.clone(),
+            ..uf("save.dat", 3, 1)
+        };
+        std::fs::write(&live, b"grown since").unwrap();
+        let copy = tmp.path().join("copy");
+        let Held::Copied(held) = hold_still(&f, &copy).await.unwrap() else {
+            panic!("it is not moving");
+        };
+        assert_eq!(held.size_bytes, 11);
+        assert_eq!(std::fs::read(&held.absolute_path).unwrap(), b"grown since");
+        assert_eq!(
+            held.modified,
+            std::fs::metadata(&live).unwrap().modified().ok(),
+            "the save's date, not the copy's"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_file_deleted_for_good_leaves_the_upload() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = UploadFile {
+            absolute_path: tmp.path().join("autosave3.dat"),
+            ..uf("autosave3.dat", 3, 1)
+        };
+        let held = hold_still(&f, &tmp.path().join("copy")).await.unwrap();
+        assert!(matches!(held, Held::Gone));
     }
 
     #[test]
@@ -5010,7 +5304,7 @@ mod tests {
 
     async fn content_sig(files: &[UploadFile]) -> String {
         let cache = std::sync::Mutex::new(crate::hashcache::HashCache::empty());
-        compute_content_signature(files, &cache, false).await.0
+        compute_content_signature(files, &[], &cache, false).await.0
     }
 
     /// The untagged digest the state files of every earlier version hold: the
@@ -5033,7 +5327,7 @@ mod tests {
         std::fs::write(tmp.path().join("b.sav"), b"two two").unwrap();
         let files = walk_source(tmp.path(), &SourceFilter::default()).unwrap();
         let cache = std::sync::Mutex::new(crate::hashcache::HashCache::empty());
-        let (v2, legacy, _) = compute_content_signature(&files, &cache, true).await;
+        let (v2, legacy, _) = compute_content_signature(&files, &[], &cache, true).await;
         assert!(v2.starts_with(CONTENT_SIG_V2));
         assert_eq!(legacy, Some(old_content_sig(&files).await));
     }
@@ -5057,6 +5351,7 @@ mod tests {
             None,
             None,
             VersionOrigin::Automatic,
+            BusyFiles::Refuse,
             |_, _| {},
             || panic!("nothing changed, nothing to upload"),
         )
@@ -5255,6 +5550,7 @@ mod tests {
             None,
             None,
             VersionOrigin::Automatic,
+            BusyFiles::Refuse,
             |_, _| {},
             || {},
         )
@@ -5287,6 +5583,7 @@ mod tests {
             None,
             None,
             VersionOrigin::Automatic,
+            BusyFiles::Refuse,
             |_, _| {},
             || {},
         )
@@ -5796,11 +6093,13 @@ mod compress_upload_tests {
         let cheap = compute_set_signature(&files);
         assert_ne!(cheap, PARTIAL_CHEAP_SIG);
         let cache = std::sync::Mutex::new(crate::hashcache::HashCache::empty());
-        let (sig1, _, had_unreadable1) = compute_content_signature(&files, &cache, false).await;
+        let (sig1, _, had_unreadable1) =
+            compute_content_signature(&files, &[], &cache, false).await;
         assert!(had_unreadable1);
 
         std::fs::set_permissions(&b, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let (sig2, _, had_unreadable2) = compute_content_signature(&files, &cache, false).await;
+        let (sig2, _, had_unreadable2) =
+            compute_content_signature(&files, &[], &cache, false).await;
         assert!(!had_unreadable2);
         assert_ne!(sig1, sig2);
     }

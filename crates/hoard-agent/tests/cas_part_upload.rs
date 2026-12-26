@@ -1,7 +1,8 @@
 //! Self-hosted CAS part uploads from `hoard-agent` over real loopback HTTP:
 //! blobs over `max_upload_part_bytes` split into bounded parts, smaller blobs
 //! stay single-PUT, and transient failures on one part or `complete` retry only
-//! that request without re-uploading earlier parts.
+//! that request without re-uploading earlier parts. Files the game rewrites while
+//! they are being sent, too.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -9,7 +10,9 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use hoard_agent::api::ApiClient;
-use hoard_agent::backup::upload_directory;
+use hoard_agent::backup::{
+    upload_directory, upload_directory_checked, BackupResult, BusyFiles, FileChanged,
+};
 use hoard_core::wire::VersionOrigin;
 use sha2::{Digest, Sha256};
 
@@ -35,6 +38,28 @@ struct MockSelfHosted {
     /// simulating a lost 204 response so the idempotent retry is exercised.
     fail_complete_after_assemble_once: Option<String>,
     versions: i64,
+    /// Runs between each manifest and its first byte.
+    after_init: Option<Box<dyn FnMut() + Send>>,
+    /// `(path, sha, size)` of the last version committed.
+    committed: Vec<(String, String, u64)>,
+}
+
+impl MockSelfHosted {
+    fn new(max_part_bytes: u64) -> Self {
+        Self {
+            max_part_bytes,
+            blobs: HashMap::new(),
+            parts: HashMap::new(),
+            single_puts: Vec::new(),
+            part_puts: Vec::new(),
+            complete_calls: Vec::new(),
+            fail_part_once: None,
+            fail_complete_after_assemble_once: None,
+            versions: 0,
+            after_init: None,
+            committed: Vec::new(),
+        }
+    }
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -136,6 +161,9 @@ fn handle(r: &Req, s: &mut MockSelfHosted) -> (&'static str, Vec<u8>) {
                     })
                 })
                 .collect();
+            if let Some(hook) = &mut s.after_init {
+                hook();
+            }
             ok(serde_json::json!({
                 "upload_id": "u1",
                 "version_num": s.versions + 1,
@@ -222,6 +250,19 @@ fn handle(r: &Req, s: &mut MockSelfHosted) -> (&'static str, Vec<u8>) {
         }
         ("POST", p) if p.ends_with("/cas/commit") => {
             s.versions += 1;
+            let req: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            s.committed = req["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|f| {
+                    (
+                        f["relative_path"].as_str().unwrap().to_string(),
+                        f["sha256"].as_str().unwrap().to_string(),
+                        f["size_bytes"].as_u64().unwrap(),
+                    )
+                })
+                .collect();
             ok(serde_json::json!({
                 "id": "v",
                 "version_num": s.versions,
@@ -243,15 +284,9 @@ async fn agent_splits_raw_blob_keeps_small_single_put_and_retries_part() {
     let small_sha = sha(&small);
 
     let (base, state) = spawn(MockSelfHosted {
-        max_part_bytes: 64 * 1024,
-        blobs: HashMap::new(),
-        parts: HashMap::new(),
-        single_puts: Vec::new(),
-        part_puts: Vec::new(),
-        complete_calls: Vec::new(),
         fail_part_once: Some((raw_sha.clone(), 1)),
         fail_complete_after_assemble_once: Some(raw_sha.clone()),
-        versions: 0,
+        ..MockSelfHosted::new(64 * 1024)
     });
 
     let dir = tempfile::tempdir().unwrap();
@@ -315,17 +350,7 @@ async fn agent_splits_zstd_payload_when_compressed_size_exceeds_part_limit() {
     }
     let expected_sha = sha(&mixed);
 
-    let (base, state) = spawn(MockSelfHosted {
-        max_part_bytes: 32 * 1024,
-        blobs: HashMap::new(),
-        parts: HashMap::new(),
-        single_puts: Vec::new(),
-        part_puts: Vec::new(),
-        complete_calls: Vec::new(),
-        fail_part_once: None,
-        fail_complete_after_assemble_once: None,
-        versions: 0,
-    });
+    let (base, state) = spawn(MockSelfHosted::new(32 * 1024));
 
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("world.sav"), &mixed).unwrap();
@@ -352,4 +377,156 @@ async fn agent_splits_zstd_payload_when_compressed_size_exceeds_part_limit() {
     assert!(st.part_puts.len() >= 2, "expected multiple zstd parts");
     assert_eq!(st.complete_calls.len(), 1);
     assert_eq!(st.complete_calls[0].2.as_deref(), Some("zstd"));
+}
+
+/// The version holds exactly what its manifest says, whatever moved meanwhile.
+fn assert_committed_whole(st: &MockSelfHosted) {
+    for (path, sha, size) in &st.committed {
+        assert_eq!(st.blobs[sha].len() as u64, *size, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_save_rewritten_after_the_manifest_goes_up_as_it_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let big = dir.path().join("world.sav");
+    let meta = dir.path().join("meta.sav");
+    std::fs::write(&big, b"structured save header ".repeat(4000)).unwrap();
+    std::fs::write(&meta, b"turn 1").unwrap();
+    std::fs::write(dir.path().join("options.sav"), b"quiet").unwrap();
+
+    let (world_after, meta_after) = (
+        b"structured save footer ".repeat(5000),
+        b"turn 2, longer".to_vec(),
+    );
+    let mut mock = MockSelfHosted::new(1024 * 1024);
+    let (w, m) = (world_after.clone(), meta_after.clone());
+    mock.after_init = Some(Box::new(move || {
+        std::fs::write(&big, &w).unwrap();
+        std::fs::write(&meta, &m).unwrap();
+    }));
+    let (base, state) = spawn(mock);
+
+    let client = ApiClient::new(&base, "tok").unwrap();
+    let out = upload_directory(
+        &client,
+        SAVE,
+        "factorio",
+        "default",
+        dir.path(),
+        None,
+        None,
+        VersionOrigin::Manual,
+        |_, _| {},
+    )
+    .await
+    .expect("the file came to rest");
+    assert!(out.unreadable.is_empty());
+
+    let st = state.lock().unwrap();
+    assert_eq!(
+        st.versions, 1,
+        "one version, not a failed one and a good one"
+    );
+    assert_committed_whole(&st);
+    let sha_of = |p: &str| &st.committed.iter().find(|(q, _, _)| q == p).unwrap().1;
+    assert_eq!(st.blobs[sha_of("world.sav")], world_after);
+    assert_eq!(st.blobs[sha_of("meta.sav")], meta_after);
+    assert_eq!(st.committed.len(), 3);
+}
+
+#[tokio::test]
+async fn a_file_that_never_rests_does_not_hold_the_others_back() {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("world.sav"), pseudo_random(30_000, 9)).unwrap();
+    let busy = dir.path().join("heartbeat.sav");
+    std::fs::write(&busy, b"0").unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let turn = Arc::new(AtomicU64::new(0));
+    // In place and always as long, so no reader finds it empty between turns.
+    let rewrite = {
+        let (stop, turn, busy) = (stop.clone(), turn, busy.clone());
+        move || {
+            if !stop.load(Ordering::Relaxed) {
+                let n = turn.fetch_add(1, Ordering::Relaxed);
+                let mut f = std::fs::File::options().write(true).open(&busy).unwrap();
+                f.write_all(&pseudo_random(20_000, n)).unwrap();
+            }
+        }
+    };
+    rewrite();
+    let writer = {
+        let (stop, rewrite) = (stop.clone(), rewrite.clone());
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                rewrite();
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+        })
+    };
+
+    let mut mock = MockSelfHosted::new(1024 * 1024);
+    // The writer alone sometimes loses the race to a fast upload.
+    mock.after_init = Some(Box::new(rewrite));
+    let (base, state) = spawn(mock);
+    let client = ApiClient::new(&base, "tok").unwrap();
+    let attempt = |busy: BusyFiles, prev: Option<String>| {
+        let (client, dir) = (client.clone(), dir.path().to_path_buf());
+        async move {
+            upload_directory_checked(
+                &client,
+                SAVE,
+                "factorio",
+                "default",
+                &dir,
+                prev.as_deref(),
+                None,
+                None,
+                VersionOrigin::Automatic,
+                busy,
+                |_, _| {},
+                || {},
+            )
+            .await
+        }
+    };
+
+    let err = attempt(BusyFiles::Refuse, None).await.unwrap_err();
+    assert!(err.chain().any(|c| c.is::<FileChanged>()), "{err:#}");
+    assert_eq!(state.lock().unwrap().versions, 0);
+
+    let BackupResult::Uploaded { outcome, signature } =
+        attempt(BusyFiles::LeaveOut, None).await.unwrap()
+    else {
+        panic!("the rest of the save should have gone up");
+    };
+    assert_eq!(outcome.unreadable.len(), 1);
+    assert_eq!(outcome.unreadable[0].relative_path, "heartbeat.sav");
+    {
+        let st = state.lock().unwrap();
+        assert_committed_whole(&st);
+        let names: Vec<&str> = st.committed.iter().map(|(p, _, _)| p.as_str()).collect();
+        assert_eq!(names, ["world.sav"]);
+    }
+
+    // Still going, and nothing else has changed: no second version without it.
+    let again = attempt(BusyFiles::LeaveOut, Some(signature)).await.unwrap();
+    let BackupResult::Unchanged { signature } = again else {
+        panic!("expected Unchanged, got {again:?}");
+    };
+    assert_eq!(state.lock().unwrap().versions, 1);
+
+    // The game closes: the next pass takes the file as it ended.
+    stop.store(true, Ordering::Relaxed);
+    writer.join().unwrap();
+    let last = std::fs::read(&busy).unwrap();
+    let done = attempt(BusyFiles::Refuse, Some(signature)).await.unwrap();
+    let BackupResult::Uploaded { outcome, .. } = done else {
+        panic!("expected Uploaded, got {done:?}");
+    };
+    assert!(outcome.unreadable.is_empty());
+    let st = state.lock().unwrap();
+    assert_eq!(st.blobs.get(&sha(&last)), Some(&last));
+    assert_eq!(st.committed.len(), 2);
 }

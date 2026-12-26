@@ -116,16 +116,6 @@ pub fn exists(path: &Path) -> bool {
     }
 }
 
-/// Every file under `dir`, relative to it, `/`-separated.
-pub(crate) fn relative_files(dir: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    for_each_file(dir, |rel, _| {
-        out.push(rel.to_string());
-        true
-    });
-    out
-}
-
 fn for_each_file(dir: &Path, on_file: impl FnMut(&str, &Path) -> bool) {
     walk_files(dir, MAX_FILES, on_file);
 }
@@ -1034,12 +1024,23 @@ mod tests {
 
     // ---- split
 
+    /// Every file under `dir`, relative to it, `/`-separated.
+    fn relative_files(dir: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for_each_file(dir, |rel, _| {
+            out.push(rel.to_string());
+            true
+        });
+        out
+    }
+
     /// The parts of `dir`, checked: every file in exactly one, a slug for each.
     fn parts_of(dir: &Path) -> Vec<LooseGame> {
         let Some(parts) = split(dir) else {
             return Vec::new();
         };
-        let mut owners: BTreeMap<String, usize> = BTreeMap::new();
+        // By path, not by text: Windows writes these with both separators.
+        let mut owners: BTreeMap<PathBuf, usize> = BTreeMap::new();
         for p in &parts {
             let path = Path::new(&p.path);
             let files = match FileGroup::of(path) {
@@ -1050,11 +1051,11 @@ mod tests {
                     .collect::<Vec<_>>(),
             };
             for f in files {
-                *owners.entry(f.display().to_string()).or_default() += 1;
+                *owners.entry(f).or_default() += 1;
             }
         }
         for rel in relative_files(dir) {
-            let owned = owners.get(&dir.join(&rel).display().to_string());
+            let owned = owners.get(&dir.join(&rel));
             assert_eq!(owned, Some(&1), "{rel}");
         }
         let slugs: HashSet<&str> = parts.iter().map(|p| p.slug.as_str()).collect();

@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio_util::io::StreamReader;
 
@@ -595,10 +596,15 @@ fn claim_export_folder(parent: &Path, name: &str) -> Result<PathBuf> {
 /// owns, and stop there. The automatic restore merges from it on its own terms
 /// (`agent::restore_files_into`, mtime and conflict copies), so it takes the
 /// bytes without the placement.
+///
+/// `live` is where the merge will put them. Shape and gate are decided against
+/// it: judged by the staging folder, a save that is one file looked like a folder
+/// with one file in it, and one called `settings.ini` was held back as config.
 pub(crate) async fn download_into_staging<F>(
     client: &ApiClient,
     save_id: &str,
     version: i64,
+    live: &Path,
     staging: &Path,
     options: RestoreOptions,
     progress: F,
@@ -606,11 +612,16 @@ pub(crate) async fn download_into_staging<F>(
 where
     F: Fn(u64, u64) + Send + Sync + 'static,
 {
-    Ok(fetch_into(
-        client, save_id, version, staging, staging, options, progress,
+    // Nothing is written into `live` from here, so what it holds is no obstacle.
+    let options = RestoreOptions {
+        force: true,
+        ..options
+    };
+    Ok(
+        fetch_into(client, save_id, version, live, staging, options, progress)
+            .await?
+            .outcome,
     )
-    .await?
-    .outcome)
 }
 
 /// A version downloaded and verified into a staging folder.
@@ -622,8 +633,7 @@ struct Fetched {
 }
 
 /// Fetch `version` into `out`, deciding shape, gate and the "not empty" refusal
-/// against `dest`. The two are the same folder only for the automatic restore,
-/// whose `dest` is already its own staging folder.
+/// against `dest`, the folder it is for.
 async fn fetch_into<F>(
     client: &ApiClient,
     save_id: &str,
@@ -872,7 +882,7 @@ fn manifest_key(relative_path: &str) -> Option<String> {
 /// Anything else used to spill into the folder the file sits in, over whatever
 /// lived next to it under those names, and without the config gate either,
 /// because a single-file save is never gated.
-fn ensure_single_file_shape<S: AsRef<str>>(dest: &Path, names: &[S]) -> Result<()> {
+pub(crate) fn ensure_single_file_shape<S: AsRef<str>>(dest: &Path, names: &[S]) -> Result<()> {
     if !dest.is_file() {
         return Ok(());
     }
@@ -1066,7 +1076,7 @@ async fn build_reuse_index(
         hash_futs.push(
             async move {
                 match crate::hashcache::sha256(cache, &f.relative_path, &f.absolute_path).await {
-                    Ok(sha) => Some((sha, f.absolute_path)),
+                    Ok((sha, _)) => Some((sha, f.absolute_path)),
                     Err(e) => {
                         tracing::debug!(
                             path = %f.absolute_path.display(),
@@ -2330,7 +2340,7 @@ struct Placed {
 }
 
 /// One file moved into the destination, remembered so it can be taken back.
-enum Undo {
+pub(crate) enum Undo {
     Created(PathBuf),
     Replaced {
         target: PathBuf,
@@ -2446,45 +2456,92 @@ fn place_staged(
     }
     let mut placed = Placed::default();
     let mut restamp: Vec<(PathBuf, PathBuf)> = Vec::new();
-
-    // 1. The way back, before anything changes: every file about to be replaced
-    // is put aside, and it is on disk before the first rename.
-    let mut steps: Vec<Step> = Vec::new();
-    let mut kept_files: Vec<PathBuf> = Vec::new();
+    let mut incoming: Vec<Incoming> = Vec::new();
     for (rel, from, target, same) in plan {
         if same {
             placed.unchanged += 1;
             restamp.push((from, target));
             continue;
         }
-        let original = match std::fs::metadata(&target) {
-            Ok(meta) => Some(meta),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        incoming.push(Incoming {
+            from,
+            target,
+            keep_at: kept_in.join(rel),
+            decided_on: None,
+        });
+    }
+    let done = swap_in(incoming, made_dirs, Some(kept_in))?;
+    for undo in &done {
+        match undo {
+            Undo::Created(_) => placed.created += 1,
+            Undo::Replaced { .. } => placed.replaced += 1,
+        }
+    }
+    // Unchanged files only take the version's mtime once nothing can be undone,
+    // so a rollback never leaves one of them touched.
+    for (from, target) in restamp {
+        copy_mtime(&from, &target);
+    }
+    Ok(placed)
+}
+
+/// What a path held when somebody decided what to do with it: size and mtime,
+/// or nothing at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Seen(Option<(u64, Option<SystemTime>)>);
+
+impl Seen {
+    pub(crate) fn at(path: &Path) -> Self {
+        Self::of(std::fs::metadata(path).ok().as_ref())
+    }
+
+    fn of(meta: Option<&std::fs::Metadata>) -> Self {
+        Self(meta.map(|m| (m.len(), m.modified().ok())))
+    }
+}
+
+/// One file on its way over the one in the save folder.
+pub(crate) struct Incoming {
+    pub(crate) from: PathBuf,
+    pub(crate) target: PathBuf,
+    /// Where the file it replaces is put aside.
+    pub(crate) keep_at: PathBuf,
+    /// What `target` was when it was chosen. If the game has written it since,
+    /// the choice no longer holds and the swap stops. `None` replaces whatever
+    /// is there, which is what a person asking for a version wants.
+    pub(crate) decided_on: Option<Seen>,
+}
+
+/// Swap every incoming file in, or none of them: the half of a restore that
+/// touches the save. See [`place_staged`] for the guarantee.
+///
+/// The automatic restore used to copy straight over the live file. A disk that
+/// filled up halfway, or a power cut, left it short with today's date on it, so
+/// it won the next merge, went up as the newest version, and the other machine
+/// swapped its good save for the broken one (Dec 2026).
+///
+/// `originals` is named in the error when a file could not be put back.
+pub(crate) fn swap_in(
+    incoming: Vec<Incoming>,
+    mut made_dirs: Vec<PathBuf>,
+    originals: Option<&Path>,
+) -> Result<Vec<Undo>> {
+    // 1. The way back, before anything changes: every file about to be replaced
+    // is put aside, and it is on disk before the first rename.
+    let mut steps: Vec<Step> = Vec::with_capacity(incoming.len());
+    let mut kept_files: Vec<PathBuf> = Vec::new();
+    for one in incoming {
+        match one.prepare() {
+            Ok(step) => {
+                kept_files.extend(step.kept.clone());
+                steps.push(step);
+            }
             Err(e) => {
                 discard_kept(&kept_files);
                 roll_back(Vec::new(), made_dirs);
-                return Err(e).with_context(|| format!("reading {}", target.display()));
+                return Err(e);
             }
-        };
-        let kept = match &original {
-            Some(meta) => {
-                let kept = kept_in.join(rel);
-                if let Err(e) = keep_original(&target, &kept, meta) {
-                    discard_kept(&kept_files);
-                    roll_back(Vec::new(), made_dirs);
-                    return Err(e.context("restore stopped before changing anything"));
-                }
-                kept_files.push(kept.clone());
-                Some(kept)
-            }
-            None => None,
-        };
-        steps.push(Step {
-            from,
-            target,
-            kept,
-            perms: original.map(|m| m.permissions()),
-        });
+        }
     }
     // The staged bytes reach the disk before a rename can point the save at
     // them: a power cut right after a rename must not leave an empty file where
@@ -2501,36 +2558,28 @@ fn place_staged(
     let mut done: Vec<Undo> = Vec::new();
     for step in steps {
         match place_one(&step, &mut made_dirs) {
-            Ok(undo) => {
-                match undo {
-                    Undo::Created(_) => placed.created += 1,
-                    Undo::Replaced { .. } => placed.replaced += 1,
-                }
-                done.push(undo);
-            }
+            Ok(undo) => done.push(undo),
             Err(e) => {
                 let left = roll_back(done, made_dirs);
                 if left.is_empty() {
+                    // The copies are back in the save, or were never needed.
+                    discard_kept(&kept_files);
                     return Err(e.context("restore undone, the folder is as it was"));
                 }
                 tracing::error!(
-                    kept_in = %kept_in.display(),
+                    kept_in = ?originals,
                     failures = ?left,
                     "restore: could not put every file back"
                 );
+                let where_kept = originals
+                    .map(|dir| format!("; the originals are in {}", dir.display()))
+                    .unwrap_or_default();
                 return Err(e.context(format!(
-                    "restore failed and {} file(s) could not be put back; the originals are in {}",
+                    "restore failed and {} file(s) could not be put back{where_kept}",
                     left.len(),
-                    kept_in.display()
                 )));
             }
         }
-    }
-
-    // Unchanged files only take the version's mtime once nothing can be undone,
-    // so a rollback never leaves one of them touched.
-    for (from, target) in restamp {
-        copy_mtime(&from, &target);
     }
     // The renames themselves survive a power cut, not just the bytes they
     // point at.
@@ -2538,10 +2587,50 @@ fn place_staged(
         let (Undo::Created(t) | Undo::Replaced { target: t, .. }) = undo;
         t.parent()
     }));
-    Ok(placed)
+    Ok(done)
 }
 
-fn slashed(rel: &Path) -> String {
+impl Incoming {
+    /// Put the original aside. Nothing in the save has changed when this returns.
+    fn prepare(self) -> Result<Step> {
+        let original = match std::fs::metadata(&self.target) {
+            Ok(meta) => Some(meta),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => {
+                return Err(e).with_context(|| format!("reading {}", self.target.display()));
+            }
+        };
+        still_as_decided(self.decided_on, original.as_ref(), &self.target)?;
+        let kept = match &original {
+            Some(meta) => {
+                keep_original(&self.target, &self.keep_at, meta)
+                    .map_err(|e| e.context("restore stopped before changing anything"))?;
+                Some(self.keep_at)
+            }
+            None => None,
+        };
+        Ok(Step {
+            from: self.from,
+            target: self.target,
+            kept,
+            perms: original.map(|m| m.permissions()),
+            decided_on: self.decided_on,
+        })
+    }
+}
+
+fn still_as_decided(
+    decided_on: Option<Seen>,
+    now: Option<&std::fs::Metadata>,
+    target: &Path,
+) -> Result<()> {
+    if decided_on.is_some_and(|seen| seen != Seen::of(now)) {
+        bail!("{} changed while it was being restored", target.display());
+    }
+    Ok(())
+}
+
+pub(crate) fn slashed(rel: &Path) -> String {
     rel.to_string_lossy().replace('\\', "/")
 }
 
@@ -2552,10 +2641,11 @@ struct Step {
     /// Where the file it replaces was put aside; `None` when there was none.
     kept: Option<PathBuf>,
     perms: Option<std::fs::Permissions>,
+    decided_on: Option<Seen>,
 }
 
 /// Every regular file under `staging`, relative to it, sorted.
-fn list_staged(staging: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn list_staged(staging: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     let mut stack = vec![staging.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -2584,7 +2674,7 @@ fn list_staged(staging: &Path) -> Result<Vec<PathBuf>> {
 /// A save that is a link (to an SD card, to a synced folder) keeps being a
 /// link: the new bytes go where it points. Only the last component is followed;
 /// linked folders on the way are followed by the OS anyway.
-fn through_link(path: PathBuf) -> Result<PathBuf> {
+pub(crate) fn through_link(path: PathBuf) -> Result<PathBuf> {
     match std::fs::symlink_metadata(&path) {
         Ok(meta) if meta.file_type().is_symlink() => std::fs::canonicalize(&path)
             .with_context(|| format!("{} is a link to something that isn't there", path.display())),
@@ -2594,14 +2684,27 @@ fn through_link(path: PathBuf) -> Result<PathBuf> {
 
 /// Swap the staged file in over `target`; the original is already in `kept`.
 fn place_one(step: &Step, made_dirs: &mut Vec<PathBuf>) -> Result<Undo> {
+    // Asked again here: flushing a big version to a slow disk takes long enough
+    // for the game to save in between.
+    still_as_decided(
+        step.decided_on,
+        std::fs::metadata(&step.target).ok().as_ref(),
+        &step.target,
+    )?;
     if let Some(parent) = step.target.parent() {
         create_dirs_tracked(parent, made_dirs)?;
     }
-    replace_with(&step.from, &step.target, step.perms.clone()).with_context(|| {
-        format!(
-            "replacing {} (if the game is running, close it and try again)",
-            step.target.display()
-        )
+    replace_with(&step.from, &step.target, step.perms.clone()).map_err(|e| {
+        let full = e.chain().any(|c| {
+            c.downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::StorageFull)
+        });
+        let hint = if full {
+            "free some space on that drive and try again"
+        } else {
+            "if the game is running, close it and try again"
+        };
+        e.context(format!("replacing {} ({hint})", step.target.display()))
     })?;
     Ok(match &step.kept {
         Some(kept) => Undo::Replaced {
@@ -3402,6 +3505,50 @@ mod tests {
     }
 
     // ---- placement
+
+    #[test]
+    fn a_swap_stops_when_the_game_wrote_after_it_was_decided() {
+        let tmp = tempfile::tempdir().unwrap();
+        tree(tmp.path(), &["staged/a.sav", "staged/b.sav"]);
+        let live = tmp.path().join("live");
+        tree(&live, &["a.sav", "b.sav"]);
+        let incoming: Vec<Incoming> = ["a.sav", "b.sav"]
+            .iter()
+            .map(|n| Incoming {
+                from: tmp.path().join("staged").join(n),
+                target: live.join(n),
+                keep_at: tmp.path().join("kept").join(n),
+                decided_on: Some(Seen::at(&live.join(n))),
+            })
+            .collect();
+        std::fs::write(live.join("b.sav"), b"the game saved again").unwrap();
+        let err = swap_in(incoming, Vec::new(), None).err().unwrap();
+        assert!(format!("{err:#}").contains("b.sav changed"), "{err:#}");
+        assert_eq!(
+            std::fs::read(live.join("b.sav")).unwrap(),
+            b"the game saved again"
+        );
+        assert!(tmp.path().join("staged/a.sav").exists(), "nothing moved");
+        assert!(!tmp.path().join("kept/a.sav").exists(), "no copy behind");
+    }
+
+    #[test]
+    fn a_file_is_not_placed_over_one_written_since_it_was_put_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        tree(tmp.path(), &["staged.sav", "live.sav"]);
+        let live = tmp.path().join("live.sav");
+        let step = Incoming {
+            from: tmp.path().join("staged.sav"),
+            target: live.clone(),
+            keep_at: tmp.path().join("kept.sav"),
+            decided_on: Some(Seen::at(&live)),
+        }
+        .prepare()
+        .unwrap();
+        std::fs::write(&live, b"the game saved again").unwrap();
+        assert!(place_one(&step, &mut Vec::new()).is_err());
+        assert_eq!(std::fs::read(&live).unwrap(), b"the game saved again");
+    }
 
     fn read(path: &Path) -> Vec<u8> {
         std::fs::read(path).unwrap()

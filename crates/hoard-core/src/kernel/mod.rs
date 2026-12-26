@@ -169,6 +169,12 @@ pub enum OpResult {
     /// a human. Like [`Self::Failed`] on an upload it keeps `has_pending`: the
     /// changes are still unversioned.
     ConflictStalled,
+    /// The game kept rewriting the save for as long as the upload tried to read
+    /// it. Nothing is broken and it ends when the game lets go, so it gets a short
+    /// wait ([`reconcile::SOURCE_BUSY_BACKOFF_SECS`]) in place of the long one: on
+    /// ten minutes, the last thing a player saved reached the cloud ten minutes
+    /// after they had closed the game. Keeps `has_pending`.
+    SourceBusy,
     /// Anything else (network, sha, permissions, timeout) once the executor has
     /// burned its internal retries. What it does depends on the op in flight. On
     /// a **download** it escalates the per-cloud-version failure counter and the

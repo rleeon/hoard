@@ -8,7 +8,7 @@ use anyhow::{anyhow, Context, Result};
 use indicatif::{ProgressBar, ProgressStyle};
 use std::path::PathBuf;
 
-use hoard_agent::backup::{remember_save, upload_directory_checked, BackupResult};
+use hoard_agent::backup::{remember_save, upload_directory_checked, BackupResult, BusyFiles};
 use hoard_agent::state::CliState;
 use hoard_core::wire::VersionOrigin;
 
@@ -80,6 +80,9 @@ pub async fn run(save_id: String, source: Option<PathBuf>, remember: bool) -> Re
         // `hoard backup` is typed by a person: it is a deliberate copy, and
         // retention should treat it as one.
         VersionOrigin::Manual,
+        // Whoever typed this is looking: better told the game won't let go of a
+        // file than handed a version without it.
+        BusyFiles::Refuse,
         on_progress,
         || {},
     )

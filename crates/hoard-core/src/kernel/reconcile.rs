@@ -73,6 +73,10 @@ pub const HOLD_RESTORE_PARKED: &str =
 /// policy living in the shell (ADR 0021 D.8.2).
 pub const BACKUP_FAILURE_BACKOFF_SECS: i64 = 10 * 60;
 
+/// Wait after an upload the game would not hold still for. Short: what clears it
+/// is the game finishing its write or closing, not a server coming back.
+pub const SOURCE_BUSY_BACKOFF_SECS: i64 = 60;
+
 /// Manual lifts a save gets per [`MANUAL_LIFT_WINDOW_SECS`]. Twenty presses of
 /// "back up now" against a dead server is someone checking; more is a loop, and
 /// from there the button waits like everything else.
@@ -880,6 +884,14 @@ fn ingest_op_result(
         OpResult::ConflictStalled => {
             if let Some(delay) = record_conflict(&mut next.backup_conflict, obs.cloud_version) {
                 next.next_backup_at = Some(now + Duration::seconds(delay));
+            }
+        }
+        // It counts as ours in `failure_backoff_until`, so "back up now" lifts it.
+        OpResult::SourceBusy => {
+            if matches!(op, Some(Op::Backup)) {
+                let until = now + Duration::seconds(SOURCE_BUSY_BACKOFF_SECS);
+                next.next_backup_at = Some(until);
+                next.failure_backoff_until = Some(until);
             }
         }
         // Any other error, depending on the op:
@@ -2202,6 +2214,38 @@ mod tests {
         assert_eq!(acts(&ds_after), vec![&Action::Backup]);
     }
 
+    /// The game was writing the whole time the upload tried to read. A minute,
+    /// not ten, with the changes still pending, and the button can cut it short.
+    #[test]
+    fn a_save_the_game_would_not_let_go_of_is_retried_soon() {
+        let state = State {
+            in_flight: Some(Op::Backup),
+            has_pending: true,
+            synced_fingerprint: Some(1),
+            ..base_state()
+        };
+        let obs = Observation {
+            local_fingerprint: Some(2),
+            op_result: Some(OpResult::SourceBusy),
+            ..quiet_obs()
+        };
+        let (mut next, ds) = reconcile(&state, &obs, world(0));
+        assert!(next.has_pending);
+        assert_eq!(next.next_backup_at, Some(at(SOURCE_BUSY_BACKOFF_SECS)));
+        assert!(!acts(&ds).contains(&&Action::Backup), "{ds:?}");
+        assert_eq!(next.restore_failures, RestoreFailures::default());
+
+        let again = Observation {
+            local_fingerprint: Some(2),
+            ..quiet_obs()
+        };
+        let (_, ds) = reconcile(&next, &again, world(SOURCE_BUSY_BACKOFF_SECS + 1));
+        assert_eq!(acts(&ds), vec![&Action::Backup]);
+
+        assert_eq!(manual_backup(&mut next, at(1)), ManualBackup::Lifted);
+        assert_eq!(next.next_backup_at, None);
+    }
+
     /// The 409-with-no-way-out bug: the shell answered "you are behind, but there
     /// is nothing to pull" by restoring the retry every ten minutes, with no
     /// counter and no escalation. 1,701 events, 5 users, and one save pinned for
@@ -3158,7 +3202,7 @@ mod tests {
             fs_event in any::<bool>(),
             retry in 0u32..600,
             has_op in any::<bool>(),
-            op_kind in 0u8..6,
+            op_kind in 0u8..7,
             ok_ver in prop::option::of(0i64..20),
             ok_fp in prop::option::of(0u64..8),
             ok_wrote in any::<bool>(),
@@ -3173,6 +3217,7 @@ mod tests {
                     2 => OpResult::Unauthorized,
                     3 => OpResult::Throttled { retry_after_secs: retry },
                     4 => OpResult::Offline,
+                    5 => OpResult::SourceBusy,
                     _ => OpResult::Failed,
                 })
             };

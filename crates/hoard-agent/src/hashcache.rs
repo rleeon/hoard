@@ -154,6 +154,14 @@ impl HashCache {
         }
     }
 
+    /// Drops one digest the bytes have proved wrong. A file written through a
+    /// memory map can change with its stamp standing still, and the old digest
+    /// would then be declared, and refused, on every attempt for a day.
+    pub(crate) fn forget(&mut self, rel: &str) {
+        self.session.remove(rel);
+        self.dirty |= self.entries.remove(rel).is_some();
+    }
+
     /// Drops what the walk no longer saw (rotated autosaves, deleted slots).
     pub(crate) fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         let before = self.entries.len();
@@ -219,18 +227,25 @@ fn cache_path(root: &Path) -> Option<PathBuf> {
     )
 }
 
-/// SHA-256 of `abs`, from the cache while its stamp holds; otherwise read,
-/// and remembered only if the file didn't move while it was being read.
-pub(crate) async fn sha256(cache: &Mutex<HashCache>, rel: &str, abs: &Path) -> Result<String> {
+/// SHA-256 and length of `abs`, from the cache while its stamp holds; otherwise
+/// read, and remembered only if the file didn't move while it was being read.
+///
+/// The length is the hashed bytes', never the walk's, so whoever declares both
+/// can tell when they disagree.
+pub(crate) async fn sha256(
+    cache: &Mutex<HashCache>,
+    rel: &str,
+    abs: &Path,
+) -> Result<(String, u64)> {
     let before = tokio::fs::metadata(abs).await.ok().map(|m| Stamp::of(&m));
     if let Some(stamp) = before {
         if let Some(sha) = cache.lock().ok().and_then(|c| c.get(rel, stamp)) {
-            return Ok(sha);
+            return Ok((sha, stamp.len));
         }
     }
-    let sha = crate::backup::hash_file(abs).await?;
+    let (sha, len) = crate::backup::hash_and_len(abs).await?;
     remember(cache, rel, abs, before, &sha).await;
-    Ok(sha)
+    Ok((sha, len))
 }
 
 /// The second half of [`sha256`], for callers that read the bytes themselves.
@@ -279,13 +294,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = old_file(dir.path(), "a.sav", b"one");
         let c = Mutex::new(cache());
-        let first = sha256(&c, "a.sav", &p).await.unwrap();
+        let (first, len) = sha256(&c, "a.sav", &p).await.unwrap();
+        assert_eq!(len, 3);
         assert_eq!(first, crate::backup::hash_file(&p).await.unwrap());
         assert_eq!(c.lock().unwrap().entries.len(), 1, "an old file is kept");
 
         // Same size, different bytes: the stamp moves (mtime/ctime), so it's read.
         std::fs::write(&p, b"two").unwrap();
-        let second = sha256(&c, "a.sav", &p).await.unwrap();
+        let (second, _) = sha256(&c, "a.sav", &p).await.unwrap();
         assert_ne!(first, second);
         assert_eq!(second, crate::backup::hash_file(&p).await.unwrap());
     }
@@ -296,7 +312,7 @@ mod tests {
         let p = dir.path().join("hot.sav");
         std::fs::write(&p, b"fresh").unwrap();
         let c = Mutex::new(cache());
-        let sha = sha256(&c, "hot.sav", &p).await.unwrap();
+        let (sha, _) = sha256(&c, "hot.sav", &p).await.unwrap();
         let guard = c.lock().unwrap();
         assert!(guard.entries.is_empty(), "racy: not persisted");
         let stamp = Stamp::of(&std::fs::metadata(&p).unwrap());
@@ -304,6 +320,21 @@ mod tests {
             guard.get("hot.sav", stamp),
             Some(sha),
             "but reused this run"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_forgotten_digest_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = old_file(dir.path(), "a.sav", b"one");
+        let c = Mutex::new(cache());
+        let stamp = Stamp::of(&std::fs::metadata(&p).unwrap());
+        c.lock().unwrap().put("a.sav", stamp, "wrong");
+        assert_eq!(sha256(&c, "a.sav", &p).await.unwrap().0, "wrong");
+        c.lock().unwrap().forget("a.sav");
+        assert_eq!(
+            sha256(&c, "a.sav", &p).await.unwrap().0,
+            crate::backup::hash_file(&p).await.unwrap()
         );
     }
 
