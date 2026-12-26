@@ -2,7 +2,7 @@
   import { _ } from 'svelte-i18n';
   import { reveal } from '$lib/actions/reveal';
   import { tilt } from '$lib/actions/tilt';
-  import { RefreshCw, History, Fingerprint, ScanSearch, MonitorSmartphone, FileDown } from 'lucide-svelte';
+  import { RefreshCw, History, Fingerprint, ScanSearch, Play, FileDown } from 'lucide-svelte';
 
   // The "What's in the box" section.
   //
@@ -16,11 +16,11 @@
   // cell to the nav capsule's near-black.
 
   const features = [
+    { key: 'play', icon: Play },
     { key: 'sync', icon: RefreshCw },
     { key: 'versioned', icon: History },
     { key: 'verified', icon: Fingerprint },
     { key: 'detect', icon: ScanSearch },
-    { key: 'crossplat', icon: MonitorSmartphone },
     { key: 'export', icon: FileDown }
   ];
 </script>

@@ -15,8 +15,9 @@ export const prerender = true;
  */
 const INTRO = `# Hoard
 
-> Automatic, versioned game save backup and sync across Windows, Linux, macOS
-> and Steam Deck. Hoard watches the folders your games save into, snapshots
+> Open-source game launcher with automatic, versioned save backup and sync across
+> Windows, Linux, macOS and Steam Deck. Hoard opens games (through Steam, their
+> own launcher or any program) after bringing down the newest save, watches the folders your games save into, snapshots
 > every change automatically (whether you play on one PC or across multiple
 > devices), verifies every file with SHA-256, and syncs those snapshots between
 > your machines. Covers Steam, GOG, Epic, Xbox, itch, non-Steam and custom
@@ -82,7 +83,7 @@ export function GET() {
       ['Download', '/download', 'Installers for Windows, Linux, macOS, Steam Deck and the Decky Loader plugin.'],
       ['Pricing', '/pricing', 'Hoard One Free (2 GB, 3 devices), Pro (100 GB, unlimited devices), and free self-hosting.'],
       ['Command line', '/cli', 'The `hoard` CLI: track, back up, restore and inspect saves from a terminal.'],
-      ['AI agents', '/ai', 'Optional CLI skill for coding agents (opencode, Claude Code, Codex and more) with dry-run safety rules.'],
+      ['AI', '/ai', 'The three small AI models that run on the player\'s computer (Ariadne, Lynceus, Proteus) and, separately, an optional CLI skill for coding agents (opencode, Claude Code, Codex and more) with dry-run safety rules.'],
       ['Game save locations', '/saves', 'Searchable directory of PC and Steam Deck save locations for 300+ popular games.'],
       ['Help', '/help', 'Billing, privacy, self-hosting and limits FAQ.']
     ]),

@@ -9,15 +9,11 @@
   //
   // Content, as the user specified it:
   //   - Step 01 "Install & sign in": a download button, no image.
-  //   - Step 02 "Detect your library": the real Dashboard screenshot.
-  //   - Step 03 "Sync & history": the real History screenshot, in the same
-  //     16:10 frame as step 02. It is wider than the frame (773x444 against
-  //     16:10), so it is `object-contain` over the screenshot's own near-black:
-  //     `fill` stretched the rows 9% and `cover` would eat the Restore buttons
-  //     at the right edge. The letterbox is invisible because the tile behind
-  //     it is the same colour as the shot. Step 02 keeps object-cover.
+  //   - Step 02 "Detect your library": the Collection, cut to its left side.
+  //   - Step 03 "Sync & history": the versions of a game.
+  //     Both files are cut to 16:10, the shape of the frame they sit in.
   //
-  // The ?v=1 on the screenshots is a cache key, not a version: the CDN in
+  // The ?v= on the screenshots is a cache key, not a version: the CDN in
   // front of the site cached a 404 for these paths in the minutes between the
   // HTML going live and the assets landing, and it holds that for four hours.
   // A fresh query string sidesteps it; it can go once the cache is purged.
@@ -29,8 +25,8 @@
 
   const steps = [
     { n: '01', title: 'how.s1_title', body: 'how.s1_body' },
-    { n: '02', title: 'how.s2_title', body: 'how.s2_body', img: '/dashboard.webp?v=1', alt: 'slot.how_library', fit: 'cover' },
-    { n: '03', title: 'how.s3_title', body: 'how.s3_body', img: '/history.webp?v=2', alt: 'slot.how_history', fit: 'contain' }
+    { n: '02', title: 'how.s2_title', body: 'how.s2_body', img: '/dashboard.webp?v=2', alt: 'slot.how_library' },
+    { n: '03', title: 'how.s3_title', body: 'how.s3_body', img: '/history.webp?v=3', alt: 'slot.how_history' }
   ];
 </script>
 
@@ -69,17 +65,13 @@
             use:reveal={{ delay: i * 80 }}
           >
             <div class="overflow-hidden rounded-2xl border border-white/[0.08]">
-              <div
-                class="aspect-[16/10] overflow-hidden {s.fit === 'contain' ? 'bg-[#030303]' : ''}"
-              >
+              <div class="aspect-[16/10] overflow-hidden">
                 <img
                   src={s.img}
                   alt={$_(s.alt)}
                   loading="lazy"
                   decoding="async"
-                  class="block h-full w-full {s.fit === 'cover'
-                    ? 'object-cover object-top'
-                    : 'object-contain'}"
+                  class="block h-full w-full object-cover object-top"
                 />
               </div>
             </div>

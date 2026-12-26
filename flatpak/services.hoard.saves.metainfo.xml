@@ -51,11 +51,11 @@
   <screenshots>
     <screenshot type="default">
       <image>https://hoard.services/WEB.png</image>
-      <caption>The dashboard: what is being tracked, how much of it there is, and when it last went up</caption>
+      <caption>The Collection: your games on the left, and the save folder and versions of the one you pick</caption>
     </screenshot>
     <screenshot>
       <image>https://hoard.services/dashboard.png</image>
-      <caption>A card per game, with its cloud versions and a button to back it up right now</caption>
+      <caption>The hours of one game, month by month, next to its versions and a button to back it up right now</caption>
     </screenshot>
   </screenshots>
 

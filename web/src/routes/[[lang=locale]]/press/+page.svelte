@@ -32,6 +32,7 @@
         values: { price: formatPrice(PLANS.pro.priceMonthly), storage: formatPlanQuota('pro', $locale) }
       })
     ],
+    ['press.fact.ai', $_('press.fact.ai_value')],
     ['press.fact.selfhost', $_('press.fact.selfhost_value')],
     ['press.fact.cloud', $_('press.fact.cloud_value')],
     ['press.fact.license', $_('press.fact.license_value')],

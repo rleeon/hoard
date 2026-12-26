@@ -195,6 +195,7 @@ When you turn it on, Hoard:
 | Presence: the game you have open and for how long, every 30 seconds | Your server | None |
 | Playtime: seconds per game, per day, per device, including Steam games you do not track | Your server | Settings, "Share my playtime with Wrapple" (on by default, turning it off disables the recap) |
 | Warnings and errors from the app, and detection corrections | Your server | Settings, "Send diagnostics" (on by default) |
+| What the three AIs decide while they learn: the folder, program or file, its path and a list of what is inside, never the contents | Hoard One only, never your own server. Deleted after 90 days | Settings, "Send diagnostics" |
 | App usage: days you open it, manual restores, Pro screens | Hoard One only, never your own server | Settings, "Send diagnostics" |
 | Hoard-help reports | Hoard One, even if you self-host, only when you press send | Do not send one |
 

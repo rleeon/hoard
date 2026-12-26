@@ -4,8 +4,8 @@
 
   let { class: className = '' }: { class?: string } = $props();
 
-  // Hoard runs no model of its own; these are examples of the agents people
-  // bring, not an allow-list. Anything that can run a command works. The marks
+  // Not Hoard's own models (those are in $lib/aiModels): examples of the agents
+  // people bring, not an allow-list. Anything that can run a command works. The marks
   // are single-colour copies in /static/agents (lobe-icons, MIT, and
   // simple-icons, CC0; each file says which). Ollama and LM Studio are not
   // agents but the local models one runs on, hence their tag.
