@@ -1,0 +1,1 @@
+import{O as c,D as o,F as i,a6 as d,a7 as F,a8 as O}from"./Bf04ZKuF.js";function m(e,n,a){c(()=>{var r=o(()=>n(e,a==null?void 0:a())||{});if(a&&(r!=null&&r.update)){var f=!1,t={};i(()=>{var s=a();F(s),f&&O(t,s)&&(t=s,r.update(s))},d),f=!0}if(r!=null&&r.destroy)return()=>r.destroy()})}export{m as a};
