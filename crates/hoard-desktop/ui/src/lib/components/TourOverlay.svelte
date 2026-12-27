@@ -313,24 +313,6 @@
       prev();
       return;
     }
-    if (e.key === "Tab") {
-      // Trap focus inside the card so tabbing never reaches the (inert) app.
-      const f = focusables();
-      if (f.length === 0) return;
-      const first = f[0];
-      const last = f[f.length - 1];
-      const active = document.activeElement;
-      if (!cardEl?.contains(active)) {
-        e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
   }
 
   // The debug panel's "step N" (`debugTourStep`, an index into the whole

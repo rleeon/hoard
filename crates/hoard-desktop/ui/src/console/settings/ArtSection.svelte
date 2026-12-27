@@ -121,4 +121,10 @@
     flex: 1;
     min-width: 0;
   }
+  :global(html[data-zoomed]) .key {
+    flex-wrap: wrap;
+  }
+  :global(html[data-zoomed]) .key .cx-input {
+    flex-basis: calc(var(--u) * 200);
+  }
 </style>

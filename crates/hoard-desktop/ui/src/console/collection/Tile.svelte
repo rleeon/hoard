@@ -2,6 +2,10 @@
   /** One game in the grid: its cover, its state written on it, and a pin when
    *  it is pinned. Focus moving onto it is what selects it (`Collection`).
    *
+   *  Tab stops at the chosen game alone and goes on to its page; the arrows go
+   *  from one to another. Stopping at each, it opened every game on the way and
+   *  only the last one's page could be reached.
+   *
    *  The box that picks several (`PickedBar.svelte`) is the mouse's alone: it
    *  shows while the pointer is over the cover, never on the one the arrows or a
    *  controller lit, and stays on the picked ones.
@@ -50,7 +54,7 @@
 
 <div
   role="button"
-  tabindex="0"
+  tabindex={selected ? 0 : -1}
   class="cx-tile"
   class:cx-stack={!!game.console}
   class:sel={selected}
@@ -58,6 +62,7 @@
   class:far={!near}
   use:nearView={(v) => (near = v)}
   data-tile
+  data-nav-stop
   data-nav-start={selected ? "" : undefined}
   data-slug={game.slug}
   aria-label={name}

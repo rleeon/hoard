@@ -554,12 +554,20 @@
       return;
     }
     selected = g.slug;
-    if (!byKeys()) return;
-    // A on a cover goes into its page, onto the first thing it offers.
-    queueMicrotask(() => {
-      const first = page?.querySelector<HTMLElement>(".cx-acts button:not([disabled]):not([aria-disabled])");
-      if (first) navFocus(first);
-    });
+    if (byKeys()) void intoPage();
+  }
+
+  /** A on a cover goes into its page, onto the first thing it offers. Right
+   *  after an arrow the page is still the last game's, fading out and inert,
+   *  and the press was lost: it waits for this one's, unless the user has
+   *  moved on by then. */
+  async function intoPage() {
+    const from = document.activeElement;
+    do await new Promise((r) => setTimeout(r, switching ? 20 : 0));
+    while (switching && document.activeElement === from);
+    if (document.activeElement !== from) return;
+    const first = page?.querySelector<HTMLElement>(".cx-acts button:not([disabled]):not([aria-disabled])");
+    if (first) navFocus(first);
   }
 
   // ---- in and out of a console's games

@@ -130,6 +130,7 @@
           data-section={s.id}
           data-tip={$_(`tip.sec_${s.id}`)}
           data-nav-start={s.id === section.id ? "" : undefined}
+          tabindex={s.id === section.id ? 0 : -1}
           aria-current={s.id === section.id ? "page" : undefined}
           onclick={() => pick(s.id)}
         >

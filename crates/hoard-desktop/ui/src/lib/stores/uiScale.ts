@@ -76,10 +76,33 @@ export const scaleChanged = writable(0);
 let inFlight = false;
 let pending: number | null = null;
 
+/**
+ * The console's unit and the window's width in pixels (`--wu`, `--ww`), while
+ * the zoom is not 100%.
+ *
+ * WebKitGTK (2.52) leaves the zoom in a `font-size` measured from the window
+ * (`vh`, `cqh`), and in nothing else: at 150% the boxes grew by half and the
+ * words in them to 2.25 times. In pixels both come out right. At 100% the
+ * stylesheet's own unit is right, and stays.
+ */
+function measureUnit(): void {
+  const root = document.documentElement;
+  const box = document.getElementById("app")?.getBoundingClientRect();
+  if (current === 1 || !box?.height) {
+    root.style.removeProperty("--wu");
+    root.style.removeProperty("--ww");
+    return;
+  }
+  root.style.setProperty("--wu", `${Math.min(box.height / 800, box.width / 1180) * current}px`);
+  root.style.setProperty("--ww", `${box.width}px`);
+}
+
 async function paint(scale: number): Promise<void> {
   // At once, before the engine's round trip: the console's own unit follows
   // the wheel with no lag, and the engine's zoom catches up behind it.
   document.documentElement.style.setProperty("--ui-scale", String(scale));
+  document.documentElement.toggleAttribute("data-zoomed", scale > 1);
+  measureUnit();
   if (inFlight) {
     pending = scale;
     return;
@@ -219,5 +242,8 @@ export function initUiScaleShortcuts(): void {
  */
 export async function initUiScale(): Promise<void> {
   initUiScaleShortcuts();
+  // The window resized, or the engine's zoom arriving after its round trip.
+  const app = document.getElementById("app");
+  if (app) new ResizeObserver(measureUnit).observe(app);
   await paint(current);
 }

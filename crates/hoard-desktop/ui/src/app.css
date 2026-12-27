@@ -671,7 +671,7 @@ html.has-titlebar .pinned-panel {
    `console.css`, which is not in yet at that point: the console's unit and
    inks are worked out here. */
 .cx-boot {
-  --bu: calc(min(100vh / 800, 100vw / 1180) * var(--ui-scale, 1));
+  --bu: var(--wu, calc(min(100vh / 800, 100vw / 1180) * var(--ui-scale, 1)));
   height: 100%;
   display: grid;
   place-items: center;
@@ -728,7 +728,7 @@ html.has-titlebar .pinned-panel {
    `--vu` is the console's `--u` measured from the window, for what hangs from
    the bar outside `.cx`: the panels, which drop under the bar's right end. */
 html.console-shell {
-  --vu: calc(min(100vh / 800, 100vw / 1180) * var(--ui-scale, 1));
+  --vu: var(--wu, calc(min(100vh / 800, 100vw / 1180) * var(--ui-scale, 1)));
 }
 html.console-shell .titlebar {
   display: none;

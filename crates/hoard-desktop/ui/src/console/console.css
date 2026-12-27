@@ -4,6 +4,7 @@
    1080p TV and a 4K monitor, and the whole thing scales with no breakpoint.
    `--ui-scale` is the user's scale (`uiScale.ts`): the engine's zoom cancels
    out of a unit measured from the window, so it is multiplied back in.
+   `--wu` is the same unit in pixels, there only while zoomed.
 
    No live blur, no diffuse shadow, no blend mode anywhere in here: on Linux
    with NVIDIA, WebKitGTK paints every frame on the CPU (`ui/CLAUDE.md`). The
@@ -11,7 +12,8 @@
 
 .cx {
   --hue: var(--tint-hue, 160);
-  --u: calc(min(100cqh / 800, 100cqw / 1180) * var(--ui-scale, 1));
+  --cu: var(--wu, calc(min(100cqh / 800, 100cqw / 1180) * var(--ui-scale, 1)));
+  --u: var(--cu);
   --bg: #000;
   --l1: oklch(0.155 0.008 var(--hue));
   --l2: oklch(0.2 0.01 var(--hue));
@@ -85,7 +87,10 @@
   container-type: size;
   position: relative;
   height: 100%;
+  /* Clipped, not hidden: a hidden box still scrolls to what takes the focus,
+     and the whole window slid sideways and stayed there. */
   overflow: hidden;
+  overflow: clip;
   background: var(--bg);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
@@ -94,7 +99,9 @@
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: calc(var(--u) * 62) minmax(0, 1fr);
+  /* The column too: one as wide as the top bar took the page off the edge
+     with it. */
+  grid-template: calc(var(--u) * 62) minmax(0, 1fr) / minmax(0, 1fr);
   font-size: calc(var(--u) * 15);
   line-height: 1.35;
 }
@@ -254,12 +261,19 @@ html .cx-stage.deep::after {
 
 /* ---- top bar */
 .cx-top {
+  /* Smaller only when it does not fit (`TopBar.svelte`): zoomed in, the clock
+     and the window's own buttons went off the edge. */
+  --u: calc(var(--cu) * var(--bar-fit, 1));
+  font-size: calc(var(--u) * 15);
   position: relative;
   z-index: 3;
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 20);
   padding: 0 calc(var(--u) * 28);
+}
+.cx-top > * {
+  flex-shrink: 0;
 }
 .cx-logo {
   display: flex;
@@ -2064,7 +2078,7 @@ button.cx-chip:hover:not(:disabled) {
    of 6.4em, the longest language as WebKitGTK draws it (it rounds each letter
    up). Not a container of its own, which would turn `--u` into its unit. */
 .cx-dtabs {
-  --w: calc(100cqw - var(--u) * 530);
+  --w: calc(var(--ww, 100cqw) - var(--u) * 530);
   padding: 0 calc(var(--u) * 40) calc(var(--u) * 12);
 }
 .cx-dtabs .cx-seg {
@@ -2440,6 +2454,22 @@ button.cx-vname:hover > span {
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 10);
+}
+/* Zoomed in, a row's buttons go under its words when the two do not fit side
+   by side: they went off the edge of the window, out of the mouse's reach. */
+html[data-zoomed] .cx-row:has(> .rc) {
+  flex-wrap: wrap;
+  row-gap: calc(var(--u) * 10);
+}
+html[data-zoomed] .cx-row > div:not(.rc, .cx-vfiles):has(~ .rc) {
+  flex: 1 1 calc(var(--u) * 200);
+  min-width: 0;
+}
+html[data-zoomed] .cx-row > .rc {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
 }
 .cx-row .rd code {
   font-family: var(--font-mono);

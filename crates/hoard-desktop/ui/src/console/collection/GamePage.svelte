@@ -747,6 +747,7 @@
           role="tab"
           class="cx-dt"
           aria-selected={tab === t}
+          tabindex={tab === t ? 0 : -1}
           data-tip={$_(`tip.tab_${t}`)}
           onclick={() => (tab = t)}
           onfocus={() => onTabFocus(t)}>{$_(TAB_KEY[t])}</button

@@ -36,6 +36,15 @@ installKnobs();
 installGamepad();
 installKeyboard();
 
+// The engine's own menu is a browser's: Back, and a Reload that throws away
+// what is open. A field keeps it, and so does selected text, for copying.
+if (!import.meta.env.DEV) {
+  window.addEventListener("contextmenu", (e) => {
+    const field = e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]");
+    if (!field && !getSelection()?.toString()) e.preventDefault();
+  });
+}
+
 // Wait for svelte-i18n to finish loading the active locale's dictionary
 // before mounting. If we mount eagerly, the first render hits `$_(...)`
 // while no messages are loaded, svelte-i18n throws, and Svelte unwinds,

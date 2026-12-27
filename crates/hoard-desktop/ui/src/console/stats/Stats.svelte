@@ -277,7 +277,7 @@
     <section class="cx-row cx-stcard">
       <h2 class="rt">{$_("console.stats_your_year")}</h2>
       <!-- Twelve wall-calendar months. The month's name picks the month,
-           a square its day. -->
+           a square its day. One stop for Tab, the picked one: it was 361. -->
       <div class="cx-cal">
         {#each cal as m (m.key)}
           <div class="m" class:now={m.key === todayKey.slice(0, 7)}>
@@ -286,6 +286,7 @@
               class="mh"
               class:picked={shown === m.key}
               disabled={m.secs <= 0}
+              tabindex={shown === m.key ? 0 : -1}
               aria-pressed={picked === m.key}
               onclick={() => (picked = picked === m.key ? null : m.key)}
               onfocus={() => byKeys() && (picked = m.key)}
@@ -304,6 +305,7 @@
                     class="l{c.level}"
                     class:today={c.key === todayKey}
                     class:picked={shown === c.key}
+                    tabindex={shown === c.key ? 0 : -1}
                     aria-label="{dayText(c.key)} · {c.secs > 0 ? shortHours(c.secs) : '—'}"
                     data-tip="{dayText(c.key)} · {c.secs > 0 ? shortHours(c.secs) : '—'}"
                     aria-pressed={picked === c.key}

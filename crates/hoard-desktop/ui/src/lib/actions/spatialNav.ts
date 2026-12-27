@@ -26,7 +26,8 @@
  * (the first button of its footer, «Cancelar») whenever it has a dangerous
  * button (`data-nav-danger`, red when it is the one under the arrows), so an
  * Enter too many never deletes anything. Closing it brings them back to what
- * opened it. A panel that drops over the page (`navPopup`: the bell, the eye)
+ * opened it. Tab goes round inside it for as long as it is open (`tabInside`).
+ * A panel that drops over the page (`navPopup`: the bell, the eye)
  * does the same, never starting on its dangerous one either (the bell's
  * «Borrar todo»), and Escape closes it.
  *
@@ -787,17 +788,24 @@ function pointerLed(on: boolean): void {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (stillKey(e.key)) return;
+  // By its place on the keyboard: WebKitGTK names Shift+Tab «Unidentified», as
+  // it does the volume keys.
+  const tab = e.code === "Tab";
+  if (!tab && stillKey(e.key)) return;
   pointerLed(false);
   const fresh = !keys;
   keys = true;
   navByKeys.set(true);
   pointerRests(true);
-  if (e.isComposing || e.altKey || e.metaKey || e.shiftKey) return;
   const active =
     document.activeElement instanceof HTMLElement && document.activeElement !== document.body
       ? document.activeElement
       : null;
+  if (tab && !e.defaultPrevented && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (tabInside(active, e.shiftKey)) e.preventDefault();
+    return;
+  }
+  if (e.isComposing || e.altKey || e.metaKey || e.shiftKey) return;
   // A control that took Enter for itself (choosing in a `Select`) can still go
   // disabled while the choice saves.
   if (e.defaultPrevented) {
@@ -1088,6 +1096,34 @@ function dialogStart(dialog: Element, pool: HTMLElement[]): HTMLElement | null {
   return pool.find((el) => typing(el)) ?? way ?? firstOnScreen(pool);
 }
 
+/**
+ * Tab with a dialog or a panel open: round what is in it. The engine's own Tab
+ * went on to the app behind, where Space turned Sync off out of sight, and a
+ * cover it passed became the open game under a question about deleting another
+ * (27-12-2026). False with nothing open: the engine's order is the page's.
+ */
+function tabInside(active: HTMLElement | null, back: boolean): boolean {
+  const root = scope();
+  if (!(root instanceof HTMLElement)) return false;
+  if (!active || !root.contains(active)) {
+    // Still outside: one that came up by itself (the welcome) took no focus.
+    const start = dialogStart(root, candidates(root, null));
+    if (start) move(start);
+    return true;
+  }
+  const stops = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (el) => el !== active && el.tabIndex >= 0 && !el.closest("[inert]") && el.checkVisibility({ visibilityProperty: true }),
+  );
+  const side = back ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+  const ahead = stops.filter((el) => active.compareDocumentPosition(el) & side);
+  const next = back ? (ahead.at(-1) ?? stops.at(-1)) : (ahead[0] ?? stops[0]);
+  if (!next) return true;
+  move(next);
+  // As the engine's Tab does: what is typed next replaces the field.
+  if (next instanceof HTMLInputElement && typing(next)) next.select();
+  return true;
+}
+
 function typing(el: Element | null): boolean {
   return (
     el instanceof HTMLTextAreaElement ||
@@ -1346,6 +1382,12 @@ export function installSpatialNav(): void {
       lastEl = e.target;
       lastRect = rectOf(e.target);
       lastRoute = location.hash;
+      // Tab moves it without `move`: the hints said nothing of Escape, and
+      // offered Enter in the middle of a text field.
+      if (keys) {
+        markedControl = e.target;
+        publish();
+      }
       if (!e.target.closest(IN_DIALOG)) outside = e.target;
       const page = e.target.closest("[data-nav-page]");
       if (page) {

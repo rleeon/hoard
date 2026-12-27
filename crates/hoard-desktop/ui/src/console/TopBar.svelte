@@ -13,6 +13,7 @@
    * The sections are the bumpers' pages: `spatialNav.ts` reads the entries of
    * `[data-nav-tabs]` the way it reads the sidebar's.
    */
+  import { untrack } from "svelte";
   import { _, locale } from "svelte-i18n";
   import { push, router } from "svelte-spa-router";
   import {
@@ -75,6 +76,29 @@
   const offline = $derived($cloudLoop.status === "offline");
   const uploading = $derived(Object.values($activity).filter((a) => a.state === "uploading").length);
 
+  // How much of its size the bar can keep: what it holds is as long as the
+  // language, the filter and the zoom make it. Everything in it is sized in
+  // `--u`, so what it asks for at full size is its width now over `fit`.
+  let bar = $state<HTMLElement | null>(null);
+  let fit = $state(1);
+  $effect(() => {
+    const el = bar;
+    void router.location; // the list's controls come and go with the page
+    if (!el) return;
+    const measure = () => {
+      const css = getComputedStyle(el);
+      const parts = [...el.children].map((c) => c.getBoundingClientRect().width);
+      const gaps = parseFloat(css.columnGap) * (parts.length - 1);
+      const asked = parts.reduce((a, b) => a + b, parseFloat(css.paddingLeft) + parseFloat(css.paddingRight) + gaps);
+      const now = untrack(() => fit);
+      const next = Math.min(1, (el.clientWidth * now) / asked);
+      if (Math.abs(next - now) > 0.004 || (next === 1 && now !== 1)) fit = next;
+    };
+    const seen = new ResizeObserver(measure);
+    for (const part of [el, ...el.children]) seen.observe(part);
+    return () => seen.disconnect();
+  });
+
   // The clock repaints once a minute, on the minute, and not at all while the
   // window is hidden: nothing here may keep the CPU awake for a number that
   // nobody is looking at.
@@ -99,7 +123,13 @@
   );
 </script>
 
-<header class="cx-top" data-nav-zone data-tauri-drag-region={drag}>
+<header
+  class="cx-top"
+  bind:this={bar}
+  style:--bar-fit={fit < 1 ? fit : undefined}
+  data-nav-zone
+  data-tauri-drag-region={drag}
+>
   <div class="cx-logo" data-tauri-drag-region={drag}>Hoard</div>
   <nav class="cx-tabs" data-nav-tabs data-nav-region data-tauri-drag-region={drag}>
     <Glyph btn="lb" />

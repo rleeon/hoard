@@ -61,6 +61,7 @@
   const fromAccount = $derived(new URLSearchParams(router.querystring ?? "").get("from") === "account");
 
   async function next() {
+    if (loading) return;
     if ($wizardPreview) {
       push(`/onboarding/token${from}`);
       return;
@@ -98,6 +99,13 @@
         spellcheck="false"
         autocapitalize="off"
         data-nav-start
+        onkeydown={(e) => {
+          // The engine sends no form whose button is off, and this one is until
+          // the server answers: Enter did nothing at all.
+          if (e.key !== "Enter" || e.isComposing || !url.trim()) return;
+          e.preventDefault();
+          void next();
+        }}
       />
       <span class:bad={problem}>{problem ?? $_("server.address_hint")}</span>
     </label>

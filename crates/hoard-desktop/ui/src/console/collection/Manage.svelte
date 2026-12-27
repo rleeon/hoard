@@ -29,8 +29,8 @@
   import type { ConsoleGame } from "./model";
 
   let {
-    game,
-    name,
+    game: pageGame,
+    name: pageName,
     onChanged,
   }: {
     game: ConsoleGame;
@@ -45,6 +45,20 @@
     | { kind: "hide"; forGood: boolean };
   let open = $state<Open | null>(null);
   let busy = $state(false);
+
+  // The game a dialog opened on, until it closes, whatever the page moves on
+  // to. Read from the page, the question named one game and the answer deleted
+  // another's versions (27-12-2026).
+  let asked = $state.raw<{ game: ConsoleGame; name: string } | null>(null);
+  const about = $derived(
+    open && asked && asked.game.slug !== pageGame.slug ? asked : { game: pageGame, name: pageName },
+  );
+  const game = $derived(about.game);
+  const name = $derived(about.name);
+  function ask(what: Open): void {
+    asked = { game: pageGame, name: pageName };
+    open = what;
+  }
 
   const errText = (e: unknown) => (typeof e === "string" ? e : (e as Error).message);
   const rows = $derived([...game.saves, ...game.cloudOnly]);
@@ -71,7 +85,7 @@
   export function renameGame(): void {
     // Only an existing override seeds the field: empty means the automatic
     // name again, and the placeholder shows what that is.
-    open = { kind: "name", draft: $customNames[game.slug] ?? "" };
+    ask({ kind: "name", draft: $customNames[game.slug] ?? "" });
   }
 
   function saveName() {
@@ -88,7 +102,7 @@
   export function renameSlot(save: TrackedSave): void {
     // Only the name half is typed. Typing the number into the name is how
     // "2 - Mods" used to drop a folder out of slot 2 without a word.
-    open = { kind: "slot", save, draft: save.name ?? "", n: null };
+    ask({ kind: "slot", save, draft: save.name ?? "", n: null });
   }
 
   type Choice = { n: number; kind: "self" | "here" | "cloud" | "free"; orphan: TrackedSave | null };
@@ -176,12 +190,12 @@
   /** Straight to the server's question: every version of every folder. */
   export function deleteGameFromServer(): void {
     const there = game.saves.filter(onServer);
-    if (there.length > 0) open = { kind: "remove", saves: there, step: "confirm" };
+    if (there.length > 0) ask({ kind: "remove", saves: there, step: "confirm" });
   }
 
   function removeSome(saves: TrackedSave[]) {
     if (saves.length === 0) return;
-    open = { kind: "remove", saves, step: saves.every(cloudOnly) ? "confirm" : "choose" };
+    ask({ kind: "remove", saves, step: saves.every(cloudOnly) ? "confirm" : "choose" });
   }
 
   function fromMachine() {
@@ -213,7 +227,7 @@
   const trackedHere = $derived(game.kind === "tracked" ? game.saves.filter((s) => !s.orphan).length : 0);
 
   export function hide(): void {
-    open = { kind: "hide", forGood: !forNowPossible };
+    ask({ kind: "hide", forGood: !forNowPossible });
   }
 
   function confirmHide() {

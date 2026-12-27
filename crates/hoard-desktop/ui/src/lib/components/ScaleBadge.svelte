@@ -36,7 +36,7 @@
      console's sheet is in (the first steps), so the unit and the inks are
      worked out here, the console's own values. */
   .zoombadge {
-    --u: calc(min(100vh / 800, 100vw / 1180) * var(--ui-scale, 1));
+    --u: var(--wu, calc(min(100vh / 800, 100vw / 1180) * var(--ui-scale, 1)));
     position: fixed;
     left: 50%;
     bottom: calc(var(--u) * 26);
