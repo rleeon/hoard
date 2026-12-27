@@ -166,10 +166,10 @@ async fn prune_snapshots(pool: &SqlitePool, policy: &RetentionPolicy) -> anyhow:
                 continue;
             };
             let user_id: String = row.get("user_id");
-            if let Err(e) = soft_delete_pruned(pool, id, &user_id).await {
-                warn!(snapshot_id = %id, error = %e, "prune soft-delete failed");
-            } else {
-                pruned_total += 1;
+            match soft_delete_pruned(pool, id, &user_id).await {
+                Ok(true) => pruned_total += 1,
+                Ok(false) => {}
+                Err(e) => warn!(snapshot_id = %id, error = %e, "prune soft-delete failed"),
             }
         }
     }
@@ -189,15 +189,20 @@ async fn soft_delete_pruned(
     pool: &SqlitePool,
     snapshot_id: &str,
     user_id: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let mut tx = pool.begin().await?;
 
-    sqlx::query(
-        "UPDATE snapshots SET deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?",
+    let res = sqlx::query(
+        "UPDATE snapshots
+            SET deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
+          WHERE id = ? AND deleted_at IS NULL AND is_pinned = 0",
     )
     .bind(snapshot_id)
     .execute(&mut *tx)
     .await?;
+    if res.rows_affected() == 0 {
+        return Ok(false);
+    }
 
     let audit_id = uuid::Uuid::new_v4().to_string();
     sqlx::query(
@@ -211,7 +216,7 @@ async fn soft_delete_pruned(
     .await?;
 
     tx.commit().await?;
-    Ok(())
+    Ok(true)
 }
 
 /// Client diagnostic logs are kept for 14 days on both branches.
@@ -268,11 +273,11 @@ async fn purge_tmp(data_dir: &Path, max_age_hours: u64) -> anyhow::Result<()> {
     let mut entries = tokio::fs::read_dir(&tmp_dir).await?;
     let mut removed = 0;
     while let Some(entry) = entries.next_entry().await? {
-        let meta = entry.metadata().await?;
-        let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+        let path = entry.path();
+        let mtime = newest_mtime(&path).await;
         if let Ok(age) = now.duration_since(mtime) {
             if age > max_age {
-                let _ = tokio::fs::remove_dir_all(entry.path()).await;
+                let _ = tokio::fs::remove_dir_all(&path).await;
                 removed += 1;
             }
         }
@@ -281,6 +286,36 @@ async fn purge_tmp(data_dir: &Path, max_age_hours: u64) -> anyhow::Result<()> {
         info!(removed, "purged stale tmp uploads");
     }
     Ok(())
+}
+
+/// Newest modification time under `root`, checking nested part folders so a
+/// slow multipart upload writing inside `cas-<id>/<sha>.parts/` is not treated
+/// as stale while parts are still arriving.
+async fn newest_mtime(root: &Path) -> SystemTime {
+    let mut newest = tokio::fs::metadata(root)
+        .await
+        .and_then(|m| m.modified())
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(mut entries) = tokio::fs::read_dir(&dir).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let Ok(meta) = entry.metadata().await else {
+                continue;
+            };
+            if let Ok(m) = meta.modified() {
+                if m > newest {
+                    newest = m;
+                }
+            }
+            if meta.is_dir() {
+                stack.push(entry.path());
+            }
+        }
+    }
+    newest
 }
 
 /// A content-addressed object scheduled for removal after the purge tx

@@ -166,6 +166,34 @@ fn owner_file(dir: &std::path::Path) -> PathBuf {
     dir.join("owner")
 }
 
+/// SHAs `cas_init` asked this upload to provide, one per line, so
+/// `upload_blob_part` rejects arbitrary SHAs instead of letting a caller fill
+/// disk with unreferenced part folders.
+fn expected_file(dir: &std::path::Path) -> PathBuf {
+    dir.join("expected")
+}
+
+/// Total bytes of already-staged parts in `pdir`, excluding `replacing` (which
+/// a retry of the same part index overwrites).
+async fn staged_part_bytes(pdir: &std::path::Path, replacing: &str) -> u64 {
+    let Ok(mut entries) = tokio::fs::read_dir(pdir).await else {
+        return 0;
+    };
+    let mut total: u64 = 0;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name();
+        if name == replacing {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata().await {
+            if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            }
+        }
+    }
+    total
+}
+
 /// Maximum parts a single blob may be split into. At 1 MiB per part this
 /// covers 10 TiB while keeping assembly loops bounded.
 const MAX_UPLOAD_PARTS: u32 = 10_000;
@@ -338,6 +366,14 @@ pub async fn init(
         .await
         .map_err(|e| internal_logged("creating the upload tmp dir", e))?;
     tokio::fs::write(owner_file(&dir), &user_id)
+        .await
+        .map_err(|e| internal_logged("creating the upload tmp dir", e))?;
+    let expected: String = missing
+        .iter()
+        .map(|m| m.sha256.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    tokio::fs::write(expected_file(&dir), expected)
         .await
         .map_err(|e| internal_logged("creating the upload tmp dir", e))?;
 
@@ -1046,6 +1082,12 @@ pub async fn upload_blob_part(
         let e = err(StatusCode::NOT_FOUND, "upload not found or expired");
         return Err(drain_then(&mut stream, e, 0).await);
     }
+    if let Ok(expected) = tokio::fs::read_to_string(expected_file(&dir)).await {
+        if !expected.lines().any(|line| line == sha) {
+            let e = err(StatusCode::BAD_REQUEST, "sha256 is not part of this upload");
+            return Err(drain_then(&mut stream, e, 0).await);
+        }
+    }
 
     let pdir = parts_dir(&dir, &sha);
     if let Err(e) = tokio::fs::create_dir_all(&pdir).await {
@@ -1064,8 +1106,15 @@ pub async fn upload_blob_part(
         .upload_part_bytes()
         .map_or(max_per_blob, |p| p.min(max_per_blob));
 
+    let dest_name = index.to_string();
+    let already_staged = staged_part_bytes(&pdir, &dest_name).await;
+    if already_staged >= max_per_blob {
+        let e = snapshot_too_large(max_per_blob as i64, already_staged as i64);
+        return Err(drain_then(&mut stream, e, 0).await);
+    }
+
     let tmp = pdir.join(format!("{index}.{}.tmp", Uuid::new_v4()));
-    let dest = pdir.join(index.to_string());
+    let dest = pdir.join(&dest_name);
     let mut file = match tokio::fs::File::create(&tmp).await {
         Ok(f) => f,
         Err(e) => {
@@ -1090,6 +1139,14 @@ pub async fn upload_blob_part(
             let e = err(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "upload part exceeds the server's part size limit",
+            );
+            return Err(drain_then(&mut stream, e, size).await);
+        }
+        if already_staged.saturating_add(size) > max_per_blob {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            let e = snapshot_too_large(
+                max_per_blob as i64,
+                already_staged.saturating_add(size) as i64,
             );
             return Err(drain_then(&mut stream, e, size).await);
         }
@@ -1203,9 +1260,15 @@ pub async fn complete_blob_parts(
     let mut encoded_total: u64 = 0;
     for i in 0..body.parts {
         let p = pdir.join(i.to_string());
-        let meta = tokio::fs::metadata(&p)
-            .await
-            .map_err(|_| err(StatusCode::BAD_REQUEST, "missing upload part"))?;
+        let meta = match tokio::fs::metadata(&p).await {
+            Ok(m) => m,
+            Err(_) => {
+                if tokio::fs::metadata(&dest).await.is_ok() {
+                    return Ok(StatusCode::NO_CONTENT);
+                }
+                return Err(err(StatusCode::BAD_REQUEST, "missing upload part"));
+            }
+        };
         encoded_total = encoded_total.saturating_add(meta.len());
         if encoded_total > max_per_blob {
             let _ = tokio::fs::remove_dir_all(&pdir).await;
@@ -1255,6 +1318,11 @@ pub async fn complete_blob_parts(
                 Ok(f) => f,
                 Err(e) => {
                     let _ = tokio::fs::remove_file(&patch_path).await;
+                    if e.kind() == std::io::ErrorKind::NotFound
+                        && tokio::fs::metadata(&dest).await.is_ok()
+                    {
+                        return Ok(StatusCode::NO_CONTENT);
+                    }
                     return Err(internal_logged("reading upload part", e));
                 }
             };
@@ -1302,6 +1370,11 @@ pub async fn complete_blob_parts(
                     Ok(b) => b,
                     Err(e) => {
                         let _ = tokio::fs::remove_file(&part).await;
+                        if e.kind() == std::io::ErrorKind::NotFound
+                            && tokio::fs::metadata(&dest).await.is_ok()
+                        {
+                            return Ok(StatusCode::NO_CONTENT);
+                        }
                         return Err(internal_logged("reading upload part", e));
                     }
                 };
@@ -1353,8 +1426,11 @@ pub async fn complete_blob_parts(
                     Ok(0) => break,
                     Ok(n) => n,
                     Err(e) => {
-                        warn!(error = %e, "cas blob parts decode error");
                         let _ = tokio::fs::remove_file(&part).await;
+                        if tokio::fs::metadata(&dest).await.is_ok() {
+                            return Ok(StatusCode::NO_CONTENT);
+                        }
+                        warn!(error = %e, "cas blob parts decode error");
                         let _ = tokio::fs::remove_dir_all(&pdir).await;
                         return Err(err(
                             StatusCode::BAD_REQUEST,
@@ -1382,6 +1458,11 @@ pub async fn complete_blob_parts(
                     Ok(f) => f,
                     Err(e) => {
                         let _ = tokio::fs::remove_file(&part).await;
+                        if e.kind() == std::io::ErrorKind::NotFound
+                            && tokio::fs::metadata(&dest).await.is_ok()
+                        {
+                            return Ok(StatusCode::NO_CONTENT);
+                        }
                         return Err(internal_logged("reading upload part", e));
                     }
                 };

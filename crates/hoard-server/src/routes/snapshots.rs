@@ -1810,13 +1810,16 @@ pub(crate) async fn prune_over_version_cap(
 
         for snap_id in victims {
             let mut tx = pool.begin().await?;
-            sqlx::query(
+            let res = sqlx::query(
                 "UPDATE snapshots SET deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ','now')
-                 WHERE id = ? AND deleted_at IS NULL",
+                 WHERE id = ? AND deleted_at IS NULL AND is_pinned = 0",
             )
             .bind(&snap_id)
             .execute(&mut *tx)
             .await?;
+            if res.rows_affected() == 0 {
+                continue;
+            }
             let audit_id = Uuid::new_v4().to_string();
             sqlx::query(
                 "INSERT INTO audit_log (id, user_id, event_type, entity_id)
