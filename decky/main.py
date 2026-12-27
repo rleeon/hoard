@@ -66,7 +66,13 @@ class IpcError(RuntimeError):
 
 
 def user_runtime_dir() -> str:
-    return f"/run/user/{pwd.getpwnam(decky.DECKY_USER).pw_uid}"
+    user = getattr(decky, "DECKY_USER", None)
+    if user:
+        try:
+            return f"/run/user/{pwd.getpwnam(user).pw_uid}"
+        except KeyError:
+            pass
+    return f"/run/user/{os.getuid()}"
 
 
 def socket_path() -> str:
@@ -75,7 +81,8 @@ def socket_path() -> str:
     # /run/user/<uid>/hoard. A Flatpak hoardd sees the same path from inside,
     # but on the host it lives in the app's private runtime dir. DroidDeck
     # (SteamOS inside an Android app) has no /run/user at all; its loader runs
-    # inside the session, whose runtime dir is /run/droiddeck.
+    # inside the session, whose runtime dir is /run/droiddeck, and hoardd also
+    # falls back to ~/.local/share/hoard/hoardd.sock when XDG_RUNTIME_DIR is unset.
     run = user_runtime_dir()
     candidates = [
         f"{run}/hoard/hoardd.sock",
@@ -84,6 +91,7 @@ def socket_path() -> str:
     session = os.environ.get("XDG_RUNTIME_DIR")
     if session:
         candidates.append(f"{session}/hoard/hoardd.sock")
+    candidates.append(os.path.join(decky_home(), ".local", "share", "hoard", "hoardd.sock"))
     return next((p for p in candidates if os.path.exists(p)), candidates[0])
 
 
@@ -367,6 +375,7 @@ class Plugin:
         self.can_notice = False
         self.claiming = False
         self.writer: asyncio.StreamWriter | None = None
+        self._write_lock: asyncio.Lock | None = None
         # Set by a goodbye: somebody stopped the service on purpose, and starting
         # it again from here would undo that. Cleared by the next handshake.
         self.stopped = False
@@ -507,14 +516,25 @@ class Plugin:
         reply = await request({"op": "notification_switches"})
         self.switches = {name: bool(reply.get(name)) for name in SWITCHES}
 
+    async def send_frame(self, writer: asyncio.StreamWriter, frame: dict):
+        if self._write_lock is None:
+            self._write_lock = asyncio.Lock()
+        async with self._write_lock:
+            await write_frame(writer, frame)
+
+    def reap_child(self):
+        if self.child is not None and self.child.poll() is not None:
+            self.child = None
+
     async def sync_claim(self, force: bool = False):
         """Tell hoardd whether notices have to come here. Only in Game Mode:
         anywhere else the system shows them, and claiming would hide them."""
         wanted = self.can_notice and game_mode()
-        if self.writer is None or (wanted == self.claiming and not force):
+        writer = self.writer
+        if writer is None or (wanted == self.claiming and not force):
             return
-        await write_frame(
-            self.writer,
+        await self.send_frame(
+            writer,
             {
                 "frame": "request",
                 "id": 3,
@@ -585,7 +605,7 @@ class Plugin:
                             decky.logger.warning(
                                 f"hoardd: {frame.get('dropped')} events behind, re-reading the journal"
                             )
-                            await write_frame(
+                            await self.send_frame(
                                 writer,
                                 {
                                     "frame": "request",
@@ -599,9 +619,11 @@ class Plugin:
                 finally:
                     self.writer, self.claiming = None, False
                     writer.close()
+                    self.reap_child()
             except asyncio.CancelledError:
                 raise
             except Exception as e:
+                self.reap_child()
                 absent = isinstance(e, (FileNotFoundError, ConnectionRefusedError))
                 if absent:
                     await self.ensure_service()
@@ -636,7 +658,12 @@ class Plugin:
                         stderr=asyncio.subprocess.PIPE,
                         env=env,
                     )
-                    _, stderr = await asyncio.wait_for(proc.communicate(), timeout=15.0)
+                    try:
+                        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=15.0)
+                    except asyncio.TimeoutError:
+                        proc.kill()
+                        await proc.wait()
+                        raise
                     if proc.returncode == 0:
                         decky.logger.info(f"hoardd: {action}ed via systemd ({unit})")
                         return ""
@@ -647,7 +674,8 @@ class Plugin:
         return self.spawn_direct(force=force, env=env)
 
     def spawn_direct(self, force: bool = False, env: dict | None = None) -> str:
-        if not force and self.child is not None and self.child.poll() is None:
+        self.reap_child()
+        if self.child is not None:
             return ""
         binary = daemon_binary()
         if binary is not None:

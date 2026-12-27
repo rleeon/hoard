@@ -61,7 +61,8 @@ sudo cp "$SRC/dist/index.js" "$PLUGINS/$NAME/dist/"
 restart_decky
 
 say "Hoard plugin installed. Open the Quick Access menu (the ... button) and look under Decky."
-if ! systemctl --user is-active --quiet hoard-sync 2>/dev/null; then
+if ! systemctl --user is-active --quiet hoard-sync 2>/dev/null \
+    && ! systemctl --user is-active --quiet hoardd 2>/dev/null; then
     say "Note: Hoard's sync service is not running here, so the plugin will show it as asleep."
     say "Install Hoard first if you have not: https://hoard.services/download"
 fi

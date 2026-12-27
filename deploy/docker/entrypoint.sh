@@ -83,7 +83,7 @@ hoard-server | /usr/local/bin/hoard-server)
         hoard-admin --config "$CFG" user list | grep -q '^No users\.$'; then
         echo "entrypoint: empty database, creating the first admin…" >&2
         hoard-admin --config "$CFG" user create "$HOARD_ADMIN_USERNAME" \
-            --admin --password "$HOARD_ADMIN_PASSWORD"
+            --admin --password="$HOARD_ADMIN_PASSWORD"
         # The desktop app is set up with a token, not a password, and there is
         # no way to mint one from the panel, so the install that never opens a
         # shell gets its token here, once, in the log.

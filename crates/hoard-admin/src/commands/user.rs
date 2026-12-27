@@ -13,7 +13,7 @@ pub enum UserCommand {
         #[arg(long)]
         admin: bool,
         /// Password (non-interactive; if omitted, prompts securely)
-        #[arg(long, conflicts_with = "no_password")]
+        #[arg(long, conflicts_with = "no_password", allow_hyphen_values = true)]
         password: Option<String>,
         /// No password at all: the account signs in to the panel only through
         /// the identity provider (`panel.trusted_header` or `[panel.oidc]`) or
@@ -35,7 +35,7 @@ pub enum UserCommand {
         /// Username
         username: String,
         /// Password (non-interactive; if omitted, prompts securely)
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         password: Option<String>,
     },
     /// Grant admin rights.

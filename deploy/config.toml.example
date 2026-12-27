@@ -10,9 +10,10 @@ host = "0.0.0.0"
 # won't clash with anything you're already running (and below the ephemeral
 # range, so it's safe to bind). Change it only if you must.
 port = 12421
-# Public URL. The key is required by the config schema, but in self-hosted
-# mode the value is never read, only Hoard Cloud deployments use it (for
-# self-referencing links). Leave it as-is; no need to touch it.
+# Public URL of this server (no trailing slash). Required when OIDC sign-in
+# (`[panel.oidc]`) is configured so the callback redirect_uri matches your
+# external address, and used by Hoard One for self-referencing links. Leave
+# as-is if you do not use OIDC.
 public_url = "https://hoard.example.com"
 # Allow admins to trigger a self-upgrade from the desktop app via
 # POST /v1/admin/upgrade. The request only drops a marker file; a root
