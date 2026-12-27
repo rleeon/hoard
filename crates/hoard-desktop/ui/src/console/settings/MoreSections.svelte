@@ -19,6 +19,7 @@
   import { checkForUpdates, lastReport } from "../../lib/stores/updates";
   import { APP_VERSION } from "../../lib/version";
   import { tapVersion } from "../../lib/stores/versionTap";
+  import { welcomeAgain } from "../welcome";
   import AiModels from "./AiModels.svelte";
   import Toggle from "./Toggle.svelte";
   import { errorText } from "./prefs";
@@ -193,6 +194,17 @@
     </div>
   </div>
   <AiModels />
+  <div class="cx-row">
+    <div><div class="rt">{$_("console.welcome_again")}</div></div>
+    <div class="rc">
+      <button
+        type="button"
+        class="cx-btn muted"
+        data-tip={$_("tip.welcome_again")}
+        onclick={() => welcomeAgain.update((n) => n + 1)}>{$_("console.open")}</button
+      >
+    </div>
+  </div>
   <!-- Also in the top bar, as a star. -->
   <div class="cx-row">
     <div><div class="rt">{$_("github.star_label")}</div></div>

@@ -1,24 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { inSeason, WALL, welcomePages } from "./welcome";
+import { inSeason, WALL, welcomePages, welcomeRead, welcomeStart } from "./welcome";
 
-describe("welcomePages", () => {
-  it("shows every page to a Hoard One account the first time", () => {
-    expect(welcomePages({ seen: false, cloud: true, told: false })).toEqual([
-      "thanks",
-      "news",
-      "models",
-      "diagnostics",
-    ]);
-  });
-
+describe("the welcome window", () => {
   it("says nothing of diagnostics to a server of one's own, which never gets them", () => {
-    expect(welcomePages({ seen: false, cloud: false, told: false })).toEqual(["thanks", "news", "models"]);
-    expect(welcomePages({ seen: true, cloud: false, told: false })).toEqual([]);
+    expect(welcomePages(true)).toEqual(["thanks", "news", "models", "diagnostics"]);
+    expect(welcomePages(false)).toEqual(["thanks", "news", "models"]);
   });
 
-  it("comes back with the diagnostics page when it was closed before reaching it", () => {
-    expect(welcomePages({ seen: true, cloud: true, told: false })).toEqual(["models", "diagnostics"]);
-    expect(welcomePages({ seen: true, cloud: true, told: true })).toEqual([]);
+  it("opens on the thanks until it has been read, and then never by itself", () => {
+    expect(welcomeStart({ seen: false, cloud: true, told: false })).toBe(0);
+    expect(welcomeStart({ seen: false, cloud: false, told: false })).toBe(0);
+    expect(welcomeStart({ seen: true, cloud: true, told: true })).toBeNull();
+    expect(welcomeStart({ seen: true, cloud: false, told: false })).toBeNull();
+  });
+
+  it("is not read when it was closed before the diagnostics page", () => {
+    expect(welcomeRead({ cloud: true, told: false })).toBe(false);
+    expect(welcomeRead({ cloud: true, told: true })).toBe(true);
+    expect(welcomeRead({ cloud: false, told: false })).toBe(true);
+  });
+
+  it("opens on the models for whoever signs in to Hoard One after reading it without", () => {
+    const at = welcomeStart({ seen: true, cloud: true, told: false });
+    expect(welcomePages(true)[at!]).toBe("models");
   });
 });
 

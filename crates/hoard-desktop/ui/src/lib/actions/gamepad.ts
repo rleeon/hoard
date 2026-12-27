@@ -3,7 +3,8 @@
  * (`spatialNav.ts`): the d-pad and the left stick are the arrows, the bottom
  * face button is Enter, the right one Escape, and the bumpers change page. A
  * direction held down repeats, as a key does. The top face button takes back
- * the last B (`navUndo.ts`). The rest (the left face button, the left stick's
+ * the last B (`navUndo.ts`), and the right stick scrolls. The rest (the left
+ * face button, the left stick's
  * click, the menu button) mean something only to a screen that asks for them
  * with `takePad`: the on-screen keyboard.
  *
@@ -23,7 +24,7 @@ import { get, writable } from "svelte/store";
 import { osTag } from "../os";
 import { confirmsRight, familyFor, padConfirm, padGlyphs } from "../stores/padPrefs";
 import { undoBack } from "./navUndo";
-import { navSwitchPage } from "./spatialNav";
+import { navScroll, navSwitchPage } from "./spatialNav";
 
 export type PadFamily = "xbox" | "playstation" | "nintendo" | "steam";
 /** By position: `a` bottom, `b` right, `x` left, `y` top, `ls` the left stick's
@@ -189,6 +190,33 @@ function release(pad: number, button: PadButton): void {
   stop(id);
 }
 
+/** The right stick, up or down from -1 to 1, and 0 at rest. */
+let lean = 0;
+let rolling = false;
+/** Where a worn stick can come to rest. */
+const REST = 0.25;
+
+function leanTo(v: number, from: PadFamily): void {
+  lean = Math.abs(v) > REST ? v : 0;
+  if (lean === 0 || rolling || !document.hasFocus()) return;
+  family = from;
+  rolling = true;
+  let before = performance.now();
+  const roll = (now: number) => {
+    // Steam's own layout makes that stick the mouse, and it is Steam's then.
+    if (lean === 0 || takers.length > 0 || get(navInput).kind === "steam") {
+      rolling = false;
+      return;
+    }
+    if (get(navInput).kind !== "pad") navInput.set({ kind: "pad", family: from });
+    // A little over a screenful a second with the stick all the way.
+    navScroll(lean * window.innerHeight * 0.0012 * Math.min(now - before, 50));
+    before = now;
+    requestAnimationFrame(roll);
+  };
+  requestAnimationFrame(roll);
+}
+
 function familyOf(id: string): PadFamily {
   if (/054c|playstation|dualsense|dualshock/i.test(id)) return "playstation";
   if (/057e|nintendo|pro controller/i.test(id)) return "nintendo";
@@ -199,7 +227,7 @@ function familyOf(id: string): PadFamily {
 /** The engine's own Gamepad API, polled once a frame while a controller is
  *  connected. Standard layout: 0 to 3 the bottom, right, left and top face
  *  buttons, 4 and 5 the bumpers, 9 the menu button, 10 the left stick's click,
- *  12 to 15 the d-pad. */
+ *  12 to 15 the d-pad. The fourth axis is the right stick, up and down. */
 function readEngine(): void {
   const STANDARD: [PadButton, number][] = [
     ["a", 0],
@@ -219,6 +247,7 @@ function readEngine(): void {
   let running = false;
   const frame = () => {
     let any = false;
+    let furthest: Gamepad | null = null;
     const pads = navigator.getGamepads().filter((gp) => gp?.connected);
     // Unplugged, or out of battery, with a direction held: let go of it, or
     // it went on repeating with nothing left to release it.
@@ -249,7 +278,12 @@ function readEngine(): void {
       for (const b of now) if (!was.has(b)) press(gp.index, b, familyOf(gp.id));
       for (const b of was) if (!now.has(b)) release(gp.index, b);
       held.set(gp.index, now);
+      // Only where the axes are known: elsewhere the fourth can be a trigger,
+      // which rests at one end.
+      const tilt = (g: Gamepad | null) => Math.abs(g?.axes[3] ?? 0);
+      if (gp.mapping === "standard" && tilt(gp) > tilt(furthest)) furthest = gp;
     }
+    leanTo(furthest?.axes[3] ?? 0, furthest ? familyOf(furthest.id) : family);
     if (any) requestAnimationFrame(frame);
     else running = false;
   };
@@ -266,6 +300,7 @@ export function installGamepad(): void {
   window.addEventListener("blur", () => {
     for (const id of [...repeats.keys()]) stop(id);
     down.clear();
+    lean = 0;
   });
   if (osTag() === "linux") {
     void listen<{ button: PadButton; pressed: boolean; family: PadFamily; pad: number }>(
@@ -274,6 +309,9 @@ export function installGamepad(): void {
         if (p.pressed) press(p.pad, p.button, p.family);
         else release(p.pad, p.button);
       },
+    ).catch(() => {});
+    void listen<{ lean: number; family: PadFamily }>("gamepad-scroll", ({ payload: p }) =>
+      leanTo(p.lean, p.family),
     ).catch(() => {});
   } else if (typeof navigator.getGamepads === "function") {
     readEngine();

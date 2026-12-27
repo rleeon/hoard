@@ -25,12 +25,16 @@
   let {
     pages,
     startAt = 0,
+    asked = false,
     onClose,
     onBack,
   }: {
     pages: WelcomePage[];
-    /** The page to open on, when B closed it by mistake and it came back. */
+    /** The page to open on: the one B closed it from by mistake, or the first that
+     *  is new to them. */
     startAt?: number;
+    /** Opened from About: somebody is waiting for it. */
+    asked?: boolean;
     /** `told`: the page about what the models send has been on screen. */
     onClose: (told: boolean) => void;
     /** Closed with B or Escape, from the page `at`. */
@@ -52,7 +56,8 @@
   // Opened once the first picture can be drawn, and without it if that takes long.
   // Brought back after B closed it, at once: the wait is over by then, and a
   // window that takes two seconds to return looks like it did not.
-  let ready = $state(opened);
+  // svelte-ignore state_referenced_locally
+  let ready = $state(opened || asked);
   let art = $state<string[]>([]);
   let wall = $state<(string | null)[]>(WALL.map(() => null));
   /** Ariadne is told apart: she starts watching, or already deciding on a test build. */
@@ -86,8 +91,18 @@
     { model: "compress", yes: "ER0000.sl2", no: "screenshot.png" },
   ] as const;
 
+  // It comes up by itself, over whatever was being pressed: that press went to
+  // Continue, and the first page was gone before anybody saw it (27-12-2026).
+  const SETTLE_MS = 600;
+  let upAt = 0;
+  $effect(() => {
+    if (ready) upAt = performance.now();
+  });
+  const settling = () => !asked && performance.now() - upAt < SETTLE_MS;
+
   let next = $state<HTMLButtonElement>();
   function go(by: number) {
+    if (settling()) return;
     at += by;
     // Back is gone on the first page: the arrows need somewhere to be.
     if (at === 0) next?.focus();
@@ -107,7 +122,10 @@
         role="dialog"
         aria-modal="true"
         aria-label="Hoard 2.0"
-        use:navPopup={() => onBack(told, at)}
+        use:navPopup={() => {
+          if (settling()) return "stay";
+          onBack(told, at);
+        }}
       >
         <div class="art">
           {#key page}
@@ -180,9 +198,10 @@
               type="button"
               class="cx-btn"
               class:play={last}
+              data-nav-start
               bind:this={next}
               onclick={() => (last ? onClose(told) : go(1))}
-              >{$_(last ? (pages[0] === "thanks" ? "tour.start" : "common.close") : "tour.next")}</button
+              >{$_(last ? (asked ? "common.close" : "tour.start") : "tour.next")}</button
             >
           </div>
         </div>

@@ -11,15 +11,16 @@
 //! and there the page reads the controller itself (`ui/src/lib/actions/gamepad.ts`).
 //!
 //! Only what navigating needs goes across: the d-pad and the left stick as four
-//! directions, the four face buttons, the two bumpers, and for the on-screen
-//! keyboard the left stick's click and the menu button.
+//! directions, the four face buttons, the two bumpers, for the on-screen
+//! keyboard the left stick's click and the menu button, and the right stick, up
+//! and down, as `gamepad-scroll`.
 
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode};
 use serde::Serialize;
@@ -42,6 +43,13 @@ struct PadEvent {
     /// Whose labels to show: `xbox`, `playstation`, `nintendo` or `steam`.
     family: &'static str,
     pad: usize,
+}
+
+#[derive(Clone, Serialize)]
+struct ScrollEvent {
+    /// How far the right stick leans, from -1 (up) to 1, and 0 at rest.
+    lean: f32,
+    family: &'static str,
 }
 
 pub fn spawn(app: AppHandle) {
@@ -123,16 +131,21 @@ fn read(app: &AppHandle, mut device: Device, pad: usize) {
     let family = family(device.input_id().vendor());
     let mut range_x = (-32768, 32767);
     let mut range_y = (-32768, 32767);
+    let mut scroll = None;
     if let Ok(axes) = device.get_absinfo() {
         for (axis, info) in axes {
             if axis == AbsoluteAxisCode::ABS_X {
                 range_x = (info.minimum(), info.maximum());
             } else if axis == AbsoluteAxisCode::ABS_Y {
                 range_y = (info.minimum(), info.maximum());
+            } else if axis == AbsoluteAxisCode::ABS_RY {
+                scroll = Scroll::new(info.value(), (info.minimum(), info.maximum()));
             }
         }
     }
     let mut dirs = Directions::default();
+    // When this window was last found not to be in front.
+    let mut left: Option<Instant> = None;
     let send = |button: &'static str, pressed: bool| {
         // A press only while the window is in front: the same controller is
         // playing a game the rest of the time. Releases always, so a held
@@ -159,6 +172,7 @@ fn read(app: &AppHandle, mut device: Device, pad: usize) {
             for button in DIRECTIONS.into_iter().chain(BUTTONS) {
                 send(button, false);
             }
+            let _ = app.emit_to("main", "gamepad-scroll", ScrollEvent { lean: 0.0, family });
             return;
         };
         for ev in events {
@@ -187,6 +201,22 @@ fn read(app: &AppHandle, mut device: Device, pad: usize) {
                     // Y grows downwards.
                     AbsoluteAxisCode::ABS_Y => {
                         dirs.stick(0, normalize(value, range_y), &send);
+                    }
+                    AbsoluteAxisCode::ABS_RY => {
+                        let lean = scroll.as_mut().and_then(|s| s.moved(value));
+                        if let Some(lean) = lean {
+                            // Asked once a second at most while another window
+                            // is in front: a game moves this stick all the time.
+                            let away = left.is_some_and(|t| t.elapsed() < Duration::from_secs(1));
+                            if lean != 0.0 && (away || !focused(app)) {
+                                if !away {
+                                    left = Some(Instant::now());
+                                }
+                                continue;
+                            }
+                            let _ =
+                                app.emit_to("main", "gamepad-scroll", ScrollEvent { lean, family });
+                        }
                     }
                     _ => {}
                 },
@@ -234,6 +264,31 @@ impl Directions {
                 self.set(STICK, i, on, send);
             }
         }
+    }
+}
+
+/// The right stick in tenths, told only when that changes.
+struct Scroll {
+    range: (i32, i32),
+    tenths: i32,
+}
+
+impl Scroll {
+    /// None when the axis starts at one of its ends: on a controller the kernel
+    /// has no driver for, that code can be a trigger, and at rest it would
+    /// scroll for ever.
+    fn new(value: i32, range: (i32, i32)) -> Option<Self> {
+        (normalize(value, range).abs() < 0.5).then_some(Self { range, tenths: 0 })
+    }
+
+    fn moved(&mut self, value: i32) -> Option<f32> {
+        let tenths = (normalize(value, self.range) * 10.0).round() as i32;
+        let tenths = if tenths.abs() < 3 { 0 } else { tenths };
+        if tenths == self.tenths {
+            return None;
+        }
+        self.tenths = tenths;
+        Some(tenths as f32 / 10.0)
     }
 }
 
@@ -342,6 +397,21 @@ mod tests {
                 assert!(BUTTONS.contains(&name), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn the_right_stick_is_told_in_steps_and_back_at_rest() {
+        let mut s = Scroll::new(128, (0, 255)).expect("a stick rests in the middle");
+        assert_eq!(s.moved(140), None);
+        assert_eq!(s.moved(255), Some(1.0));
+        assert_eq!(s.moved(254), None);
+        assert_eq!(s.moved(0), Some(-1.0));
+        assert_eq!(s.moved(131), Some(0.0));
+    }
+
+    #[test]
+    fn a_trigger_with_the_sticks_code_is_left_alone() {
+        assert!(Scroll::new(0, (0, 255)).is_none());
     }
 
     #[test]

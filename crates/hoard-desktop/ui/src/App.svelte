@@ -48,7 +48,13 @@
     markWelcomeSeen,
   } from "./lib/stores/onboarding";
   import Welcome from "./console/Welcome.svelte";
-  import { welcomePages, type WelcomePage } from "./console/welcome";
+  import {
+    welcomeAgain,
+    welcomePages,
+    welcomeRead,
+    welcomeStart,
+    type WelcomePage,
+  } from "./console/welcome";
   import UpdateConfirmModal from "./lib/components/UpdateConfirmModal.svelte";
   import ErrorDialog from "./lib/components/ErrorDialog.svelte";
   import UpdateGate from "./lib/components/UpdateGate.svelte";
@@ -251,19 +257,27 @@
   // new gets the tour then and this the next time, not one window after the other.
   let welcome = $state<WelcomePage[]>([]);
   let welcomeAt = $state(0);
+  let welcomeAsked = $state(false);
   async function openWelcome() {
     if (!$prefs) await hydratePrefs();
-    welcomeAt = 0;
-    welcome = welcomePages({
+    const cloudUser = !!$cloud.account;
+    const at = welcomeStart({
       seen: await loadWelcomeSeen(),
-      cloud: !!$cloud.account,
+      cloud: cloudUser,
       told: $prefs?.ai_notice_seen ?? false,
     });
+    if (at === null) return;
+    welcomeAsked = false;
+    welcomeAt = at;
+    welcome = welcomePages(cloudUser);
   }
   function closeWelcome(told: boolean) {
     welcome = [];
-    markWelcomeSeen().catch((e) => console.warn("welcome not kept:", e));
-    if (told) changePrefs(api.markAiNoticeSeen).catch((e) => console.warn("notice not kept:", e));
+    const toldBefore = $prefs?.ai_notice_seen ?? false;
+    if (welcomeRead({ cloud: !!$cloud.account, told: told || toldBefore })) {
+      markWelcomeSeen().catch((e) => console.warn("welcome not kept:", e));
+    }
+    if (told && !toldBefore) changePrefs(api.markAiNoticeSeen).catch((e) => console.warn("notice not kept:", e));
   }
   function dismissWelcome(told: boolean, at: number) {
     const pages = welcome;
@@ -275,9 +289,18 @@
   }
   $effect(() => {
     if ($debugWelcomeRequest > 0) {
+      welcomeAsked = false;
       welcomeAt = 0;
-      welcome = welcomePages({ seen: false, cloud: true, told: false });
+      welcome = welcomePages(true);
       debugWelcomeRequest.set(0);
+    }
+  });
+  $effect(() => {
+    if ($welcomeAgain > 0) {
+      welcomeAsked = true;
+      welcomeAt = 0;
+      welcome = welcomePages(!!$cloud.account);
+      welcomeAgain.set(0);
     }
   });
 
@@ -746,7 +769,7 @@
   <ProFarewellModal open={$planEvent === "farewell"} onClose={dismissPlanEvent} />
   <!-- After whatever else is up, and never over a game. -->
   {#if welcome.length > 0 && !showTour && !$overGame && $planEvent === null}
-    <Welcome pages={welcome} startAt={welcomeAt} onClose={closeWelcome} onBack={dismissWelcome} />
+    <Welcome pages={welcome} startAt={welcomeAt} asked={welcomeAsked} onClose={closeWelcome} onBack={dismissWelcome} />
   {/if}
 {/if}
 

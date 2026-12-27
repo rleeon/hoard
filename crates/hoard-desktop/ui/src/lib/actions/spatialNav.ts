@@ -206,6 +206,10 @@ function zoneStep(from: DOMRect, dir: Dir, origin: HTMLElement, pool: HTMLElemen
     // Standing beside ours is not over or under it: Down from a game's tabs
     // went to the covers, and that opened another game.
     if (!sideways && !across && beside(zr, own.getBoundingClientRect())) continue;
+    // Nor is one that passes over us beside us: Right from the last button of
+    // Statistics went up to the bar along the top, and the dock, to the right
+    // and a little lower, could not be reached at all.
+    if (sideways && !across && zr.left < from.right && zr.right > from.left) continue;
     const score = (across ? 0 : 1e6) + gap;
     if (score < bestScore) {
       bestScore = score;
@@ -454,12 +458,16 @@ function linked(el: HTMLElement, dir: Dir, pool: HTMLElement[]): HTMLElement | n
   return null;
 }
 
-/** With nothing focused, the first arrow picks the top-left control on screen. */
-function firstOnScreen(pool: HTMLElement[]): HTMLElement | null {
-  const onScreen = pool.filter((el) => {
+function inSight(pool: HTMLElement[]): HTMLElement[] {
+  return pool.filter((el) => {
     const r = rectOf(el);
     return r.bottom > 0 && r.top < window.innerHeight;
   });
+}
+
+/** With nothing focused, the first arrow picks the top-left control on screen. */
+function firstOnScreen(pool: HTMLElement[]): HTMLElement | null {
+  const onScreen = inSight(pool);
   return closest(
     (onScreen.length > 0 ? onScreen : pool).map((el) => ({ el, r: rectOf(el) })),
     (r) => Math.max(0, r.top) + r.left * 0.5,
@@ -496,6 +504,32 @@ function scrollerOf(el: Element | null): HTMLElement | null {
 function pageScroller(el: Element | null): HTMLElement | null {
   const own = scrollerOf(el);
   return own && own !== document.scrollingElement ? own : document.querySelector<HTMLElement>("main");
+}
+
+/** With the focus on nothing that scrolls (the bar at the top, a dialog's
+ *  buttons): the widest thing there that does. */
+function biggestScroller(root: Element | Document): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let area = 0;
+  for (const el of root.querySelectorAll<HTMLElement>("*")) {
+    if (el.scrollHeight <= el.clientHeight + 1 || el.clientHeight * el.clientWidth <= area) continue;
+    if (!/auto|scroll/.test(getComputedStyle(el).overflowY) || !el.checkVisibility({ visibilityProperty: true })) continue;
+    best = el;
+    area = el.clientHeight * el.clientWidth;
+  }
+  return best;
+}
+
+/** A controller's right stick (`gamepad.ts`): `dy` pixels of whatever scrolls
+ *  where the focus is, an open dialog's own list included. The focus stays. */
+export function navScroll(dy: number): void {
+  const root = scope();
+  const active = document.activeElement;
+  const own = active && root.contains(active) ? scrollerOf(active) : null;
+  const scroller = own && own !== document.scrollingElement && root.contains(own) ? own : biggestScroller(root);
+  if (!scroller) return;
+  pointerRests(true);
+  scroller.scrollBy({ top: dy, behavior: "instant" });
 }
 
 /** What the arrows have the focus on; null once the pointer takes over. */
@@ -812,7 +846,17 @@ function onKeydown(e: KeyboardEvent): void {
   }
 
   if (e.key === "Enter") {
-    if (!active) return;
+    if (!active) {
+      // On nothing yet: it shows where the arrows are, as the first of them
+      // would. Over a window that came up by itself it did nothing at all.
+      const root = scope();
+      const start = e.isTrusted && root === document ? null : begin(root);
+      if (start) {
+        e.preventDefault();
+        move(start);
+      }
+      return;
+    }
     if (active.matches(LAYER)) {
       e.preventDefault();
       const first = inside(active);
@@ -907,7 +951,11 @@ function onKeydown(e: KeyboardEvent): void {
   }
   // Scrolled out of sight (Ctrl+arrows, the wheel): start again from what is on screen.
   const gliding = performance.now() - movedAt < 700;
-  if (from && !gliding && origin !== reading && (from.bottom < 0 || from.top > window.innerHeight)) from = null;
+  let away: HTMLElement | null = null;
+  if (from && !gliding && origin !== reading && (from.bottom < 0 || from.top > window.innerHeight)) {
+    from = null;
+    away = origin;
+  }
 
   // Inside a layer the arrows stay in it, until its edge.
   const layer = origin ? layerOf(origin, root) : null;
@@ -939,7 +987,13 @@ function onKeydown(e: KeyboardEvent): void {
     const page = target?.closest<HTMLElement>("[data-nav-page]");
     if (page && region !== page && root === document) target = startOf(page, pool()) ?? target;
   } else {
-    target = layer ? firstOnScreen(pool()) : begin(root);
+    // In the zone they were in: scrolled down the covers, an arrow went all
+    // the way back up to the chosen game.
+    // Whole ones first: a row half under the bar pulled the page back up.
+    const near = away && !layer && root === document ? inSight(pool().filter((el) => zoneOf(el) === zoneOf(away))) : [];
+    const edge = near.length > 0 ? (pageScroller(away)?.getBoundingClientRect().top ?? 0) : 0;
+    const whole = near.filter((el) => rectOf(el).top >= edge);
+    target = layer ? firstOnScreen(pool()) : near.length > 0 ? firstOnScreen(whole.length > 0 ? whole : near) : begin(root);
   }
   // Nothing that way, and the focus on nothing (what had it is gone): the
   // arrows were dead until one happened to point at something.

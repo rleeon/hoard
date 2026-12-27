@@ -2,25 +2,40 @@
  * The welcome window of 2.0 (`Welcome.svelte`): which pages somebody gets, and the
  * art behind them.
  */
-import { get } from "svelte/store";
+import { get, writable } from "svelte/store";
 import * as api from "../lib/api";
 import { coverKey, heroUrl } from "../lib/stores/covers";
 import { allHours } from "./allHours";
 
 export type WelcomePage = "thanks" | "news" | "models" | "diagnostics";
 
+/** Bumped from About to read it again. */
+export const welcomeAgain = writable(0);
+
+/** What the models decide only ever goes to Hoard One, so a server of one's own never
+ *  gets the page about it. */
+export function welcomePages(cloud: boolean): WelcomePage[] {
+  return cloud ? ["thanks", "news", "models", "diagnostics"] : ["thanks", "news", "models"];
+}
+
 /**
- * What is left to tell; empty when nothing is. `seen` is the window closed once on
- * this machine, `told` that the diagnostics page has been on screen.
+ * The page it opens on by itself; null when there is nothing left to tell. `seen` is
+ * the window read once on this machine (`welcomeRead`), `told` that the diagnostics
+ * page has been on screen: those rows never leave before it has been.
  *
- * What the models decide only ever goes to Hoard One, so a server of one's own never
- * gets that page. Nor do those rows leave before it has been read: whoever closes the
- * window early, or signs in to Hoard One months later, gets the two pages about the
- * models on the next start.
+ * Whoever read it on a server of their own and signs in to Hoard One months later is
+ * taken to the models, with the rest one press back.
  */
-export function welcomePages(who: { seen: boolean; cloud: boolean; told: boolean }): WelcomePage[] {
-  if (who.seen) return who.cloud && !who.told ? ["models", "diagnostics"] : [];
-  return who.cloud ? ["thanks", "news", "models", "diagnostics"] : ["thanks", "news", "models"];
+export function welcomeStart(who: { seen: boolean; cloud: boolean; told: boolean }): number | null {
+  if (!who.seen) return 0;
+  return who.cloud && !who.told ? welcomePages(true).indexOf("models") : null;
+}
+
+/** Whether closing it now is the end of it. Left with B before the last page, it comes
+ *  back whole on the next start: it used to come back on the models, with no way to
+ *  what was skipped (27-12-2026). */
+export function welcomeRead(who: { cloud: boolean; told: boolean }): boolean {
+  return !who.cloud || who.told;
 }
 
 /** From the first of December to Epiphany. */
