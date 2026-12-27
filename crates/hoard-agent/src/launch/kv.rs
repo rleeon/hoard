@@ -108,13 +108,14 @@ enum Token {
     Open,
     Close,
     Word(String),
+    Invalid,
 }
 
 impl Tokens<'_> {
     fn next(&mut self) -> Option<Token> {
         loop {
             let (i, c) = *self.chars.peek()?;
-            if c.is_whitespace() {
+            if c.is_whitespace() || c == '\u{FEFF}' {
                 self.chars.next();
                 continue;
             }
@@ -132,17 +133,25 @@ impl Tokens<'_> {
                 '}' => Token::Close,
                 '"' => {
                     let mut s = String::new();
+                    let mut closed = false;
                     while let Some((_, c)) = self.chars.next() {
                         match c {
-                            '"' => break,
+                            '"' => {
+                                closed = true;
+                                break;
+                            }
                             '\\' => match self.chars.next().map(|(_, c)| c) {
                                 Some('n') => s.push('\n'),
+                                Some('r') => s.push('\r'),
                                 Some('t') => s.push('\t'),
                                 Some(other) => s.push(other),
                                 None => break,
                             },
                             c => s.push(c),
                         }
+                    }
+                    if !closed {
+                        return Some(Token::Invalid);
                     }
                     Token::Word(s)
                 }
@@ -177,7 +186,7 @@ fn read_entries(t: &mut Tokens, depth: usize) -> Option<Vec<(String, Node)>> {
         let value = match t.next()? {
             Token::Open => Node::Map(read_entries(t, depth + 1)?),
             Token::Word(v) => Node::Str(v),
-            Token::Close => return None,
+            Token::Close | Token::Invalid => return None,
         };
         out.push((key, value));
     }
@@ -226,6 +235,7 @@ fn quoted(out: &mut String, s: &str) {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             c => out.push(c),
         }
@@ -288,6 +298,22 @@ mod tests {
         let root = parse(LOCALCONFIG).unwrap();
         let again = parse(&write(&root)).unwrap();
         assert_eq!(root, again);
+    }
+
+    #[test]
+    fn handles_bom_carriage_returns_and_unterminated_quotes() {
+        let with_bom = format!("\u{FEFF}{LOCALCONFIG}");
+        assert_eq!(parse(&with_bom), parse(LOCALCONFIG));
+
+        let with_cr = "\"Root\"\n{\n\t\"k\"\t\t\"a\\rb\\nc\"\n}\n";
+        let parsed = parse(with_cr).unwrap();
+        assert_eq!(
+            parsed.path(&["Root", "k"]).and_then(Node::str),
+            Some("a\rb\nc")
+        );
+        assert_eq!(parse(&write(&parsed)), Some(parsed));
+
+        assert!(parse("\"Root\"\n{\n\t\"k\"\t\t\"unterminated\n").is_none());
     }
 
     #[test]

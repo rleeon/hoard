@@ -210,18 +210,43 @@ fn matching_pids(sys: &System, criteria: &MatchCriteria) -> Vec<sysinfo::Pid> {
             continue;
         }
         let image = crate::process_image::Image::of(*pid, proc);
-        let Some(exe) = image.exe() else {
-            continue;
-        };
         let name = image.name();
-        if !crate::correlation::is_game_like(name, Some(exe)) {
-            continue;
-        }
-        if process_matches(name, exe, criteria) {
-            pids.push(*pid);
+        match image.exe() {
+            Some(exe) => {
+                // An executable the user (or launcher picker) explicitly chose
+                // can live in `/usr/games`, which `is_game_like` skips as a
+                // system prefix.
+                let is_configured =
+                    criteria.configured_exe.as_deref() == Some(norm_path(exe).as_str());
+                if !is_configured && !crate::correlation::is_game_like(name, Some(exe)) {
+                    continue;
+                }
+                if process_matches(name, exe, criteria) {
+                    pids.push(*pid);
+                }
+            }
+            None => {
+                // Elevated or anti-cheat processes on Windows often deny exe
+                // path queries; still match known game names so `signal_pids`
+                // can attempt termination and report `denied` accurately.
+                if name_matches_without_exe(name, criteria) {
+                    pids.push(*pid);
+                }
+            }
         }
     }
     pids
+}
+
+fn name_matches_without_exe(name: &str, criteria: &MatchCriteria) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    if lower.is_empty()
+        || super::pick::is_never_game_name(&lower)
+        || criteria.held.iter().any(|p| p == &lower)
+    {
+        return false;
+    }
+    criteria.process_names.iter().any(|p| p == &lower)
 }
 
 fn process_matches(name: &str, exe: &Path, criteria: &MatchCriteria) -> bool {
@@ -381,15 +406,39 @@ fn parse_taskkill_output(ok: bool, text: &str, total: u32) -> StopResult {
             denied: false,
         };
     }
-    let lower = text.to_ascii_lowercase();
+    // `taskkill.exe` localizes both its status prefix and "Access is denied"
+    // across Windows UI languages; cover all 8 languages Hoard ships in.
+    const SUCCESS_PREFIXES: &[&str] = &[
+        "success:",
+        "correcto:",
+        "erfolg:",
+        "opération réussie",
+        "opération réussie :",
+        "operazione riuscita:",
+        "êxito:",
+        "sucesso:",
+        "成功:",
+        "成功：",
+    ];
+    const DENIED_PHRASES: &[&str] = &[
+        "access is denied",
+        "acceso denegado",
+        "zugriff verweigert",
+        "accès refusé",
+        "accesso negato",
+        "acesso negado",
+        "アクセスが拒否されました",
+        "拒绝访问",
+    ];
+    let lower = text.to_lowercase();
     let signaled = text
         .lines()
         .filter(|l| {
-            let t = l.trim_start().to_ascii_lowercase();
-            t.starts_with("success:") || t.starts_with("correcto:")
+            let t = l.trim_start().to_lowercase();
+            SUCCESS_PREFIXES.iter().any(|p| t.starts_with(p))
         })
         .count() as u32;
-    let denied = lower.contains("access is denied") || lower.contains("acceso denegado");
+    let denied = DENIED_PHRASES.iter().any(|p| lower.contains(p));
     let needs_force = signaled == 0 && !denied && lower.contains("/f");
     StopResult {
         signaled,
@@ -546,5 +595,54 @@ mod tests {
                 denied: true,
             }
         );
+        assert_eq!(
+            parse_taskkill_output(false, "FEHLER: Zugriff verweigert.", 1),
+            StopResult {
+                signaled: 0,
+                needs_force: false,
+                denied: true,
+            }
+        );
+        assert_eq!(
+            parse_taskkill_output(
+                false,
+                "OPÉRATION RÉUSSIE : signal d'arrêt envoyé.\nERREUR : Accès refusé.",
+                2
+            ),
+            StopResult {
+                signaled: 1,
+                needs_force: false,
+                denied: true,
+            }
+        );
+        assert_eq!(
+            parse_taskkill_output(
+                false,
+                "成功: 終了シグナルを送信しました。\nエラー: アクセスが拒否されました。",
+                2
+            ),
+            StopResult {
+                signaled: 1,
+                needs_force: false,
+                denied: true,
+            }
+        );
+    }
+
+    #[test]
+    fn name_matches_without_exe_respects_held_and_never_game_names() {
+        let criteria = MatchCriteria {
+            slug: "valorant".into(),
+            configured_exe: None,
+            install_dirs: Vec::new(),
+            process_names: vec!["valorant-win64-shipping.exe".into(), "retroarch".into()],
+            held: vec!["retroarch".into()],
+        };
+        assert!(name_matches_without_exe(
+            "VALORANT-Win64-Shipping.exe",
+            &criteria
+        ));
+        assert!(!name_matches_without_exe("retroarch", &criteria));
+        assert!(!name_matches_without_exe("steam.exe", &criteria));
     }
 }

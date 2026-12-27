@@ -157,8 +157,8 @@ const MAPPING: [&str; 5] = [
 pub fn launch_options(libs: &[PathBuf], key: SteamKey) -> String {
     match key {
         SteamKey::App(id) => user_config(libs)
-            .and_then(|c| std::fs::read_to_string(c.join("localconfig.vdf")).ok())
-            .and_then(|t| kv::parse(&t))
+            .and_then(|c| std::fs::read(c.join("localconfig.vdf")).ok())
+            .and_then(|b| kv::parse(&String::from_utf8_lossy(&b)))
             .and_then(|root| {
                 let mut path = APPS.to_vec();
                 let id = id.to_string();
@@ -234,7 +234,8 @@ pub fn set_launch_options(libs: &[PathBuf], key: SteamKey, value: &str) -> Resul
 /// The Proton build Steam runs the game with, when one was picked for it.
 pub fn compat_tool(libs: &[PathBuf], key: SteamKey) -> Option<String> {
     let file = root(libs)?.join("config").join("config.vdf");
-    let root = kv::parse(&std::fs::read_to_string(file).ok()?)?;
+    let bytes = std::fs::read(file).ok()?;
+    let root = kv::parse(&String::from_utf8_lossy(&bytes))?;
     let id = key.compat_id();
     let mut path = MAPPING.to_vec();
     path.push(&id);
@@ -430,7 +431,7 @@ pub fn shutdown(libs: &[PathBuf]) -> Result<()> {
                 .is_ok()
         })
         .unwrap_or(false);
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     let asked = {
         let _ = libs;
         let quiet = |c: &mut std::process::Command| {
@@ -439,19 +440,37 @@ pub fn shutdown(libs: &[PathBuf]) -> Result<()> {
                 .spawn()
                 .is_ok()
         };
+        quiet(
+            std::process::Command::new("osascript")
+                .args(["-e", r#"tell application "Steam" to quit"#]),
+        ) || quiet(
+            std::process::Command::new("/Applications/Steam.app/Contents/MacOS/steam_osx")
+                .arg("-shutdown"),
+        )
+    };
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let asked = {
+        let _ = libs;
+        let quiet = |c: &mut std::process::Command| {
+            c.stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .is_ok()
+        };
+        // Ask whichever Steam is actually running: on Linux a host can have a
+        // native `steam` wrapper on PATH while the Flatpak client is the one
+        // open (or vice versa).
+        const ASK: &str = "if command -v flatpak >/dev/null && flatpak ps --columns=application 2>/dev/null | grep -qx com.valvesoftware.Steam; then \
+                               exec flatpak run com.valvesoftware.Steam -shutdown; \
+                           elif command -v steam >/dev/null; then \
+                               exec steam -shutdown; \
+                           else \
+                               exec flatpak run com.valvesoftware.Steam -shutdown; \
+                           fi";
         if crate::install::running_under_flatpak() {
-            // `flatpak-spawn` starts whether or not the host has the program, so
-            // which Steam to ask is decided out there.
-            const ASK: &str = "if command -v steam >/dev/null; then exec steam -shutdown; fi; \
-                               exec flatpak run com.valvesoftware.Steam -shutdown";
             quiet(super::host::command("sh").args(["-c", ASK]))
         } else {
-            quiet(std::process::Command::new("steam").arg("-shutdown"))
-                || quiet(std::process::Command::new("flatpak").args([
-                    "run",
-                    "com.valvesoftware.Steam",
-                    "-shutdown",
-                ]))
+            quiet(std::process::Command::new("sh").args(["-c", ASK]))
         }
     };
     if !asked {
@@ -530,7 +549,20 @@ pub fn wrap(line: &str, hoard: &Path, slug: &str) -> String {
     let line = unwrap(line);
     let token = format!("\"{}\"{MARK}{slug} -- ", hoard.display());
     match line.find("%command%") {
-        Some(at) => format!("{}{token}{}", &line[..at], &line[at..]),
+        Some(at) => {
+            // If `%command%` sits directly inside double quotes (`"%command%"`),
+            // place Hoard before the opening quote so we never splice our own
+            // quoted binary path inside the existing quotes.
+            let insert_at = if at > 0
+                && line.as_bytes()[at - 1] == b'"'
+                && line[at + "%command%".len()..].starts_with('"')
+            {
+                at - 1
+            } else {
+                at
+            };
+            format!("{}{token}{}", &line[..insert_at], &line[insert_at..])
+        }
         None if line.trim().is_empty() => format!("{token}%command%"),
         None => format!("{token}%command% {}", line.trim()),
     }
@@ -616,6 +648,18 @@ mod tests {
         let line = "\"/opt/other\" run --game x -- %command%";
         assert_eq!(wrapped_game(line), None);
         assert_eq!(unwrap(line), line);
+    }
+
+    #[test]
+    fn wrap_keeps_quoted_command_outside_our_quotes() {
+        let hoard = Path::new("/usr/bin/hoard");
+        let wrapped = wrap("wrapper.sh \"%command%\"", hoard, "celeste");
+        assert_eq!(
+            wrapped,
+            "wrapper.sh \"/usr/bin/hoard\" run --game celeste -- \"%command%\""
+        );
+        assert_eq!(wrapped_game(&wrapped), Some("celeste"));
+        assert_eq!(unwrap(&wrapped), "wrapper.sh \"%command%\"");
     }
 
     #[test]

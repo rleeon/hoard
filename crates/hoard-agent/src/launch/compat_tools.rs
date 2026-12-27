@@ -285,7 +285,8 @@ struct GhAsset {
 fn client(timeout: Option<Duration>) -> Result<reqwest::Client> {
     let b = reqwest::Client::builder()
         .user_agent(concat!("hoard-agent/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(15));
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60));
     Ok(match timeout {
         Some(t) => b.timeout(t),
         None => b,
