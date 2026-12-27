@@ -203,6 +203,13 @@ h3 {
     0 0 0 4px rgba(52, 211, 153, 0.55);
 }
 
+/* Where a controller is (`lib/pad.ts`): always seen, whatever the control. */
+html[data-pad] :focus {
+  outline: 2px solid rgb(52, 211, 153);
+  outline-offset: 3px;
+  box-shadow: none;
+}
+
 /* `data-motion="keep"` takes a subtree out of the blanket rule, on the owner's
    call: the nav bar. On Windows this query is on for anyone who turned off
    "animation effects", usually for performance, and the bar's drop, drag and
