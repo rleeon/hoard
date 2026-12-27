@@ -322,6 +322,14 @@ html .cx-stage.deep::after {
 .cx-top :is(.cx-ico, .cx-win) svg:not(svg svg) {
   filter: var(--icon-halo);
 }
+/* On a layer of its own. WebKitGTK now and then pasted the shadows of one of
+   these at the window's top-left corner instead of at the icon, as a solid
+   black square of about 64 px over "Hoard", and it stayed until that corner
+   was next repainted. It takes the chain of shadows to happen: one alone never
+   did it. Same pixels and same CPU with the layer (Dec 2026). */
+html.is-linux .cx-top :is(.cx-ico, .cx-win) svg:not(svg svg) {
+  transform: translateZ(0);
+}
 /* A section's tab clips what it holds (its rounded edge holds the liquid
    fill), and the wide halo, cut by it, showed as a hard dark disc under the
    trophy and the door (12-12-2026, «se ve un círculo debajo de los
