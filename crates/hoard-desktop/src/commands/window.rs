@@ -253,6 +253,11 @@ pub struct WindowLife {
     pub(crate) hotkey_fullscreen: AtomicBool,
     /// The page has painted at the size it was asked to ([`window_painted`]).
     painted: tokio::sync::Notify,
+    /// Set once the current webview has finished mounting and registered its
+    /// event listeners (`ui_ready` / `window_take_intent`); cleared when a new
+    /// window is built so tray intents arriving mid-load are buffered instead
+    /// of emitted into an unloaded webview.
+    page_ready: AtomicBool,
     /// A tray action for a UI that had to be rebuilt first, and so had no listener
     /// yet when it was sent.
     pending_intent: Mutex<Option<String>>,
@@ -287,9 +292,9 @@ fn show_main(app: &AppHandle) {
 #[tauri::command]
 pub fn ui_ready(app: AppHandle) -> bool {
     show_main(&app);
-    app.state::<WindowLife>()
-        .reopened
-        .swap(false, Ordering::SeqCst)
+    let life = app.state::<WindowLife>();
+    life.page_ready.store(true, Ordering::SeqCst);
+    life.reopened.swap(false, Ordering::SeqCst)
 }
 
 /// Red de seguridad: si el frontend no ha llamado a [`ui_ready`] dentro de
@@ -335,15 +340,30 @@ pub fn reveal_main(app: &AppHandle) {
 fn reveal(app: &AppHandle, over_game: bool) {
     // Whoever asks for the window wants it, silent start or not.
     app.state::<StartHidden>().set(false);
+    let life = app.state::<WindowLife>();
+    if life.releasing.load(Ordering::SeqCst) {
+        // `release_later` already queued `destroy()` on the dying window (and on
+        // Linux killed its web process): wait off the event loop until the label
+        // clears, then rebuild cleanly instead of showing a dying window.
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            for _ in 0..40 {
+                if app.get_webview_window(MAIN_LABEL).is_none()
+                    && !app.state::<WindowLife>().releasing.load(Ordering::SeqCst)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            reveal(&app, over_game);
+        });
+        return;
+    }
     if let Some(window) = app.get_webview_window(MAIN_LABEL) {
         put_in_front(app, &window, over_game, true);
         return;
     }
-    if app
-        .state::<WindowLife>()
-        .rebuilding
-        .swap(true, Ordering::SeqCst)
-    {
+    if life.rebuilding.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
@@ -486,23 +506,25 @@ pub(crate) fn send_intent_over_game(app: &AppHandle, intent: &str) {
 }
 
 fn send_and_reveal(app: &AppHandle, intent: &str, over_game: bool) {
-    let gone = app.get_webview_window(MAIN_LABEL).is_none();
-    if gone {
-        *app.state::<WindowLife>().pending_intent.lock().unwrap() = Some(intent.to_string());
+    let life = app.state::<WindowLife>();
+    let buffer = app.get_webview_window(MAIN_LABEL).is_none()
+        || life.releasing.load(Ordering::SeqCst)
+        || !life.page_ready.load(Ordering::SeqCst);
+    if buffer {
+        *life.pending_intent.lock().unwrap() = Some(intent.to_string());
     }
     reveal(app, over_game);
-    if !gone {
+    if !buffer {
         let _ = app.emit(&format!("tray://{intent}"), ());
     }
 }
 
 #[tauri::command]
 pub fn window_take_intent(app: AppHandle) -> Option<String> {
-    app.state::<WindowLife>()
-        .pending_intent
-        .lock()
-        .unwrap()
-        .take()
+    let life = app.state::<WindowLife>();
+    life.page_ready.store(true, Ordering::SeqCst);
+    let intent = life.pending_intent.lock().unwrap().take();
+    intent
 }
 
 /// `true` when the app must keep running although its last window just closed:
@@ -584,6 +606,7 @@ fn rebuild_main(app: &AppHandle) -> Result<WebviewWindow, String> {
     crate::titlebar::apply(app, &window);
     fit_to_screen(&window);
     let life = app.state::<WindowLife>();
+    life.page_ready.store(false, Ordering::SeqCst);
     let placement = *life.placement.lock().unwrap();
     if let Some(placement) = placement {
         placement.apply(&window);
@@ -623,11 +646,23 @@ fn release_later(app: AppHandle, label: &'static str, epoch: u64) {
         if window.is_visible().unwrap_or(true) {
             return;
         }
+        if life
+            .releasing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return;
+        }
+        // Re-check after claiming `releasing` so a concurrent `reveal()` that
+        // bumped `main_epoch` or showed the window cannot have its window killed.
+        if life.main_epoch.load(Ordering::SeqCst) != epoch || window.is_visible().unwrap_or(true) {
+            life.releasing.store(false, Ordering::SeqCst);
+            return;
+        }
         tracing::info!(
             label,
             "window: dropping a webview that has been hidden for a while"
         );
-        life.releasing.store(true, Ordering::SeqCst);
         #[cfg(target_os = "linux")]
         end_web_process(&window);
         if window.destroy().is_err() {
@@ -934,12 +969,18 @@ async fn rebuild_dead_main(app: &AppHandle) {
     let Some(dead) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
+    if life
+        .rebuilding
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
     let was_visible = dead.is_visible().unwrap_or(false);
     // The new window is not born full screen, whatever the shortcut had done.
     if was_visible && !life.hotkey_fullscreen.swap(false, Ordering::SeqCst) {
         *life.placement.lock().unwrap() = Placement::of(&dead);
     }
-    life.rebuilding.store(true, Ordering::SeqCst);
     life.releasing.store(true, Ordering::SeqCst);
     if let Err(e) = dead.destroy() {
         life.releasing.store(false, Ordering::SeqCst);
@@ -955,15 +996,18 @@ async fn rebuild_dead_main(app: &AppHandle) {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    // A window that was in the tray stays there, or `ui_ready` would pop it up.
-    if !was_visible {
-        app.state::<StartHidden>().set(true);
-    }
-    let rebuilt = rebuild_main(app);
+    // If the user opened Hoard during the wait, `reveal()` cleared `StartHidden`;
+    // honour that instead of re-hiding based on the stale `was_visible`.
+    let stay_hidden = !was_visible && app.state::<StartHidden>().get();
+    let app_for_build = app.clone();
+    let rebuilt = tauri::async_runtime::spawn_blocking(move || rebuild_main(&app_for_build))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
     life.rebuilding.store(false, Ordering::SeqCst);
     match rebuilt {
-        Ok(window) if !was_visible => background(app, &window, MAIN_LABEL),
-        Ok(_) => {}
+        Ok(window) if stay_hidden => background(app, &window, MAIN_LABEL),
+        Ok(window) => put_in_front(app, &window, false, false),
         Err(e) => tracing::error!(error = %e, "window: couldn't rebuild the main window"),
     }
     // Spent already if the dead window was the last one; if the HUD outlived it, it

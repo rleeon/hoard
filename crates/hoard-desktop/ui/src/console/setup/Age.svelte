@@ -38,14 +38,14 @@
       class="cx-choice"
       aria-pressed={adult === true}
       data-nav-start={adult !== false ? "" : undefined}
-      onclick={() => setAdult(true)}>{$_("onboarding.age_adult")}</button
+      onclick={() => void setAdult(true).catch(() => {})}>{$_("onboarding.age_adult")}</button
     >
     <button
       type="button"
       class="cx-choice"
       aria-pressed={adult === false}
       data-nav-start={adult === false ? "" : undefined}
-      onclick={() => setAdult(false)}>{$_("onboarding.age_minor")}</button
+      onclick={() => void setAdult(false).catch(() => {})}>{$_("onboarding.age_minor")}</button
     >
   </div>
   <div class="sw" class:off={adult !== true}>

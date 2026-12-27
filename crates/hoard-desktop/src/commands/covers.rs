@@ -3745,11 +3745,23 @@ fn plain(got: Fetch) -> Fetch<(Vec<u8>, bool)> {
 }
 
 /// What the person's settings say about art, read once per search.
-#[derive(Debug, Default, Clone)]
+#[derive(Default, Clone)]
 struct ArtPrefs {
     /// Art marked adult may be shown (`Prefs::adult_art_shown`).
     adult: bool,
     steamgriddb_key: Option<String>,
+}
+
+impl std::fmt::Debug for ArtPrefs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ArtPrefs")
+            .field("adult", &self.adult)
+            .field(
+                "steamgriddb_key",
+                &self.steamgriddb_key.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 fn art_prefs() -> ArtPrefs {

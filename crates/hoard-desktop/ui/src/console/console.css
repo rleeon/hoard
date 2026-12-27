@@ -1771,6 +1771,14 @@ html[data-focus-look="deck"] .cx-tile[data-hot]::before {
   from { opacity: 0.55; }
   to { opacity: 1; }
 }
+html.cpu-paint .cx-wait-grid {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cx-wait-grid {
+    animation: none;
+  }
+}
 
 /* The state, written on the cover: an icon and a few words in a dark pill.
    `--st` colours the icon only, so the words stay legible on any art. */

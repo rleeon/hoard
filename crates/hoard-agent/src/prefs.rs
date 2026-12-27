@@ -759,7 +759,8 @@ impl Prefs {
             );
         }
         let text = serde_json::to_string_pretty(self).context("serializing prefs")?;
-        crate::atomic_write::write_atomic(path, text.as_bytes())
+        // 0600 on Unix: prefs can hold optional API keys (e.g. SteamGridDB).
+        crate::atomic_write::write_atomic_private(path, text.as_bytes())
     }
 }
 

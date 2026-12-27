@@ -324,12 +324,16 @@
     void $artEdits;
     if (k == null) return;
     let alive = true;
-    void hasCustomCover(k).then((v) => {
-      if (alive) ownCover = v;
-    });
-    void hasCustomCover(k, true).then((v) => {
-      if (alive) ownBackground = v;
-    });
+    void hasCustomCover(k)
+      .then((v) => {
+        if (alive) ownCover = v;
+      })
+      .catch(() => {});
+    void hasCustomCover(k, true)
+      .then((v) => {
+        if (alive) ownBackground = v;
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };

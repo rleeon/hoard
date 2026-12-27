@@ -278,13 +278,19 @@
         >
       {/if}
       {#if $pass}
-        <button type="button" class="cx-btn muted" onclick={() => openUpgradePage("pro", "once")}
+        <button
+          type="button"
+          class="cx-btn muted"
+          onclick={() => void openUpgradePage("pro", "once").catch((e) => toastError(formatCloudError(e)))}
           >{$_("pass.buy")}</button
         >
       {/if}
       {#if account.plan !== "free"}
         <!-- A pass has nothing to manage, only receipts. -->
-        <button type="button" class="cx-btn muted" onclick={openBillingPortal}
+        <button
+          type="button"
+          class="cx-btn muted"
+          onclick={() => void openBillingPortal().catch((e) => toastError(formatCloudError(e)))}
           ><CreditCard size="1.05em" />{account.subscription_interval === "once"
             ? $_("account.view_invoices")
             : $_("account.manage_billing")}</button
@@ -324,7 +330,11 @@
       <div class="rd">{limit(account.devices_used, account.devices_limit)}</div>
     </div>
     <div class="rc">
-      <button type="button" class="cx-btn muted" data-tip={$_("tip.devices_web")} onclick={() => openWebAccount()}
+      <button
+        type="button"
+        class="cx-btn muted"
+        data-tip={$_("tip.devices_web")}
+        onclick={() => void openWebAccount().catch((e) => toastError(formatCloudError(e)))}
         >{$_("account.devices_see")}</button
       >
     </div>

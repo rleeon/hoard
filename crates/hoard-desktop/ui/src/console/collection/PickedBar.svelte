@@ -54,10 +54,11 @@
   const bytes = $derived(cloudRows.reduce((sum, s) => sum + s.total_size_bytes, 0));
 
   const NAMED = 4;
-  const names = $derived(
-    games.slice(0, NAMED).map(nameOf).join(" · ") +
-      (n > NAMED ? ` · ${$_("many.more", { values: { n: n - NAMED } })}` : ""),
-  );
+  const listNames = (list: ConsoleGame[]) =>
+    list.slice(0, NAMED).map(nameOf).join(" · ") +
+    (list.length > NAMED ? ` · ${$_("many.more", { values: { n: list.length - NAMED } })}` : "");
+  const names = $derived(listNames(games));
+  const cloudNames = $derived(listNames(there));
   const errText = (e: unknown) => (typeof e === "string" ? e : (e as Error).message);
   const close = () => {
     if (!busy) step = null;
@@ -196,7 +197,7 @@
   dismissible={!busy}
   onClose={close}
 >
-  <p>{names}</p>
+  <p>{cloudNames}</p>
   <p>{$_("many.confirm_body", { values: { n: versions, size: formatBytes(bytes) } })}</p>
   {#if there.some((g) => g.saves.some(isHere))}
     <p class="note">{$_("many.confirm_note")}</p>
