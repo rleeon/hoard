@@ -32,8 +32,10 @@ windows-core = "0.62"
 # The system's touch keyboard (`touch_keyboard.rs`). The version webview2-com
 # already pulls in.
 windows = { version = "0.62", features = [
+    "UI_ViewManagement",
     "Win32_Foundation",
     "Win32_System_Com",
+    "Win32_System_WinRT",
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }

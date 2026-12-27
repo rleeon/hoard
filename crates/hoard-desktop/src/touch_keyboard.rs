@@ -1,34 +1,27 @@
 //! Windows' touch keyboard, asked for by a program.
 //!
-//! `TabTip.exe` is an accessibility program, and `CreateProcess` (what `Command`
-//! uses) refuses to start those with error 740: the "System" key did nothing at
-//! all because of it. The shell can start it. Once it is running, starting it
-//! again shows nothing: it is asked over COM, with the interface the taskbar's
-//! own keyboard button uses. That one only toggles, so it is not asked while the
-//! keyboard is already up.
+//! `InputPane` is the documented way: it belongs to one window, and Windows puts
+//! up the keyboard it already has running. Starting `TabTip.exe` instead, as most
+//! programs do, brought the keyboard up on Windows 11 25H2 and with it an
+//! "Unknown Hard Error" box over the game being played (27-12-2026). It is never
+//! started from here.
 //!
-//! Where there is no touch keyboard, the old accessibility one (`osk.exe`),
-//! which has the same refusal and the same way round it.
+//! Where that shows nothing, the old accessibility keyboard (`osk.exe`), through
+//! the shell: `CreateProcess` (what `Command` uses) refuses to start
+//! accessibility programs with error 740.
 
 use std::time::Duration;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_HANDLER, CLSCTX_INPROC_SERVER,
-    CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED,
 };
+use windows::Win32::System::WinRT::IInputPaneInterop;
 use windows::Win32::UI::Shell::{FrameworkInputPane, IFrameworkInputPane, ShellExecuteW};
-use windows::Win32::UI::WindowsAndMessaging::{GetDesktopWindow, SW_SHOWNORMAL};
-use windows_core::{w, IUnknown, IUnknown_Vtbl, Result, GUID, HRESULT, PCWSTR};
-
-/// `UIHostNoLaunch`: registered only while `TabTip.exe` runs.
-const TIP_HOST: GUID = GUID::from_u128(0x4ce576fa_83dc_4f88_951c_9d0782b4e376);
-
-/// One method after the three of `IUnknown`, called `Toggle` there.
-#[windows_core::interface("37c994e7-432b-4834-a2f7-dce1f13b834b")]
-unsafe trait ITipInvocation: IUnknown {
-    fn toggle(&self, window: HWND) -> HRESULT;
-}
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::UI::ViewManagement::InputPane;
+use windows_core::{factory, w, Result, PCWSTR};
 
 /// COM for this thread, let go of with it.
 struct Com(bool);
@@ -49,38 +42,35 @@ impl Drop for Com {
     }
 }
 
-pub fn show() -> Result<()> {
+/// `window` is the top-level window being typed in.
+pub fn show(window: HWND) -> Result<()> {
     let _com = Com::start();
-    if visible() || toggle().is_ok() {
+    if visible() {
         return Ok(());
     }
-    // Not running yet. Some versions of Windows show it when it starts and
-    // others only leave it running, so it is given a moment before being asked.
-    if open(w!(
-        r"C:\Program Files\Common Files\microsoft shared\ink\TabTip.exe"
-    ))
-    .is_ok()
-    {
-        for _ in 0..15 {
-            std::thread::sleep(Duration::from_millis(100));
-            if visible() {
-                return Ok(());
+    match ask(window) {
+        // It says yes before anything is on screen, and also when the user's
+        // settings then keep the keyboard away.
+        Ok(true) => {
+            for _ in 0..10 {
+                std::thread::sleep(Duration::from_millis(100));
+                if visible() {
+                    return Ok(());
+                }
             }
+            tracing::info!("the touch keyboard was asked for and did not come up");
         }
-        if toggle().is_ok() {
-            return Ok(());
-        }
+        Ok(false) => tracing::info!("Windows would not show the touch keyboard"),
+        Err(e) => tracing::info!(error = %e, "no touch keyboard to ask"),
     }
     open(w!("osk.exe"))
 }
 
-fn toggle() -> Result<()> {
-    // SAFETY: plain COM calls on a thread that started COM.
-    unsafe {
-        let tip: ITipInvocation =
-            CoCreateInstance(&TIP_HOST, None, CLSCTX_INPROC_HANDLER | CLSCTX_LOCAL_SERVER)?;
-        tip.toggle(GetDesktopWindow()).ok()
-    }
+fn ask(window: HWND) -> Result<bool> {
+    let panes = factory::<InputPane, IInputPaneInterop>()?;
+    // SAFETY: a plain COM call; a window that is gone comes back as an error.
+    let pane: InputPane = unsafe { panes.GetForWindow(window) }?;
+    pane.TryShow()
 }
 
 /// The keyboard takes up some of the screen. One that cannot be asked counts as

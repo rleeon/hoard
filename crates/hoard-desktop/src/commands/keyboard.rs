@@ -9,10 +9,14 @@
 //! keyboard is not installed.
 
 #[tauri::command]
-pub async fn system_keyboard() -> Result<(), String> {
+#[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
+pub async fn system_keyboard(window: tauri::WebviewWindow) -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        tauri::async_runtime::spawn_blocking(crate::touch_keyboard::show)
+        use windows::Win32::Foundation::HWND;
+        // As a number: a window handle is a pointer, and those stay on their thread.
+        let handle = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+        tauri::async_runtime::spawn_blocking(move || crate::touch_keyboard::show(HWND(handle as _)))
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| format!("could not open the on-screen keyboard: {e}"))
