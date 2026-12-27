@@ -186,8 +186,10 @@ max-save-size <size>`, `hoard games played --exclude`/`--include`,
 `hoard notifications on`/`off`, `hoard sync autostart on`/`off`,
 `hoard upgrade --snooze`, `hoard launch set`, `hoard launch steam` and
 `hoard compat install`/`remove` change how Hoard behaves from then on: run
-them only when the user asks for that change. `hoard launch steam …
---close-steam` closes Steam, games in it included: say so first. `hoard play`
+them only when the user asks for that change. With Steam open, `hoard launch
+steam … --when-closed` keeps the change until the user closes it (`waiting` in
+`launch show --json`); `--close-steam` closes Steam, games in it included: say
+so first. `hoard play`
 starts a game on the user's screen; only when asked. Lowering the per-save size
 cap is the one with a cost: a save bigger than the new cap goes up without its
 oldest files.

@@ -273,7 +273,13 @@ function install(): void {
   const launches: Record<string, api.LaunchConfig> = {
     factorio: { ...baseConfig(), program: "/home/player/Games/factorio/bin/x64/factorio", args: "--disable-audio" },
   };
-  const steamSide: Record<string, { line: string; wrapped: boolean; tool: string | null }> = {};
+  type SteamMock = {
+    line: string;
+    wrapped: boolean;
+    tool: string | null;
+    waiting?: { runner: boolean | null; proton: string | null } | null;
+  };
+  const steamSide: Record<string, SteamMock> = {};
   let steamOpen = true;
   const COMPAT = [
     { name: "proton_experimental", label: "Proton - Experimental" },
@@ -359,7 +365,7 @@ const STORES: Record<string, api.StoreGame> = {
         : (store?.install_dir ?? (found[0] ? found[0].path.replace(/\/[^/]+$/, "") : null)),
       prefixes: appId != null ? [{ kind: "proton", root: `/home/player/.steam/steam/steamapps/compatdata/${appId}/pfx`, steam_id: appId }] : [],
       steam: appId != null
-        ? { launch_options: side.line, wrapped: side.wrapped, compat_tool: side.tool, compat_tools: COMPAT, running: steamOpen }
+        ? { launch_options: side.line, wrapped: side.wrapped, compat_tool: side.tool, compat_tools: COMPAT, running: steamOpen, waiting: side.waiting ?? null, open_games: side.waiting ? ["Rust"] : [] }
         : null,
       steam_app_id: appId ?? (slug === "r-e-p-o" ? 3241660 : null),
       store,
@@ -965,18 +971,32 @@ const STORES: Record<string, api.StoreGame> = {
         return gameLaunch(String(args.slug));
       case "steam_launch_setup": {
         const slug = String(args.slug);
-        if (steamOpen && !args.closeSteam) throw "steam_running: Steam is open";
-        steamOpen = false;
         const side = gameLaunch(slug) && steamSide[slug];
-        if (args.runner != null) {
-          side.wrapped = Boolean(args.runner);
-          side.line = side.wrapped
-            ? side.line.includes("%command%")
-              ? side.line.replace("%command%", `"/usr/bin/hoard" run --game ${slug} -- %command%`)
-              : `"/usr/bin/hoard" run --game ${slug} -- %command%`
-            : side.line.replace(/"[^"]*" run --game \S+ -- /, "");
+        const make = (runner: unknown, proton: unknown) => {
+          if (runner != null) {
+            side.wrapped = Boolean(runner);
+            side.line = side.wrapped
+              ? side.line.includes("%command%")
+                ? side.line.replace("%command%", `"/usr/bin/hoard" run --game ${slug} -- %command%`)
+                : `"/usr/bin/hoard" run --game ${slug} -- %command%`
+              : side.line.replace(/"[^"]*" run --game \S+ -- /, "");
+          }
+          if (proton != null) side.tool = proton === "" ? null : String(proton);
+          side.waiting = null;
+        };
+        if (!steamOpen || args.closeSteam) {
+          make(args.runner, args.proton);
+          return gameLaunch(slug);
         }
-        if (args.proton != null) side.tool = args.proton === "" ? null : String(args.proton);
+        const was = side.waiting ?? { runner: null, proton: null };
+        const runner = args.runner == null ? was.runner : args.runner === side.wrapped ? null : Boolean(args.runner);
+        const proton =
+          args.proton == null ? was.proton : args.proton === (side.tool ?? "") ? null : String(args.proton);
+        side.waiting = runner == null && proton == null ? null : { runner, proton };
+        // `?steam=closes`: the user closes it a few seconds later.
+        if (side.waiting && query.get("steam") === "closes") {
+          setTimeout(() => side.waiting && make(side.waiting.runner, side.waiting.proton), 6000);
+        }
         return gameLaunch(slug);
       }
       case "install_size":

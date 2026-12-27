@@ -687,8 +687,9 @@ pub enum Request {
     /// Change what Steam keeps for the game: Hoard in front of its command
     /// (`runner`) and its Proton build (`proton`, empty for Steam's default).
     /// Steam overwrites both on exit, so it has to be closed: `close_steam`
-    /// closes it first, otherwise an open Steam is a `steam_running` error.
-    /// Answers [`Payload::GameLaunch`].
+    /// closes it first, `when_closed` keeps the change for when it closes (an
+    /// older service ignores it), and otherwise an open Steam is a
+    /// `steam_running` error. Answers [`Payload::GameLaunch`].
     SteamLaunchSetup {
         slug: String,
         #[serde(default)]
@@ -697,6 +698,8 @@ pub enum Request {
         proton: Option<String>,
         #[serde(default)]
         close_steam: bool,
+        #[serde(default)]
+        when_closed: bool,
     },
     /// A game is about to start: bring a newer cloud version of its saves down
     /// first (when the game and the sync settings allow it) and answer with

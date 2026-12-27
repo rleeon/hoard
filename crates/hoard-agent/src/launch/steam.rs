@@ -398,16 +398,17 @@ fn save_text(file: &Path, text: &str) -> Result<()> {
 /// Is the Steam client open? Its helper processes (`steamwebhelper`) don't
 /// count: they only live while it does.
 pub fn running() -> bool {
+    // No answer counts as open, here and below: a change Steam undoes on its way
+    // out is worse than one that waits.
     if crate::install::running_under_flatpak() {
-        // No answer counts as open: a change Steam undoes on its way out is worse
-        // than being asked to close it.
         return super::host::process_names()
             .is_none_or(|names| names.iter().any(|n| is_client(n.as_ref())));
     }
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
     let mut sys = System::new();
     sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new());
-    sys.processes().values().any(|p| is_client(p.name()))
+    let all = sys.processes();
+    all.is_empty() || all.values().any(|p| is_client(p.name()))
 }
 
 /// The Steam client's own process, by name.

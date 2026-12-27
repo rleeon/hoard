@@ -643,11 +643,14 @@
     </button>
     <!-- The name renames where anyone looks for it first: a tracked launcher
          called «larp» had to become GTA 6 and the way was not found
-         (13-12-2026). Off the arrows' path (`data-nav-skip`): Actions has it
-         for a controller. -->
+         (13-12-2026). The arrows and a controller reach it too. -->
     <h1>
-      <button type="button" class="cx-rename" data-nav-skip data-tip={$_("tip.rename_title")} onclick={() => manage?.renameGame()}
-        >{name}</button
+      <button
+        type="button"
+        class="cx-rename"
+        data-nav-down="play"
+        data-tip={$_("tip.rename_title")}
+        onclick={() => manage?.renameGame()}>{name}</button
       >
     </h1>
     <div class="cx-meta">
@@ -669,6 +672,7 @@
         class:danger={isRunning}
         class:solid={isRunning}
         class:muted={!isRunning && !canPlay}
+        data-nav-id="play"
         disabled={isRunning ? stopping : starting}
         data-tip={isRunning
           ? $_("tip.stop_game")

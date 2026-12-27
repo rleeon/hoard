@@ -1850,6 +1850,10 @@ export type GameLaunch = {
     running: boolean;
     /** Off in a Flatpak with no Hoard outside it; missing from an older service. */
     can_wrap?: boolean;
+    /** Asked for with Steam open; the service makes it when it closes. */
+    waiting?: { runner: boolean | null; proton: string | null } | null;
+    /** The Steam games open now, only filled in while something waits. */
+    open_games?: string[];
   } | null;
   /** The catalogue's Steam id, installed or not. */
   steam_app_id: number | null;
@@ -1868,12 +1872,15 @@ export function setGameLaunch(slug: string, config: LaunchConfig): Promise<GameL
   return invoke<GameLaunch>("set_game_launch", { slug, config });
 }
 
+export type SteamChange = { runner?: boolean; proton?: string };
+
 /** Hoard in front of the game in Steam (`runner`) and its Proton build
- *  (`proton`, `""` for Steam's default). Rejects with `steam_running` in the
- *  message while Steam is open, unless `closeSteam`. */
+ *  (`proton`, `""` for Steam's default). With Steam open the change waits for
+ *  it to close, or closes it with `closeSteam`. An older service rejects
+ *  instead, with `steam_running` in the message. */
 export function steamLaunchSetup(
   slug: string,
-  change: { runner?: boolean; proton?: string },
+  change: SteamChange,
   closeSteam: boolean,
 ): Promise<GameLaunch> {
   return invoke<GameLaunch>("steam_launch_setup", {
@@ -1881,6 +1888,7 @@ export function steamLaunchSetup(
     runner: change.runner ?? null,
     proton: change.proton ?? null,
     closeSteam,
+    whenClosed: !closeSteam,
   });
 }
 

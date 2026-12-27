@@ -7,7 +7,8 @@
    *
    * The service keeps all of it (`hoard launch`); this only shows and asks.
    * Steam overwrites its files on exit, so a change to Steam's side while it
-   * is open asks to close it first instead of being lost. A game its own
+   * is open waits for it to close: the service makes it then, and its row says
+   * so and offers to close Steam now. A game its own
    * launcher opens (Heroic, Lutris, Epic) gets none of the options that go
    * around the game: that launcher starts it, not Hoard.
    */
@@ -77,28 +78,70 @@
 
   // ---- Steam's side
 
-  let pendingSteam = $state<{ runner?: boolean; proton?: string } | null>(null);
-  const setSteam = (change: { runner?: boolean; proton?: string }, closeSteam = false) =>
+  let writes = 0;
+  const setSteam = (change: api.SteamChange, closeSteam = false) =>
     inTurn(async () => {
+      writes++;
       try {
         onchange(await api.steamLaunchSetup(gl.slug, change, closeSteam));
-        pendingSteam = null;
       } catch (e) {
         const text = errText(e);
-        if (text.includes("steam_running")) pendingSteam = change;
-        else toastError(text);
+        // Only from a service too old to keep the change.
+        toastError(text.includes("steam_running") ? $_("console.steam_open") : text);
         throw e;
       }
     });
-  const steam = (change: { runner?: boolean; proton?: string }, closeSteam = false) =>
-    setSteam(change, closeSteam).catch(() => {});
+  const steam = (change: api.SteamChange, closeSteam = false) => setSteam(change, closeSteam).catch(() => {});
+
+  /** Asked for with Steam open: shown as set, since the service will do it. */
+  const waiting = $derived(gl.steam?.waiting ?? null);
+  const runnerOn = $derived(waiting?.runner ?? gl.steam?.wrapped ?? false);
+  const protonNow = $derived(waiting?.proton ?? gl.steam?.compat_tool ?? "");
+
+  // The service makes it on its own once Steam closes: look while the window is
+  // the one in use, and as soon as it is again.
+  const anyWaiting = $derived(waiting != null);
+  $effect(() => {
+    if (!anyWaiting) return;
+    const slug = gl.slug;
+    let alive = true;
+    const look = async () => {
+      if (busy || !document.hasFocus()) return;
+      const before = writes;
+      const next = await api.gameLaunch(slug).catch(() => null);
+      if (!next || !alive || busy || writes !== before) return;
+      if (JSON.stringify(next.steam) !== JSON.stringify(gl.steam)) onchange(next);
+    };
+    const timer = setInterval(look, 4000);
+    window.addEventListener("focus", look);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", look);
+    };
+  });
+
+  /** The games closing Steam would close, while it is asked. */
+  let closing = $state<string[] | null>(null);
+  function closeSteamNow() {
+    closing = null;
+    const { runner, proton } = waiting ?? {};
+    void steam({ runner: runner ?? undefined, proton: proton ?? undefined }, true);
+  }
+  async function askCloseSteam() {
+    // Looked at again now: a game may have been opened since.
+    const now = await api.gameLaunch(gl.slug).catch(() => gl);
+    const open = now.steam?.open_games ?? [];
+    if (open.length > 0) closing = open;
+    else closeSteamNow();
+  }
 
   /** The Flatpak on its own: Steam cannot open the Hoard inside it. */
   const cannotWrap = $derived(gl.steam?.can_wrap === false && !gl.steam.wrapped);
 
   /** Something set here only reaches a Steam game with Hoard in front of it. */
   const needsRunner = $derived.by(() => {
-    if (!gl.steam || gl.steam.wrapped || cannotWrap) return false;
+    if (!gl.steam || (runnerOn && waiting?.runner == null) || cannotWrap) return false;
     const c = cfg;
     return (
       c.gamemode ||
@@ -235,6 +278,7 @@
     void gl.config;
     void gl.steam?.launch_options;
     void gl.steam?.compat_tool;
+    void gl.steam?.waiting;
     let alive = true;
     api
       .launchDiagnose(slug, false)
@@ -440,7 +484,7 @@
 
   const protonOptions = $derived.by(() => {
     const names = ["", ...(gl.steam?.compat_tools ?? []).map((t) => t.name)];
-    const now = gl.steam?.compat_tool;
+    const now = protonNow;
     return now && !names.includes(now) ? [...names, now] : names;
   });
   const protonLabel = (name: string) =>
@@ -467,13 +511,22 @@
 
 <!-- Moves when pressed and stays (`../intent.svelte.ts`); `set` writes the
      value it is given. -->
-{#snippet sw(title: string, desc: string | null, on: boolean, set: (v: boolean) => Promise<unknown>, off = false)}
+{#snippet sw(
+  title: string,
+  desc: string | null,
+  on: boolean,
+  set: (v: boolean) => Promise<unknown>,
+  off = false,
+  waits = false,
+)}
   <div class="cx-row" data-tip={swTips[title]}>
     <div>
       <div class="rt">{title}</div>
       {#if desc}<div class="rd">{desc}</div>{/if}
+      {#if waits}<div class="rd cx-waits" role="status">{$_("console.steam_waiting")}</div>{/if}
     </div>
     <div class="rc">
+      {#if waits}{@render closeSteam()}{/if}
       <button
         type="button"
         class="cx-sw"
@@ -486,6 +539,12 @@
       ></button>
     </div>
   </div>
+{/snippet}
+
+{#snippet closeSteam()}
+  <button type="button" class="cx-btn muted" disabled={busy} onclick={askCloseSteam}
+    >{$_("console.steam_close_now")}</button
+  >
 {/snippet}
 
 {#snippet program(title: string, desc: string, value: string | null, set: (v: string | null) => void)}
@@ -515,23 +574,20 @@
 {/snippet}
 
 {#snippet notes()}
-  {#if pendingSteam}
+  {#if needsRunner && section !== "launch" && !byLauncher}
     <div class="cx-row cx-note">
-      <div><div class="rt">{$_("console.steam_open")}</div></div>
-      <div class="rc">
-        <button type="button" class="cx-btn" disabled={busy} onclick={() => steam(pendingSteam!, true)}
-          >{$_("console.steam_close_apply")}</button
-        >
-        <button type="button" class="cx-btn muted" onclick={() => (pendingSteam = null)}>{$_("common.cancel")}</button>
+      <div>
+        <div class="rt">{$_("console.needs_runner")}</div>
+        {#if waiting?.runner}<div class="rd cx-waits" role="status">{$_("console.steam_waiting")}</div>{/if}
       </div>
-    </div>
-  {:else if needsRunner && section !== "launch" && !byLauncher}
-    <div class="cx-row cx-note">
-      <div><div class="rt">{$_("console.needs_runner")}</div></div>
       <div class="rc">
-        <button type="button" class="cx-btn" disabled={busy} onclick={() => steam({ runner: true })}
-          >{$_("console.runner_on")}</button
-        >
+        {#if waiting?.runner}
+          {@render closeSteam()}
+        {:else}
+          <button type="button" class="cx-btn" disabled={busy} onclick={() => steam({ runner: true })}
+            >{$_("console.runner_on")}</button
+          >
+        {/if}
       </div>
     </div>
   {/if}
@@ -682,9 +738,10 @@
     {@render sw(
       $_("console.runner_title"),
       cannotWrap ? $_("console.runner_flatpak") : $_("console.runner_desc"),
-      gl.steam.wrapped,
+      runnerOn,
       (v) => setSteam({ runner: v }),
       cannotWrap,
+      waiting?.runner != null,
     )}
     <div class="cx-row">
       <div>
@@ -741,10 +798,12 @@
       <div>
         <div class="rt">{$_("console.proton_version")}</div>
         <div class="rd">{$_("console.proton_version_desc")}</div>
+        {#if waiting?.proton != null}<div class="rd cx-waits" role="status">{$_("console.steam_waiting")}</div>{/if}
       </div>
       <div class="rc">
+        {#if waiting?.proton != null}{@render closeSteam()}{/if}
         <Stepper
-          value={gl.steam.compat_tool ?? ""}
+          value={protonNow}
           options={protonOptions}
           label={protonLabel}
           onchange={(v) => steam({ proton: v })}
@@ -921,3 +980,11 @@
     resize: vertical;
   }
 </style>
+
+<Dialog open={closing !== null} title={$_("console.steam_close_title")} onClose={() => (closing = null)}>
+  <p>{$_("console.steam_close_body", { values: { games: (closing ?? []).join(", ") } })}</p>
+  {#snippet actions()}
+    <button type="button" class="cx-btn danger solid" data-nav-danger onclick={closeSteamNow}>{$_("console.steam_close_now")}</button>
+    <button type="button" class="cx-btn muted" onclick={() => (closing = null)}>{$_("common.cancel")}</button>
+  {/snippet}
+</Dialog>

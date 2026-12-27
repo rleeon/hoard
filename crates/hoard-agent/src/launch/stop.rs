@@ -289,6 +289,48 @@ fn process_matches(name: &str, exe: &Path, criteria: &MatchCriteria) -> bool {
         .is_some_and(|title| hoard_manifest::ludusavi::slugify(title) == criteria.slug)
 }
 
+/// Names of the Steam games running now: what closes when Steam does.
+pub(super) fn open_games(apps: &[crate::steam::SteamApp]) -> Vec<String> {
+    let games: Vec<_> = apps
+        .iter()
+        .filter(|a| !is_steam_tool(&a.name))
+        .map(|a| (a, norm_path(&a.install_dir)))
+        .collect();
+    let kind = ProcessRefreshKind::new().with_exe(UpdateKind::OnlyIfNotSet);
+    let mut sys = System::new();
+    sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+    let mut open: Vec<String> = sys
+        .processes()
+        .iter()
+        .filter(|(_, p)| p.thread_kind().is_none())
+        .filter_map(|(pid, p)| {
+            let image = crate::process_image::Image::of(*pid, p);
+            let game = match image.exe() {
+                Some(exe) => {
+                    let exe = norm_path(exe);
+                    games.iter().find(|(_, dir)| is_inside_dir(&exe, dir))
+                }
+                // An anti-cheat can hide the path: the name, if it is a program
+                // at the top of the game's own folder.
+                None => games
+                    .iter()
+                    .find(|(a, _)| a.install_dir.join(image.name()).is_file()),
+            };
+            game.map(|(a, _)| a.name.clone())
+        })
+        .collect();
+    open.sort();
+    open.dedup();
+    open
+}
+
+/// What Steam installs next to the games to run them with.
+fn is_steam_tool(name: &str) -> bool {
+    ["Proton ", "Steam Linux Runtime", "Steamworks Common"]
+        .iter()
+        .any(|p| name.starts_with(p))
+}
+
 fn is_inside_dir(exe_norm: &str, dir_norm: &str) -> bool {
     !dir_norm.is_empty()
         && exe_norm.starts_with(dir_norm)

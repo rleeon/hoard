@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
+use hoard_agent::launch::steam_setup::{change, Change, WhenOpen};
 use hoard_agent::launch::{self, GameLaunch, Opener, Start, Wrapping};
 use hoard_agent::manifest::Os;
 use hoard_core::ipc::{IpcError, Payload, Request};
@@ -42,7 +43,8 @@ pub enum LaunchCommand {
     },
     /// What Steam keeps for a game it opens: Hoard in front of it (so the
     /// options reach it however it starts) and its Proton build. Steam must be
-    /// closed; --close-steam closes it first
+    /// closed: --when-closed keeps the change until it is, --close-steam
+    /// closes it first, with the games open in it
     Steam {
         slug: String,
         /// on: Hoard goes in front of the game in Steam; off: out
@@ -53,6 +55,9 @@ pub enum LaunchCommand {
         proton: Option<String>,
         #[arg(long)]
         close_steam: bool,
+        /// With Steam open, the service makes the change when it closes
+        #[arg(long, conflicts_with = "close_steam")]
+        when_closed: bool,
     },
     /// Bytes in the game's install folder
     Size { slug: String },
@@ -117,6 +122,7 @@ pub async fn launch(action: LaunchCommand) -> Result<()> {
             runner,
             proton,
             close_steam,
+            when_closed,
         } => {
             let runner = match runner.as_deref() {
                 None => None,
@@ -130,6 +136,10 @@ pub async fn launch(action: LaunchCommand) -> Result<()> {
                 }
             };
             let proton = proton.map(|p| if p == "default" { String::new() } else { p });
+            let asked = Change {
+                runner,
+                proton: proton.clone(),
+            };
             let result = match link::attached("launch").await {
                 Some(mut client) => {
                     let request = Request::SteamLaunchSetup {
@@ -137,21 +147,21 @@ pub async fn launch(action: LaunchCommand) -> Result<()> {
                         runner,
                         proton: proton.clone(),
                         close_steam,
+                        when_closed,
                     };
                     match link::ask_within(&mut client, request, STEAM_LIMIT).await {
-                        Err(e) if older(&e) => {
-                            steam_here(&slug, runner, proton.as_deref(), close_steam)
-                        }
+                        // It would never make a change that waits.
+                        Err(e) if older(&e) => steam_here(&slug, asked, close_steam, false),
                         other => other.and_then(as_info),
                     }
                 }
-                None => steam_here(&slug, runner, proton.as_deref(), close_steam),
+                None => steam_here(&slug, asked, close_steam, when_closed),
             };
             let info = result.map_err(|e| {
                 if format!("{e:#}").contains(launch::steam::STEAM_RUNNING) {
                     output::err(
                         "steam_running",
-                        "Steam is open and would undo the change; close it or pass --close-steam",
+                        "Steam is open and would undo the change; close it, or pass --when-closed or --close-steam",
                     )
                 } else {
                     e
@@ -265,20 +275,11 @@ fn print_diagnosis(d: &launch::diagnose::Diagnosis) {
 
 fn steam_here(
     slug: &str,
-    runner: Option<bool>,
-    proton: Option<&str>,
+    asked: Change,
     close_steam: bool,
+    when_closed: bool,
 ) -> Result<GameLaunch> {
-    if close_steam && launch::steam::running() {
-        launch::steam::shutdown(&hoard_agent::steam::detect_steam_libraries(Os::current()))?;
-    }
-    let info = launch::info(slug)?;
-    if let Some(on) = runner {
-        launch::set_steam_runner(&info, on)?;
-    }
-    if let Some(tool) = proton {
-        launch::set_proton(&info, (!tool.is_empty()).then_some(tool))?;
-    }
+    change(slug, &asked, WhenOpen::from_flags(close_steam, when_closed))?;
     launch::info(slug)
 }
 
@@ -376,6 +377,17 @@ fn print_info(info: &GameLaunch) {
                 "  proton       {}",
                 steam.compat_tool.as_deref().unwrap_or("Steam's default")
             );
+        }
+        if let Some(waiting) = &steam.waiting {
+            let runner = waiting
+                .runner
+                .map(|on| format!("runner {}", if on { "on" } else { "off" }));
+            let proton = waiting.proton.as_deref().map(|p| match p {
+                "" => "proton default".to_string(),
+                p => format!("proton {p}"),
+            });
+            let what: Vec<_> = runner.into_iter().chain(proton).collect();
+            println!("  waiting      {}, once Steam closes", what.join(", "));
         }
     }
     let c = &info.config;

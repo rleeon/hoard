@@ -14,6 +14,10 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use hoard_agent::launch::{steam, steam_setup};
+use hoard_agent::supervisor::Finished;
+use tokio::sync::Notify;
+
 use crate::engine::Engine;
 
 /// A second look this soon after the last one adds nothing: the Play button
@@ -124,4 +128,45 @@ pub async fn cloud_first(engine: &Engine, slug: &str) -> &'static str {
         "launch: cloud checked before the game"
     );
     answer
+}
+
+// ---- changes that wait for Steam to close
+
+/// How often to look whether Steam has closed, only while something waits.
+const STEAM_LOOK: Duration = Duration::from_secs(2);
+/// Steam writes its files on the way out; give the last one a moment.
+const STEAM_SETTLES: Duration = Duration::from_secs(1);
+const STEAM_RETRY: Duration = Duration::from_secs(60);
+
+static WAITS: Notify = Notify::const_new();
+
+/// Something may be waiting for Steam to close now.
+pub fn steam_waits() {
+    WAITS.notify_one();
+}
+
+/// Makes the changes to Steam's settings that were asked for with Steam open
+/// (`hoard_agent::launch::steam_setup`), once it closes. At startup too: what
+/// waited when the machine was turned off is made before Steam is opened again.
+pub async fn steam_keeper() -> Finished {
+    loop {
+        if !steam_setup::any_waiting() {
+            WAITS.notified().await;
+            continue;
+        }
+        if tokio::task::spawn_blocking(steam::running)
+            .await
+            .unwrap_or(true)
+        {
+            tokio::time::sleep(STEAM_LOOK).await;
+            continue;
+        }
+        tokio::time::sleep(STEAM_SETTLES).await;
+        let failed = tokio::task::spawn_blocking(steam_setup::apply_waiting)
+            .await
+            .unwrap_or(1);
+        if failed > 0 {
+            tokio::time::sleep(STEAM_RETRY).await;
+        }
+    }
 }

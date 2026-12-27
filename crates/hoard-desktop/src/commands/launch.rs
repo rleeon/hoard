@@ -142,7 +142,8 @@ pub async fn set_game_launch(
 
 /// Steam's side of a game (`hoard launch steam`): Hoard in front of it, its
 /// Proton build. With `close_steam`, Steam is closed for the change and
-/// opened again after it.
+/// opened again after it; with `when_closed`, the change waits for the user to
+/// close it.
 #[tauri::command]
 pub async fn steam_launch_setup(
     state: State<'_, AppState>,
@@ -150,6 +151,7 @@ pub async fn steam_launch_setup(
     runner: Option<bool>,
     proton: Option<String>,
     close_steam: bool,
+    when_closed: bool,
 ) -> Result<GameLaunch, String> {
     let was_open = close_steam && here(|| Ok(launch::steam::running())).await.unwrap_or(false);
     let request = Request::SteamLaunchSetup {
@@ -157,6 +159,7 @@ pub async fn steam_launch_setup(
         runner,
         proton: proton.clone(),
         close_steam,
+        when_closed,
     };
     let done = match state
         .daemon
@@ -166,18 +169,10 @@ pub async fn steam_launch_setup(
         Ok(payload) => as_info(payload),
         Err(e) if older(&e) => {
             here(move || {
-                if close_steam && launch::steam::running() {
-                    launch::steam::shutdown(&hoard_agent::steam::detect_steam_libraries(
-                        hoard_agent::manifest::Os::current(),
-                    ))?;
-                }
-                let info = launch::info(&slug)?;
-                if let Some(on) = runner {
-                    launch::set_steam_runner(&info, on)?;
-                }
-                if let Some(tool) = proton {
-                    launch::set_proton(&info, (!tool.is_empty()).then_some(tool.as_str()))?;
-                }
+                use launch::steam_setup::{change, Change, WhenOpen};
+                // No waiting here: a service this old would never make it.
+                let when = WhenOpen::from_flags(close_steam, false);
+                change(&slug, &Change { runner, proton }, when)?;
                 launch::info(&slug)
             })
             .await

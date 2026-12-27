@@ -518,28 +518,20 @@ impl Daemon {
                 runner,
                 proton,
                 close_steam,
+                when_closed,
             } => {
+                use hoard_agent::launch::steam_setup::{change, Change, WhenOpen};
                 let game = slug.clone();
-                let done = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-                    use hoard_agent::launch;
-                    if close_steam && launch::steam::running() {
-                        let libs = hoard_agent::steam::detect_steam_libraries(
-                            hoard_agent::manifest::Os::current(),
-                        );
-                        launch::steam::shutdown(&libs)?;
-                    }
-                    let info = launch::info(&game)?;
-                    if let Some(on) = runner {
-                        launch::set_steam_runner(&info, on)?;
-                    }
-                    if let Some(tool) = proton {
-                        launch::set_proton(&info, (!tool.is_empty()).then_some(tool.as_str()))?;
-                    }
-                    Ok(())
+                let done = tokio::task::spawn_blocking(move || {
+                    let when = WhenOpen::from_flags(close_steam, when_closed);
+                    change(&game, &Change { runner, proton }, when)
                 })
                 .await;
                 match done {
-                    Ok(Ok(())) => launch_info(slug).await,
+                    Ok(Ok(())) => {
+                        crate::launch::steam_waits();
+                        launch_info(slug).await
+                    }
                     Ok(Err(err)) => internal(err),
                     Err(err) => internal(err.into()),
                 }

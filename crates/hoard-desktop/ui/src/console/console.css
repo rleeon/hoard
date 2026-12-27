@@ -2550,6 +2550,10 @@ html[data-zoomed] .cx-row > .rc {
   font-family: var(--font-mono);
   font-size: calc(var(--u) * 12);
 }
+/* Set, and waiting for Steam to close: brighter than what the row explains. */
+.cx-row .rd.cx-waits {
+  color: var(--ink);
+}
 
 /* ---- where the other machines keep a save (`OtherDevices`): the name drops
    the list of machines, over the whole window like any other layer. */

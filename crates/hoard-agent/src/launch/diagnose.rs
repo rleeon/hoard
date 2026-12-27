@@ -258,10 +258,7 @@ fn opener(info: &GameLaunch, out: &mut Out) {
     }
 }
 
-fn steam_side(info: &GameLaunch, out: &mut Out) {
-    let Some(steam) = &info.steam else {
-        return;
-    };
+fn runner_side(info: &GameLaunch, steam: &super::SteamSide, out: &mut Out) {
     if let Some((runner, slug)) = super::steam::wrapped_runner(&steam.launch_options) {
         if !Path::new(runner).is_file() {
             out.add(
@@ -299,7 +296,22 @@ fn steam_side(info: &GameLaunch, out: &mut Out) {
             Some("hoard launch steam <slug> --runner on --close-steam".into()),
         );
     }
-    if let Some(tool) = &steam.compat_tool {
+}
+
+fn steam_side(info: &GameLaunch, out: &mut Out) {
+    let Some(steam) = &info.steam else {
+        return;
+    };
+    // A change waiting for Steam to close already answers these.
+    let waiting = steam.waiting.clone().unwrap_or_default();
+    if waiting.runner.is_none() {
+        runner_side(info, steam, out);
+    }
+    if let Some(tool) = steam
+        .compat_tool
+        .as_ref()
+        .filter(|_| waiting.proton.is_none())
+    {
         if !steam.compat_tools.is_empty() && !steam.compat_tools.iter().any(|t| &t.name == tool) {
             out.add(
                 "error",

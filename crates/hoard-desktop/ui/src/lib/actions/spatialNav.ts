@@ -978,8 +978,8 @@ function onKeydown(e: KeyboardEvent): void {
     // Zones, chosen over plain distance on 13-12-2026 after trying both with a
     // controller. Inside a layer or a dialog, distance as before.
     const zoned = !!origin && layer === null && root === document;
-    target = origin && !zoned ? linked(origin, dir, pool()) : null;
-    if (zoned && origin) {
+    target = origin?.hasAttribute(`data-nav-${dir}`) ? linked(origin, dir, pool()) : null;
+    if (!target && zoned && origin) {
       target = zoneStep(from, dir, origin, nearRows(origin)) ?? zoneStep(from, dir, origin, pool());
       const leaving = !target || zoneOf(target) !== zoneOf(origin);
       if ((dir === "down" && leaving) || (dir === "up" && reading === origin)) {

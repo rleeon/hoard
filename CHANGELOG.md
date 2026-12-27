@@ -35,9 +35,9 @@ their uploads in parts.
   before that it looks for a newer save from your other devices and brings it
   down. The Launch tab sets arguments, variables and programs to run before and
   after. Hoard can also stand in front of a game in Steam, so the same happens
-  when you start it from there. When a game won't start, it says why and,
-  when it can, offers the fix. From a terminal: `hoard play`, `hoard run` and
-  `hoard launch`.
+  when you start it from there; with Steam open, it waits for you to close it.
+  When a game won't start, it says why and, when it can, offers the fix. From a
+  terminal: `hoard play`, `hoard run` and `hoard launch`.
 - **Proton, looked after.** On Linux, Hoard installs and updates GE-Proton and
   umu, picks the Proton build Steam uses for a game, and has switches for
   native Wayland, WineD3D, NVIDIA's features, esync, fsync, GameMode, MangoHud,

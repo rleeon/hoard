@@ -228,6 +228,10 @@ pub async fn run(options: Options) -> Result<Outcome> {
             "hoardd ai channel",
             ai::keeper,
         )));
+        tasks.push(tokio::spawn(supervisor::supervise(
+            "hoardd steam changes",
+            launch::steam_keeper,
+        )));
     } else {
         engine.disable("the daemon was started with --no-engine");
     }

@@ -24,6 +24,7 @@ pub mod pick;
 pub mod picked;
 pub mod run;
 pub mod steam;
+pub mod steam_setup;
 pub mod stop;
 pub mod stores;
 
@@ -313,8 +314,15 @@ pub struct SteamSide {
     /// The Proton build picked for it; `None` is Steam's default.
     pub compat_tool: Option<String>,
     pub compat_tools: Vec<steam::CompatTool>,
-    /// Steam is open now, so a change has to close it first.
+    /// Steam is open now, so a change waits for it to close or closes it first.
     pub running: bool,
+    /// Asked for with Steam open, and made when it closes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<steam_setup::Change>,
+    /// The Steam games open now, which close with it. Only looked for while a
+    /// change waits: that is when closing Steam is on offer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_games: Vec<String>,
     /// Hoard can be put in front. Not from a Flatpak with no Hoard outside it:
     /// Steam cannot run what only exists in the sandbox.
     #[serde(default = "yes")]
@@ -641,6 +649,8 @@ pub fn info(slug: &str) -> Result<GameLaunch> {
     };
     let steam = key.map(|key| {
         let launch_options = steam::launch_options(&libs, key);
+        let running = steam::running();
+        let waiting = steam_setup::waiting_for(slug);
         SteamSide {
             key,
             wrapped: steam::wrapped_game(&launch_options).is_some(),
@@ -653,7 +663,13 @@ pub fn info(slug: &str) -> Result<GameLaunch> {
             } else {
                 Vec::new()
             },
-            running: steam::running(),
+            open_games: if running && waiting.is_some() {
+                stop::open_games(&steam_apps)
+            } else {
+                Vec::new()
+            },
+            running,
+            waiting,
             can_wrap: !crate::install::running_under_flatpak() || runner_binary().is_ok(),
         }
     });
@@ -1281,7 +1297,13 @@ pub fn set_steam_runner(info: &GameLaunch, on: bool) -> Result<()> {
         .as_ref()
         .context("Steam does not open this game")?;
     let libs = crate::steam::detect_steam_libraries(Os::current());
-    let line = if on {
+    let line = steam_runner_line(info, side, on)?;
+    steam::set_launch_options(&libs, side.key, &line)
+}
+
+/// The launch options the game would have with Hoard in front, or out of it.
+fn steam_runner_line(info: &GameLaunch, side: &SteamSide, on: bool) -> Result<String> {
+    if on {
         let runner = runner_binary()?;
         let mut probe = host::command(&runner);
         probe
@@ -1303,11 +1325,10 @@ pub fn set_steam_runner(info: &GameLaunch, on: bool) -> Result<()> {
                 runner.display()
             );
         }
-        steam::wrap(&side.launch_options, &runner, &info.slug)
+        Ok(steam::wrap(&side.launch_options, &runner, &info.slug))
     } else {
-        steam::unwrap(&side.launch_options)
-    };
-    steam::set_launch_options(&libs, side.key, &line)
+        Ok(steam::unwrap(&side.launch_options))
+    }
 }
 
 pub fn set_proton(info: &GameLaunch, tool: Option<&str>) -> Result<()> {
