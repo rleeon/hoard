@@ -91,8 +91,10 @@ try {
 
   # Up to 1.2.1, `hoard install` expected to be run from where it lives already,
   # so a pinned older version gets put in place first, the way this script used
-  # to do it.
-  if ([version]$ver -lt [version]'1.2.2') {
+  # to do it. Strip any `-prerelease` / `+build` suffix before casting to
+  # `[version]`, which only parses numeric segments.
+  $verCore = ($ver -split '[-+]')[0]
+  if ([version]$verCore -lt [version]'1.2.2') {
     $dir = $env:HOARD_INSTALL_DIR
     if ([string]::IsNullOrWhiteSpace($dir)) { $dir = Join-Path $env:LOCALAPPDATA 'hoard\bin' }
     New-Item -ItemType Directory -Path $dir -Force | Out-Null

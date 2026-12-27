@@ -81,12 +81,18 @@ pub async fn run(target: Option<PathBuf>) -> Result<()> {
     }
 
     // 1. Ask GitHub what the latest release is.
-    let client = reqwest::Client::builder()
+    let api_client = reqwest::Client::builder()
         .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(20))
         .build()?;
+    let dl_client = reqwest::Client::builder()
+        .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(600))
+        .build()?;
 
-    let release: Release = client
+    let release: Release = api_client
         .get(GH_LATEST)
         .header("Accept", "application/vnd.github+json")
         .send()
@@ -106,9 +112,7 @@ pub async fn run(target: Option<PathBuf>) -> Result<()> {
         return Ok(());
     }
 
-    // 2. Find the right asset for this host. We currently ship the server
-    //    only for Linux x86_64 (.tar.gz). Bail on other hosts rather than
-    //    silently install the wrong artifact.
+    // 2. Find the right asset for this host (Linux x86_64 or aarch64).
     let want = preferred_asset_name(&latest)?;
     let asset = release
         .assets
@@ -137,7 +141,7 @@ pub async fn run(target: Option<PathBuf>) -> Result<()> {
         .unwrap_or_else(|| PathBuf::from("/tmp"));
     let tmp_path = target_dir.join(format!(".hoard-server.upgrade.{}", std::process::id()));
 
-    let bytes = client
+    let bytes = dl_client
         .get(&asset.browser_download_url)
         .send()
         .await
@@ -154,12 +158,12 @@ pub async fn run(target: Option<PathBuf>) -> Result<()> {
     //     re-uploads a malicious tarball can't forge a signature for the
     //     embedded public key. Fails closed: no signature, no upgrade.
     println!("  verifying      : minisign signature");
-    verify_release_signature(&client, &release.assets, &asset.name, &bytes)
+    verify_release_signature(&api_client, &release.assets, &asset.name, &bytes)
         .await
         .context("verifying release signature")?;
 
     // 4. Extract the `hoard-server` binary out of the gzipped tarball.
-    extract_binary(&bytes, &tmp_path)
+    extract_binary(&bytes, "hoard-server", &tmp_path)
         .await
         .context("extracting hoard-server from tarball")?;
 
@@ -169,8 +173,7 @@ pub async fn run(target: Option<PathBuf>) -> Result<()> {
     //    is a unix-only concern: on Windows the binary is .exe and the
     //    NTFS permission bits aren't expressed this way. We keep the
     //    server compiling on Windows so the CI matrix passes; the actual
-    //    `upgrade` command is still gated to linux-x86_64 by the asset
-    //    matcher above.
+    //    `upgrade` command is still gated to Linux by the asset matcher below.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -187,6 +190,30 @@ pub async fn run(target: Option<PathBuf>) -> Result<()> {
              Try running with sudo: `sudo hoard-server upgrade`",
             target_path.display()
         );
+    }
+
+    // Also keep a sibling `hoard-admin` on the same version when present.
+    let admin_path = target_dir.join("hoard-admin");
+    if admin_path.is_file() {
+        let admin_tmp = target_dir.join(format!(".hoard-admin.upgrade.{}", std::process::id()));
+        if extract_binary(&bytes, "hoard-admin", &admin_tmp)
+            .await
+            .is_ok()
+        {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if let Ok(meta) = std::fs::metadata(&admin_tmp) {
+                    let mut perms = meta.permissions();
+                    perms.set_mode(0o755);
+                    let _ = std::fs::set_permissions(&admin_tmp, perms);
+                }
+            }
+            if let Err(e) = std::fs::rename(&admin_tmp, &admin_path) {
+                let _ = std::fs::remove_file(&admin_tmp);
+                println!("  warning        : could not update hoard-admin: {e}");
+            }
+        }
     }
 
     println!(
@@ -206,9 +233,15 @@ fn resolve_target(override_: Option<PathBuf>) -> Result<PathBuf> {
         return Ok(p);
     }
     let exe = std::env::current_exe().context("locating current executable via /proc/self/exe")?;
-    // `current_exe` can return paths like `…/hoard-server (deleted)` after a
-    // swap on Linux; canonicalize to strip that suffix.
+    let exe = strip_deleted_suffix(exe);
     Ok(std::fs::canonicalize(&exe).unwrap_or(exe))
+}
+
+fn strip_deleted_suffix(exe: PathBuf) -> PathBuf {
+    if let Some(stripped) = exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        return PathBuf::from(stripped);
+    }
+    exe
 }
 
 /// Match the release-asset naming convention used by the CI release workflow.
@@ -217,11 +250,18 @@ fn preferred_asset_name(version: &str) -> Result<String> {
     {
         Ok(format!("hoard-{version}-linux-x86_64.tar.gz"))
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    {
+        Ok(format!("hoard-{version}-linux-aarch64.tar.gz"))
+    }
+    #[cfg(not(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )))]
     {
         let _ = version;
         bail!(
-            "self-upgrade is only supported on linux-x86_64 today. \
+            "self-upgrade is only supported on Linux (x86_64 and aarch64) today. \
              Download the binary manually from GitHub."
         )
     }
@@ -268,8 +308,8 @@ async fn verify_release_signature(
     Ok(())
 }
 
-/// Pull `hoard-server` out of a gzipped tarball into `dest`.
-async fn extract_binary(tarball: &[u8], dest: &Path) -> Result<()> {
+/// Pull `binary_name` out of a gzipped tarball into `dest`.
+async fn extract_binary(tarball: &[u8], binary_name: &str, dest: &Path) -> Result<()> {
     use async_compression::tokio::bufread::GzipDecoder;
     use futures::StreamExt;
     use tokio::io::AsyncWriteExt;
@@ -281,9 +321,7 @@ async fn extract_binary(tarball: &[u8], dest: &Path) -> Result<()> {
     while let Some(entry) = entries.next().await {
         let mut entry = entry?;
         let path = entry.path()?.into_owned();
-        // The release tarball lays things out flat, but be defensive: accept
-        // any file whose final component is exactly `hoard-server`.
-        if path.file_name().and_then(|s| s.to_str()) == Some("hoard-server") {
+        if path.file_name().and_then(|s| s.to_str()) == Some(binary_name) {
             let mut buf = Vec::new();
             entry.read_to_end(&mut buf).await?;
             let mut out = tokio::fs::File::create(dest)
@@ -294,27 +332,33 @@ async fn extract_binary(tarball: &[u8], dest: &Path) -> Result<()> {
             return Ok(());
         }
     }
-    bail!("tarball did not contain a `hoard-server` binary")
+    bail!("tarball did not contain a `{binary_name}` binary")
 }
 
-/// Lexicographic semver compare.
+/// Semver compare: a final release (`2.0.0`) sorts newer than a prerelease
+/// with the same triple (`2.0.0-rc1`).
 fn is_newer(latest: &str, current: &str) -> bool {
     let l = parse_version(latest);
     let c = parse_version(current);
     match (l, c) {
         (Some(l), Some(c)) => l > c,
-        _ => latest != current, // any string difference counts as newer
+        _ => latest != current,
     }
 }
 
-fn parse_version(s: &str) -> Option<(u32, u32, u32)> {
+fn parse_version(s: &str) -> Option<(u32, u32, u32, bool)> {
     let s = s.trim().trim_start_matches('v');
-    let core = s.split(['-', '+']).next()?;
+    let no_build = s.split('+').next()?;
+    let (core, pre) = match no_build.split_once('-') {
+        Some((c, _)) => (c, false),
+        None => (no_build, true),
+    };
     let mut it = core.split('.');
     Some((
         it.next()?.parse().ok()?,
         it.next()?.parse().ok()?,
         it.next()?.parse().ok()?,
+        pre,
     ))
 }
 
@@ -340,6 +384,20 @@ mod tests {
     fn newer_double_digit() {
         assert!(is_newer("1.10.0", "1.9.0"));
         assert!(is_newer("2.0.0", "1.99.99"));
+        assert!(is_newer("2.0.0", "2.0.0-rc1"));
+        assert!(!is_newer("2.0.0-rc1", "2.0.0"));
+    }
+
+    #[test]
+    fn strip_deleted_suffix_removes_kernel_marker() {
+        assert_eq!(
+            strip_deleted_suffix(PathBuf::from("/usr/local/bin/hoard-server (deleted)")),
+            PathBuf::from("/usr/local/bin/hoard-server")
+        );
+        assert_eq!(
+            strip_deleted_suffix(PathBuf::from("/usr/local/bin/hoard-server")),
+            PathBuf::from("/usr/local/bin/hoard-server")
+        );
     }
 
     #[test]

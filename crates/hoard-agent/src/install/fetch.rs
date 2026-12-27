@@ -552,26 +552,47 @@ async fn copy_app_out(mount: &Path) -> Result<PathBuf> {
             continue;
         }
         let dest = dir.join(&name);
-        if dest.exists() {
-            if let Err(e) = std::fs::remove_dir_all(&dest) {
+        let pid = std::process::id();
+        let staged = dir.join(format!(".{}.new.{pid}", name.to_string_lossy()));
+        let backup = dir.join(format!(".{}.old.{pid}", name.to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&staged);
+        let _ = std::fs::remove_dir_all(&backup);
+
+        let out = Command::new("ditto")
+            .arg(&app)
+            .arg(&staged)
+            .output()
+            .await
+            .context("running `ditto`")?;
+        if !out.status.success() {
+            let _ = std::fs::remove_dir_all(&staged);
+            last = format!(
+                "copying to {}: {}",
+                dir.display(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            continue;
+        }
+        let had_old = dest.exists();
+        if had_old {
+            if let Err(e) = std::fs::rename(&dest, &backup) {
+                let _ = std::fs::remove_dir_all(&staged);
                 last = format!("replacing {}: {e}", dest.display());
                 continue;
             }
         }
-        let out = Command::new("ditto")
-            .arg(&app)
-            .arg(&dest)
-            .output()
-            .await
-            .context("running `ditto`")?;
-        if out.status.success() {
-            return Ok(dest);
+        if let Err(e) = std::fs::rename(&staged, &dest) {
+            if had_old {
+                let _ = std::fs::rename(&backup, &dest);
+            }
+            let _ = std::fs::remove_dir_all(&staged);
+            last = format!("installing {}: {e}", dest.display());
+            continue;
         }
-        last = format!(
-            "copying to {}: {}",
-            dest.display(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
+        if had_old {
+            let _ = std::fs::remove_dir_all(&backup);
+        }
+        return Ok(dest);
     }
     bail!("could not install the app bundle: {last}")
 }

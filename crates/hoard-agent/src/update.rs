@@ -25,11 +25,17 @@ pub fn current() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }
 
-/// `(major, minor, patch)` from a version string, tolerant of a leading `v` and
-/// a pre-release/build suffix on the patch (`1.0.4-rc1` → `(1,0,4)`).
-fn parse(v: &str) -> Option<(u64, u64, u64)> {
+/// `(major, minor, patch, is_final)` from a version string, tolerant of a
+/// leading `v` and build metadata. A final release (`2.0.0`) sorts newer than
+/// a prerelease of the same triple (`2.0.0-rc1`).
+fn parse(v: &str) -> Option<(u64, u64, u64, bool)> {
     let v = v.trim().trim_start_matches('v');
-    let mut it = v.split('.');
+    let no_build = v.split('+').next()?;
+    let (core, is_final) = match no_build.split_once('-') {
+        Some((c, _)) => (c, false),
+        None => (no_build, true),
+    };
+    let mut it = core.split('.');
     let major = it.next()?.trim().parse().ok()?;
     let minor = it.next()?.trim().parse().ok()?;
     let patch_raw = it.next().unwrap_or("0");
@@ -38,7 +44,7 @@ fn parse(v: &str) -> Option<(u64, u64, u64)> {
         .take_while(|c| c.is_ascii_digit())
         .collect();
     let patch = digits.parse().ok()?;
-    Some((major, minor, patch))
+    Some((major, minor, patch, is_final))
 }
 
 /// True when `candidate` is a strictly newer semver than `base`. Unparseable
@@ -158,9 +164,11 @@ mod tests {
 
     #[test]
     fn tolerates_v_prefix_and_prerelease_suffix() {
-        assert_eq!(parse("v1.0.4"), Some((1, 0, 4)));
-        assert_eq!(parse("1.0.4-rc1"), Some((1, 0, 4)));
+        assert_eq!(parse("v1.0.4"), Some((1, 0, 4, true)));
+        assert_eq!(parse("1.0.4-rc1"), Some((1, 0, 4, false)));
         assert!(is_newer("v1.0.4", "1.0.3"));
+        assert!(is_newer("2.0.0", "2.0.0-rc1"));
+        assert!(!is_newer("2.0.0-rc1", "2.0.0"));
     }
 
     #[test]

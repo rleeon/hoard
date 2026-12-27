@@ -286,20 +286,22 @@ fn is_newer(candidate: &str, baseline: &str) -> bool {
     parse_version(candidate) > parse_version(baseline)
 }
 
-/// Cheap `(major, minor, patch)` tuple parser. Returns zeros on failure
+/// `(major, minor, patch, is_final)` tuple parser. Returns zeros on failure
 /// so a malformed string is treated as "older than everything"; that's
 /// the safer default for an update prompt: never nag on garbage input.
-fn parse_version(s: &str) -> (u32, u32, u32) {
-    let s = s.trim_start_matches('v');
-    let mut it = s.split('.');
+/// A final release (`2.0.0`) sorts newer than a prerelease (`2.0.0-rc1`).
+fn parse_version(s: &str) -> (u32, u32, u32, bool) {
+    let s = s.trim().trim_start_matches('v');
+    let no_build = s.split('+').next().unwrap_or(s);
+    let (core, is_final) = match no_build.split_once('-') {
+        Some((c, _)) => (c, false),
+        None => (no_build, true),
+    };
+    let mut it = core.split('.');
     let major = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
     let minor = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
-    let patch = it
-        .next()
-        .map(|x| x.split('-').next().unwrap_or(x))
-        .and_then(|x| x.parse().ok())
-        .unwrap_or(0);
-    (major, minor, patch)
+    let patch = it.next().and_then(|x| x.parse().ok()).unwrap_or(0);
+    (major, minor, patch, is_final)
 }
 
 /// Outcome of `apply_desktop_update`. The UI uses `kind` to decide what to
@@ -512,7 +514,17 @@ async fn apply_server_update_impl() -> Result<ServerUpgradeOutcome, AppError> {
     // hoard-server v…"). On Linux pkexec returns exit code 126 if the user
     // cancels the auth prompt and 127 if the underlying binary isn't found;
     // we surface both as a single human-readable error string.
-    let upgrade = tokio::process::Command::new("pkexec")
+    let pkexec = || {
+        if hoard_agent::install::running_under_flatpak() {
+            let mut c = tokio::process::Command::new("flatpak-spawn");
+            c.args(["--host", "pkexec"]);
+            c
+        } else {
+            tokio::process::Command::new("pkexec")
+        }
+    };
+
+    let upgrade = pkexec()
         .args([
             "sh",
             "-c",
@@ -556,7 +568,7 @@ async fn apply_server_update_impl() -> Result<ServerUpgradeOutcome, AppError> {
     // but on a stricter polkit policy the user *might* see a second
     // prompt. We accept that as a price for keeping the chain trivial to
     // reason about (one pkexec per privileged op, no shell escapes).
-    let restart = tokio::process::Command::new("pkexec")
+    let restart = pkexec()
         .args(["systemctl", "restart", "hoard-server"])
         .output()
         .await;
@@ -726,5 +738,7 @@ mod tests {
     fn tolerates_v_prefix_and_prerelease() {
         assert!(is_newer("v1.3.0", "1.2.5"));
         assert!(is_newer("1.3.0-rc1", "1.2.5"));
+        assert!(is_newer("2.0.0", "2.0.0-rc1"));
+        assert!(!is_newer("2.0.0-rc1", "2.0.0"));
     }
 }
