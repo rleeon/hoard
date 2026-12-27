@@ -150,6 +150,9 @@ their uploads in parts.
   midnight could land on the day before. A game opened from Hoard now always
   counts, whatever its program is called. The hours already lost can't be
   brought back.
+- **Installing Hoard again from scratch could erase that computer's hours from
+  the cloud** as soon as you played something. They stay now, and the new ones
+  are added to them.
 - **A restore cut short could break a save.** With a full disk, or if the computer
   went off halfway through an automatic restore, the save was left incomplete,
   went up as the newest version and replaced the good one on your other devices.

@@ -137,6 +137,14 @@ pub struct PlaytimeStore {
     /// genuinely empty is how a history gets lost: see [`Self::is_authoritative`].
     #[serde(skip)]
     from_disk: bool,
+
+    /// This history starts midway: the store was born empty, or in place of a file
+    /// nobody could read. It goes in the file because the file outlives the
+    /// process. Read back without it, a store one session old passed for this
+    /// machine's whole past, and the server dropped every day it did not mention.
+    /// Files from before 2.0 do not carry it and count as whole.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    partial: bool,
 }
 
 /// The serialisable shape the `list_playtime` command returns to the UI.
@@ -253,16 +261,24 @@ impl PlaytimeStore {
                         path = %path.display(),
                         "playtime: store unreadable; carrying on without it, but it will not be declared authoritative"
                     );
-                    Self::default()
+                    Self::newborn()
                 }
             },
-            Err(_) => Self::default(),
+            Err(_) => Self::newborn(),
+        }
+    }
+
+    fn newborn() -> Self {
+        Self {
+            partial: true,
+            ..Self::default()
         }
     }
 
     /// Can this store speak for this machine's past?
     ///
-    /// Only if it came off a file that existed and could be read. A newborn store,
+    /// Only if it came off a file that could be read and has been there since the
+    /// beginning, not one that replaced a lost one ([`Self::partial`]). A newborn store,
     /// from a clean install, a deleted `AppData` or a new account, knows nothing
     /// about the earlier days, so the server must not take its silence for "those
     /// days did not happen".
@@ -270,7 +286,7 @@ impl PlaytimeStore {
     /// This is the client half of the fix; the other half is in the `/v1/playtime`
     /// route, which without this flag only deletes the days the upload mentions.
     pub fn is_authoritative(&self) -> bool {
-        self.from_disk
+        self.from_disk && !self.partial
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -555,6 +571,40 @@ mod tests {
             Some(5_000)
         );
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn a_store_born_empty_never_speaks_for_the_past() {
+        let dir = tempfile::tempdir().unwrap();
+        let play = |s: &mut PlaytimeStore, from: u64| {
+            s.accrue(&[("a".into(), "g".into())], from, 60);
+            s.accrue(&[("a".into(), "g".into())], from + 5_000, 60);
+        };
+        // A clean install, and a file cut short by a crash.
+        for (name, before) in [("new.json", None), ("broken.json", Some("{\"days\": {"))] {
+            let path = dir.path().join(name);
+            if let Some(text) = before {
+                std::fs::write(&path, text).unwrap();
+            }
+            // Every start reads what the last one wrote.
+            for start in 1..=3u64 {
+                let mut s = PlaytimeStore::load(&path);
+                assert!(!s.is_authoritative(), "{name}, start {start}");
+                play(&mut s, start * 100_000);
+                s.save(&path).unwrap();
+                assert_eq!(PlaytimeStore::load(&path).total_secs, start * 5);
+            }
+        }
+
+        // One from an earlier Hoard knows its past, and still does once rewritten.
+        let path = dir.path().join("old.json");
+        std::fs::write(&path, r#"{"days":{"2026-08-07":60},"total_secs":60}"#).unwrap();
+        let mut s = PlaytimeStore::load(&path);
+        assert!(s.is_authoritative());
+        play(&mut s, 100_000);
+        s.save(&path).unwrap();
+        assert!(PlaytimeStore::load(&path).is_authoritative());
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("partial"));
     }
 
     #[test]
