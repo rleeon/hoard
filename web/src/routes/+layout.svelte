@@ -3,7 +3,7 @@
   import Nav from '$lib/components/Nav.svelte';
   import Footer from '$lib/components/Footer.svelte';
   import { onMount } from 'svelte';
-  import { onNavigate } from '$app/navigation';
+  import { afterNavigate, onNavigate } from '$app/navigation';
   import { smoothWheel } from '$lib/actions/smoothWheel';
   import { initHoverMotion } from '$lib/hoverMotion';
   import { stripLocale } from '$lib/i18n/locales';
@@ -23,6 +23,30 @@
 
   onMount(() => smoothWheel());
   onMount(() => initHoverMotion());
+
+  // A controller, for whoever comes from the app on the sofa. The browser tells
+  // of one when its first button is pressed here, and nobody else loads this.
+  // Its back button goes back through the pages of this site and never out of
+  // it: a press by mistake would throw a half-done sign-in away.
+  let inside = 0;
+  afterNavigate((navigation) => {
+    if (navigation.type === 'popstate') inside = Math.max(0, inside + (navigation.delta ?? -1));
+    else if (navigation.type !== 'enter') inside += 1;
+  });
+  onMount(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    async function found() {
+      const { startPad } = await import('$lib/pad');
+      if (!gone) stop = startPad(() => inside > 0 && history.back());
+    }
+    window.addEventListener('gamepadconnected', found, { once: true });
+    return () => {
+      gone = true;
+      window.removeEventListener('gamepadconnected', found);
+      stop?.();
+    };
+  });
 
   onNavigate((navigation) => {
     if (typeof document === 'undefined') return;
