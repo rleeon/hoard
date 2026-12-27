@@ -2133,7 +2133,26 @@ button.cx-chip:hover:not(:disabled) {
 .cx-vtop .sp {
   flex: 1;
 }
-.cx-vtop .n {
+/* The title of a stretch of versions, and at the end of the first one's line
+   what is done to several of them. */
+.cx-vhead {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 12);
+  max-width: calc(var(--u) * 940);
+}
+.cx-vhead > .cx-grp {
+  margin-right: auto;
+}
+/* With buttons on it, the line stands clear of the boxes above and of the
+   first version below, and the title is level with them. */
+.cx-vhead:has(> .cx-btn) {
+  margin: calc(var(--u) * 24) 0 calc(var(--u) * 16);
+}
+.cx-vhead:has(> .cx-btn) > .cx-grp {
+  padding-block: 0;
+}
+.cx-vhead .n {
   font-weight: 900;
   text-shadow: var(--halo);
 }

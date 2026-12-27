@@ -387,39 +387,49 @@
   </button>
 {/snippet}
 
+<!-- What is done to several versions at once, on the line of the list's first
+     title: it is about the list, not about the folder above it. -->
+{#snippet severalTools()}
+  {#if picking}
+    <span class="n">{$_("console.versions_picked", { values: { n: chosen.length } })}</span>
+    <button type="button" class="cx-btn muted" aria-pressed={allChosen} onclick={chooseAll}
+      >{$_("console.versions_all")}</button
+    >
+    <button
+      type="button"
+      class="cx-btn danger"
+      data-nav-danger
+      disabled={chosen.length === 0}
+      onclick={() => (asking = (list ?? []).filter((v) => chosen.includes(v.version_num)))}
+      ><Trash2 size="1.05em" />{$_("console.version_delete")}</button
+    >
+    <button type="button" class="cx-btn muted" onclick={stopPicking}>{$_("common.cancel")}</button>
+  {:else if list && list.length > 1}
+    <button type="button" class="cx-btn muted" data-tip={$_("tip.select_version")} onclick={() => startPicking()}
+      ><ListChecks size="1.05em" />{$_("console.versions_pick")}</button
+    >
+  {/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div onkeydowncapture={onKey}>
   {#if save}
-    <div class="cx-vtop">
-      {#if saves.length > 1}
-        <div class="cx-seg" role="group" aria-label={$_("console.versions_folder")} use:glide>
-          {#each saves as s (s.save_id)}
-            <button
-              type="button"
-              aria-pressed={s.save_id === id}
-              data-tip={s.local_path}
-              onclick={() => (picked = s.save_id)}>{titleOf(s)}</button
-            >
-          {/each}
-        </div>
-      {/if}
-      <span class="sp"></span>
-      {#if picking}
-        <span class="n">{$_("console.versions_picked", { values: { n: chosen.length } })}</span>
-        <button type="button" class="cx-btn muted" aria-pressed={allChosen} onclick={chooseAll}
-          >{$_("console.versions_all")}</button
-        >
-        <button
-          type="button"
-          class="cx-btn danger"
-          data-nav-danger
-          disabled={chosen.length === 0}
-          onclick={() => (asking = (list ?? []).filter((v) => chosen.includes(v.version_num)))}
-          ><Trash2 size="1.05em" />{$_("console.version_delete")}</button
-        >
-        <button type="button" class="cx-btn muted" onclick={stopPicking}>{$_("common.cancel")}</button>
-      {:else}
-        {#if !$isCloudLoggedIn}
+    {#if saves.length > 1 || !$isCloudLoggedIn}
+      <div class="cx-vtop">
+        {#if saves.length > 1}
+          <div class="cx-seg" role="group" aria-label={$_("console.versions_folder")} use:glide>
+            {#each saves as s (s.save_id)}
+              <button
+                type="button"
+                aria-pressed={s.save_id === id}
+                data-tip={s.local_path}
+                onclick={() => (picked = s.save_id)}>{titleOf(s)}</button
+              >
+            {/each}
+          </div>
+        {/if}
+        <span class="sp"></span>
+        {#if !$isCloudLoggedIn && !picking}
           <button
             type="button"
             class="cx-btn muted"
@@ -428,13 +438,8 @@
             onclick={() => (trash = !trash)}>{$_("history.show_recoverable")}</button
           >
         {/if}
-        {#if list && list.length > 1}
-          <button type="button" class="cx-btn muted" data-tip={$_("tip.select_version")} onclick={() => startPicking()}
-            ><ListChecks size="1.05em" />{$_("console.versions_pick")}</button
-          >
-        {/if}
-      {/if}
-    </div>
+      </div>
+    {/if}
     <FolderBoxes {save} {onChanged} onPruned={() => (again += 1)} />
     {#if !save.orphan && save.local_path}
       <LearnedFiles localPath={save.local_path} gameSlug={save.game_slug} />
@@ -446,15 +451,22 @@
     <div class="cx-empty">{$_("console.versions_empty")}</div>
   {:else}
     {#if top.length > 0}
-      <div class="cx-grp">{$_("history.group_pinned")}</div>
+      <div class="cx-vhead">
+        <div class="cx-grp">{$_("history.group_pinned")}</div>
+        {@render severalTools()}
+      </div>
       {#each top as v, i (v.version_num)}
         {#if picking}{@render pickRow(v, true)}{:else}{@render row(v, i + 1)}{/if}
       {/each}
     {/if}
     <div class="cx-timeline" class:picking>
-      {#each days as d (d.key)}
-        <div class="cx-grp">
-          {d.label}{#if d.secs > 0}<small>{$_("history.played_time", { values: { time: duration(d.secs) } })}</small>{/if}
+      {#each days as d, i (d.key)}
+        <div class="cx-vhead">
+          <div class="cx-grp">
+            {d.label}{#if d.secs > 0}<small>{$_("history.played_time", { values: { time: duration(d.secs) } })}</small
+              >{/if}
+          </div>
+          {#if i === 0 && top.length === 0}{@render severalTools()}{/if}
         </div>
         {#each d.list as v (v.version_num)}
           <div class="it" class:here={v.version_num === here} class:open={opened[v.version_num]}>
