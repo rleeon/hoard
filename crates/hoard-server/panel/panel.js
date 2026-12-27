@@ -300,6 +300,10 @@ function confirmDialog(title, body, okLabel) {
 // ---------------------------------------------------------------------------
 
 function showGate(message) {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
   $("app").hidden = true;
   $("gate").hidden = false;
   // With the password login off, the token form is all that is left.
@@ -599,6 +603,7 @@ function versionsTable(save, snaps, reload) {
         h("th", {}))),
       h("tbody", {}, rows.map((s) => h("tr", { class: s.deleted_at ? "gone" : null },
         h("td", { class: "mono grow" }, "v" + s.version_num,
+          s.name ? h("span", { class: "sub", text: " · " + s.name }) : null,
           s.is_pinned ? h("span", { class: "badge", text: t("saves.pinned") }) : null,
           s.deleted_at ? h("span", { class: "badge muted", text: t("saves.trashed") }) : null),
         h("td", { class: "sub", title: when(s.created_at), text: ago(s.created_at) }),
@@ -1359,9 +1364,16 @@ async function refresh() {
 /// A "save" event means some machine just pushed a version. The panel does not
 /// try to patch the row in place, it re-runs whatever tab you are on, coalesced
 /// so a device uploading five saves in a row repaints once.
+let eventSource = null;
+
 function listen() {
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
   let timer = null;
   const source = new EventSource("/v1/events");
+  eventSource = source;
   const repaint = () => {
     clearTimeout(timer);
     timer = setTimeout(async () => {

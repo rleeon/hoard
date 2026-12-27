@@ -308,7 +308,9 @@ async fn reclaim(state: &CloudState, user_id: Uuid, p: Pressure) -> Result<usize
     let mut games: HashSet<String> = HashSet::new();
     let mut left = used;
     for (save_id, version) in plan_list {
-        purge_one(state, user_id, &save_id, version).await?;
+        if !purge_one(state, user_id, &save_id, version).await? {
+            continue;
+        }
         deleted += 1;
         games.insert(save_id);
         // Dedup means the planned freeable is only an estimate; stop as soon as
@@ -322,6 +324,9 @@ async fn reclaim(state: &CloudState, user_id: Uuid, p: Pressure) -> Result<usize
         if now.map(|u| u <= target).unwrap_or(true) {
             break;
         }
+    }
+    if deleted == 0 {
+        return Ok(0);
     }
 
     tracing::info!(user_id = %user_id, deleted, "quota purge: reclaimed old versions");
@@ -373,6 +378,7 @@ pub async fn load_candidates(
             FROM saves s
             JOIN save_versions v ON v.save_id = s.id
             WHERE s.user_id = $1
+              AND s.archived_at IS NULL
               AND v.deleted_at IS NULL
               AND v.sha256 <> ''
               AND v.content_addressed = TRUE
@@ -388,6 +394,7 @@ pub async fn load_candidates(
             ) e
             JOIN cloud_blobs b ON b.user_id = $1 AND b.sha256 = e.sha256
             WHERE s.user_id = $1
+              AND s.archived_at IS NULL
               AND b.refcount = 1
         ),
         ver_blobs AS (
@@ -468,7 +475,9 @@ const VICTIMS: &str = r#"
                     ELSE p.max_manual_versions END AS manual_cap
           FROM saves s
           JOIN profiles p ON p.user_id = s.user_id
-         WHERE s.user_id = $1 AND ($2::text IS NULL OR s.id = $2)
+         WHERE s.user_id = $1
+           AND s.archived_at IS NULL
+           AND ($2::text IS NULL OR s.id = $2)
     ), live AS (
         SELECT v.save_id, v.version_num, v.content_addressed, v.r2_key, v.is_pinned,
                c.latest_version_num, c.auto_cap, c.manual_cap,
@@ -575,19 +584,34 @@ pub async fn prune_version_caps(
     let mut deleted = 0usize;
     for (save_id, version, content_addressed, r2_key, _) in victims {
         if content_addressed {
-            purge_one(state, user_id, &save_id, version).await?;
-        } else {
-            if let Err(e) = state.storage.delete_object(&r2_key).await {
-                tracing::warn!(error = %e, r2_key = %r2_key, "version cap: R2 object delete failed");
-                incidents::record(Kind::Delete, "version cap: R2 object delete failed");
+            if purge_one(state, user_id, &save_id, version).await? {
+                deleted += 1;
             }
-            sqlx::query("DELETE FROM save_versions WHERE save_id = $1 AND version_num = $2")
-                .bind(&save_id)
-                .bind(version)
-                .execute(&state.pool)
-                .await?;
+        } else {
+            // Re-check pin and head on the write itself so a version secured
+            // while the sweep was running is never removed.
+            let res = sqlx::query(
+                "DELETE FROM save_versions v
+                  USING saves s
+                  WHERE v.save_id = $1
+                    AND v.version_num = $2
+                    AND s.id = v.save_id
+                    AND s.archived_at IS NULL
+                    AND NOT v.is_pinned
+                    AND v.version_num <> s.latest_version_num",
+            )
+            .bind(&save_id)
+            .bind(version)
+            .execute(&state.pool)
+            .await?;
+            if res.rows_affected() > 0 {
+                if let Err(e) = state.storage.delete_object(&r2_key).await {
+                    tracing::warn!(error = %e, r2_key = %r2_key, "version cap: R2 object delete failed");
+                    incidents::record(Kind::Delete, "version cap: R2 object delete failed");
+                }
+                deleted += 1;
+            }
         }
-        deleted += 1;
     }
 
     if deleted > 0 {
@@ -601,25 +625,30 @@ pub async fn prune_version_caps(
 }
 
 /// Delete one content-addressed version and hand back its blob references,
-/// in one transaction (same path as the manual `delete_version`). We never
-/// purge a head, so there's no head to repoint.
+/// in one transaction (same path as the manual `delete_version`). Returns
+/// `true` if a row was actually deleted, or `false` if it was already gone,
+/// secured concurrently, or became the head.
 async fn purge_one(
     state: &CloudState,
     user_id: Uuid,
     save_id: &str,
     version: i64,
-) -> Result<(), CloudError> {
+) -> Result<bool, CloudError> {
     let mut tx = state.pool.begin().await?;
-    let archived_at: Option<Option<time::OffsetDateTime>> =
-        sqlx::query_scalar("SELECT archived_at FROM saves WHERE id = $1 FOR UPDATE")
-            .bind(save_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some(archived_at) = archived_at else {
-        return Ok(());
+    let save_row: Option<(Option<time::OffsetDateTime>, i64)> = sqlx::query_as(
+        "SELECT archived_at, latest_version_num FROM saves WHERE id = $1 FOR UPDATE",
+    )
+    .bind(save_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((archived_at, latest_version_num)) = save_row else {
+        return Ok(false);
     };
-    let committed: Option<bool> = sqlx::query_scalar(
-        "SELECT sha256 <> '' FROM save_versions WHERE save_id = $1 AND version_num = $2",
+    if archived_at.is_some() || version == latest_version_num {
+        return Ok(false);
+    }
+    let ver_row: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT sha256 <> '', is_pinned FROM save_versions WHERE save_id = $1 AND version_num = $2",
     )
     .bind(save_id)
     .bind(version)
@@ -627,19 +656,28 @@ async fn purge_one(
     .await?;
     // Another purge or a manual delete got here first, and released what this
     // version held. Releasing again would evict blobs a live version needs.
-    let Some(committed) = committed else {
-        return Ok(());
+    // A version secured concurrently must stay untouched as well.
+    let Some((committed, is_pinned)) = ver_row else {
+        return Ok(false);
     };
-    let refs = if committed && archived_at.is_none() {
+    if is_pinned {
+        return Ok(false);
+    }
+    let refs = if committed {
         blob_refs::committed_refs(&mut tx, save_id, Some(version)).await?
     } else {
         Vec::new()
     };
-    sqlx::query("DELETE FROM save_versions WHERE save_id = $1 AND version_num = $2")
-        .bind(save_id)
-        .bind(version)
-        .execute(&mut *tx)
-        .await?;
+    let res = sqlx::query(
+        "DELETE FROM save_versions WHERE save_id = $1 AND version_num = $2 AND NOT is_pinned",
+    )
+    .bind(save_id)
+    .bind(version)
+    .execute(&mut *tx)
+    .await?;
+    if res.rows_affected() == 0 {
+        return Ok(false);
+    }
     blob_refs::release(
         &mut tx,
         user_id,
@@ -648,7 +686,7 @@ async fn purge_one(
     )
     .await?;
     tx.commit().await?;
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]
