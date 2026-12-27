@@ -253,10 +253,10 @@ pub struct WindowLife {
     pub(crate) hotkey_fullscreen: AtomicBool,
     /// The page has painted at the size it was asked to ([`window_painted`]).
     painted: tokio::sync::Notify,
-    /// Set once the current webview has finished mounting and registered its
-    /// event listeners (`ui_ready` / `window_take_intent`); cleared when a new
-    /// window is built so tray intents arriving mid-load are buffered instead
-    /// of emitted into an unloaded webview.
+    /// The page listens to the tray. Set by [`window_take_intent`], which it calls
+    /// right after registering its listeners, and not by [`ui_ready`], which comes
+    /// at the start of the mount. Cleared before a page loads. Read and set with
+    /// `pending_intent` locked, so an action is either kept for the page or heard.
     page_ready: AtomicBool,
     /// A tray action for a UI that had to be rebuilt first, and so had no listener
     /// yet when it was sent.
@@ -292,9 +292,9 @@ fn show_main(app: &AppHandle) {
 #[tauri::command]
 pub fn ui_ready(app: AppHandle) -> bool {
     show_main(&app);
-    let life = app.state::<WindowLife>();
-    life.page_ready.store(true, Ordering::SeqCst);
-    life.reopened.swap(false, Ordering::SeqCst)
+    app.state::<WindowLife>()
+        .reopened
+        .swap(false, Ordering::SeqCst)
 }
 
 /// Red de seguridad: si el frontend no ha llamado a [`ui_ready`] dentro de
@@ -507,12 +507,17 @@ pub(crate) fn send_intent_over_game(app: &AppHandle, intent: &str) {
 
 fn send_and_reveal(app: &AppHandle, intent: &str, over_game: bool) {
     let life = app.state::<WindowLife>();
-    let buffer = app.get_webview_window(MAIN_LABEL).is_none()
-        || life.releasing.load(Ordering::SeqCst)
-        || !life.page_ready.load(Ordering::SeqCst);
-    if buffer {
-        *life.pending_intent.lock().unwrap() = Some(intent.to_string());
-    }
+    let gone = app.get_webview_window(MAIN_LABEL).is_none();
+    let buffer = {
+        let mut pending = life.pending_intent.lock().unwrap();
+        let buffer = gone
+            || life.releasing.load(Ordering::SeqCst)
+            || !life.page_ready.load(Ordering::SeqCst);
+        if buffer {
+            *pending = Some(intent.to_string());
+        }
+        buffer
+    };
     reveal(app, over_game);
     if !buffer {
         let _ = app.emit(&format!("tray://{intent}"), ());
@@ -522,9 +527,9 @@ fn send_and_reveal(app: &AppHandle, intent: &str, over_game: bool) {
 #[tauri::command]
 pub fn window_take_intent(app: AppHandle) -> Option<String> {
     let life = app.state::<WindowLife>();
+    let mut pending = life.pending_intent.lock().unwrap();
     life.page_ready.store(true, Ordering::SeqCst);
-    let intent = life.pending_intent.lock().unwrap().take();
-    intent
+    pending.take()
 }
 
 /// `true` when the app must keep running although its last window just closed:
@@ -596,6 +601,9 @@ fn rebuild_main(app: &AppHandle) -> Result<WebviewWindow, String> {
         .find(|w| w.label == MAIN_LABEL)
         .cloned()
         .ok_or("no main window in tauri.conf.json")?;
+    let life = app.state::<WindowLife>();
+    // Before the page exists: afterwards, a quick one has already said it listens.
+    life.page_ready.store(false, Ordering::SeqCst);
     let window = tauri::WebviewWindowBuilder::from_config(app, &config)
         .and_then(|b| b.build())
         .map_err(|e| e.to_string())?;
@@ -605,8 +613,6 @@ fn rebuild_main(app: &AppHandle) -> Result<WebviewWindow, String> {
     // user was looking at keeps the bar it opened with.
     crate::titlebar::apply(app, &window);
     fit_to_screen(&window);
-    let life = app.state::<WindowLife>();
-    life.page_ready.store(false, Ordering::SeqCst);
     let placement = *life.placement.lock().unwrap();
     if let Some(placement) = placement {
         placement.apply(&window);
@@ -950,6 +956,7 @@ fn recover(
     if renderer {
         // The browser lives on, and the window with it: a reload gets a new renderer.
         life.reopened.store(true, Ordering::SeqCst);
+        life.page_ready.store(false, Ordering::SeqCst);
         match core.map(|core| unsafe { core.Reload() }) {
             Some(Ok(())) => tracing::info!("webview2: page reloaded after its renderer died"),
             Some(Err(e)) => tracing::error!(error = %e, "webview2: couldn't reload the page"),

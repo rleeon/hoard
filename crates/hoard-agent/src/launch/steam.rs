@@ -545,24 +545,15 @@ pub fn wrapped_runner(line: &str) -> Option<(&str, &str)> {
 /// front (variables, `gamemoderun`, another wrapper): Hoard then starts the
 /// game itself and nothing else. A line without `%command%` is Steam's older
 /// form, arguments for the game, and keeps meaning that.
+///
+/// Inside quotes (`bash -c "%command%"`) it stays inside them: our own quotes
+/// close and reopen the user's, so the shell still sees one argument. In front of
+/// the quote, `bash -c` would get Hoard alone as its script and drop the rest.
 pub fn wrap(line: &str, hoard: &Path, slug: &str) -> String {
     let line = unwrap(line);
     let token = format!("\"{}\"{MARK}{slug} -- ", hoard.display());
     match line.find("%command%") {
-        Some(at) => {
-            // If `%command%` sits directly inside double quotes (`"%command%"`),
-            // place Hoard before the opening quote so we never splice our own
-            // quoted binary path inside the existing quotes.
-            let insert_at = if at > 0
-                && line.as_bytes()[at - 1] == b'"'
-                && line[at + "%command%".len()..].starts_with('"')
-            {
-                at - 1
-            } else {
-                at
-            };
-            format!("{}{token}{}", &line[..insert_at], &line[insert_at..])
-        }
+        Some(at) => format!("{}{token}{}", &line[..at], &line[at..]),
         None if line.trim().is_empty() => format!("{token}%command%"),
         None => format!("{token}%command% {}", line.trim()),
     }
@@ -651,15 +642,35 @@ mod tests {
     }
 
     #[test]
-    fn wrap_keeps_quoted_command_outside_our_quotes() {
-        let hoard = Path::new("/usr/bin/hoard");
-        let wrapped = wrap("wrapper.sh \"%command%\"", hoard, "celeste");
+    fn a_quoted_command_stays_one_argument() {
+        let line = "bash -c \"%command%\"";
+        let wrapped = wrap(line, Path::new("/usr/bin/hoard"), "celeste");
         assert_eq!(
             wrapped,
-            "wrapper.sh \"/usr/bin/hoard\" run --game celeste -- \"%command%\""
+            "bash -c \"\"/usr/bin/hoard\" run --game celeste -- %command%\""
         );
         assert_eq!(wrapped_game(&wrapped), Some("celeste"));
-        assert_eq!(unwrap(&wrapped), "wrapper.sh \"%command%\"");
+        assert_eq!(unwrap(&wrapped), line);
+    }
+
+    /// The line as a shell runs it, with `echo` in Hoard's place: the game has to
+    /// reach it whole, quoted or not.
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_hands_the_game_to_hoard() {
+        for line in ["%command%", "env A=1 %command%", "sh -c \"%command%\""] {
+            let run = wrap(line, Path::new("/bin/echo"), "celeste")
+                .replace("%command%", "/games/celeste -windowed");
+            let out = std::process::Command::new("sh")
+                .args(["-c", &run])
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).trim(),
+                "run --game celeste -- /games/celeste -windowed",
+                "{line}"
+            );
+        }
     }
 
     #[test]
