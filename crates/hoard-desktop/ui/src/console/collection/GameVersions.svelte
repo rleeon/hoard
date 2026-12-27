@@ -12,6 +12,7 @@
   import { Download, Files, ListChecks, RotateCcw, ShieldCheck, Trash2 } from "@lucide/svelte";
   import { _ } from "svelte-i18n";
 
+  import { offerUndo } from "../../lib/actions/navUndo";
   import * as api from "../../lib/api";
   import type { PlaytimeSummary, SnapshotDetail, SnapshotEntry, TrackedSave, VersionMarks as Marks } from "../../lib/api";
   import Button from "../../lib/components/Button.svelte";
@@ -291,7 +292,13 @@
     if (e.key !== "Escape" || !picking || e.defaultPrevented) return;
     e.preventDefault();
     e.stopPropagation();
+    const [were, of] = [chosen, id];
     stopPicking();
+    offerUndo(() => {
+      if (id !== of) return;
+      picking = true;
+      chosen = were;
+    });
   }
 </script>
 

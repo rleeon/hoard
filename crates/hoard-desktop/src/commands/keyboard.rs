@@ -12,16 +12,9 @@
 pub async fn system_keyboard() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
-        let touch =
-            std::path::Path::new(r"C:\Program Files\Common Files\microsoft shared\ink\TabTip.exe");
-        let program = if touch.is_file() {
-            touch.as_os_str()
-        } else {
-            std::ffi::OsStr::new("osk.exe")
-        };
-        std::process::Command::new(program)
-            .spawn()
-            .map(|_| ())
+        tauri::async_runtime::spawn_blocking(crate::touch_keyboard::show)
+            .await
+            .map_err(|e| e.to_string())?
             .map_err(|e| format!("could not open the on-screen keyboard: {e}"))
     }
     #[cfg(target_os = "linux")]

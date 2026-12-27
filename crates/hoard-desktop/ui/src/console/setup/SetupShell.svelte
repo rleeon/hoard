@@ -10,12 +10,14 @@
    * taken the shorter track (Hoard One) is shown, and the self-hosted one
    * grows to six inside its own steps, so the dots never jump.
    */
-  import type { Snippet } from "svelte";
+  import { onMount, type Snippet } from "svelte";
+  import { get } from "svelte/store";
   import { _ } from "svelte-i18n";
   import { ArrowLeft } from "@lucide/svelte";
   import "../console.css";
-  import { navActions, navMarked } from "../../lib/actions/spatialNav";
+  import { navActions, navByKeys, navMarked, startWhenDrawn } from "../../lib/actions/spatialNav";
   import { navInput } from "../../lib/actions/gamepad";
+  import { canUndo } from "../../lib/actions/navUndo";
   import { auth } from "../../lib/stores/auth";
   import type { OnboardingStep } from "../../lib/stores/onboarding";
   import Glyph from "../Glyph.svelte";
@@ -58,6 +60,12 @@
   // A on a field opens the on-screen keyboard only with a controller in hand.
   const padInHand = $derived($navInput.kind === "pad" || $navInput.kind === "steam");
 
+  // The control that brought us here went with its step: with nothing marked, the
+  // first arrow was spent on finding out where one was.
+  onMount(() => {
+    if (get(navByKeys)) startWhenDrawn();
+  });
+
   let root = $state<HTMLElement>();
   $effect(() => {
     const el = root;
@@ -78,10 +86,9 @@
 
 <div class="cx cx-setup" bind:this={root}>
   <div class="cx-app">
-    <header class="cx-top" data-tauri-drag-region={drag}>
+    <header class="cx-top" data-nav-zone data-nav-region data-tauri-drag-region={drag}>
       <div class="cx-logo" data-tauri-drag-region={drag}>Hoard</div>
-      <span class="sp"></span>
-      {#if ownFrame}<WindowButtons />{/if}
+      {#if ownFrame}<div class="cx-topr"><WindowButtons /></div>{/if}
     </header>
 
     <main class="cx-stepmain" data-nav-region aria-label={title}>
@@ -122,6 +129,9 @@
               ? $_("console.hint_enter")
               : $_("console.hint_select")}</span
         >
+      {/if}
+      {#if $canUndo}
+        <span class="cx-hint undo"><Glyph btn="y" /> {$_("console.hint_undo")}</span>
       {/if}
       {#if onBack || acts?.back === "close"}
         <span class="cx-hint"

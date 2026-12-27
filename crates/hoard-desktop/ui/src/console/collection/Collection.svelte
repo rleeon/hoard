@@ -25,6 +25,7 @@
   import { activity, backupBlocked, filesUnreadable, wrongPathSuspected } from "../../lib/stores/agent";
   import { customNames, learnNames } from "../../lib/stores/gameNames";
   import { comparePinned, pinPosition } from "../../lib/stores/pins.svelte";
+  import { offerUndo } from "../../lib/actions/navUndo";
   import { byKeys, navFocus, navMarked } from "../../lib/actions/spatialNav";
   import { prettifySlug } from "../../lib/utils/format";
   import { ChevronLeft } from "@lucide/svelte";
@@ -540,6 +541,13 @@
     pickedSlugs = isPicked(g) ? rest : [...rest, ...slugs];
   }
 
+  /** B with several picked lets go of them all, which took a while to pick. */
+  function unpick() {
+    const were = pickedSlugs;
+    pickedSlugs = [];
+    offerUndo(() => (pickedSlugs = were));
+  }
+
   function pick(g: ConsoleGame) {
     if (picked.length > 0 && removable(g)) {
       toggle(g);
@@ -590,7 +598,9 @@
     if ((e.target as HTMLElement).closest('[role="dialog"], [data-nav-popup]')) return;
     if (current?.console && open !== current) {
       e.preventDefault();
+      const from = selected;
       toConsole();
+      if (from) offerUndo(() => openInConsole(from));
       return;
     }
     const home = tileOf(current?.slug);
@@ -669,6 +679,7 @@
           {versionCounts}
           onAll={() => (pickedSlugs = [...new Set([...pickedSlugs, ...shown.filter(removable).flatMap(slugsOf)])])}
           onClear={() => (pickedSlugs = [])}
+          onBack={unpick}
           onRemoved={(gone) => {
             pickedSlugs = pickedSlugs.filter((s) => !gone.includes(s));
             void loadAll();

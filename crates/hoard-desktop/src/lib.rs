@@ -14,6 +14,8 @@ mod graphics;
 mod scheme;
 mod state;
 mod titlebar;
+#[cfg(windows)]
+mod touch_keyboard;
 mod tray;
 mod tray_text;
 #[cfg(target_os = "linux")]

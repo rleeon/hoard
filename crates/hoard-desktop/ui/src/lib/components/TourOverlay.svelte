@@ -100,7 +100,11 @@
   import { debugTourStep } from "../stores/debug";
 
   type Props = {
+    /** The step to open on, when B skipped it by mistake and it came back. */
+    startAt?: number;
     onClose: () => void;
+    /** Skipped with B or Escape, from the step `at`. */
+    onSkip: (at: number) => void;
     /**
      * Navigate the app content to a route, or pass `null` to stay put (used by
      * the conceptual + Pro steps, opening the Pro routes would start the
@@ -108,7 +112,7 @@
      */
     navigate: (route: string | null) => void;
   };
-  let { onClose, navigate }: Props = $props();
+  let { startAt = 0, onClose, onSkip, navigate }: Props = $props();
 
   // Settled once, as the tour opens: a route change under it must not swap
   // the list halfway through.
@@ -123,7 +127,8 @@
   // Breathing room baked around the highlighted element.
   const PAD = 6;
 
-  let i = $state(0);
+  // svelte-ignore state_referenced_locally
+  let i = $state(startAt);
   const step = $derived(steps[i]);
   const isLast = $derived(i === steps.length - 1);
   const isFirst = $derived(i === 0);
@@ -295,7 +300,7 @@
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
-      onClose();
+      onSkip(i);
       return;
     }
     if (e.key === "ArrowRight") {

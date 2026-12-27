@@ -1,9 +1,12 @@
 <script lang="ts">
   /**
    * Minimise, maximise and close, at the end of the console's top bar when the
-   * window draws its own frame. Mouse-only on purpose (`data-nav-skip`, out of
-   * the Tab order): the arrows once landed on the old bar's close button and
-   * the next press closed the window, and a controller has no use for them.
+   * window draws its own frame. The arrows and the pad reach them walking
+   * along the bar, past the bell, and only so: coming into the bar from the
+   * page never lands on one (`data-nav-forget`, and `data-nav-danger` on
+   * close), because the arrows once landed on the old bar's close button and
+   * the next press closed the window. They were mouse-only for that until
+   * 27-12-2026, which left no way to close Hoard from the sofa.
    *
    * Round and drawn with the same pen as the bar's other icons, at the
    * console's scale; each makes the move of what it does (minimise drops,
@@ -27,14 +30,13 @@
   });
 </script>
 
-<div class="cx-winbar" data-nav-skip>
-  <button type="button" class="cx-win" tabindex="-1" aria-label={$_("titlebar.minimize")} data-tip={$_("titlebar.minimize")} onclick={() => win.minimize()}>
+<div class="cx-winbar" data-nav-forget>
+  <button type="button" class="cx-win" aria-label={$_("titlebar.minimize")} data-tip={$_("titlebar.minimize")} onclick={() => win.minimize()}>
     <Minus size="1.1em" data-anim="drop" />
   </button>
   <button
     type="button"
     class="cx-win"
-    tabindex="-1"
     aria-label={maximized ? $_("titlebar.restore") : $_("titlebar.maximize")}
     data-tip={maximized ? $_("titlebar.restore") : $_("titlebar.maximize")}
     onclick={() => win.toggleMaximize()}
@@ -45,7 +47,7 @@
       <Square size="0.9em" data-anim="pop" />
     {/if}
   </button>
-  <button type="button" class="cx-win close" tabindex="-1" aria-label={$_("titlebar.close")} data-tip={$_("titlebar.close")} onclick={() => win.close()}>
+  <button type="button" class="cx-win close" data-nav-danger aria-label={$_("titlebar.close")} data-tip={$_("titlebar.close")} onclick={() => win.close()}>
     <X size="1.1em" data-anim="spin" />
   </button>
 </div>

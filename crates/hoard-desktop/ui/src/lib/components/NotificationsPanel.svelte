@@ -64,6 +64,7 @@
 <div
   class="pinned-panel cx cx-hang fixed right-3 top-14 z-[61] w-[calc(var(--vu,1px)*380)]"
   transition:fly={{ y: -8, duration: 180 }}
+  data-nav-hang
   use:navPopup={() => notifOpen.set(false)}
 >
   <div class="cx-bell">

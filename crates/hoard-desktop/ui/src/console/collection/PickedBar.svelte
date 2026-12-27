@@ -23,6 +23,7 @@
     versionCounts,
     onAll,
     onClear,
+    onBack,
     onRemoved,
   }: {
     games: ConsoleGame[];
@@ -30,6 +31,8 @@
     versionCounts: Record<string, number>;
     onAll: () => void;
     onClear: () => void;
+    /** Let go of with B or Escape, which can be taken back. */
+    onBack: () => void;
     /** The games that went, so a failed one stays picked. */
     onRemoved: (slugs: string[]) => void;
   } = $props();
@@ -121,7 +124,7 @@
     if (at?.closest?.('[role="dialog"], [data-nav-popup], input, textarea')) return;
     e.preventDefault();
     e.stopPropagation();
-    onClear();
+    onBack();
   }
 </script>
 

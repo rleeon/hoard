@@ -14,6 +14,7 @@
   import { navActions, navByKeys, navMarked } from "../lib/actions/spatialNav";
   import { tourShown } from "../lib/stores/panels";
   import { navInput } from "../lib/actions/gamepad";
+  import { canUndo } from "../lib/actions/navUndo";
   import { GripVertical } from "@lucide/svelte";
   import Glyph from "./Glyph.svelte";
   import { Floating } from "./floating.svelte";
@@ -69,6 +70,9 @@
     <button type="button" class="cx-pill" data-nav-skip onclick={backToGame}
       ><span class="cx-gl key">{$hotkeyAccel}</span> {$_("console.back_to_game")}</button
     >
+  {/if}
+  {#if $canUndo}
+    <span class="cx-hint undo"><Glyph btn="y" /> {$_("console.hint_undo")}</span>
   {/if}
   {#if showB}
     <span class="cx-hint"><Glyph btn="b" /> {bText}</span>

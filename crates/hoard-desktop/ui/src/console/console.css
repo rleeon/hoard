@@ -220,8 +220,36 @@ html .cx-stage.deep::after {
   font-family: var(--font-mono);
   font-size: 0.86em;
 }
+/* Letters read or typed one by one stay one by one: Geist Mono joins two
+   dashes into one long one, and the second looked like it was not typed. */
+.cx :is(.mono, input, textarea, .cx-osk .line) {
+  font-variant-ligatures: none;
+}
 .cx [data-nav-focus] {
   outline-offset: calc(var(--u) * 2);
+}
+/* Rows that fill a list that clips them, one against the next: the ring goes
+   inside, or the list cuts it and it runs into the row beside it. */
+.cx [data-nav-inset][data-nav-focus] {
+  outline-offset: calc(var(--u) * -2);
+}
+/* A control that is only words, inside a line of them: the same light as a
+   button, hugging the words. A ring this tight ran through the lines above and
+   below. */
+.cx :is(.cx-feed .more, button.cx-vname) {
+  margin-inline: calc(var(--u) * -7) calc(var(--u) * -2);
+  padding-inline: calc(var(--u) * 7);
+  border-radius: 999px;
+}
+.cx :is(.cx-feed .more, button.cx-vname)[data-nav-focus][data-nav-focus] {
+  outline: none;
+  background: var(--ink);
+  color: var(--focus-ink);
+  text-decoration: none;
+}
+.cx button.cx-vname[data-nav-focus][data-nav-focus] > svg {
+  color: inherit;
+  opacity: 1;
 }
 
 /* ---- top bar */
@@ -433,6 +461,22 @@ html .cx-stage.deep::after {
 .cx-win:active {
   transform: scale(0.92);
 }
+/* Under the arrows as the bar's other icons, and close red as under the
+   pointer, so it is never pressed for the one beside it. */
+.cx .cx-win[data-nav-focus][data-nav-focus] {
+  outline: none;
+  background: var(--ink);
+  color: var(--focus-ink);
+  transform: scale(1.08);
+}
+.cx .cx-win[data-nav-focus][data-nav-focus] svg {
+  filter: none;
+}
+.cx .cx-win.close[data-nav-focus][data-nav-focus] {
+  background: var(--color-red-600);
+  box-shadow: none;
+  color: #fff;
+}
 
 /* ---- glyphs and the hint bar */
 .cx-gl {
@@ -446,6 +490,15 @@ html .cx-stage.deep::after {
   display: inline-grid;
   place-items: center;
   padding: 0 calc(var(--u) * 4);
+}
+.cx-gl svg {
+  width: 1.15em;
+  height: 1.15em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .cx-gl.sh {
   background: transparent;
@@ -580,6 +633,11 @@ html .cx-stage.deep::after {
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 6);
+}
+/* Only there for a few seconds after B, so it reads before the rest. */
+.cx-hint.undo {
+  color: var(--ink);
+  animation: cx-fade-in 0.16s ease-out;
 }
 
 /* Sync and Automatic float on their own, the grip, the one place it is
@@ -1173,8 +1231,11 @@ html .cx-stage.deep::after {
     transform: scale(0.96);
   }
 }
+/* The dark halo keeps an icon readable over a cover; on the light disc it is
+   only a smudge. */
 .cx :is(.cx-btn, .cx-pill, .cx-tab, .cx-ico, .cx-chip, .cx-setitem, .cx-seg > *, .cx-lim button)[data-nav-focus][data-nav-focus] svg {
   color: inherit;
+  filter: none;
 }
 .cx .cx-btn.danger[data-nav-focus][data-nav-focus] {
   color: oklch(0.5 0.2 25);
@@ -3389,6 +3450,11 @@ button.cx-where:hover {
   transform: translateY(calc(var(--u) * -4));
   box-shadow: 0 0 0 calc(var(--u) * 3) var(--ink);
 }
+/* The cover has the ring, as under the pointer. The control's own went round
+   the name and the hours as well and through the words. */
+.cx-poster .cx-stgame[data-nav-focus] {
+  outline: none;
+}
 .cx-stgame .cv {
   width: 100%;
   height: 100%;
@@ -5022,8 +5088,15 @@ button.cx-where:hover {
   min-height: calc(var(--u) * 44);
   white-space: pre;
   overflow: hidden;
-  text-overflow: ellipsis;
   direction: ltr;
+}
+.cx-osk .line .caret {
+  display: inline-block;
+  width: calc(var(--u) * 2);
+  height: 1.2em;
+  margin: 0 calc(var(--u) * -1);
+  vertical-align: text-bottom;
+  background: var(--acc);
 }
 .cx-osk .line.empty {
   color: var(--ink3);
@@ -5064,6 +5137,15 @@ button.cx-where:hover {
 }
 .cx-osk .k:disabled {
   opacity: 0.4;
+}
+.cx-osk .k .cx-gl {
+  min-width: calc(var(--u) * 20);
+  height: calc(var(--u) * 20);
+  font-size: calc(var(--u) * 11);
+}
+.cx-osk .k.done .cx-gl {
+  background: #000;
+  color: var(--ink);
 }
 
 /* ---- a version's row, and the box that picks it */

@@ -76,6 +76,7 @@
     updatePromptOpen,
   } from "./lib/stores/panels";
   import { navPopup } from "./lib/actions/spatialNav";
+  import { offerUndo } from "./lib/actions/navUndo";
   import Modal from "./lib/components/Modal.svelte";
   import DeviceLimit from "./console/setup/DeviceLimit.svelte";
   import ManualSignInModal from "./lib/components/ManualSignInModal.svelte";
@@ -196,6 +197,7 @@
   // relaunch of the same session stays quiet. forget/logout/delete clear the
   // stored identity (see `clearTourSeen`), so reconnecting shows it again too.
   let showTour = $state(false);
+  let tourAt = $state(0);
   $effect(() => tourShown.set(showTour));
   let lastSigChecked: string | null = null;
   const tourSig = $derived(
@@ -217,14 +219,17 @@
     if (loc.startsWith("/onboarding")) return;
     lastSigChecked = sig;
     void loadTourSeen().then((seen) => {
-      if (seen !== sig) showTour = true;
-      else void openWelcome();
+      if (seen !== sig) {
+        tourAt = 0;
+        showTour = true;
+      } else void openWelcome();
     });
   });
   // Consumed on sight: a dev reload remounts this component with the store
   // still set, and the tour would open again on its own.
   $effect(() => {
     if ($debugTourRequest > 0) {
+      tourAt = 0;
       showTour = true;
       debugTourRequest.set(0);
     }
@@ -233,12 +238,22 @@
     showTour = false;
     if (tourSig) await markTourSeen(tourSig);
   }
+  /** B skipped it all from one step: for a moment it can be taken back there. */
+  function skipTour(step: number) {
+    void finishTour();
+    offerUndo(() => {
+      tourAt = step;
+      showTour = true;
+    });
+  }
 
   // What 2.0 brings, once per machine. Never on the start that shows the tour: somebody
   // new gets the tour then and this the next time, not one window after the other.
   let welcome = $state<WelcomePage[]>([]);
+  let welcomeAt = $state(0);
   async function openWelcome() {
     if (!$prefs) await hydratePrefs();
+    welcomeAt = 0;
     welcome = welcomePages({
       seen: await loadWelcomeSeen(),
       cloud: !!$cloud.account,
@@ -250,8 +265,17 @@
     markWelcomeSeen().catch((e) => console.warn("welcome not kept:", e));
     if (told) changePrefs(api.markAiNoticeSeen).catch((e) => console.warn("notice not kept:", e));
   }
+  function dismissWelcome(told: boolean, at: number) {
+    const pages = welcome;
+    closeWelcome(told);
+    offerUndo(() => {
+      welcomeAt = at;
+      welcome = pages;
+    });
+  }
   $effect(() => {
     if ($debugWelcomeRequest > 0) {
+      welcomeAt = 0;
       welcome = welcomePages({ seen: false, cloud: true, told: false });
       debugWelcomeRequest.set(0);
     }
@@ -611,6 +635,7 @@
     <div
       class="pinned-panel cx cx-hang fixed right-8 top-14 z-[61] w-[calc(var(--vu,1px)*340)]"
       transition:fly={{ y: -8, duration: 180 }}
+      data-nav-hang
       use:navPopup={() => eyeOpen.set(false)}
     >
       <EyePanel {now} />
@@ -620,6 +645,7 @@
     <div
       class="pinned-panel cx cx-hang fixed right-8 top-14 z-[61] w-[calc(var(--vu,1px)*300)]"
       transition:fly={{ y: -8, duration: 180 }}
+      data-nav-hang
       use:navPopup={() => langOpen.set(false)}
     >
       <LanguageMenu />
@@ -720,7 +746,7 @@
   <ProFarewellModal open={$planEvent === "farewell"} onClose={dismissPlanEvent} />
   <!-- After whatever else is up, and never over a game. -->
   {#if welcome.length > 0 && !showTour && !$overGame && $planEvent === null}
-    <Welcome pages={welcome} onClose={closeWelcome} />
+    <Welcome pages={welcome} startAt={welcomeAt} onClose={closeWelcome} onBack={dismissWelcome} />
   {/if}
 {/if}
 
@@ -756,5 +782,5 @@
 {#if $cloud.hydrated && $cloud.account?.deleted_at}
   <AccountDeletedModal />
 {:else if showTour}
-  <TourOverlay onClose={finishTour} navigate={tourNavigate} />
+  <TourOverlay startAt={tourAt} onClose={finishTour} onSkip={skipTour} navigate={tourNavigate} />
 {/if}

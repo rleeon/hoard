@@ -2,7 +2,10 @@
  * A controller, turned into what the arrow navigation already understands
  * (`spatialNav.ts`): the d-pad and the left stick are the arrows, the bottom
  * face button is Enter, the right one Escape, and the bumpers change page. A
- * direction held down repeats, as a key does.
+ * direction held down repeats, as a key does. The top face button takes back
+ * the last B (`navUndo.ts`). The rest (the left face button, the left stick's
+ * click, the menu button) mean something only to a screen that asks for them
+ * with `takePad`: the on-screen keyboard.
  *
  * On Linux the controller comes from `src/gamepad.rs`: Ubuntu's WebKitGTK has
  * no Gamepad API. WebView2 and macOS's engine have it, and there it is read
@@ -19,10 +22,25 @@ import { get, writable } from "svelte/store";
 
 import { osTag } from "../os";
 import { confirmsRight, familyFor, padConfirm, padGlyphs } from "../stores/padPrefs";
+import { undoBack } from "./navUndo";
 import { navSwitchPage } from "./spatialNav";
 
 export type PadFamily = "xbox" | "playstation" | "nintendo" | "steam";
-type PadButton = "up" | "down" | "left" | "right" | "a" | "b" | "lb" | "rb";
+/** By position: `a` bottom, `b` right, `x` left, `y` top, `ls` the left stick's
+ *  click, `menu` the one on the right of the middle (Options, Start, +). */
+export type PadButton =
+  | "up"
+  | "down"
+  | "left"
+  | "right"
+  | "a"
+  | "b"
+  | "x"
+  | "y"
+  | "lb"
+  | "rb"
+  | "ls"
+  | "menu";
 
 /** What is driving the app: `pad` a controller read here, `steam` a
  *  controller whose presses arrive as keys, `keys` the keyboard (a key with
@@ -35,7 +53,7 @@ type PadButton = "up" | "down" | "left" | "right" | "a" | "b" | "lb" | "rb";
 export type NavInput = { kind: "both" | "keys" | "pad" | "steam"; family: PadFamily };
 export const navInput = writable<NavInput>({ kind: "both", family: "steam" });
 
-const KEY: Record<PadButton, string> = {
+const KEY: Partial<Record<PadButton, string>> = {
   up: "ArrowUp",
   down: "ArrowDown",
   left: "ArrowLeft",
@@ -53,11 +71,27 @@ const WAIT_MS = 60;
 const NEAR_MS = 150;
 const FIRST_REPEAT_MS = 400;
 const REPEAT_MS = 110;
+/** What a screen asked to have repeated (letters rubbed out): 12 a second. */
+const TAKEN_REPEAT_MS = 83;
+
+/** What a screen does with a button before the app does: false leaves it to
+ *  the app, "repeat" does it again for as long as it is held. */
+export type PadTaker = (button: PadButton) => boolean | "repeat";
+const takers: PadTaker[] = [];
+
+/** The pad goes to `taker` first until the function returned is called. */
+export function takePad(taker: PadTaker): () => void {
+  takers.push(taker);
+  return () => {
+    const i = takers.indexOf(taker);
+    if (i >= 0) takers.splice(i, 1);
+  };
+}
 
 let family: PadFamily = "steam";
 /** Real keys and controller presses of the last second. */
 const keysIn: { key: string; at: number }[] = [];
-const padsIn: { key: string; at: number; family: PadFamily }[] = [];
+const padsIn: { key: string | undefined; at: number; family: PadFamily }[] = [];
 const down = new Set<string>();
 const repeats = new Map<string, number>();
 const lastPress = new Map<PadButton, { pad: number; at: number }>();
@@ -91,6 +125,8 @@ function fire(button: PadButton): void {
     navSwitchPage(button === "rb" ? 1 : -1);
     return;
   }
+  if (button === "y") undoBack();
+  if (!KEY[button]) return;
   const target = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
   target.dispatchEvent(new KeyboardEvent("keydown", { key: KEY[button], bubbles: true, cancelable: true }));
 }
@@ -125,18 +161,23 @@ function press(pad: number, raw: PadButton, from: PadFamily): void {
   const id = `${pad}:${raw}`;
   down.add(id);
   setTimeout(() => {
-    if (recent(keysIn, performance.now()).some((k) => k.key === key && Math.abs(k.at - now) < NEAR_MS)) {
+    if (key && recent(keysIn, performance.now()).some((k) => k.key === key && Math.abs(k.at - now) < NEAR_MS)) {
       // Steam sent it as a key already, and the key has done the work.
       navInput.set({ kind: "steam", family: from });
       return;
     }
     navInput.set({ kind: "pad", family: from });
-    fire(button);
-    if (!DIRECTIONS.has(button) || !down.has(id)) return;
+    const taker = document.hasFocus() ? takers[takers.length - 1] : undefined;
+    const took = taker?.(button) ?? false;
+    if (!took) fire(button);
+    if (took ? took !== "repeat" : !DIRECTIONS.has(button)) return;
+    if (!down.has(id)) return;
     stop(id);
     const again = () => {
-      fire(button);
-      repeats.set(id, window.setTimeout(again, REPEAT_MS));
+      if (!took) fire(button);
+      // Gone with its screen, or with the control it was held on.
+      else if (!takers.includes(taker!) || taker!(button) !== "repeat") return stop(id);
+      repeats.set(id, window.setTimeout(again, took ? TAKEN_REPEAT_MS : REPEAT_MS));
     };
     repeats.set(id, window.setTimeout(again, FIRST_REPEAT_MS));
   }, WAIT_MS);
@@ -156,14 +197,19 @@ function familyOf(id: string): PadFamily {
 }
 
 /** The engine's own Gamepad API, polled once a frame while a controller is
- *  connected. Standard layout: 0 and 1 the bottom and right face buttons, 4
- *  and 5 the bumpers, 12 to 15 the d-pad. */
+ *  connected. Standard layout: 0 to 3 the bottom, right, left and top face
+ *  buttons, 4 and 5 the bumpers, 9 the menu button, 10 the left stick's click,
+ *  12 to 15 the d-pad. */
 function readEngine(): void {
   const STANDARD: [PadButton, number][] = [
     ["a", 0],
     ["b", 1],
+    ["x", 2],
+    ["y", 3],
     ["lb", 4],
     ["rb", 5],
+    ["menu", 9],
+    ["ls", 10],
     ["up", 12],
     ["down", 13],
     ["left", 14],

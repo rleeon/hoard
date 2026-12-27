@@ -11,7 +11,8 @@
 //! and there the page reads the controller itself (`ui/src/lib/actions/gamepad.ts`).
 //!
 //! Only what navigating needs goes across: the d-pad and the left stick as four
-//! directions, the bottom and right face buttons, and the two bumpers.
+//! directions, the four face buttons, the two bumpers, and for the on-screen
+//! keyboard the left stick's click and the menu button.
 
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
@@ -30,10 +31,12 @@ const STICK_ON: f32 = 0.6;
 const STICK_OFF: f32 = 0.35;
 
 const DIRECTIONS: [&str; 4] = ["up", "down", "left", "right"];
+const BUTTONS: [&str; 8] = ["a", "b", "x", "y", "lb", "rb", "ls", "menu"];
 
 #[derive(Clone, Serialize)]
 struct PadEvent {
-    /// `up`, `down`, `left`, `right`, `a` (bottom), `b` (right), `lb`, `rb`.
+    /// `up`, `down`, `left`, `right`, `a` (bottom), `b` (right), `x` (left),
+    /// `y` (top), `lb`, `rb`, `ls` (left stick's click), `menu`.
     button: &'static str,
     pressed: bool,
     /// Whose labels to show: `xbox`, `playstation`, `nintendo` or `steam`.
@@ -153,7 +156,7 @@ fn read(app: &AppHandle, mut device: Device, pad: usize) {
             tracing::info!("controller gone");
             // Unplugged, or out of battery, with something held: the page
             // would have kept repeating it with nothing left to let go.
-            for button in DIRECTIONS.into_iter().chain(["a", "b", "lb", "rb"]) {
+            for button in DIRECTIONS.into_iter().chain(BUTTONS) {
                 send(button, false);
             }
             return;
@@ -165,7 +168,7 @@ fn read(app: &AppHandle, mut device: Device, pad: usize) {
                 EventSummary::Key(_, code, value) => {
                     if let Some(i) = dpad_index(code) {
                         dirs.set(DPAD, i, value != 0, &send);
-                    } else if let Some(name) = button_name(code) {
+                    } else if let Some(name) = button_name(code, family) {
                         send(name, value != 0);
                     }
                 }
@@ -251,12 +254,22 @@ fn dpad_index(code: KeyCode) -> Option<usize> {
     })
 }
 
-fn button_name(code: KeyCode) -> Option<&'static str> {
+fn button_name(code: KeyCode, family: &str) -> Option<&'static str> {
+    // The kernel's names for the other two go by position on Sony's and
+    // Nintendo's controllers, and by the letter printed on it on the rest: there
+    // `BTN_X` is the left one and has the code of "north".
+    let by_position = matches!(family, "playstation" | "nintendo");
     Some(match code {
         // By position, not by what is printed on it: bottom goes in, right goes
         // back, on every brand (Nintendo prints B and A there).
         KeyCode::BTN_SOUTH => "a",
         KeyCode::BTN_EAST => "b",
+        KeyCode::BTN_WEST if by_position => "x",
+        KeyCode::BTN_NORTH if by_position => "y",
+        KeyCode::BTN_NORTH => "x",
+        KeyCode::BTN_WEST => "y",
+        KeyCode::BTN_THUMBL => "ls",
+        KeyCode::BTN_START => "menu",
         KeyCode::BTN_TL => "lb",
         KeyCode::BTN_TR => "rb",
         _ => return None,
@@ -307,6 +320,28 @@ mod tests {
         assert_eq!(*log.borrow(), vec![("right", true)]);
         d.stick(2, 0.2, &send);
         assert_eq!(*log.borrow(), vec![("right", true), ("right", false)]);
+    }
+
+    #[test]
+    fn the_left_and_top_buttons_are_the_same_place_on_every_brand() {
+        for family in ["playstation", "nintendo"] {
+            assert_eq!(button_name(KeyCode::BTN_WEST, family), Some("x"));
+            assert_eq!(button_name(KeyCode::BTN_NORTH, family), Some("y"));
+        }
+        // `xpad` and `hid-steam` report X as 0x133 and Y as 0x134.
+        for family in ["xbox", "steam"] {
+            assert_eq!(button_name(KeyCode::new(0x133), family), Some("x"));
+            assert_eq!(button_name(KeyCode::new(0x134), family), Some("y"));
+        }
+    }
+
+    #[test]
+    fn every_button_sent_is_let_go_when_the_controller_goes() {
+        for code in 0x130..0x140 {
+            if let Some(name) = button_name(KeyCode::new(code), "xbox") {
+                assert!(BUTTONS.contains(&name), "{name}");
+            }
+        }
     }
 
     #[test]

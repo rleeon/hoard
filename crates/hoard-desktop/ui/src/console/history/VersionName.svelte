@@ -7,6 +7,7 @@
   import { Pencil } from "@lucide/svelte";
   import { tick } from "svelte";
   import { _ } from "svelte-i18n";
+  import { offerUndo } from "../../lib/actions/navUndo";
   import { byKeys, navFocus } from "../../lib/actions/spatialNav";
   import { typeHere } from "../../lib/stores/keyboard";
 
@@ -31,8 +32,8 @@
   let field = $state<HTMLInputElement>();
   let button = $state<HTMLButtonElement>();
 
-  async function start() {
-    draft = name ?? "";
+  async function start(typed?: string) {
+    draft = typed ?? name ?? "";
     editing = true;
     await tick();
     if (field) typeHere(field, () => void finish(true, true));
@@ -52,7 +53,12 @@
     if (e.key !== "Enter" && e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
+    const typed = draft;
     void finish(e.key === "Enter", true);
+    if (e.key === "Escape")
+      offerUndo(() => {
+        if (button?.isConnected) void start(typed);
+      });
   }
 </script>
 
@@ -69,7 +75,7 @@
     onblur={() => finish(true, false)}
   />
 {:else if editable}
-  <button bind:this={button} type="button" class="cx-vname" data-tip={$_("tip.name_version")} onclick={start}
+  <button bind:this={button} type="button" class="cx-vname" data-tip={$_("tip.name_version")} onclick={() => start()}
     ><span>{name ?? fallback}</span><Pencil size="0.8em" /></button
   >
 {:else}

@@ -8,7 +8,7 @@
  * `console/Keyboard.svelte`; the system's one is a key on it.
  */
 import { get, writable } from "svelte/store";
-import { navInput } from "../actions/gamepad";
+import { navInput, takePad } from "../actions/gamepad";
 import { byKeys, navFocus } from "../actions/spatialNav";
 
 export type TypingInto = HTMLInputElement | HTMLTextAreaElement;
@@ -87,12 +87,52 @@ export function typeInto(el: TypingInto, text: string | "backspace"): void {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
+/** Where the next letter goes: the caret, or the end where a field tells
+ *  nothing of it (`email`). */
+export function caretOf(el: TypingInto): number {
+  return el.selectionEnd ?? el.value.length;
+}
+
+/** The caret one place left or right, as an arrow does in a field. */
+export function moveCaret(el: TypingInto, by: 1 | -1): void {
+  const at = Math.max(0, Math.min(el.value.length, caretOf(el) + by));
+  try {
+    el.setSelectionRange(at, at);
+  } catch {
+    // No caret to move in an `email` field.
+  }
+}
+
+/** The field the system's keyboard was opened on, while it is up. That one
+ *  reads the controller by itself, and so would the page: A wrote a letter and
+ *  opened our own keyboard on top at once. */
+let systemOn: TypingInto | null = null;
+
+/** Leaves the controller to the system's keyboard until B, a click or the
+ *  field losing the focus. */
+export function leaveToSystem(el: TypingInto): void {
+  if (systemOn) return;
+  systemOn = el;
+  const letGo = takePad((button) => {
+    if (button === "b") end();
+    return true;
+  });
+  const end = () => {
+    systemOn = null;
+    letGo();
+    el.removeEventListener("blur", end);
+    window.removeEventListener("pointerdown", end, true);
+  };
+  el.addEventListener("blur", end);
+  window.addEventListener("pointerdown", end, true);
+}
+
 export function installKeyboard(): void {
   window.addEventListener(
     "keydown",
     (e) => {
       if (e.key !== "Enter" || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-      if (!isTextField(e.target) || get(keyboardTarget)) return;
+      if (!isTextField(e.target) || get(keyboardTarget) || systemOn) return;
       if (!padInHand()) return;
       e.preventDefault();
       e.stopImmediatePropagation();

@@ -30,8 +30,14 @@
  * does the same, never starting on its dangerous one either (the bell's
  * «Borrar todo»), and Escape closes it.
  *
+ * What hangs from the bar (`data-nav-hang`: the eye, the bell, the languages)
+ * is left with an arrow past its edge too, sideways on to the button beside
+ * the one that opened it, as a row of menus is. With nothing to press inside,
+ * any arrow leaves it.
+ *
  * Q and E (L1 and R1 on a controller, `gamepad.ts`) go to the previous and
- * next page of the sidebar.
+ * next page of the sidebar. Ctrl+Z (the top face button) takes back the last
+ * Escape (`navUndo.ts`).
  *
  * `navMarked` says what the arrows are on, and `navActions` what Enter and
  * Escape do from there, for the hint at the bottom of the window.
@@ -50,6 +56,7 @@
  */
 
 import { writable } from "svelte/store";
+import { forgetUndo, keepTyped, offerUndo, openerOf, rememberOpener, undoBack, undoOffers, watchPresses } from "./navUndo";
 
 const LAYER = "[data-nav-layer]";
 
@@ -131,7 +138,11 @@ function zoneOf(el: Element): Element {
  * nearest above (the filter's little arrow), and Up from the dock on a cover.
  */
 function landingIn(zone: Element, pool: HTMLElement[], from?: DOMRect, dir?: Dir): HTMLElement | null {
-  const inZone = pool.filter((el) => zoneOf(el) === zone);
+  const all = pool.filter((el) => zoneOf(el) === zone);
+  // Never onto a dangerous one (the window's close button): the arrow only
+  // chose the zone, and the next press would do it.
+  const safe = all.filter((el) => !el.matches("[data-nav-danger]"));
+  const inZone = safe.length > 0 ? safe : all;
   const last = zoneLast.get(zone);
   if (last && inZone.includes(last)) return last;
   // Where you are (the open section's tab), then what the zone starts on.
@@ -309,7 +320,7 @@ function rectOf(el: HTMLElement): DOMRect {
 function candidates(root: Element | Document, layer: Element | null): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => {
     if (el.closest("[inert]")) return false;
-    // Mouse-only controls: the window's own buttons in the console's bar.
+    // Mouse-only controls: the way back to the game in the hints.
     if (el.closest("[data-nav-skip]")) return false;
     if (layerOf(el, root) !== layer) return false;
     if (!el.hasAttribute("data-nav-stop") && el.closest("[aria-hidden='true']")) return false;
@@ -761,6 +772,10 @@ function onKeydown(e: KeyboardEvent): void {
   }
 
   if (e.ctrlKey) {
+    if (e.key.toLowerCase() === "z" && !typing(active)) {
+      if (undoBack()) e.preventDefault();
+      return;
+    }
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !(active instanceof HTMLTextAreaElement)) {
       const scroller = pageScroller(active);
       if (!scroller) return;
@@ -865,6 +880,7 @@ function onKeydown(e: KeyboardEvent): void {
     e.preventDefault();
     const start = begin(root);
     if (start) move(start);
+    else leaveHang(root, dir);
     return;
   }
   // Where to start: the focus, or where it last was when Enter or a redraw lost it.
@@ -936,6 +952,8 @@ function onKeydown(e: KeyboardEvent): void {
   }
   if (target) {
     move(target);
+  } else if (layer === null && leaveHang(root, dir)) {
+    return;
   } else if (layer instanceof HTMLElement) {
     // The edge of a layer: up one level, onto the layer itself, so an arrow
     // is a way out too and not only Escape (a game's buttons back to the game,
@@ -946,6 +964,41 @@ function onKeydown(e: KeyboardEvent): void {
     const scroller = pageScroller(origin);
     scroller?.scrollBy({ top: (dir === "down" ? 0.6 : -0.6) * scroller.clientHeight });
   }
+}
+
+/** How each open panel closes, for an arrow that leaves it. */
+const closers = new WeakMap<Element, () => HTMLElement | null>();
+
+/** Past the edge of a panel hanging from the bar: it closes and the focus goes
+ *  back to its button, and sideways on to the next one. Down out of a list
+ *  stays, since the list simply ends there; out of a panel with nothing to
+ *  press (the eye) it reads on first and then leaves, like the rest: B was the
+ *  only way out of it (27-12-2026). */
+function leaveHang(root: Element | Document, dir: Dir): boolean {
+  if (!(root instanceof HTMLElement) || !root.hasAttribute("data-nav-hang")) return false;
+  if (dir === "up" || dir === "down") {
+    const list = [...root.querySelectorAll<HTMLElement>("*")].find(
+      (el) => el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY),
+    );
+    const left = !list
+      ? 0
+      : dir === "up"
+        ? list.scrollTop
+        : list.scrollHeight - list.clientHeight - list.scrollTop;
+    if (list && left > 1) {
+      list.scrollBy({ top: (dir === "down" ? 0.6 : -0.6) * list.clientHeight, behavior: "smooth" });
+      return true;
+    }
+    if (dir === "down" && candidates(root, null).length > 0) return true;
+  }
+  const opener = closers.get(root)?.();
+  if (!opener) return true;
+  move(opener);
+  if (dir === "left" || dir === "right") {
+    const key = dir === "left" ? "ArrowLeft" : "ArrowRight";
+    opener.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  }
+  return true;
 }
 
 /** Where the arrows begin with nothing to go from: on a page in layers its
@@ -1009,6 +1062,7 @@ export function navSwitchPage(step: 1 | -1): void {
   if (scope() !== document) return;
   const list = entries();
   if (list.length === 0) return;
+  forgetUndo();
   const at = list.findIndex((el) => el.getAttribute("aria-current") === "page");
   const next = at < 0 ? list[step > 0 ? 0 : list.length - 1] : list[(at + step + list.length) % list.length];
   move(next);
@@ -1019,6 +1073,7 @@ export function navSwitchPage(step: 1 | -1): void {
 /** Into a dialog that just opened, as `dialogStart` says, when the keys are
  *  what is driving. */
 export function navEnterDialog(dialog: HTMLElement): void {
+  rememberOpener(dialog);
   if (!keys) return;
   const start = dialogStart(dialog, candidates(dialog, null));
   if (start) move(start, false);
@@ -1035,6 +1090,15 @@ export function navEnterDialog(dialog: HTMLElement): void {
 export function navPopup(node: HTMLElement, close: () => unknown): { destroy(): void } {
   node.setAttribute("data-nav-popup", "");
   const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  rememberOpener(node);
+  closers.set(node, () => {
+    node.removeAttribute("data-nav-popup");
+    if (close() === "stay") {
+      node.setAttribute("data-nav-popup", "");
+      return null;
+    }
+    return opener?.isConnected && opener !== document.body ? opener : begin(document);
+  });
   if (keys) {
     // Once the panel's own content is in.
     setTimeout(() => {
@@ -1111,12 +1175,64 @@ export function navActions(el: HTMLElement): {
   return { enter, back, pages: entries().length > 1, typing: inField };
 }
 
+/**
+ * What B did, worked out by comparing before and after it, so that every
+ * dialog and page can be come back to without each saying how (`navUndo.ts`).
+ * Heard first, on the way down: some handlers keep the key to themselves.
+ */
+function watchBack(e: KeyboardEvent): void {
+  if (e.key !== "Escape" || e.repeat || e.isComposing) return;
+  const from = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
+  const root = scope();
+  const hash = location.hash;
+  const offers = undoOffers();
+  const typed = keepTyped(root);
+  setTimeout(() => {
+    // Whoever closed it said how to bring it back.
+    if (undoOffers() !== offers) return;
+    if (root instanceof Element) {
+      const opener = scope() === root ? null : openerOf(root);
+      if (!opener) return;
+      offerUndo(() => {
+        opener.click();
+        typed(scope);
+      });
+    } else if (location.hash !== hash) {
+      offerUndo(() => {
+        location.hash = hash;
+        typed(scope);
+        startWhenDrawn();
+      });
+    } else if (from !== document.body && from.isConnected && document.activeElement !== from) {
+      offerUndo(() => move(from));
+    }
+  }, 60);
+}
+
+/** The page's start, once it is there to go to and unless something else took
+ *  the focus first. */
+export function startWhenDrawn(): void {
+  const before = document.activeElement;
+  let ticks = 0;
+  const check = () => {
+    const now = document.activeElement;
+    const gone = !now || now === document.body;
+    if (!gone && now !== before) return;
+    const start = gone && ticks > 1 ? begin(document) : null;
+    if (start) move(start);
+    else if (++ticks < 20) setTimeout(check, 60);
+  };
+  setTimeout(check, 60);
+}
+
 /** Focus `el` as the arrows would, ring included. */
 export function navFocus(el: HTMLElement): void {
   move(el);
 }
 
 export function installSpatialNav(): void {
+  watchPresses();
+  window.addEventListener("keydown", watchBack, { capture: true });
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("hashchange", (e) => {
     // svelte-spa-router's replace() fires a plain Event("hashchange") with no oldURL.
@@ -1187,6 +1303,9 @@ export function installSpatialNav(): void {
       for (let layer = layerOf(child); layer; child = layer, layer = layerOf(layer)) {
         remembered.set(layer, child as HTMLElement);
       }
+      // Not onto the window's own buttons: coming back up to the bar lands on
+      // the open section, never where one more press would close the window.
+      if (e.target.closest("[data-nav-forget]")) return;
       const zone = zoneOf(e.target);
       let stop: Element = e.target;
       for (let layer = layerOf(stop); layer && zone.contains(layer); layer = layerOf(layer)) stop = layer;

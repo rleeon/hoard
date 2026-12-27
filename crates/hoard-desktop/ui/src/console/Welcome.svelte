@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** It has been on screen since the app started. */
+  let opened = false;
+</script>
+
 <script lang="ts">
   /**
    * The welcome window of 2.0, over the app and once per machine: thanks, what is new,
@@ -19,23 +24,35 @@
 
   let {
     pages,
+    startAt = 0,
     onClose,
+    onBack,
   }: {
     pages: WelcomePage[];
+    /** The page to open on, when B closed it by mistake and it came back. */
+    startAt?: number;
     /** `told`: the page about what the models send has been on screen. */
     onClose: (told: boolean) => void;
+    /** Closed with B or Escape, from the page `at`. */
+    onBack: (told: boolean, at: number) => void;
   } = $props();
 
-  let at = $state(0);
+  // svelte-ignore state_referenced_locally
+  let at = $state(startAt);
   const page = $derived(pages[at]);
   const last = $derived(at === pages.length - 1);
   let told = false;
   $effect(() => {
     if (ready && page === "diagnostics") told = true;
   });
+  $effect(() => {
+    if (ready) opened = true;
+  });
 
   // Opened once the first picture can be drawn, and without it if that takes long.
-  let ready = $state(false);
+  // Brought back after B closed it, at once: the wait is over by then, and a
+  // window that takes two seconds to return looks like it did not.
+  let ready = $state(opened);
   let art = $state<string[]>([]);
   let wall = $state<(string | null)[]>(WALL.map(() => null));
   /** Ariadne is told apart: she starts watching, or already deciding on a test build. */
@@ -90,7 +107,7 @@
         role="dialog"
         aria-modal="true"
         aria-label="Hoard 2.0"
-        use:navPopup={() => onClose(told)}
+        use:navPopup={() => onBack(told, at)}
       >
         <div class="art">
           {#key page}

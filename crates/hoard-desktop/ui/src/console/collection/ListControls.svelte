@@ -5,6 +5,7 @@
   import { _ } from "svelte-i18n";
   import { ArrowDownWideNarrow, Check, ChevronLeft, ChevronRight, Cloud, CloudOff, Gamepad2, Plus, Search, X } from "@lucide/svelte";
   import type { Filter, Order } from "./model";
+  import { offerUndo } from "../../lib/actions/navUndo";
   import { byKeys, navFocus } from "../../lib/actions/spatialNav";
   import { typeHere } from "../../lib/stores/keyboard";
   import { listCounts, listFilter, listOrder, listQuery } from "./view";
@@ -49,7 +50,15 @@
     if (e.key !== "Escape") return;
     e.preventDefault();
     e.stopPropagation();
+    const words = $listQuery;
     void closeSearch();
+    offerUndo(async () => {
+      if (gone) return;
+      searching = true;
+      listQuery.set(words);
+      await tick();
+      if (input) navFocus(input);
+    });
   }
 
   function onWindowKey(e: KeyboardEvent) {
@@ -72,7 +81,9 @@
     }
   }
 
+  let gone = false;
   onDestroy(() => {
+    gone = true;
     listQuery.set("");
   });
 </script>
