@@ -2,7 +2,7 @@
 title: "Dolphin 云存档：在 PC 和 Steam Deck 同步 GC 与 Wii"
 description: "Dolphin 没有云存档。在 PC 和 Steam Deck 之间自动同步 GameCube 和 Wii 存档，并保留版本历史：存档路径、记忆卡类型和常见陷阱。"
 order: 17
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Dolphin 不会在机器之间同步存档：你的 GameCube 记忆卡和模拟的 Wii 都在一台 PC 的文件夹里。Hoard 会自动同步它们。每次 Dolphin 写入存档，它都会备份 GameCube 和 Wii 的存档，把它们带到你的其他 PC 和 Steam Deck 上，并保留每个版本，让你随时都能回退。
@@ -37,7 +37,7 @@ Hoard 能自动找到 `Documents`、Linux 和 Steam Deck 上的文件夹。对�
 
 ## Wii：模拟主机的存储
 
-Wii 存档在 `Wii` 文件夹里，光盘游戏位于 `Wii/title/00010000/<游戏 ID>/data`。这个文件夹就是整台模拟主机的存储：存档、Mii、系统设置以及你安装的频道。Hoard 把它作为一个条目备份，所以还原一个版本会把主机存储恢复到那个时刻的样子。确认之前 Hoard 会显示将要改变什么，而且你当前的文件会先被保存。
+Wii 存档在 `Wii` 文件夹里，光盘游戏位于 `Wii/title/00010000/<游戏 ID>/data`。这个文件夹就是整台模拟主机的存储：存档、Mii、系统设置以及你安装的频道。Hoard 只备份其中的存档，每款游戏各自独立，所以还原一款不会影响其他游戏，也不会动主机设置。确认之前 Hoard 会显示将要改变什么，而且你当前的文件会先被保存。
 
 如果只想手动转移一个 Wii 存档，Dolphin 可以导出它：在列表中右键点击游戏，选择 **Export Wii Save**。
 
@@ -54,7 +54,7 @@ Wii 存档在 `Wii` 文件夹里，光盘游戏位于 `Wii/title/00010000/<游�
 ## 设置步骤
 
 1. 在每台机器上安装 Hoard，并用同一个账户登录。
-2. 在 **库** 中，从模拟器列表里添加 Dolphin。
+2. 打开**收藏**，看看 Dolphin 在不在。不在的话，到 **设置 → 检测 → 手动监控** 的**模拟器**里添加，分为两个条目：GameCube 用 Dolphin，Wii 用 Dolphin (Wii)。
 3. 所有机器使用相同的记忆卡设置和相同的区域。
 4. 玩，关闭 Dolphin，然后在另一台机器上继续。
 
@@ -78,7 +78,7 @@ Wii 存档在 `Wii` 文件夹里，光盘游戏位于 `Wii/title/00010000/<游�
 
 ### Wii 存档也会同步吗？
 
-会。`Wii` 文件夹装着模拟主机的存储，包括存档，Hoard 会像 GameCube 记忆卡一样备份并同步它。
+会。Hoard 会在 `Wii` 文件夹里找到每款游戏的存档，像 GameCube 记忆卡一样逐个备份和同步。
 
 ### Hoard 会同步 Dolphin 的即时存档吗？
 

@@ -2,7 +2,7 @@
 title: "RetroArch-Spielstände zwischen PC und Steam Deck synchronisieren"
 description: "RetroArch-Spielstände und States zwischen PC, Steam Deck und Laptop synchronisieren: wo .srm-Dateien liegen, Cloud Sync gegen automatischen Sync, die Fallen."
 order: 14
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 RetroArch speichert Spielstände aus dem Spiel als `.srm`-Dateien in einem Ordner `saves` und Savestates in einem Ordner `states`. Um sie zwischen Geräten zu synchronisieren, kannst du RetroArchs eingebauten Cloud Sync mit einem eigenen WebDAV-Server nutzen oder ein Tool, das beide Ordner beobachtet. Hoard macht Letzteres automatisch: Es sichert beide Ordner jedes Mal, wenn RetroArch hineinschreibt, und noch einmal beim Beenden, holt sie auf deine anderen Geräte, behält jede Version und versteht EmuDeck-Installationen.
@@ -35,7 +35,7 @@ Noch eine Falle mit States: Ein State enthält den Speicher des Spiels, Spielsta
 Fair zu beiden:
 
 - **RetroArch Cloud Sync** ist eingebaut und synchronisiert Spielstände und States mit einem WebDAV-Server, den du betreibst oder mietest. Er läuft auch auf Android und iOS, was Hoard heute nicht tut. Betreibst du schon Nextcloud, das selbst Dateiversionen aufhebt, passt er gut, und er ist die bessere Wahl, wenn dein Handy dazugehört.
-- **Hoard** braucht keinen WebDAV-Server. Es sichert und synchronisiert automatisch, führt eine Versionshistorie zum Zurückspringen und deckt auch deine eigenständigen Emulatoren und PC-Spiele ab. Es behandelt den ganzen Ordner `saves` als ein Element, ein Zurückspringen stellt also jedes Spiel darin so wieder her, wie es in dem Moment war. Vor dem Bestätigen zeigt es, was sich ändert, und deine aktuellen Dateien werden zuerst gesichert.
+- **Hoard** braucht keinen WebDAV-Server. Es sichert und synchronisiert automatisch, führt eine Versionshistorie zum Zurückspringen und deckt auch deine eigenständigen Emulatoren und PC-Spiele ab. Es nimmt den Ordner `saves` als Ganzes oder, wenn dir das lieber ist, Spiel für Spiel: Wähle ihn unter **Einstellungen → Erkennung → Ordner scannen**, und jedes Spiel bekommt eigene Versionen. Eines zurückzusetzen rührt die anderen dann nicht an. Vor dem Bestätigen zeigt es, was sich ändert, und deine aktuellen Dateien werden zuerst gesichert.
 
 Wähl eines pro Ordner. Zwei Tools, die dieselben Spielstände schreiben, sind das Rezept für Konflikte.
 
@@ -56,7 +56,7 @@ Hoard braucht nichts davon: Es ist dieselbe Anmeldung auf jedem Gerät.
 ## Mit Hoard einrichten
 
 1. Installiere Hoard auf jedem Gerät und melde dich mit demselben Konto an.
-2. Füge in der **Bibliothek** RetroArch hinzu. Spielstände und States erscheinen als zwei Einträge.
+2. Öffne die **Sammlung** und prüfe, ob RetroArch und RetroArch States dabei sind: der eine Eintrag für die Spielstände, der andere für die States. Wenn nicht, füge sie unter **Einstellungen → Erkennung → Manuell überwachen** bei **Emulator** hinzu.
 3. Gleiche die Einstellungen oben auf allen Geräten an.
 4. Spiel, beende RetroArch und mach auf dem anderen Gerät weiter.
 

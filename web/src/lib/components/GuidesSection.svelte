@@ -1,21 +1,11 @@
 <script lang="ts">
-  import { _, locale } from 'svelte-i18n';
+  import { _ } from 'svelte-i18n';
   import { reveal } from '$lib/actions/reveal';
   import { localeHref } from '$lib/i18n/href';
-  import { getGuide, type GuideMeta } from '$lib/guides';
-  import { DEFAULT_LOCALE, isLocale, type Locale } from '$lib/i18n/locales';
+  import type { GuideCard } from '$lib/server/guides';
   import { ArrowRight } from 'lucide-svelte';
 
-  // The "Guides" section closing the home. Three guides picked by hand, the
-  // ones Search Console shows people already land on, so the home passes its
-  // weight to them; titles and blurbs come from each guide's own frontmatter,
-  // which keeps this in step with the guide in every language.
-  const PICKS = ['game-save-sync-comparison', 'steam-cloud-alternative', 'back-up-emulator-saves'];
-
-  const active = $derived<Locale>(isLocale($locale) ? ($locale as Locale) : DEFAULT_LOCALE);
-  const guides = $derived(
-    PICKS.map((s) => getGuide(s, active)).filter((g): g is NonNullable<typeof g> => g !== null) satisfies GuideMeta[]
-  );
+  let { guides }: { guides: GuideCard[] } = $props();
 </script>
 
 <section class="border-t border-line">

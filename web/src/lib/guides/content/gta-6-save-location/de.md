@@ -2,7 +2,7 @@
 title: "GTA 6 Speicherort & PC-Backup (PS5, Xbox & PC)"
 description: "Wo GTA 6 Spielstände auf PS5 und Xbox liegen, erwartete PC-Pfade und wie du jeden eigenständigen oder eigenen GTA-6-PC-Ordner mit Hoard sicherst."
 order: 25
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 GTA 6 ist derzeit **nur für Konsolen (PS5 und Xbox Series X|S)** erschienen; ein offizielles PC-Datum hat Rockstar noch nicht genannt. Auf Konsolen liegen Spielstände im geschlossenen System der Konsole und ihrer Cloud, nicht in einem zugänglichen Ordner. Unten findest du die Konsolen-Speicherorte, die wahrscheinlichen PC-Pfade nach Rockstars bisherigen PC-Spielen und wie du **jeden eigenständigen, noch nicht gelisteten oder eigenen PC-Spielstandordner** automatisch mit [Hoard](/download) sicherst und synchronisierst.
@@ -33,7 +33,7 @@ Hoard ist weder auf Steam Cloud noch auf den Rockstar Games Launcher oder einen 
 So sicherst du einen nicht gelisteten oder eigenen PC-Spielstandordner:
 
 1. **Aktiven Speicherordner finden.** Prüfe `Documents\Rockstar Games`, `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games` oder den Installationsordner des Spiels. Am sichersten findest du ihn, indem du im Spiel speicherst, es schließt und im Windows-Explorer unter `C:\Users\<Name>` nach `datemodified:today` suchst (unter Linux/Steam Deck: `find ~ -type f -mmin -5 -not -path '*/.cache/*'`). Siehe [wo PC-Spielstände gespeichert werden](/guides/where-are-pc-game-saves-stored).
-2. **Ordner manuell in Hoard hinzufügen.** [Lade Hoard herunter](/download) (Windows, Linux, macOS oder Steam Deck), melde dich bei Hoard One Free an (2 GB, 3 Geräte, ohne Karte) oder nutze [deinen eigenen Server](/guides/self-host-hoard), öffne die **Bibliothek** und füge den Ordner einmal als eigenes Spiel hinzu.
+2. **Ordner manuell in Hoard hinzufügen.** [Lade Hoard herunter](/download) (Windows, Linux, macOS oder Steam Deck), melde dich bei Hoard One Free an (2 GB, 3 Geräte, ohne Karte) oder nutze [deinen eigenen Server](/guides/self-host-hoard), öffne die **Sammlung** und füge den Ordner einmal als eigenes Spiel hinzu.
 3. **Mit automatischem Verlauf spielen.** Bei jedem Speichern und beim Beenden erstellt Hoard einen mit SHA-256 geprüften, deduplierten Snapshot. Beschädigt ein Absturz den Spielstand, stellst du mit einem Klick die vorherige Version wieder her oder synchronisierst den Ordner auf einen zweiten PC oder ein Steam Deck.
 
 Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).

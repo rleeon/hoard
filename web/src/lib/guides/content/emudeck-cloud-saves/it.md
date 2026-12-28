@@ -2,7 +2,7 @@
 title: "EmuDeck cloud saves: sync emulatori tra Deck e PC"
 description: "Sincronizza automaticamente i salvataggi di EmuDeck tra Steam Deck e PC con cronologia: percorsi ~/Emulation/saves, plugin Decky e guida."
 order: 14.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 EmuDeck configura gli emulatori sullo Steam Deck e raccoglie le loro cartelle sotto `~/Emulation/saves/`, ma tenerli sincronizzati con un PC Windows o Linux — con una vera cronologia delle versioni — è un altro lavoro. [Hoard](/download) esegue backup e sincronizzazione in background dalla modalità Gioco, include un [plugin Decky Loader](/download#decky) e abbina le cartelle dello Steam Deck agli stessi emulatori sul tuo PC fisso.
@@ -45,8 +45,8 @@ Hoard include 21 preset di emulatori su Windows, Linux, macOS e Steam Deck (Flat
 
 1. Sullo Steam Deck passa alla **modalità Desktop**, vai alla [pagina download](/download) ed esegui **Hoard Setup** per Linux. Resta nella cartella home e sopravvive agli aggiornamenti di SteamOS.
 2. Accedi a **Hoard One Free** (2 GB, 3 dispositivi, senza carta) oppure collega [il tuo server](/guides/self-host-hoard).
-3. Apri la **Libreria** e abilita i tuoi emulatori (se EmuDeck è su microSD, aggiungi le cartelle sulla scheda una volta).
-4. Opzionale: installa [il plugin Decky di Hoard](/download#decky) per ricevere notifiche di sync e avere un pulsante di caricamento manuale in modalità Gioco.
+3. Apri la **Collezione**: Hoard rileva da solo gli emulatori installati. Se EmuDeck è su microSD, aggiungi una volta la cartella di ogni emulatore in **Impostazioni → Rilevamento → Monitora manualmente**.
+4. Opzionale: installa [il plugin Decky di Hoard](/download#decky) per fare il backup, ripristinare qualsiasi versione, mettere in pausa e cercare nuovi giochi senza uscire dalla modalità Gioco, con un avviso a ogni caricamento, ripristino o errore.
 5. Installa Hoard sul PC Windows o Linux con lo stesso account e abilita gli stessi emulatori.
 6. Torna in modalità Gioco: `hoardd` gira in background senza finestre.
 
@@ -72,7 +72,7 @@ Sì. Indica una volta le cartelle dei salvataggi sulla microSD. Se la scheda è 
 
 ### Hoard ha un plugin Decky Loader per la modalità Gioco?
 
-Sì. Il servizio funziona già in background senza plugin, e [il plugin Decky di Hoard](/download#decky) aggiunge notifiche a schermo per upload, ripristini ed errori più un pulsante di caricamento manuale.
+Sì. Il servizio funziona già in background senza plugin, e [il plugin Decky di Hoard](/download#decky) aggiunge l'elenco dei tuoi giochi con lo stato di ognuno: backup, ripristino di qualsiasi versione, pausa, ricerca di nuovi giochi e un avviso a ogni caricamento, ripristino o errore.
 
 ### Posso sincronizzare EmuDeck con emulatori Windows su PC?
 

@@ -2,7 +2,7 @@
 title: "Sincronizar partidas entre Windows y Linux en un PC con arranque dual"
 description: "Mismo PC, dos sistemas, dos carpetas de partidas. Sincroniza tus partidas entre Windows y Linux de forma automática, por qué falla compartir NTFS y las trampas."
 order: 18
-updated: 2026-11-05
+updated: 2026-12-28
 ---
 
 En un PC con arranque dual, el mismo juego tiene dos partidas separadas: una en tu carpeta de usuario de Windows y otra dentro de un prefijo de Proton en Linux. Steam Cloud las une en los juegos que lo admiten; todo lo demás se desincroniza la primera vez que cambias de sistema. Hoard las mantiene sincronizadas de forma automática. Instálalo en los dos sistemas con la misma cuenta, y la partida de cada juego te sigue arranques el que arranques.
@@ -35,7 +35,7 @@ Dejar que cada sistema guarde las partidas donde las espera el juego, y sincroni
 1. **En Windows**, instala Hoard e inicia sesión.
 2. **En Linux**, instala Hoard desde [la página de descarga](/download) e inicia sesión con la misma cuenta.
 3. **Abre una vez cada juego de Proton en Linux**, para que exista su prefijo. Antes de eso no hay carpeta donde poner la partida.
-4. Revisa la **Biblioteca** en los dos sistemas: deberían aparecer los mismos juegos en cada uno, y Hoard los empareja por juego.
+4. Revisa la **Colección** en los dos sistemas: deberían aparecer los mismos juegos en cada uno, y Hoard los empareja por juego.
 
 ## La trampa que solo tiene el arranque dual
 

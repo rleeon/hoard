@@ -7,7 +7,7 @@ import {
   gameBySlug,
   gameMarkdown,
   gameSlugs
-} from '$lib/saves';
+} from './saves';
 
 /**
  * File-based guide content. Each guide is a folder under `content/<slug>/` with
@@ -100,7 +100,7 @@ marked.use({
   }
 });
 
-const raw = import.meta.glob('./content/*/*.md', {
+const raw = import.meta.glob('../guides/content/*/*.md', {
   query: '?raw',
   import: 'default',
   eager: true
@@ -263,3 +263,12 @@ export function relatedGuides(slug: string, locale: Locale): GuideMeta[] {
 export function guideSlugs(): string[] {
   return [...Object.keys(registry), ...gameSlugs()];
 }
+
+/** What a link to a guide needs. Keeps bodies out of the pages that only list them. */
+export type GuideCard = Pick<GuideMeta, 'slug' | 'title' | 'description' | 'featured'>;
+export const card = ({ slug, title, description, featured }: GuideMeta): GuideCard => ({
+  slug,
+  title,
+  description,
+  featured
+});

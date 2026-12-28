@@ -2,7 +2,7 @@
 title: "RetroArch save sync: cloud saves across PC and Steam Deck"
 description: "Sync RetroArch saves and states between PC, Steam Deck and laptop: where .srm files live, built-in Cloud Sync vs automatic sync, and the traps."
 order: 14
-updated: 2026-12-23
+updated: 2026-12-28
 related: back-up-emulator-saves, sync-saves-steam-deck-pc, sync-game-saves-across-pcs, pcsx2-cloud-saves, dolphin-cloud-saves, emudeck-cloud-saves, duckstation-cloud-saves
 published: 2026-10-09
 ---
@@ -37,7 +37,7 @@ One more trap with states: a state includes the game's memory, in-game save incl
 To be fair to both:
 
 - **RetroArch Cloud Sync** is built in and syncs saves and states with a WebDAV server you run or rent. It works on Android and iOS too, which Hoard doesn't today. If you already run Nextcloud, which keeps file versions of its own, it's a good fit, and it's the better choice if your phone is part of the setup.
-- **Hoard** needs no WebDAV server. It backs up and syncs automatically, keeps a version history you can roll back to, and covers your standalone emulators and PC games as well. It tracks the whole `saves` folder as one item, so rolling back restores every game in it as it was at that moment. Before you confirm, it shows what will change, and your current files are captured first.
+- **Hoard** needs no WebDAV server. It backs up and syncs automatically, keeps a version history you can roll back to, and covers your standalone emulators and PC games as well. It takes the `saves` folder whole, or game by game if you prefer: pick it in **Settings → Detection → Scan folder** and each game gets its own versions, so rolling one back never touches the rest. Before you confirm, it shows what will change, and your current files are captured first.
 
 Pick one per folder. Two tools writing the same saves is how you create conflicts.
 
@@ -58,7 +58,7 @@ Hoard needs none of that: it's the same sign-in on every device.
 ## Set it up with Hoard
 
 1. Install Hoard on each device and sign in with the same account.
-2. In the **Library**, add RetroArch. Saves and states appear as two entries.
+2. Open the **Collection** and check that RetroArch and RetroArch States are there: one holds the saves, the other the states. If they aren't, add them in **Settings → Detection → Watch manually**, under **Emulator**.
 3. Match the settings above on every device.
 4. Play, quit RetroArch, and pick up on the other device.
 

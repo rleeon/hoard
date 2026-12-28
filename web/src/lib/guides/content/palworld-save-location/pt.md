@@ -2,7 +2,7 @@
 title: "Onde ficam os saves de Palworld (PC e Steam Deck)"
 description: "Onde o Palworld guarda os mundos no PC e no Steam Deck, o que é cada arquivo, como funcionam os mundos em co-op e como fazer backup e sincronizar os saves."
 order: 24
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 No PC (Steam), o Palworld guarda os saves em `%LOCALAPPDATA%\Pal\Saved\SaveGames\<o seu ID do Steam>`, com uma pasta por mundo lá dentro. É o caminho que a Pocketpair indica no seu FAQ oficial. Abaixo tem o caminho no Steam Deck, o que faz cada arquivo, o que muda no co-op e como manter os seus mundos com backup e sincronizados entre o PC e o Steam Deck.
@@ -49,7 +49,7 @@ A versão Steam usa o Steam Cloud, que mantém em dia o último estado dos seus 
 O [Hoard](/download) faz backup dos seus mundos sempre que o jogo salva e outra vez quando você sai, e guarda todas as versões fora da máquina, por isso um mundo corrompido ou um disco perdido não são o fim de uma base em que você trabalha há semanas. Também sincroniza os mundos entre os seus PCs e um Steam Deck. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 1. Instale o Hoard e entre na sua conta, ou aponte-o para [seu próprio servidor](/guides/self-host-hoard).
-2. Abra a **Biblioteca**. O Palworld é detectado a partir da sua biblioteca Steam e do banco de dados comunitário de saves.
+2. Abra a **Coleção**. O Palworld é detectado a partir da sua biblioteca Steam e do banco de dados comunitário de saves.
 3. Jogue. A primeira versão aparece no histórico pouco depois de o jogo salvar.
 
 Se você é anfitrião no co-op, esta é a máquina que importa: faça backup do anfitrião e o mundo compartilhado fica coberto. Para voltar um mundo, [restaure uma versão anterior](/guides/restore-a-game-save).

@@ -2,7 +2,7 @@
 title: "Dolphin Cloud-Saves: GameCube & Wii (PC & Steam Deck)"
 description: "Dolphin hat keine Cloud-Spielstände. Synchronisiere GameCube und Wii automatisch zwischen PCs und Steam Deck, mit Verlauf: Pfade, Kartentypen, Fallen."
 order: 17
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Dolphin synchronisiert Spielstände nicht zwischen Geräten: Deine GameCube-Memory-Cards und deine emulierte Wii liegen in einem Ordner auf einem einzigen PC. Hoard synchronisiert sie automatisch. Jedes Mal, wenn Dolphin speichert, sichert es deine GameCube- und Wii-Spielstände, holt sie auf deine anderen PCs und dein Steam Deck und behält jede Version, damit du immer zurückkannst.
@@ -37,7 +37,7 @@ Karten gibt es außerdem **pro Region** (USA, EUR, JAP). Eine PAL- und eine NTSC
 
 ## Wii: der Speicher der emulierten Konsole
 
-Wii-Spielstände liegen im Ordner `Wii`, bei Disc-Spielen unter `Wii/title/00010000/<Spiel-ID>/data`. Dieser Ordner ist der gesamte Speicher der emulierten Konsole: Spielstände, Miis, Systemeinstellungen und alle installierten Kanäle. Hoard sichert ihn als einen Eintrag, eine Wiederherstellung bringt den Konsolenspeicher also so zurück, wie er in dem Moment war. Vor dem Bestätigen zeigt Hoard, was sich ändert, und deine aktuellen Dateien werden zuerst gesichert.
+Wii-Spielstände liegen im Ordner `Wii`, bei Disc-Spielen unter `Wii/title/00010000/<Spiel-ID>/data`. Dieser Ordner ist der gesamte Speicher der emulierten Konsole: Spielstände, Miis, Systemeinstellungen und alle installierten Kanäle. Hoard sichert nur die Spielstände, jedes Spiel für sich: Eine Wiederherstellung rührt die anderen Spiele und die Konsoleneinstellungen nicht an. Vor dem Bestätigen zeigt Hoard, was sich ändert, und deine aktuellen Dateien werden zuerst gesichert.
 
 Willst du nur einen Wii-Spielstand von Hand verschieben, kann Dolphin ihn exportieren: Rechtsklick auf das Spiel in der Liste und **Export Wii Save**.
 
@@ -54,7 +54,7 @@ Du spielst am Desktop. Bei jedem Speichern wartet Hoard, bis die Ordner zur Ruhe
 ## Einrichten
 
 1. Installiere Hoard auf jedem Gerät und melde dich mit demselben Konto an.
-2. Füge in der **Bibliothek** Dolphin aus der Emulatorliste hinzu.
+2. Öffne die **Sammlung** und prüfe, ob Dolphin dabei ist. Wenn nicht, füge es unter **Einstellungen → Erkennung → Manuell überwachen** bei **Emulator** hinzu, als zwei Einträge: Dolphin für GameCube und Dolphin (Wii) für Wii.
 3. Nutze auf jedem Gerät dieselbe Kartenart und dieselbe Region.
 4. Spiel, schließ Dolphin und mach auf dem anderen Gerät weiter.
 
@@ -78,7 +78,7 @@ Zum Synchronisieren der GCI-Ordner: Jeder Spielstand ist eine eigene Datei, also
 
 ### Synchronisiert es auch Wii-Spielstände?
 
-Ja. Der Ordner `Wii` enthält den Speicher der emulierten Konsole, Spielstände inklusive, und Hoard sichert und synchronisiert ihn wie die GameCube-Karten.
+Ja. Hoard findet im Ordner `Wii` den Spielstand jedes Spiels und sichert und synchronisiert ihn einzeln, genau wie die GameCube-Karten.
 
 ### Synchronisiert Hoard Dolphin-Savestates?
 

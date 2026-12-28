@@ -2,7 +2,7 @@
 title: "DuckStation en la nube: sincroniza PS1 (PC y Deck)"
 description: "DuckStation no tiene nube propia. Sincroniza tarjetas de memoria de PS1 entre PC y Steam Deck automáticamente con historial: rutas, tipos de tarjeta y trampas."
 order: 16.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 DuckStation no sincroniza partidas por sí solo: tus tarjetas de memoria de PS1 viven en una carpeta local de la máquina donde jugaste. [Hoard](/download) añade sincronización automática en la nube e historial de versiones encima. Cada vez que DuckStation escribe en una tarjeta, copia tu carpeta `memcards`, baja las tarjetas nuevas a tus otros PC y a la Steam Deck y guarda cada versión anterior para que un mal guardado no arruine una partida.
@@ -31,7 +31,7 @@ Elijas el modo que elijas, **usa la misma opción en todas las máquinas**. Si e
 
 Juegas en el PC y guardas en el juego. En cuanto `memcards` deja de cambiar, Hoard sube los archivos `.mcd` modificados, comprimidos y verificados con SHA-256. Al encender la Steam Deck con conexión, Hoard descarga las tarjetas más recientes antes de que abras el emulador. No hace falta tener los dos equipos encendidos a la vez. ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
-Si usas Decky Loader en la Deck, [el plugin de Decky de Hoard](/download#decky) muestra avisos de subida y restauración dentro del modo Juego e incluye un botón de subida manual.
+Si usas Decky Loader en la Deck, [el plugin de Decky de Hoard](/download#decky) te deja copiar, restaurar cualquier versión o pausarlo sin salir del modo Juego, y te avisa cuando una partida sube o baja.
 
 ## Trampas que conviene evitar
 
@@ -42,7 +42,7 @@ Si usas Decky Loader en la Deck, [el plugin de Decky de Hoard](/download#decky) 
 ## Cómo configurarlo
 
 1. [Instala Hoard](/download) en tu PC y Steam Deck e inicia sesión en Hoard One Free (2 GB y 3 dispositivos sin tarjeta), o apúntalo a [tu propio servidor](/guides/self-host-hoard).
-2. Abre la **Biblioteca** y activa **DuckStation** en la lista de emuladores (o añade tu carpeta portable `memcards`).
+2. Abre la **Colección** y mira que esté DuckStation. Si no está, o usas una versión portable, añádelo en **Ajustes → Detección → Vigilar a mano**, en **Emulador**, y señala tu carpeta `memcards`.
 3. Comprueba que ambas máquinas usan el mismo tipo de tarjeta en DuckStation.
 4. Juega, guarda dentro del juego y cierra DuckStation. La primera versión aparece sola en el historial.
 

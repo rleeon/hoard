@@ -18,6 +18,8 @@
   import { version } from '$lib/version';
   import { Check, Star } from 'lucide-svelte';
 
+  let { data } = $props();
+
   // The tour always plays by itself, on a loop, under reduced-motion too: the
   // owner's call. The controls only come out where the browser itself refuses
   // to start it (iOS in low power mode).
@@ -305,4 +307,4 @@
 <SelfHostSection />
 
 <!-- ───────── GUIDES ───────── -->
-<GuidesSection />
+<GuidesSection guides={data.guides} />

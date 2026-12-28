@@ -2,7 +2,7 @@
 title: "EmuDeck 云存档：自动同步 Steam Deck 与 PC 模拟器"
 description: "在 Steam Deck 和 PC 之间自动同步 EmuDeck 模拟器存档并保留历史版本：~/Emulation/saves 路径、Hoard Decky 插件与配置步骤。"
 order: 14.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 EmuDeck 会在 Steam Deck 上配置好模拟器，并把存档统一整理到 `~/Emulation/saves/` 下，但要想把这些存档和 Windows 或 Linux PC 自动同步，并在记忆卡损坏时能回退历史版本，还需要专门的同步工具。[Hoard](/download) 可在游戏模式后台自动备份与同步 EmuDeck 模拟器，提供配套的 [Decky Loader 插件](/download#decky)，并能把 Deck 的目录直接对应到 PC 上同一款模拟器。
@@ -45,8 +45,8 @@ Hoard 内置 21 款模拟器预设，覆盖 Windows、Linux、macOS 和 Steam De
 
 1. 在 Steam Deck 切换到**桌面模式**，打开[下载页](/download)运行 Linux 版 **Hoard Setup**。文件安装在用户目录内，SteamOS 系统更新不会清除它。
 2. 登录 **Hoard One 免费版**（2 GB、3 台设备、无需信用卡）或连接[自托管服务器](/guides/self-host-hoard)。
-3. 打开**游戏库**启用已安装的模拟器（如果 EmuDeck 装在 microSD 卡上，手动添加一次卡上的存档目录）。
-4. 可选：如果安装了 Decky Loader，装上 [Hoard 的 Decky 插件](/download#decky)，可在游戏模式显示上传、恢复与失败通知，并提供**手动上传**按钮。
+3. 打开**收藏**：Hoard 会自动检测已安装的模拟器。如果 EmuDeck 装在 microSD 卡上，在 **设置 → 检测 → 手动监控** 里把每个模拟器的存档文件夹添加一次。
+4. 可选：如果安装了 Decky Loader，装上 [Hoard 的 Decky 插件](/download#decky)，不用离开游戏模式就能备份、恢复任意版本、暂停和查找新游戏，上传、恢复或出错时都会通知你。
 5. 在 Windows 或 Linux PC 上用同一账号安装 Hoard 并启用对应模拟器。
 6. 切回游戏模式，后台服务 `hoardd` 无需窗口即可自动同步。
 
@@ -72,7 +72,7 @@ Hoard 免费开源（AGPL-3.0）。可使用托管在欧盟的 **Hoard One**（�
 
 ### Hoard 有游戏模式用的 Decky Loader 插件吗？
 
-有。不装插件后台同步也会运行，装上 [Hoard 的 Decky 插件](/download#decky)后可在游戏模式收到上传、恢复和报错通知，并支持一键手动上传。
+有。不装插件后台同步也会运行，装上 [Hoard 的 Decky 插件](/download#decky)后，可以在游戏模式里看到游戏列表和每款的状态，备份、恢复任意版本、暂停、查找新游戏，上传、恢复或出错时也会收到通知。
 
 ### 能把 EmuDeck 存档同步到 Windows 上的独立模拟器吗？
 

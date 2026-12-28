@@ -2,7 +2,7 @@
 title: "So synchronisierst du Spielstände über mehrere PCs"
 description: "Spiele auf Desktop, Laptop und Steam Deck ohne Fortschrittsverlust: Spielstände automatisch zwischen PCs synchronisieren, mit Versionsverlauf."
 order: 2
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Wenn du an mehr als einem Computer spielst — ein Desktop zu Hause und ein Laptop unterwegs — hält Hoard deine Stände synchron, damit du immer dort weitermachst, wo du aufgehört hast.
@@ -26,7 +26,7 @@ Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minute
 
 1. Installiere **Hoard** auf jedem PC, auf dem du spielst (Windows, macOS oder Linux).
 2. Melde dich mit **demselben Konto** auf jedem Gerät an oder verbinde sie mit demselben selbst gehosteten Server.
-3. Füge auf jedem PC dieselben Spiele zur **Bibliothek** hinzu. Hoard ordnet sie nach Spiel zu, sodass ein auf einem Gerät gesicherter Stand auf den anderen erscheint.
+3. Füge auf jedem PC dieselben Spiele zur **Sammlung** hinzu. Hoard ordnet sie nach Spiel zu, sodass ein auf einem Gerät gesicherter Stand auf den anderen erscheint.
 4. Lass den **Automatikmodus** an. Hoard lädt bei jedem Speichern hoch und vor dem Start die neueste Version herunter.
 
 ## Wechsel von Ludusavi?
@@ -76,7 +76,7 @@ Deshalb sortiert Hoard, was es in einem Spielstand-Ordner findet:
 - **Einstellungsdateien** (`graphics.ini`, `settings.cfg` und Ähnliches) landen in jedem Backup und gehen nie verloren, aber eine Wiederherstellung schreibt sie nicht über die Dateien eines anderen Rechners. Sagt der Eintrag des Spiels in der Spielstand-Datenbank, dass eine `.ini` *der* Spielstand ist, wird sie als Spielstand behandelt.
 - **Ballast** wie Absturzberichte, temporäre Dateien, Engine-Logs wie `Player.log` und Steams eigene Buchhaltung wird gar nicht gesichert, damit das bloße Öffnen eines Spiels keine neue Version erzeugt.
 
-Wenn die Einstellungen doch mitreisen sollen, setz beim Wiederherstellen einer Version aus dem Verlauf den Haken bei **Auch Einstellungsdateien wiederherstellen**, oder stell das Spiel auf **Einstellungen mitwiederherstellen**, damit jede Wiederherstellung sie mitbringt, automatische eingeschlossen. Praktisch, wenn beide PCs denselben Bildschirm haben und du das Spiel einmal eingestellt hast.
+Wenn die Einstellungen doch mitreisen sollen, setz beim Wiederherstellen einer Version den Haken bei **Auch Einstellungsdateien wiederherstellen**, oder hak ihren Typ unter **Dateitypen** im Reiter **Versionen** des Spiels auf beiden PCs an, damit jede Wiederherstellung sie mitbringt, automatische eingeschlossen. Praktisch, wenn beide PCs denselben Bildschirm haben und du das Spiel einmal eingestellt hast.
 
 ## Synchronisieren ohne unsere Server
 
@@ -89,7 +89,7 @@ Dasselbe Programm, dieselbe Erkennung. Es ändert sich, wem der Speicher gehört
 
 ## Tipp
 
-Gib jedem Gerät einen Moment, um die Synchronisierung abzuschließen, bevor du ein Spiel startest — das Dashboard zeigt den Live-Status, damit du weißt, dass der neueste Stand bereit ist.
+Starte das Spiel mit **Spielen** in Hoard: Es sucht auf deinen anderen Geräten nach einem neueren Spielstand, lädt ihn herunter und öffnet erst dann das Spiel. Startest du es anders, lass Hoard vorher kurz fertig werden; die **Sammlung** zeigt den Stand jedes Spiels.
 
 <!-- faq -->
 
@@ -117,4 +117,4 @@ Nein. Im selbst gehosteten Betrieb gibt es kein Konto bei uns und keine Telemetr
 
 ### Kann ich meine Einstellungen trotzdem auf den anderen PC übernehmen?
 
-Ja. Setz beim Wiederherstellen einer Version den Haken bei **Auch Einstellungsdateien wiederherstellen**, oder stell das Spiel auf **Einstellungen mitwiederherstellen**, damit sie bei jeder Wiederherstellung mitkommen. Auf der Kommandozeile macht `hoard restore --allow-ini` dasselbe.
+Ja. Setz beim Wiederherstellen einer Version den Haken bei **Auch Einstellungsdateien wiederherstellen**, oder hak ihren Typ unter **Dateitypen** auf beiden PCs an, damit sie bei jeder Wiederherstellung mitkommen. Auf der Kommandozeile macht `hoard restore --allow-ini` dasselbe.

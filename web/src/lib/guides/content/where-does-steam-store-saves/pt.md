@@ -2,7 +2,7 @@
 title: "Onde ficam os saves da Steam? Todas as localizações no PC e no Steam Deck"
 description: "O Steam tem uma pasta userdata, mas a maioria dos jogos salva em AppData, Documentos ou na própria pasta. Onde procurar no Windows, no Steam Deck e no Mac."
 order: 30
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 O Steam tem uma pasta própria para saves, `userdata\<account-id>\<AppID>\remote` dentro da pasta do Steam, mas a maioria dos jogos nunca a usa. No banco de dados comunitário de saves, que conhece o caminho do Windows de 10 937 jogos do Steam, só **1 em cada 10** salva lá. Os outros escrevem em AppData, em Documentos ou na própria pasta de instalação, e o Steam Cloud, quando o jogo o tem, busca os arquivos onde quer que estejam.
@@ -52,7 +52,7 @@ Guarda o último estado, não um histórico, por isso um save corrompido sincron
 O [Hoard](/download) é gratuito e de código aberto. Encontra os saves de cada jogo onde o jogo os pôs, userdata, AppData, Documentos, a pasta de instalação ou um prefixo do Proton no Deck, faz backup deles sempre que o jogo salva e outra vez quando você sai, guarda um histórico para onde você pode voltar e os sincroniza entre os seus PCs e um Steam Deck. Na pasta do Steam segue `<AppID>/remote/` e deixa `remotecache.vdf` em paz, para que o seu PC e o seu Deck nunca pareçam estar em desacordo. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 1. Instale o Hoard e entre no Hoard One, recomendado para todos, ou aponte-o para [seu próprio servidor](/guides/self-host-hoard).
-2. Abra a **Biblioteca**. Os seus jogos do Steam são detectados a partir da sua biblioteca Steam e do banco de dados comunitário de saves.
+2. Abra a **Coleção**. Os seus jogos do Steam são detectados a partir da sua biblioteca Steam e do banco de dados comunitário de saves.
 3. Jogue. A primeira versão aparece no histórico pouco depois de o jogo salvar.
 
 ## Hoard One, ou seu próprio servidor

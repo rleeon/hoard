@@ -2,7 +2,7 @@
 title: "Onde ficam os saves de Baldur's Gate 3 (PC e Steam Deck)"
 description: "Onde o Baldur's Gate 3 guarda os saves no Windows, Steam Deck e Mac, o que é save e o que são mods ou configurações, o modo Honra, backup e sincronização."
 order: 23
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 No Windows, o Baldur's Gate 3 guarda os saves em `%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles\Public\Savegames\Story`, uma pasta por save. É o caminho que a Larian indica no seu FAQ de suporte. Abaixo tem os caminhos no Steam Deck e no Mac, o que está ao lado dos saves, o modo Honra e como manter tudo com backup e sincronizado entre o PC e o Steam Deck.
@@ -51,7 +51,7 @@ Sim. No Steam usa o Steam Cloud, que mantém em dia os últimos saves entre máq
 O [Hoard](/download) faz backup da pasta de saves sempre que o jogo salva e outra vez quando você sai, e guarda todas as versões, por isso um save estragado pela atualização de um mod ou por um patch está a uma restauração de distância. Também mantém a pasta sincronizada entre os seus PCs e um Steam Deck. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 1. Instale o Hoard e entre no Hoard One, recomendado para todos, ou aponte-o para [seu próprio servidor](/guides/self-host-hoard).
-2. Abra a **Biblioteca**. O Baldur's Gate 3 é detectado a partir da sua biblioteca Steam e do banco de dados comunitário de saves.
+2. Abra a **Coleção**. O Baldur's Gate 3 é detectado a partir da sua biblioteca Steam e do banco de dados comunitário de saves.
 3. Jogue. A primeira versão aparece no histórico pouco depois de o jogo salvar.
 
 Cada backup junta uma versão com todos os saves lá dentro. Para voltar atrás, abra o histórico e [restaure uma versão anterior](/guides/restore-a-game-save); o que você tem agora no PC é copiado antes, por isso experimentar uma antiga nunca é uma viagem sem volta.

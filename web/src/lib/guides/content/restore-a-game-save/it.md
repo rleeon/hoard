@@ -2,29 +2,29 @@
 title: "Come ripristinare un vecchio salvataggio"
 description: "Salvataggio corrotto, mod difettosa o una scelta di cui ti penti? Torna a una versione precedente, passo dopo passo, senza perdere quella attuale."
 order: 3
-updated: 2026-12-02
+updated: 2026-12-28
 ---
 
 Una brutta decisione nel gioco, un file corrotto o una mod che rompe tutto — a volte devi solo tornare indietro. Poiché Hoard conserva una cronologia completa delle versioni di ogni salvataggio, ripristinarne uno precedente richiede pochi secondi. E poiché quella cronologia sta sul server ed è condivisa da tutte le tue macchine, puoi tornare indietro da qualsiasi PC o Steam Deck, non solo da quello dove è nato il problema.
 
 ## Ripristinare una versione precedente
 
-1. Apri **Hoard** e vai al gioco nella tua **Libreria**.
-2. Apri la scheda **Cronologia**. Vedrai ogni backup con data e dimensione.
+1. Apri **Hoard** e vai al gioco nella tua **Collezione**.
+2. Apri la scheda **Versioni**. Vedrai ogni backup con data e dimensione.
 3. Scegli la versione che vuoi e premi **Ripristina**.
 4. Hoard riscrive quello snapshot nella cartella di salvataggio del gioco. Il salvataggio attuale viene salvato prima, quindi il ripristino è reversibile.
 
 ## Ripristinare su un PC nuovo o reinstallato
 
 1. Installa Hoard e accedi con il tuo account.
-2. Aggiungi il gioco alla Libreria — Hoard trova il backup cloud corrispondente.
+2. Installa il gioco e cercalo nella **Collezione**, che elenca anche quello che hai nel cloud. Se dice **Nel cloud**, premi **Collega** per unirlo alla sua cartella su questo PC.
 3. Ripristina l'ultima versione, o una più vecchia, e continua a giocare.
 
 Poiché Hoard individua le cartelle di salvataggio tramite il manifesto comunitario PCGamingWiki (oltre 20.000 giochi) più il rilevamento di launcher e Proton/Wine, sa dove mettere un salvataggio ripristinato anche su un'installazione pulita, senza cercare percorsi a mano.
 
 ## Quando un salvataggio è corrotto o l'ha rotto una mod
 
-Un gioco che crasha al caricamento, una mod che ha riscritto ciò che non doveva, un salvataggio automatico caduto a metà scrittura: il rimedio è lo stesso. Apri la **Cronologia** del gioco, scegli l'ultima versione precedente al problema e ripristinala. Date e dimensioni bastano di solito a individuare il momento in cui è andata storta: un calo improvviso di dimensione è un buon indizio di un salvataggio troncato.
+Un gioco che crasha al caricamento, una mod che ha riscritto ciò che non doveva, un salvataggio automatico caduto a metà scrittura: il rimedio è lo stesso. Apri le **Versioni** del gioco, scegli l'ultima versione precedente al problema e ripristinala. Date e dimensioni bastano di solito a individuare il momento in cui è andata storta: un calo improvviso di dimensione è un buon indizio di un salvataggio troncato.
 
 Se non sai quale sia quella buona, ripristina la candidata più probabile e verifica nel gioco. Riprovare non costa nulla, perché anche la versione appena sostituita è stata conservata.
 
@@ -54,7 +54,7 @@ Solo dopo che il salvataggio attuale è stato catturato come nuova versione. Se 
 
 ### Fin dove arriva la cronologia?
 
-Su Hoard One, fino all'inizio: nessun piano ha un limite di versioni. L'unico tetto è quello che imposti tu, **Max versioni per gioco** nel Riepilogo, e nemmeno quello elimina mai le versioni fissate o la più recente di un gioco. Un server self-hosted, per impostazione predefinita, sfoltisce le versioni vecchie: la cronologia recente resta completa e quella più vecchia si dirada. Puoi disattivarlo nella sua configurazione per tenere tutto.
+Su Hoard One, fino all'inizio: nessun piano ha un limite di versioni. L'unico tetto è quello che imposti tu, **Versioni da conservare** in **Impostazioni → Versioni**, e nemmeno quello elimina mai la versione più recente di un gioco o quelle che hai protetto con lo scudo. Un server self-hosted, per impostazione predefinita, sfoltisce le versioni vecchie: la cronologia recente resta completa e quella più vecchia si dirada. Puoi disattivarlo nella sua configurazione per tenere tutto.
 
 ### Posso ripristinare su un PC dove il gioco non è ancora installato?
 

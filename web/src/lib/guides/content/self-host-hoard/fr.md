@@ -3,7 +3,7 @@ title: "Comment auto-héberger Hoard avec Docker (self-hosted)"
 description: "Hébergez votre serveur Hoard avec Docker Compose et synchronisez vos sauvegardes entre tous vos appareils : gratuit, open source, sans compte ni quota."
 order: 0
 featured: true
-updated: 2026-12-02
+updated: 2026-12-28
 ---
 
 Hoard est open source et auto-hébergeable. Au lieu d'utiliser Hoard One, vous pouvez exécuter le même `hoard-server` sur votre propre machine et y connecter chaque appareil — sans compte chez nous, sans quota au-delà du disque que vous lui donnez. Ce guide met un serveur en route avec Docker en quelques minutes.
@@ -95,7 +95,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Si vous vous arrêtez à la première, l'ancien conteneur continue de tourner intact : `/v1/health` annonce toujours l'ancienne version et la mise à jour a l'air d'avoir échoué en silence. `git pull` ne met à jour ni l'un ni l'autre — ce qui tourne, c'est l'image publiée, pas votre copie du dépôt. Épinglez une version (`ghcr.io/rleeon/hoard:1.3`) au lieu de `:latest` si vous préférez choisir quand une nouvelle arrive.
+Si vous vous arrêtez à la première, l'ancien conteneur continue de tourner intact : `/v1/health` annonce toujours l'ancienne version et la mise à jour a l'air d'avoir échoué en silence. `git pull` ne met à jour ni l'un ni l'autre — ce qui tourne, c'est l'image publiée, pas votre copie du dépôt. Épinglez une version (`ghcr.io/rleeon/hoard:2.0`) au lieu de `:latest` si vous préférez choisir quand une nouvelle arrive.
 
 **Synology (Container Manager).** Une seule fois : dans le YAML du projet, remplacez la ligne `image:` par ces deux-ci. C'est la même image, répliquée sur Docker Hub, et vos données restent où elles sont.
 
@@ -114,13 +114,13 @@ Container Manager n'affiche *Update available* que pour les images `:latest` de 
 
 ## Combien d'historique il garde
 
-Hoard One garde toutes les versions. Un serveur auto-hébergé, tel quel, élague les anciennes : l'historique récent reste complet et l'ancien devient plus clairsemé. Avec le réglage par défaut, il garde les 15 versions les plus récentes de chaque jeu, puis la dernière de chacune des 19 heures, des 11 jours et des 6 semaines les plus récents où vous avez joué. Les versions plus anciennes sont supprimées, sauf les versions épinglées et la plus récente de chaque jeu, et une version supprimée reste 30 jours dans la corbeille du serveur avant d'être effacée pour de bon.
+Hoard One garde toutes les versions. Un serveur auto-hébergé, tel quel, élague les anciennes : l'historique récent reste complet et l'ancien devient plus clairsemé. Avec le réglage par défaut, il garde les 15 versions les plus récentes de chaque jeu, puis la dernière de chacune des 19 heures, des 11 jours et des 6 semaines les plus récents où vous avez joué. Les versions plus anciennes sont supprimées, sauf celles que vous avez protégées et la plus récente de chaque jeu, et une version supprimée reste 30 jours dans la corbeille du serveur avant d'être effacée pour de bon.
 
 Pour tout garder, mettez `snapshot_pruning = false` dans la section `[retention]` de `config.toml` (dans `./config/`, à côté du fichier compose) et redémarrez le serveur (`docker compose restart` avec Docker). Dans la même section, `data_saving` déplace le curseur : `0.0` garde presque tout, `1.0` seulement l'essentiel.
 
 ## En production
 
-Pour tout ce qui dépasse votre réseau local, terminez le TLS sur un reverse proxy (Caddy, nginx ou Traefik). Plutôt bare metal ? Le dépôt fournit aussi un script d'installation `systemd` et une commande `hoard-server upgrade` qui remplace le binaire de façon atomique sans interrompre une synchro en cours.
+Pour tout ce qui dépasse votre réseau local, terminez le TLS sur un reverse proxy (Caddy, nginx ou Traefik). Depuis la 2.0, les fichiers de plus de 64 Mo partent en morceaux : un proxy qui limite la taille de chaque requête ne les bloque plus. Plutôt bare metal ? Le dépôt fournit aussi un script d'installation `systemd` et une commande `hoard-server upgrade` qui remplace le binaire de façon atomique sans interrompre une synchro en cours.
 
 ## Auto-hébergement ou Hoard One ?
 

@@ -2,7 +2,7 @@
 title: "Sauvegardes GTA 6 : emplacement & backup PC, PS5, Xbox"
 description: "Où sont les sauvegardes de GTA 6 sur PS5 et Xbox, chemins PC probables et comment sauvegarder et synchroniser tout dossier PC personnalisé avec Hoard."
 order: 25
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 GTA 6 est pour l'instant **uniquement sur consoles (PS5 et Xbox Series X|S)**, sans date officielle de sortie PC annoncée par Rockstar. Sur console, les sauvegardes restent dans le système fermé de la machine et son cloud, pas dans un dossier accessible. Voici où se trouvent les sauvegardes console, où une version PC officielle devrait enregistrer d'après les derniers titres Rockstar, et comment sauvegarder et synchroniser automatiquement **n'importe quel dossier de sauvegarde PC autonome, non listé ou personnalisé** avec [Hoard](/download) pour éviter qu'un crash ne détruise votre progression.
@@ -33,7 +33,7 @@ Hoard ne dépend ni de Steam Cloud, ni du Rockstar Games Launcher, ni du fait qu
 Pour sauvegarder un dossier PC non listé ou personnalisé :
 
 1. **Trouver le dossier actif.** Vérifiez `Documents\Rockstar Games`, `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games` ou le dossier d'installation du jeu. Le plus sûr : sauvegardez en jeu, quittez, puis cherchez `datemodified:today` dans l'Explorateur Windows sous `C:\Users\<nom>` (ou `find ~ -type f -mmin -5 -not -path '*/.cache/*'` sous Linux/Steam Deck). Voir [où sont stockées les sauvegardes PC](/guides/where-are-pc-game-saves-stored).
-2. **Ajouter le dossier à la main dans Hoard.** [Téléchargez Hoard](/download) (Windows, Linux, macOS ou Steam Deck), connectez-vous à Hoard One Free (2 Go, 3 appareils, sans carte) ou à [votre propre serveur](/guides/self-host-hoard), ouvrez la **Bibliothèque** et ajoutez ce dossier une fois comme jeu personnalisé.
+2. **Ajouter le dossier à la main dans Hoard.** [Téléchargez Hoard](/download) (Windows, Linux, macOS ou Steam Deck), connectez-vous à Hoard One Free (2 Go, 3 appareils, sans carte) ou à [votre propre serveur](/guides/self-host-hoard), ouvrez la **Collection** et ajoutez ce dossier une fois comme jeu personnalisé.
 3. **Profiter d'un historique automatique.** À chaque sauvegarde du jeu et à la fermeture, Hoard crée un instantané dédupliqué et vérifié par SHA-256. Si un crash corrompt votre fichier, revenez à la version précédente en un clic ou synchronisez le dossier sur un autre PC ou un Steam Deck.
 
 Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).

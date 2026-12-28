@@ -2,7 +2,7 @@
 title: "GTA 6 存档位置与 PC 备份同步（PS5、Xbox 与 PC）"
 description: "GTA 6 在 PS5 和 Xbox 的存档位置、PC 版预计路径，以及如何用 Hoard 自动备份并同步任意独立或自定义 PC 存档文件夹。"
 order: 25
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 GTA 6 目前**仅登陆主机平台（PS5 与 Xbox Series X|S）**，Rockstar 尚未公布官方 PC 版发售日。在主机上，存档保存在主机系统与主机云端，无法像电脑文件夹一样直接打开。下文列出主机存档位置、按 Rockstar 历代 PC 版推算的预计路径，以及如何用 [Hoard](/download) 自动备份并同步**任意独立、未收录或自定义路径的 PC 存档文件夹**，防止崩溃或坏档毁掉进度。
@@ -33,7 +33,7 @@ Hoard 不依赖 Steam 云、Rockstar Games Launcher，也不要求游戏必须�
 保护未收录或自定义 PC 存档文件夹只需三步：
 
 1. **找到实际存档目录。** 检查 `Documents\Rockstar Games`、`%APPDATA%`、`%LOCALAPPDATA%`、`%USERPROFILE%\Saved Games` 或游戏安装目录内部。最稳妥的办法是在游戏里存档后退出，在 Windows 资源管理器的 `C:\Users\<用户名>` 下搜索 `datemodified:today`（Linux 与 Steam Deck 可运行 `find ~ -type f -mmin -5 -not -path '*/.cache/*'`）。参见 [PC 游戏存档位置汇总](/guides/where-are-pc-game-saves-stored)。
-2. **在 Hoard 中手动添加该文件夹。** [下载 Hoard](/download)（支持 Windows、Linux、macOS 与 Steam Deck），登录免费的 Hoard One（2 GB、3 台设备、无需信用卡）或连接[自托管服务器](/guides/self-host-hoard)，在**游戏库**中把该文件夹作为自定义游戏添加一次即可。
+2. **在 Hoard 中手动添加该文件夹。** [下载 Hoard](/download)（支持 Windows、Linux、macOS 与 Steam Deck），登录免费的 Hoard One（2 GB、3 台设备、无需信用卡）或连接[自托管服务器](/guides/self-host-hoard)，在**收藏**中把该文件夹作为自定义游戏添加一次即可。
 3. **自动保留每次存档的历史版本。** 游戏每次写入存档以及退出时，Hoard 都会生成经过 SHA-256 校验与去重的快照。如果版本不稳定导致崩溃坏档，一键即可回退到上一个正常版本，并自动同步到另一台 PC 或 Steam Deck。
 
 想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。

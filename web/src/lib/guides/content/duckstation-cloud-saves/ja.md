@@ -2,7 +2,7 @@
 title: "DuckStation クラウドセーブ：PS1 を PC と Deck で同期"
 description: "DuckStation にはクラウドセーブがありません。PS1 メモリーカードを PC と Steam Deck で自動同期・履歴保存する方法、保存先と注意点。"
 order: 16.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 DuckStation には標準のクラウド同期機能がなく、PS1 メモリーカードはプレイした端末のローカルフォルダーに留まります。[Hoard](/download) を組み合わせれば、DuckStation がカードに書き込むたびに `memcards` フォルダーを自動バックアップし、別の PC や Steam Deck へ最新データを同期し、全世代の履歴をいつでも復元できます。
@@ -31,7 +31,7 @@ DuckStation の **Settings → Folders** で実際のフォルダーを確認で
 
 PC で遊んでゲーム内セーブすると、`memcards` の変化が止まった時点で Hoard が変更された `.mcd` ファイルを圧縮・SHA-256 検証付きでアップロードします。次に Steam Deck をオンラインにした際、起動前に最新カードが自動ダウンロードされます。両方の端末を同時に起動しておく必要はありません。ゲームの終了時だけ、最大で 10 分に 1 回、または自分で押したときだけバックアップしたい場合は、[バックアップのタイミングを選ぶ](/guides/back-up-game-saves#ハ-ックアッフ-のタイミンク-を選ふ)をご覧ください。
 
-Decky Loader を使っている場合は、[Hoard の Decky プラグイン](/download#decky)でゲームモード内に同期通知と手動アップロードボタンを追加できます。
+Decky Loader を使っている場合は、[Hoard の Decky プラグイン](/download#decky)で、ゲームモードを離れずにバックアップ、好きなバージョンの復元、一時停止ができ、セーブのアップロードやダウンロードも通知されます。
 
 ## 注意点
 
@@ -42,7 +42,7 @@ Decky Loader を使っている場合は、[Hoard の Decky プラグイン](/do
 ## セットアップ手順
 
 1. PC と Steam Deck に [Hoard をインストール](/download)し、Hoard One Free（2 GB・3 台まで無料、カード不要）へサインインするか[自分のサーバー](/guides/self-host-hoard)を接続します。
-2. **ライブラリ**でエミュレーター一覧から **DuckStation** を有効にします（ポータブル版は `memcards` を指定）。
+2. **コレクション** を開き、DuckStation があるか確認します。ない場合やポータブル版の場合は **設定 → 検出 → 手動で監視** の **エミュレーター** で追加します（`memcards` フォルダーを指定）。
 3. 両端末の DuckStation でメモリーカード方式が一致しているか確認します。
 4. プレイしてゲーム内セーブ後、DuckStation を閉じます。
 

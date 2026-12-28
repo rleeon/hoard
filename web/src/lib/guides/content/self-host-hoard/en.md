@@ -3,7 +3,7 @@ title: "How to self-host Hoard with Docker"
 description: "Run your own Hoard server with Docker Compose and sync saves between all your devices through it: free, open source, no account with us and no quota."
 order: 0
 featured: true
-updated: 2026-12-02
+updated: 2026-12-28
 related: sync-game-saves-across-pcs, opensave-alternative, back-up-game-saves
 published: 2026-06-29
 ---
@@ -97,7 +97,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Stop after the first and the old container keeps running untouched: `/v1/health` goes on reporting the old version and the update looks as if it silently failed. `git pull` updates neither — what runs is the published image, not your checkout. Pin a version (`ghcr.io/rleeon/hoard:1.3`) instead of `:latest` if you would rather choose when a new one lands.
+Stop after the first and the old container keeps running untouched: `/v1/health` goes on reporting the old version and the update looks as if it silently failed. `git pull` updates neither — what runs is the published image, not your checkout. Pin a version (`ghcr.io/rleeon/hoard:2.0`) instead of `:latest` if you would rather choose when a new one lands.
 
 **Synology (Container Manager).** Do this once: in the project's YAML, replace the `image:` line with these two. It is the same image, mirrored on Docker Hub, and your data stays where it is.
 
@@ -116,13 +116,13 @@ Container Manager only shows *Update available* for `:latest` images from Docker
 
 ## How much history it keeps
 
-Hoard One keeps every version. A self-hosted server, out of the box, thins old ones out: recent history stays complete and older history gets sparser. With the default setting it keeps a game's 15 newest versions, then the last one of each of the 19 most recent hours, 11 most recent days and 6 most recent weeks in which you played. Older versions are removed, except pinned versions and each game's newest one, and a removed version sits in the server's trash for 30 days before it's deleted for good.
+Hoard One keeps every version. A self-hosted server, out of the box, thins old ones out: recent history stays complete and older history gets sparser. With the default setting it keeps a game's 15 newest versions, then the last one of each of the 19 most recent hours, 11 most recent days and 6 most recent weeks in which you played. Older versions are removed, except the ones you've secured and each game's newest one, and a removed version sits in the server's trash for 30 days before it's deleted for good.
 
 To keep everything, set `snapshot_pruning = false` under `[retention]` in `config.toml` (in `./config/`, next to the compose file) and restart the server (`docker compose restart` with Docker). In the same section, `data_saving` moves the balance: `0.0` keeps almost everything, `1.0` keeps only the essentials.
 
 ## Run it in production
 
-For anything exposed beyond your local network, terminate TLS at a reverse proxy (Caddy, nginx or Traefik). Prefer bare metal? The repo also ships a `systemd` install script and a `hoard-server upgrade` command that swaps the binary atomically without killing an in-flight sync.
+For anything exposed beyond your local network, terminate TLS at a reverse proxy (Caddy, nginx or Traefik). Since 2.0, files over 64 MB go up in pieces, so a proxy that limits the size of each request no longer stops them. Prefer bare metal? The repo also ships a `systemd` install script and a `hoard-server upgrade` command that swaps the binary atomically without killing an in-flight sync.
 
 ## Self-host or Hoard One?
 

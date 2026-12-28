@@ -2,7 +2,7 @@
 title: "Save corrompido? Como recuperar sua partida"
 description: "Um save que não carrega nem sempre está perdido. Onde achar uma cópia intacta (backups do jogo, Steam Cloud, Windows, OneDrive) e como evitar perder de novo."
 order: 12
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Um save que não carrega raramente está perdido para sempre. Na maior parte das vezes existe uma cópia boa em algum lugar: um backup feito pelo próprio jogo, a cópia do Steam Cloud, uma versão anterior guardada pelo Windows ou pelo OneDrive, ou o save em outro PC. Mas a ordem importa, porque um passo errado pode escrever a cópia estragada por cima da boa. Comece por aqui.
@@ -73,7 +73,7 @@ Para alguns jogos populares, a comunidade tem editores de saves ou ferramentas d
 
 ## Nunca mais ficar sem save
 
-Todas as recuperações acima dependem da sorte: que o jogo tenha feito um backup, ou que o Steam ainda não tenha sincronizado. Um backup com versões tira a sorte da equação. É o que faz o Hoard: faz backup de cada save automaticamente sempre que o jogo o escreve, assim que a pasta fica parada, por isso um backup nunca é um arquivo pela metade. Todas as versões ficam guardadas. Quando algo se estraga, abre o **Histórico** do jogo e restaura a última boa com um clique; o seu save atual é guardado primeiro, por isso até isso se pode desfazer. E como o Hoard também mantém os saves sincronizados, a cópia no notebook ou no Steam Deck nunca é uma cópia antiga e esquecida: todas as suas máquinas trabalham com o mesmo histórico. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
+Todas as recuperações acima dependem da sorte: que o jogo tenha feito um backup, ou que o Steam ainda não tenha sincronizado. Um backup com versões tira a sorte da equação. É o que faz o Hoard: faz backup de cada save automaticamente sempre que o jogo o escreve, assim que a pasta fica parada, por isso um backup nunca é um arquivo pela metade. Todas as versões ficam guardadas. Quando algo dá errado, você abre a aba **Versões** do jogo e restaura a última boa com um clique; seu save atual é guardado antes, então até isso dá para desfazer. E como o Hoard também mantém os saves sincronizados, a cópia no notebook ou no Steam Deck nunca é uma cópia antiga e esquecida: todas as suas máquinas trabalham com o mesmo histórico. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 Uma dica para perceber quando se estragou: uma queda brusca de tamanho entre duas versões costuma indicar um save truncado. Mais em [como restaurar um save antigo](/guides/restore-a-game-save).
 

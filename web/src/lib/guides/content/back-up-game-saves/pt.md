@@ -2,7 +2,7 @@
 title: "Como fazer backup dos seus saves automaticamente"
 description: "Faça backup dos saves do PC automaticamente sempre que o jogo salva e sincronize tudo com os seus outros PCs e o Steam Deck, com histórico de versões."
 order: 1
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Perder um save significa perder horas de progresso. O **Hoard** é uma ferramenta gratuita e open source (AGPL-3.0) que faz backup dos seus saves de PC automaticamente sempre que o jogo salva, verifica cada arquivo com SHA-256, guarda um histórico completo de versões para voltar atrás em um clique e sincroniza cada save entre os seus PCs e o Steam Deck.
@@ -19,7 +19,7 @@ Para encontrar onde cada jogo guarda os saves, o Hoard lê o manifesto comunitá
 
 1. **Baixe e instale o Hoard** para Windows, macOS ou Linux a partir da página de download.
 2. Entre na sua conta, ou aponte o app para o seu servidor self-hosted.
-3. Abra a **Biblioteca**. O Hoard procura jogos instalados e lista os saves que encontra.
+3. Abra a **Coleção**. O Hoard procura jogos instalados e lista os saves que encontra.
 4. Adicione os jogos que você quer proteger. O Hoard localiza cada pasta de save automaticamente; pode adicionar um caminho à mão se um jogo não for detectado.
 5. Deixe o **modo automático** ligado. O Hoard vigia as pastas de save e faz backup sempre que o jogo salva.
 
@@ -61,10 +61,10 @@ Cada captura é uma versão. Os snapshots são guardados por hash de conteúdo, 
 
 Fazer backup a cada save é a predefinição, não uma regra. Quem decide é você:
 
-- **Sempre que o jogo salva:** a predefinição. A cópia sobe 5 segundos depois da última escrita, ou ao fim de 30 se o jogo nunca parar de escrever. Um jogo que salva automaticamente sem parar fica por uma versão por minuto.
+- **Sempre que o jogo salva:** o padrão. A cópia sobe 5 segundos depois da última escrita, e com **Esperar antes do backup**, em **Configurações**, você escolhe entre 3 e 15. Se o jogo nunca parar de escrever, ela sobe depois de 30 segundos. Um jogo que salva automaticamente sem parar fica em uma versão por minuto.
 - **Só quando o jogo fecha:** **Fazer backup ao fechar o jogo**, em **Configurações**, aplica-se a todos os jogos, e cada jogo pode ter a sua escolha. As sessões muito longas mesmo assim têm um backup a cada quatro horas, e se o Hoard não vir o jogo aberto, faz backup conforme ele salva.
 - **De tempos a tempos:** na página do jogo, a predefinição **Economia de dados** faz no máximo um backup a cada 10 minutos, e **Sessão curta**, no máximo um a cada 30 segundos.
-- **Só quando você pedir:** com **Tudo manual**, em **Configurações**, nada sobe nem desce sozinho. Clique em **Enviar agora**, um botão que funciona em todos os modos.
+- **Só quando você pedir:** com **Tudo manual**, em **Configurações**, nada sobe nem desce sozinho. Clique em **Fazer backup agora**, um botão que funciona em todos os modos.
 - **Com seu próprio horário:** `hoard backup <save-id>` faz backup de um jogo a partir do terminal, por isso o cron ou o Agendador de Tarefas do Windows podem rodá-lo quantas vezes você quiser. `hoard saves` mostra os IDs.
 
 ## E sincronizados em todas as máquinas
@@ -77,7 +77,7 @@ Se você prefere não usar a nuvem de ninguém, rode o `hoard-server` você mesm
 
 ## Dica: verifique o seu histórico
 
-Abra a aba **Histórico** de um jogo para ver cada backup com data e tamanho. A partir daí pode restaurar qualquer versão anterior com um clique. Os seus saves viajam cifrados, são guardados na UE, e pode exportá-los ou apagá-los quando quiser.
+Abra a aba **Versões** de um jogo para ver cada backup com data e tamanho. A partir daí pode restaurar qualquer versão anterior com um clique. Os seus saves viajam cifrados, são guardados na UE, e pode exportá-los ou apagá-los quando quiser.
 
 Quer ver como o Hoard se compara com as ferramentas de backup manual? Leia a nossa [comparação completa de backup e sync de saves](/guides/game-save-sync-comparison) ou o frente a frente [Hoard vs Ludusavi](/guides/ludusavi-alternative).
 

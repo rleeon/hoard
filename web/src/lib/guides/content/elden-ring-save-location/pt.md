@@ -2,7 +2,7 @@
 title: "Onde ficam os saves de Elden Ring (PC e Steam Deck)"
 description: "Onde o Elden Ring guarda o ER0000.sl2 no PC e no Steam Deck, o que contém, Seamless Co-op e Nightreign, e como fazer backup de todos os personagens."
 order: 26
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 No PC, o Elden Ring guarda os saves em `%APPDATA%\EldenRing\<o seu ID do Steam>`, em um único arquivo, `ER0000.sl2`, que contém todos os personagens que você criou, até dez. Abaixo tem o caminho no Steam Deck, o que mais há na pasta, onde o Seamless Co-op e o Nightreign guardam os saves, e como manter tudo com backup e sincronizado entre o PC e o Steam Deck.
@@ -52,7 +52,7 @@ Sim, através do Steam Cloud, que mantém o `ER0000.sl2` em dia entre as máquin
 O [Hoard](/download) é gratuito e de código aberto. Faz backup dos seus saves de Elden Ring sempre que o jogo salva um e outra vez quando você sai, guarda um histórico para onde você pode voltar e sincroniza a pasta entre os seus PCs e um Steam Deck. Só viajam os arquivos que mudaram, comprimidos, e cada arquivo é verificado com o seu hash SHA-256 quando regressa. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 1. Instale o Hoard e entre no Hoard One, recomendado para todos, ou aponte-o para [seu próprio servidor](/guides/self-host-hoard).
-2. Abra a **Biblioteca**. O Elden Ring é detectado a partir da sua biblioteca Steam e do banco de dados comunitário de saves.
+2. Abra a **Coleção**. O Elden Ring é detectado a partir da sua biblioteca Steam e do banco de dados comunitário de saves.
 3. Jogue. A primeira versão aparece no histórico pouco depois de o jogo salvar.
 
 O Hoard leva a pasta do ID do Steam inteira, por isso um save do Seamless Co-op também vai em cada versão. Cada versão são todos os seus personagens nesse momento: para voltar atrás, [restaure uma versão anterior](/guides/restore-a-game-save), e as versões mais recentes ficam no histórico se você mudar de ideia.

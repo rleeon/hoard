@@ -3,7 +3,7 @@ title: "EmuDeck cloud saves: sync Steam Deck & PC emulators"
 description: "Sync EmuDeck emulator saves between Steam Deck and PC automatically with version history: ~/Emulation/saves paths, Hoard's Decky plugin and setup."
 order: 14.5
 published: 2026-11-30
-updated: 2026-12-23
+updated: 2026-12-28
 related: sync-saves-steam-deck-pc, back-up-emulator-saves, retroarch-save-sync, pcsx2-cloud-saves, dolphin-cloud-saves, duckstation-cloud-saves
 ---
 
@@ -50,8 +50,8 @@ Hoard knows 21 emulator presets on Windows, Linux, macOS and Steam Deck (Flatpak
 
 1. On the Steam Deck, switch to **Desktop Mode**, go to [the download page](/download), and run **Hoard Setup** for Linux. It installs into your home folder, so SteamOS updates leave it untouched.
 2. Sign in to **Hoard One Free** (2 GB, 3 devices, no card required) or connect [your own self-hosted server](/guides/self-host-hoard).
-3. Open the **Library**. Hoard detects installed emulators automatically (RetroArch, PCSX2, Dolphin, DuckStation, PPSSPP, RPCS3, Cemu, Ryujinx and more). If your EmuDeck install lives on a microSD card or custom folder, add that emulator's save folder once.
-4. Optional: if you use Decky Loader, install [Hoard's Decky plugin](/download#decky) so Game Mode shows notifications whenever a save uploads, restores or fails, plus a **Manual Upload** button.
+3. Open the **Collection**. Hoard detects installed emulators automatically (RetroArch, PCSX2, Dolphin, DuckStation, PPSSPP, RPCS3, Cemu, Ryujinx and more). If your EmuDeck install lives on a microSD card or custom folder, add that emulator's save folder once in **Settings → Detection → Watch manually**.
+4. Optional: if you use Decky Loader, install [Hoard's Decky plugin](/download#decky) to back up, restore any version, pause and find new games without leaving Game Mode, with a notification whenever a save uploads, restores or fails.
 5. Install Hoard on your Windows or Linux PC with the same account and enable the same emulators.
 6. Return to Game Mode. `hoardd` runs in the background with no window open.
 
@@ -77,7 +77,7 @@ Yes. If EmuDeck stores `Emulation/saves` on your microSD card, point Hoard at th
 
 ### Does Hoard have a Decky Loader plugin for Game Mode?
 
-Yes. The sync service already works in Game Mode without a plugin, and [Hoard's Decky plugin](/download#decky) adds on-screen notifications for uploads, restores and errors plus a Manual Upload button.
+Yes. The sync service already works in Game Mode without a plugin, and [Hoard's Decky plugin](/download#decky) adds your list of games with the state of each: back up, restore any version, pause, find new ones, and get a notification on every upload, restore or error.
 
 ### Can I sync EmuDeck saves with a Windows PC running standalone emulators?
 

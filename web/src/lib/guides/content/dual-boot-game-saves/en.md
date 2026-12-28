@@ -2,7 +2,7 @@
 title: "Sync game saves between Windows and Linux on a dual-boot PC"
 description: "Same PC, two systems, two save folders. Keep game saves in sync between Windows and Linux automatically, why a shared NTFS folder breaks, and the traps."
 order: 18
-updated: 2026-11-05
+updated: 2026-12-28
 related: sync-saves-steam-deck-pc, sync-game-saves-across-pcs, where-are-pc-game-saves-stored, steam-cloud-alternative
 published: 2026-10-10
 ---
@@ -37,7 +37,7 @@ Letting each system keep its saves where the game expects them, and syncing betw
 1. **On Windows**, install Hoard and sign in.
 2. **On Linux**, install Hoard from [the download page](/download) and sign in with the same account.
 3. **Launch each Proton game once on Linux**, so its prefix exists. Before that, there's no folder to put the save in.
-4. Check the **Library** on both systems: the same games should show up on each, and Hoard matches them by game.
+4. Check the **Collection** on both systems: the same games should show up on each, and Hoard matches them by game.
 
 ## The trap that only dual boot has
 

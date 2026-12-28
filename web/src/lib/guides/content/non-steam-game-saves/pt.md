@@ -2,7 +2,7 @@
 title: "Saves de jogos fora do Steam: Heroic, Lutris e Deck"
 description: "Onde jogos fora do Steam, Heroic, Lutris, DRM-free e pastas personalizadas salvam no PC e Steam Deck, e como fazer backup e sync com o Hoard."
 order: 11.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 O Steam Cloud só funciona para jogos comprados no Steam em que o desenvolvedor ativou o recurso. Todo o resto — instaladores offline do GOG, jogos do itch.io, títulos instalados pelo Heroic, Lutris ou Bottles, atalhos fora do Steam no Steam Deck e instalações independentes ou personalizadas no PC — fica sem nuvem. O [Hoard](/download) monitora pastas locais direto no disco, detecta milhares de jogos fora do Steam automaticamente e permite adicionar qualquer pasta personalizada em um clique com histórico completo de versões.
@@ -39,13 +39,13 @@ Veja também [onde ficam os saves dos jogos no PC](/guides/where-are-pc-game-sav
 O Hoard funciona por pasta no disco, não por loja, então uma cópia DRM-free no PC e uma instalação via Heroic ou Proton no Steam Deck compartilham o mesmo histórico:
 
 1. [Instale o Hoard](/download) no PC e no Steam Deck e entre no **Hoard One Free** (2 GB e 3 dispositivos, sem cartão) ou aponte para [seu próprio servidor](/guides/self-host-hoard).
-2. Abra a **Biblioteca**. O Hoard escaneia automaticamente o banco de dados comunitário (mais de 20.000 jogos) e os prefixos do Heroic, Lutris, Bottles e Proton, além de atalhos não-Steam adicionados ao Steam.
+2. Abra a **Coleção**. O Hoard escaneia automaticamente o banco de dados comunitário (mais de 20.000 jogos) e os prefixos do Heroic, Lutris, Bottles e Proton, além de atalhos não-Steam adicionados ao Steam.
 3. Para qualquer jogo independente, personalizado ou não listado, **adicione a pasta de saves manualmente** uma única vez.
 4. Jogue normalmente. O Hoard cria snapshots a cada save e ao sair, verifica cada arquivo com SHA-256, deduplica versões por hash e nunca sobrescreve um save com o jogo aberto.
 
 Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
-No Steam Deck, o `hoardd` roda em segundo plano no Modo Jogo e [o plugin Decky do Hoard](/download#decky) adiciona notificações de envio, restauração e erro mais um botão de Envio Manual.
+No Steam Deck, o `hoardd` roda em segundo plano no Modo Jogo e [o plugin Decky do Hoard](/download#decky) deixa você fazer backup, restaurar qualquer versão, pausar e procurar jogos novos dali mesmo, e avisa quando um save sobe, desce ou falha.
 
 ## Hoard One ou servidor próprio
 

@@ -2,7 +2,7 @@
 title: "Spielstände zwischen Windows und Linux auf einem Dual-Boot-PC synchronisieren"
 description: "Ein PC, zwei Systeme, zwei Speicherordner: Spielstände automatisch zwischen Windows und Linux synchronisieren, warum NTFS-Teilen bricht, und die Fallen."
 order: 18
-updated: 2026-11-05
+updated: 2026-12-28
 ---
 
 Auf einem Dual-Boot-PC hat dasselbe Spiel zwei getrennte Spielstände: einen in deinem Windows-Benutzerordner und einen in einem Proton-Präfix unter Linux. Steam Cloud verbindet die beiden bei Spielen, die es unterstützen; alles andere läuft beim ersten Systemwechsel auseinander. Hoard hält sie automatisch synchron. Installiere es auf beiden Systemen mit demselben Konto, und der Spielstand jedes Spiels folgt dir, egal welches System du startest.
@@ -35,7 +35,7 @@ Jedes System seine Spielstände dort ablegen zu lassen, wo das Spiel sie erwarte
 1. **Unter Windows** installierst du Hoard und meldest dich an.
 2. **Unter Linux** installierst du Hoard von [der Downloadseite](/download) und meldest dich mit demselben Konto an.
 3. **Starte jedes Proton-Spiel einmal unter Linux**, damit sein Präfix existiert. Vorher gibt es keinen Ordner für den Spielstand.
-4. Prüfe die **Bibliothek** auf beiden Systemen: Dieselben Spiele sollten auf beiden auftauchen, und Hoard ordnet sie dem Spiel zu.
+4. Prüfe die **Sammlung** auf beiden Systemen: Dieselben Spiele sollten auf beiden auftauchen, und Hoard ordnet sie dem Spiel zu.
 
 ## Die Falle, die nur Dual-Boot hat
 

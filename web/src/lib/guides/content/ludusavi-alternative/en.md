@@ -2,7 +2,7 @@
 title: "Ludusavi alternative: automatic cloud save sync"
 description: "Hoard is the automatic, open-source alternative to Ludusavi: auto-backup on every save, SHA-256 history, free EU cloud (2 GB) or unlimited self-hosting."
 order: 5
-updated: 2026-12-23
+updated: 2026-12-28
 related: game-save-sync-comparison, sync-game-saves-across-pcs, back-up-emulator-saves, sync-saves-steam-deck-pc
 published: 2026-06-28
 ---
@@ -74,7 +74,7 @@ There is no importer, and that is on purpose:
 2. **Install [Hoard](/download) and sign in to Hoard One Free**, or point it at your own self-hosted server.
 3. **Let it scan.** Hoard reads the PCGamingWiki community manifest plus your launchers, Proton/Wine prefixes and emulators.
 4. **Never point Hoard at your Ludusavi backup folder.** Always track the live folder the game writes to. `hoard doctor` warns if a tracked folder looks like a backup mirror, so you never sync a stale copy.
-5. **Play once.** As soon as the game saves, your first SHA-256 verified version appears in the History.
+5. **Play once.** As soon as the game saves, your first SHA-256 verified version appears in its **Versions** tab.
 6. **Install on any second PC or Steam Deck.** Sign in with the same account and your saves sync automatically.
 
 ## Two details worth knowing

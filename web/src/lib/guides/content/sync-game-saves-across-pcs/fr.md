@@ -2,7 +2,7 @@
 title: "Comment synchroniser vos parties entre plusieurs PC"
 description: "Jouez sur votre fixe, votre portable et votre Steam Deck sans perdre votre progression : synchro automatique des parties entre PC, avec historique."
 order: 2
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Si vous jouez sur plus d'un ordinateur — un fixe à la maison et un portable en déplacement — Hoard garde vos sauvegardes synchronisées pour que vous repreniez toujours là où vous en étiez.
@@ -26,7 +26,7 @@ Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes 
 
 1. Installez **Hoard** sur chaque PC où vous jouez (Windows, macOS ou Linux).
 2. Connectez-vous avec le **même compte** sur chaque machine, ou reliez-les au même serveur auto-hébergé.
-3. Ajoutez les mêmes jeux à votre **Bibliothèque** sur chaque PC. Hoard les associe par jeu, donc une sauvegarde faite sur l'un apparaît sur les autres.
+3. Ajoutez les mêmes jeux à votre **Collection** sur chaque PC. Hoard les associe par jeu, donc une sauvegarde faite sur l'un apparaît sur les autres.
 4. Gardez le **mode automatique** activé. Hoard envoie à chaque sauvegarde du jeu et télécharge la dernière version avant que vous commenciez.
 
 ## Vous venez de Ludusavi ?
@@ -76,7 +76,7 @@ Hoard trie donc ce qu'il trouve dans un dossier de sauvegarde :
 - **Les fichiers de réglages** (`graphics.ini`, `settings.cfg` et autres) sont conservés dans chaque sauvegarde, donc jamais perdus, mais une restauration ne les écrit pas par-dessus ceux d'une autre machine. Si l'entrée du jeu dans la base de données des sauvegardes indique qu'un `.ini` *est* la sauvegarde, il est traité comme tel.
 - **Le superflu**, comme les rapports de plantage, les fichiers temporaires, les journaux du moteur type `Player.log` et la comptabilité propre à Steam, n'est pas sauvegardé du tout, pour qu'ouvrir un jeu ne crée pas à lui seul une nouvelle version.
 
-Si vous voulez que les réglages voyagent, cochez **Restaurer aussi les fichiers de réglages** en restaurant une version depuis l'historique, ou réglez le jeu sur **Restaurer aussi les réglages** pour qu'ils suivent à chaque restauration, automatiques comprises. Pratique quand les deux PC ont le même écran et que vous avez déjà peaufiné le jeu.
+Si vous voulez que les réglages voyagent, cochez **Restaurer aussi les fichiers de réglages** en restaurant une version, ou cochez leur type dans **Types de fichiers**, dans l'onglet **Versions** du jeu sur les deux PC, pour qu'ils suivent à chaque restauration, automatiques comprises. Pratique quand les deux PC ont le même écran et que vous avez déjà peaufiné le jeu.
 
 ## Synchroniser sans passer par nos serveurs
 
@@ -89,7 +89,7 @@ Le même programme, la même détection. Ce qui change, c'est à qui appartient 
 
 ## Astuce
 
-Laissez chaque machine finir de synchroniser avant de lancer un jeu — le tableau de bord affiche l'état en direct, vous savez donc que la dernière sauvegarde est en place.
+Lancez le jeu avec **Jouer** dans Hoard : il cherche une sauvegarde plus récente sur vos autres appareils, la récupère et n'ouvre le jeu qu'ensuite. Si vous le lancez autrement, laissez d'abord Hoard finir ; la **Collection** montre l'état de chaque jeu.
 
 <!-- faq -->
 
@@ -117,4 +117,4 @@ Non. En mode auto-hébergé il n'y a aucun compte chez nous ni aucune télémét
 
 ### Puis-je quand même copier mes réglages sur l'autre PC ?
 
-Oui. Cochez **Restaurer aussi les fichiers de réglages** en restaurant une version, ou réglez le jeu sur **Restaurer aussi les réglages** pour les ramener à chaque restauration. En ligne de commande, `hoard restore --allow-ini` fait la même chose.
+Oui. Cochez **Restaurer aussi les fichiers de réglages** en restaurant une version, ou cochez leur type dans **Types de fichiers**, sur les deux PC, pour les ramener à chaque restauration. En ligne de commande, `hoard restore --allow-ini` fait la même chose.

@@ -2,7 +2,7 @@
 title: "How to sync game saves across multiple PCs"
 description: "Play on your desktop, laptop and Steam Deck without losing progress: sync game saves between PCs automatically, with version history. Step by step."
 order: 2
-updated: 2026-12-23
+updated: 2026-12-28
 related: steam-cloud-alternative, back-up-emulator-saves, self-host-hoard, sync-saves-steam-deck-pc, transfer-game-saves-to-new-pc, dual-boot-game-saves, rog-ally-legion-go-save-sync
 published: 2026-06-16
 ---
@@ -28,7 +28,7 @@ Prefer backups only when the game closes, every 10 minutes at most, or only when
 
 1. Install **Hoard** on every PC you play on (Windows, macOS or Linux).
 2. Sign in with the **same account** on each machine, or connect them to the same self-hosted server.
-3. Add the same games to your **Library** on each PC. Hoard matches them by game, so a save backed up on one shows up on the others.
+3. Add the same games to your **Collection** on each PC. Hoard matches them by game, so a save backed up on one shows up on the others.
 4. Keep **automatic mode** on. Hoard uploads every time the game saves and downloads the latest before you start.
 
 ## Coming from Ludusavi?
@@ -78,7 +78,7 @@ So Hoard sorts what it finds in a save folder:
 - **Settings files** (`graphics.ini`, `settings.cfg` and the like) are kept in every backup, so they're never lost, but a restore doesn't write them over another machine's copy. If the game's entry in the save database says a `.ini` *is* the save, it's treated as a save.
 - **Clutter** such as crash dumps, temporary files, engine logs like `Player.log` and Steam's own bookkeeping isn't backed up at all, so simply opening a game doesn't create a new version.
 
-When you do want the settings to travel, tick **Also restore settings files** when you restore a version from the history, or set the game to **Also restore settings** so every restore brings them, automatic ones included. Useful when both PCs share the same screen and you've tuned the game once.
+When you do want the settings to travel, tick **Also restore settings files** when you restore a version, or tick their type in **File types**, in the game's **Versions** tab on both PCs, so every restore brings them, automatic ones included. Useful when both PCs share the same screen and you've tuned the game once.
 
 ## Syncing without our servers
 
@@ -91,7 +91,7 @@ Same program, same detection. What changes is who owns the storage, plus one def
 
 ## Tip
 
-Give each machine a moment to finish syncing before you launch a game — the dashboard shows live status, so you know the latest save is in place.
+Start the game with **Play** in Hoard: it looks for a newer save on your other devices, brings it down and only then opens the game. If you start it some other way, give Hoard a moment to finish first; the **Collection** shows the state of each game.
 
 <!-- faq -->
 
@@ -119,4 +119,4 @@ No. In self-hosted mode there is no account with us and no telemetry to us: your
 
 ### Can I copy my settings to the other PC anyway?
 
-Yes. Tick **Also restore settings files** when restoring a version, or set the game to **Also restore settings** to bring them on every restore. On the command line, `hoard restore --allow-ini` does the same.
+Yes. Tick **Also restore settings files** when restoring a version, or tick their type in **File types**, on both PCs, to bring them on every restore. On the command line, `hoard restore --allow-ini` does the same.

@@ -3,7 +3,7 @@ title: "Cómo autoalojar Hoard con Docker (self-hosted)"
 description: "Monta tu servidor de Hoard con Docker Compose y sincroniza tus partidas entre todos tus equipos: gratis, abierto, sin cuenta con nosotros y sin cupo."
 order: 0
 featured: true
-updated: 2026-12-02
+updated: 2026-12-28
 ---
 
 Hoard es de código abierto y se puede autoalojar. En lugar de usar Hoard One, puedes ejecutar el mismo `hoard-server` en tu propia máquina y apuntar todos tus dispositivos a él: sin cuenta con nosotros y sin más límite de espacio que el disco que le des. Esta guía deja un servidor funcionando con Docker en pocos minutos.
@@ -95,7 +95,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Si te quedas en la primera, el contenedor viejo sigue corriendo intacto: `/v1/health` sigue informando de la versión antigua y la actualización parece haber fallado en silencio. `git pull` no actualiza ninguna de las dos: lo que corre es la imagen publicada, no tu copia del repositorio. Fija una versión (`ghcr.io/rleeon/hoard:1.3`) en lugar de `:latest` si prefieres elegir tú cuándo llega una nueva.
+Si te quedas en la primera, el contenedor viejo sigue corriendo intacto: `/v1/health` sigue informando de la versión antigua y la actualización parece haber fallado en silencio. `git pull` no actualiza ninguna de las dos: lo que corre es la imagen publicada, no tu copia del repositorio. Fija una versión (`ghcr.io/rleeon/hoard:2.0`) en lugar de `:latest` si prefieres elegir tú cuándo llega una nueva.
 
 **Synology (Container Manager).** Hazlo una vez: en el YAML del proyecto, cambia la línea `image:` por estas dos. Es la misma imagen, replicada en Docker Hub, y tus datos se quedan donde están.
 
@@ -114,13 +114,13 @@ Container Manager sólo muestra *Update available* en imágenes `:latest` de Doc
 
 ## Cuánto historial guarda
 
-Hoard One guarda todas las versiones. Un servidor autoalojado, tal como viene, va podando las antiguas: el historial reciente se queda completo y el antiguo se vuelve más espaciado. Con el ajuste por defecto conserva las 15 versiones más recientes de cada juego y, después, la última de cada una de las 19 horas, los 11 días y las 6 semanas más recientes en las que jugaste. Las versiones más antiguas se eliminan, salvo las fijadas y la más reciente de cada juego, y una versión eliminada pasa 30 días en la papelera del servidor antes de borrarse del todo.
+Hoard One guarda todas las versiones. Un servidor autoalojado, tal como viene, va podando las antiguas: el historial reciente se queda completo y el antiguo se vuelve más espaciado. Con el ajuste por defecto conserva las 15 versiones más recientes de cada juego y, después, la última de cada una de las 19 horas, los 11 días y las 6 semanas más recientes en las que jugaste. Las versiones más antiguas se eliminan, salvo las que hayas asegurado y la más reciente de cada juego, y una versión eliminada pasa 30 días en la papelera del servidor antes de borrarse del todo.
 
 Para conservarlo todo, pon `snapshot_pruning = false` en la sección `[retention]` de `config.toml` (en `./config/`, junto al fichero de compose) y reinicia el servidor (`docker compose restart` con Docker). En la misma sección, `data_saving` mueve el equilibrio: `0.0` lo conserva casi todo y `1.0` solo lo esencial.
 
 ## Llevarlo a producción
 
-Para cualquier cosa expuesta fuera de tu red local, termina el TLS en un proxy inverso (Caddy, nginx o Traefik). ¿Prefieres bare metal? El repositorio también incluye un script de instalación con `systemd` y un comando `hoard-server upgrade` que cambia el binario de forma atómica sin cortar una sincronización en curso.
+Para cualquier cosa expuesta fuera de tu red local, termina el TLS en un proxy inverso (Caddy, nginx o Traefik). Desde la 2.0, los ficheros de más de 64 MB suben por trozos, así que un proxy que limite el tamaño de cada petición ya no los frena. ¿Prefieres bare metal? El repositorio también incluye un script de instalación con `systemd` y un comando `hoard-server upgrade` que cambia el binario de forma atómica sin cortar una sincronización en curso.
 
 ## ¿Self-hosted o Hoard One?
 

@@ -3,7 +3,7 @@ title: "Sync non-Steam game saves: Heroic, Lutris & Steam Deck"
 description: "Where non-Steam, Heroic, Lutris, DRM-free and custom PC games keep saves on Windows and Steam Deck, and how to back up and sync them with Hoard."
 order: 11.5
 published: 2026-11-30
-updated: 2026-12-23
+updated: 2026-12-28
 related: where-are-pc-game-saves-stored, sync-saves-steam-deck-pc, epic-gog-cloud-saves, back-up-game-saves, steam-cloud-alternative
 ---
 
@@ -41,13 +41,13 @@ Once you see the folder, Hoard only needs you to point at it once. See [where PC
 Hoard works by folder on disk, not by store account, so a DRM-free copy on your desktop and a Heroic or non-Steam Proton install on your Steam Deck sync into one shared version history:
 
 1. [Install Hoard](/download) on your PC and Steam Deck and sign in to **Hoard One Free** (2 GB, 3 devices, no card required), or point it at [your own server](/guides/self-host-hoard).
-2. Open the **Library**. Hoard automatically scans the community database (20,000+ games) plus Heroic, Lutris, Bottles, Proton prefixes, and non-Steam shortcuts added to Steam.
+2. Open the **Collection**. Hoard automatically scans the community database (20,000+ games) plus Heroic, Lutris, Bottles, Proton prefixes, and non-Steam shortcuts added to Steam.
 3. For any standalone, custom or unlisted game, click to **add its save folder manually** once.
 4. Play as normal. Hoard snapshots every save while you play and again when you quit, verifies every file with SHA-256, deduplicates versions by content hash, and never overwrites a save while the game is still open.
 
 Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
-On Steam Deck, `hoardd` runs silently in Game Mode, and [Hoard's Decky plugin](/download#decky) adds upload, restore and error notifications plus a Manual Upload button.
+On Steam Deck, `hoardd` runs silently in Game Mode, and [Hoard's Decky plugin](/download#decky) lets you back up, restore any version, pause and find new games from there, and tells you when a save goes up, comes down or fails.
 
 ## Hoard One, or your own server
 

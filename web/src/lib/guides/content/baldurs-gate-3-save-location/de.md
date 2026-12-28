@@ -2,7 +2,7 @@
 title: "Baldur's Gate 3: Speicherort der Spielstände (PC & Steam Deck)"
 description: "Wo Baldur's Gate 3 seine Spielstände unter Windows, Steam Deck und Mac ablegt, was Spielstand und was Mods sind, der Ehrenmodus, Backup und Sync."
 order: 23
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Unter Windows legt Baldur's Gate 3 seine Spielstände in `%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles\Public\Savegames\Story` ab, ein Ordner pro Spielstand. Diesen Pfad nennt Larian in der eigenen Support-FAQ. Darunter findest du die Pfade für Steam Deck und Mac, was neben den Spielständen liegt, den Ehrenmodus und wie du alles gesichert und zwischen PC und Steam Deck synchron hältst.
@@ -51,7 +51,7 @@ Ja. Auf Steam nutzt es Steam Cloud, die die neuesten Spielstände zwischen Rechn
 [Hoard](/download) sichert den Spielstand-Ordner bei jedem Speichern und noch einmal beim Beenden und behält jede Version — ein von einem Mod-Update oder Patch zerstörter Spielstand ist also nur eine Wiederherstellung entfernt. Außerdem hält es den Ordner zwischen deinen PCs und einem Steam Deck synchron. Soll Hoard lieber nur beim Beenden des Spiels sichern, höchstens alle 10 Minuten oder nur, wenn du es willst? [Wähle, wann Hoard sichert](/guides/back-up-game-saves#wahle-wann-hoard-sichert).
 
 1. Installiere Hoard und melde dich bei Hoard One an, empfohlen für alle, oder richte es auf [deinen eigenen Server](/guides/self-host-hoard).
-2. Öffne die **Bibliothek**. Baldur's Gate 3 wird über deine Steam-Bibliothek und die Community-Datenbank für Spielstände erkannt.
+2. Öffne die **Sammlung**. Baldur's Gate 3 wird über deine Steam-Bibliothek und die Community-Datenbank für Spielstände erkannt.
 3. Spiele. Kurz nachdem das Spiel gespeichert hat, erscheint die erste Version im Verlauf.
 
 Jede Sicherung fügt eine Version mit allen Spielständen hinzu. Um zurückzugehen, öffne den Verlauf und [stelle eine ältere Version wieder her](/guides/restore-a-game-save); was gerade auf deinem PC liegt, wird vorher gesichert, ein Versuch mit einer alten Version ist also nie eine Einbahnstraße.

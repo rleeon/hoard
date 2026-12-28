@@ -2,7 +2,7 @@
 title: "Cómo hacer copias de seguridad de tus partidas automáticamente"
 description: "Copia tus partidas de PC automáticamente cada vez que el juego guarda y sincronízalas con tus otros PC y tu Steam Deck, con historial de versiones."
 order: 1
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Perder una partida guardada significa perder horas de progreso. **Hoard** es una herramienta gratis y de código abierto (AGPL-3.0) que hace copias de tus partidas de PC automáticamente cada vez que el juego guarda, verifica cada fichero con SHA-256, conserva un historial completo de versiones para volver atrás en un clic y sincroniza tus partidas entre PCs y Steam Deck.
@@ -19,7 +19,7 @@ Para saber dónde guarda cada juego sus partidas, Hoard lee el manifiesto comuni
 
 1. **Descarga e instala Hoard** para Windows, macOS o Linux desde la página de descargas.
 2. Inicia sesión o apunta la app a tu servidor autoalojado.
-3. Abre la **Biblioteca**. Hoard busca los juegos instalados y lista las partidas que encuentra.
+3. Abre la **Colección**. Hoard busca los juegos instalados y lista las partidas que encuentra.
 4. Añade los juegos que quieras proteger. Hoard localiza cada carpeta de guardado automáticamente; puedes añadir una ruta a mano si un juego no se detecta.
 5. Deja activado el **modo automático**. Hoard vigila las carpetas de guardado y hace una copia cada vez que el juego guarda.
 
@@ -61,10 +61,10 @@ Cada captura es una versión. Las instantáneas se guardan por hash de contenido
 
 Copiar en cada guardado es lo que viene de fábrica, no una norma. Decides tú:
 
-- **Cada vez que el juego guarda:** lo que viene de fábrica. La copia sube 5 segundos después de la última escritura, o a los 30 si el juego no para de escribir. Un juego que autoguarda sin parar se queda en una versión por minuto.
+- **Cada vez que el juego guarda:** lo que viene de fábrica. La copia sube 5 segundos después de la última escritura, y con **Esperar antes de copiar**, en **Ajustes**, eliges entre 3 y 15. Si el juego no para de escribir, sube a los 30 segundos. Un juego que autoguarda sin parar se queda en una versión por minuto.
 - **Solo al cerrar el juego:** **Hacer la copia al cerrar el juego**, en **Ajustes**, lo activa para todos los juegos, y cada juego puede elegir lo suyo. Las sesiones muy largas siguen teniendo una copia cada cuatro horas por seguridad, y si Hoard no ve que el juego está abierto, copia según guarda.
 - **Cada cierto tiempo:** en la página del juego, el preajuste **Ahorro de datos** hace como mucho una copia cada 10 minutos, y **Sesión corta**, como mucho una cada 30 segundos.
-- **Solo cuando tú quieras:** con **Todo manual**, en **Ajustes**, nada sube ni baja por su cuenta. Pulsas **Subir ahora**, un botón que funciona en todos los modos.
+- **Solo cuando tú quieras:** con **Todo manual**, en **Ajustes**, nada sube ni baja por su cuenta. Pulsas **Copiar ahora**, un botón que funciona en todos los modos.
 - **Con tu propio horario:** `hoard backup <save-id>` copia un juego desde la terminal, así que cron o el Programador de tareas de Windows pueden lanzarlo cada cuanto quieras. `hoard saves` te da los identificadores.
 
 ## Y sincronizadas en todas tus máquinas
@@ -77,7 +77,7 @@ Si prefieres no usar la nube de nadie, levanta `hoard-server` tú mismo y apunta
 
 ## Consejo: revisa tu historial
 
-Abre la pestaña **Historial** de un juego para ver cada copia con su fecha y tamaño. Desde ahí puedes restaurar cualquier versión anterior con un clic. Tus partidas viajan cifradas, se almacenan en la UE y puedes exportarlas o borrarlas cuando quieras.
+Abre la pestaña **Versiones** de un juego para ver cada copia con su fecha y tamaño. Desde ahí puedes restaurar cualquier versión anterior con un clic. Tus partidas viajan cifradas, se almacenan en la UE y puedes exportarlas o borrarlas cuando quieras.
 
 ¿Quieres ver cómo se compara Hoard con las herramientas de copia manual? Lee nuestra [comparativa completa de backup y sync de partidas](/guides/game-save-sync-comparison) o el cara a cara [Hoard frente a Ludusavi](/guides/ludusavi-alternative).
 

@@ -2,7 +2,7 @@
 title: "Saves de GTA 6: onde ficam e backup no PC, PS5 e Xbox"
 description: "Onde ficam os saves de GTA 6 no PS5 e Xbox, caminhos esperados no PC e como fazer backup e sync de qualquer pasta personalizada de PC com o Hoard."
 order: 25
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 No momento, GTA 6 está **apenas nos consoles (PS5 e Xbox Series X|S)**, sem data oficial de lançamento para PC anunciada pela Rockstar. Nos consoles, os saves ficam dentro do sistema fechado do aparelho e na nuvem da plataforma, não em uma pasta que você possa abrir. Veja abaixo onde os saves ficam nos consoles, onde a versão oficial de PC provavelmente vai salvar segundo os últimos jogos da Rockstar e como fazer backup e sincronização automática de **qualquer pasta de save no PC independente, não listada ou personalizada** com o [Hoard](/download) para que um crash ou arquivo corrompido nunca acabe com o seu progresso.
@@ -33,7 +33,7 @@ O Hoard não depende do Steam Cloud, do Rockstar Games Launcher nem de o jogo j�
 Para fazer backup de uma pasta no PC ainda não listada ou personalizada:
 
 1. **Encontre a pasta ativa de saves.** Confira `Documents\Rockstar Games`, `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games` ou a própria pasta de instalação do jogo. O jeito mais rápido de confirmar é salvar no jogo, fechar e pesquisar `datemodified:today` no Explorador de Arquivos dentro de `C:\Users\<seu usuário>` (ou `find ~ -type f -mmin -5 -not -path '*/.cache/*'` no Linux e Steam Deck). Veja [onde ficam os saves dos jogos no PC](/guides/where-are-pc-game-saves-stored).
-2. **Adicione a pasta manualmente no Hoard.** [Baixe o Hoard](/download) (Windows, Linux, macOS ou Steam Deck), entre no Hoard One Free (2 GB e 3 dispositivos, sem cartão) ou aponte para [seu próprio servidor](/guides/self-host-hoard), abra a **Biblioteca** e adicione essa pasta uma única vez como jogo personalizado.
+2. **Adicione a pasta manualmente no Hoard.** [Baixe o Hoard](/download) (Windows, Linux, macOS ou Steam Deck), entre no Hoard One Free (2 GB e 3 dispositivos, sem cartão) ou aponte para [seu próprio servidor](/guides/self-host-hoard), abra a **Coleção** e adicione essa pasta uma única vez como jogo personalizado.
 3. **Jogue com histórico automático de versões.** Toda vez que o jogo salva e de novo quando você sai, o Hoard cria um snapshot deduplicado e verificado com SHA-256. Se um crash corromper o save, você volta para a versão anterior em um clique ou sincroniza a pasta com outro PC ou Steam Deck.
 
 Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).

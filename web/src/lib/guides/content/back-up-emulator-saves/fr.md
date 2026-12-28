@@ -2,7 +2,7 @@
 title: "Sauvegarder et synchroniser ses émulateurs (PC & Deck)"
 description: "Sauvegardez et synchronisez vos sauvegardes d'émulateur entre PC et Steam Deck : RetroArch, Dolphin, PCSX2, DuckStation, avec historique et emplacements."
 order: 6
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Les sauvegardes d'émulateur se perdent facilement : fichiers de sauvegarde et save states vivent dans des dossiers éparpillés, et une réinstallation ou un nouveau PC peut effacer des années de progression. Hoard les sauvegarde automatiquement et les garde synchronisés entre vos machines, Steam Deck compris.
@@ -22,7 +22,7 @@ Comme Hoard combine le manifeste communautaire PCGamingWiki (plus de 20 000 jeux
 ## Configurer les sauvegardes d'émulateur
 
 1. **Installez Hoard** pour Windows, macOS ou Linux et connectez-vous.
-2. Ouvrez la **Bibliothèque** et ajoutez votre émulateur, ou ajoutez son dossier de sauvegardes/états manuellement si vous avez changé l'emplacement par défaut.
+2. Ouvrez la **Collection** et vérifiez que votre émulateur y est. Sinon, ou si vous avez déplacé son dossier, ajoutez-le dans **Paramètres → Détection → Surveiller manuellement**, sous **Émulateur**. Quand un émulateur range tous les jeux dans un seul dossier, **Paramètres → Détection → Analyser un dossier** le découpe et chaque jeu a ses propres versions.
 3. Gardez le **mode automatique** activé. Hoard sauvegarde chaque fois que l'émulateur enregistre, et une fois de plus quand vous quittez, et conserve un historique versionné.
 4. Installez Hoard sur vos autres PC avec le même compte pour synchroniser ces sauvegardes partout — voir [synchroniser ses parties entre plusieurs PC](/guides/sync-game-saves-across-pcs).
 

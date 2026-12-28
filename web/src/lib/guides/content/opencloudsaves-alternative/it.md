@@ -2,7 +2,7 @@
 title: "Alternativa a OpenCloudSaves: sostituto open source attivo"
 description: "OpenCloudSaves è archiviato da gennaio 2025. Hoard è un sostituto mantenuto e open source che sincronizza da solo e conserva ogni versione."
 order: 28
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 OpenCloudSaves è stato archiviato il 20 gennaio 2025. Il codice e l'ultima versione ci sono ancora, ma il progetto non accetta più modifiche, quindi nessuno lo sistemerà per giochi nuovi, launcher nuovi o aggiornamenti del sistema. Se sincronizzava i tuoi salvataggi tramite un cloud, [Hoard](/download) è un sostituto gratuito e open source, mantenuto attivamente, che trova i salvataggi da solo e li sincronizza ogni volta che il gioco ne scrive uno.
@@ -41,7 +41,7 @@ L'unica cosa che Hoard non fa è scrivere nel tuo Google Drive o OneDrive. Sincr
 1. Prima di toccare qualsiasi cosa, copia le cartelle dei salvataggi in un posto sicuro.
 2. Smetti di sincronizzare quelle cartelle con OpenCloudSaves, così due strumenti non scrivono mai sullo stesso salvataggio.
 3. Installa Hoard e accedi a Hoard One, consigliato a tutti, oppure puntalo sul [tuo server](/guides/self-host-hoard).
-4. Apri la **Libreria**. Hoard trova i tuoi giochi; aggiungi a mano qualsiasi cartella personalizzata. La prima versione compare nella cronologia appena il gioco salva.
+4. Apri la **Collezione**. Hoard trova i tuoi giochi; aggiungi a mano qualsiasi cartella personalizzata. La prima versione compare nella cronologia appena il gioco salva.
 5. Installa Hoard sulle altre macchine con lo stesso account.
 
 ## Hoard One, o il tuo server

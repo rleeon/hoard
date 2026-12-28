@@ -2,7 +2,7 @@
 title: "Sincronizar saves entre Windows e Linux em um PC com dual boot"
 description: "Um PC, dois sistemas, duas pastas de saves. Sincronize os saves entre Windows e Linux automaticamente, e por que compartilhar uma pasta NTFS falha."
 order: 18
-updated: 2026-11-30
+updated: 2026-12-28
 ---
 
 Em um PC com dual boot, o mesmo jogo tem dois saves separados: um na sua pasta de usuário do Windows e outro dentro de um prefixo do Proton no Linux. O Steam Cloud liga os dois nos jogos que o suportam; todo o resto separa-se da primeira vez que você muda de sistema. O Hoard os mantém sincronizados automaticamente. Instale-o nos dois sistemas com a mesma conta, e o save de cada jogo acompanha você seja qual for o sistema que você inicia.
@@ -35,7 +35,7 @@ Deixar cada sistema guardar os saves onde o jogo os espera, e sincronizá-los en
 1. **No Windows**, instale o Hoard e entre na sua conta.
 2. **No Linux**, instale o Hoard a partir da [página de download](/download) e entre com a mesma conta.
 3. **Abra uma vez cada jogo do Proton no Linux**, para que o prefixo exista. Antes disso não há pasta onde pôr o save.
-4. Veja a **Biblioteca** nos dois sistemas: devem aparecer os mesmos jogos em cada um, e o Hoard os associa por jogo.
+4. Veja a **Coleção** nos dois sistemas: devem aparecer os mesmos jogos em cada um, e o Hoard os associa por jogo.
 
 ## A armadilha que só o dual boot tem
 

@@ -2,7 +2,7 @@
 title: "Dolphin cloud saves: sync GameCube & Wii (PC & Deck)"
 description: "Dolphin has no cloud saves. Sync GameCube and Wii saves automatically between PCs and Steam Deck, with version history: paths, card types and traps."
 order: 17
-updated: 2026-12-23
+updated: 2026-12-28
 related: back-up-emulator-saves, pcsx2-cloud-saves, retroarch-save-sync, sync-saves-steam-deck-pc, duckstation-cloud-saves, emudeck-cloud-saves
 published: 2026-10-10
 ---
@@ -39,7 +39,7 @@ Cards are also kept **per region** (USA, EUR, JAP). A PAL and an NTSC copy of th
 
 ## Wii: the emulated console's memory
 
-Wii saves live inside the `Wii` folder, under `Wii/title/00010000/<game ID>/data` for disc games. That folder is the whole emulated console memory: saves, Miis, system settings and any channels you've installed. Hoard backs it up as one item, so restoring a version puts the console memory back as it was at that moment. Before you confirm, Hoard shows what will change, and your current files are captured first.
+Wii saves live inside the `Wii` folder, under `Wii/title/00010000/<game ID>/data` for disc games. That folder is the whole emulated console memory: saves, Miis, system settings and any channels you've installed. Hoard takes only the saves, each game on its own, so restoring one doesn't touch the others or the console's settings. Before you confirm, Hoard shows what will change, and your current files are captured first.
 
 If you only want to move one Wii save by hand, Dolphin can export it: right-click the game in the list and choose **Export Wii Save**.
 
@@ -56,7 +56,7 @@ You play on the desktop. Each time you save, Hoard waits for the folders to go q
 ## Set it up
 
 1. Install Hoard on each machine and sign in with the same account.
-2. In the **Library**, add Dolphin from the emulator list.
+2. Open the **Collection** and check that Dolphin is there. If it isn't, add it in **Settings → Detection → Watch manually**, under **Emulator**, as two entries: Dolphin for GameCube and Dolphin (Wii) for Wii.
 3. Use the same memory card setting and region on every machine.
 4. Play, close Dolphin, and carry on on the other machine.
 
@@ -80,7 +80,7 @@ For syncing, a GCI folder: each save is its own file, so versions are small and 
 
 ### Does it sync Wii saves too?
 
-Yes. The `Wii` folder holds the emulated console's memory, saves included, and Hoard backs it up and syncs it like the GameCube cards.
+Yes. Hoard finds each game's save inside the `Wii` folder, then backs it up and syncs it on its own, just like the GameCube cards.
 
 ### Does Hoard sync Dolphin save states?
 

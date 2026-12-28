@@ -2,7 +2,7 @@
 title: "PCSX2 Cloud-Saves: PS2-Memory-Cards (PC & Steam Deck)"
 description: "PCSX2 hat keine Cloud-Spielstände. Synchronisiere deine PS2-Memory-Cards automatisch zwischen PCs und Steam Deck, mit Verlauf: Pfade, Ordnerkarten, Fallen."
 order: 16
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 PCSX2 synchronisiert Spielstände nicht von selbst: Dein PS2-Fortschritt liegt in Memory-Card-Dateien auf einem einzigen Rechner, und der andere erfährt nie davon. Hoard synchronisiert sie automatisch. Jedes Mal, wenn PCSX2 auf eine Karte schreibt, sichert es deine Memory Cards, holt sie auf deine anderen PCs und dein Steam Deck und behält jede Version, damit ein schlechter Spielstand dich nie einen ganzen Durchgang kostet.
@@ -43,7 +43,7 @@ Keines der Geräte muss gleichzeitig an sein. Die Karten warten auf dem Server, 
 ## Einrichten
 
 1. Installiere Hoard auf jedem Gerät und melde dich mit demselben Konto an.
-2. Füge in der **Bibliothek** PCSX2 aus der Emulatorliste hinzu.
+2. Öffne die **Sammlung** und prüfe, ob PCSX2 dabei ist. Wenn nicht, füge es unter **Einstellungen → Erkennung → Manuell überwachen** bei **Emulator** hinzu.
 3. Prüfe, dass alle Geräte denselben Kartentyp, dieselben Namen und dieselben Slots nutzen.
 4. Spiel, schließ PCSX2 und mach auf dem anderen Gerät weiter.
 

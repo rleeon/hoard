@@ -1,5 +1,5 @@
 import { DEFAULT_LOCALE, SITE_URL } from '$lib/i18n/locales';
-import { getGuide, listGuides } from '$lib/guides';
+import { getGuide, listGuides } from '$lib/server/guides';
 import { PLANS, formatBandwidthQuota, formatMaxSaveSizeRange, formatPlanQuota } from '$lib/plans';
 import { CHANGELOG_URL, RELEASES_LATEST } from '$lib/version';
 

@@ -2,7 +2,7 @@
 title: "Synchroniser ses sauvegardes entre Windows et Linux sur un PC en dual boot"
 description: "Un PC, deux systèmes, deux dossiers de sauvegarde. Synchronisez vos parties entre Windows et Linux, pourquoi un dossier NTFS partagé casse, et les pièges."
 order: 18
-updated: 2026-11-05
+updated: 2026-12-28
 ---
 
 Sur un PC en dual boot, le même jeu garde deux sauvegardes séparées : une dans votre dossier utilisateur Windows, et une dans un préfixe Proton sous Linux. Steam Cloud fait le lien pour les jeux compatibles ; tout le reste se désynchronise dès que vous changez de système. Hoard les garde synchronisées automatiquement. Installez-le sur les deux systèmes avec le même compte, et la sauvegarde de chaque jeu vous suit, quel que soit le système que vous démarrez.
@@ -35,7 +35,7 @@ Laisser chaque système garder ses sauvegardes là où le jeu les attend, et les
 1. **Sous Windows**, installez Hoard et connectez-vous.
 2. **Sous Linux**, installez Hoard depuis [la page de téléchargement](/download) et connectez-vous avec le même compte.
 3. **Lancez une fois chaque jeu Proton sous Linux**, pour que son préfixe existe. Avant, il n'y a pas de dossier où mettre la sauvegarde.
-4. Vérifiez la **Bibliothèque** sur les deux systèmes : les mêmes jeux doivent apparaître de chaque côté, et Hoard les rattache par jeu.
+4. Vérifiez la **Collection** sur les deux systèmes : les mêmes jeux doivent apparaître de chaque côté, et Hoard les rattache par jeu.
 
 ## Le piège propre au dual boot
 

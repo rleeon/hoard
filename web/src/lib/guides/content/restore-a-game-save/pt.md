@@ -2,29 +2,29 @@
 title: "Como restaurar um save antigo"
 description: "Save corrompido, mod estragado ou uma escolha de que você se arrepende? Volte a uma versão anterior, passo a passo, sem perder o que você tem agora."
 order: 3
-updated: 2026-12-02
+updated: 2026-12-28
 ---
 
 Uma má decisão no jogo, um arquivo corrompido ou um mod que quebra tudo — às vezes só precisa voltar atrás. Como o Hoard guarda um histórico completo de versões de cada save, restaurar um anterior leva segundos. E como esse histórico está no servidor e é compartilhado por todas as suas máquinas, pode voltar atrás a partir de qualquer PC ou Steam Deck, não só daquele onde deu errado.
 
 ## Restaurar uma versão anterior
 
-1. Abra o **Hoard** e vá até o jogo na sua **Biblioteca**.
-2. Abra a aba **Histórico**. Você verá cada backup com data e tamanho.
+1. Abra o **Hoard** e vá até o jogo na sua **Coleção**.
+2. Abra a aba **Versões**. Você verá cada backup com data e tamanho.
 3. Escolha a versão que você quer e clique em **Restaurar**.
 4. O Hoard volta a escrever esse snapshot na pasta de save do jogo. O seu save atual é guardado primeiro, por isso a restauração é reversível.
 
 ## Restaurar em um PC novo ou reinstalado
 
 1. Instale o Hoard e entre com a sua conta.
-2. Adicione o jogo à Biblioteca — o Hoard encontra o backup na nuvem correspondente.
+2. Instale o jogo e procure-o na **Coleção**, que também mostra o que você tem na nuvem. Se aparecer **Na nuvem**, clique em **Vincular** para ligá-lo à pasta dele neste PC.
 3. Restaure a versão mais recente, ou uma mais antiga, e continue jogando.
 
 Como o Hoard localiza as pastas de saves com o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) mais detecção de launchers e Proton/Wine, sabe onde colocar um save restaurado mesmo em uma instalação limpa, sem procurar caminhos à mão.
 
 ## Quando um save fica corrompido ou um mod o quebra
 
-Um jogo que trava ao carregar, um mod que reescreveu o que não devia, um autosave que caiu no meio de uma escrita: a solução é a mesma. Abra o **Histórico** do jogo, escolha a última versão anterior ao problema e restaure-a. As datas e os tamanhos costumam bastar para ver onde deu errado — uma queda súbita de tamanho é bom sinal de que um save ficou truncado.
+Um jogo que trava ao carregar, um mod que reescreveu o que não devia, um autosave que caiu no meio de uma escrita: a solução é a mesma. Abra as **Versões** do jogo, escolha a última versão anterior ao problema e restaure-a. As datas e os tamanhos costumam bastar para ver onde deu errado — uma queda súbita de tamanho é bom sinal de que um save ficou truncado.
 
 Se você não tem a certeza de qual é a boa, restaure a candidata mais provável e confirme dentro do jogo. Tentar de novo não custa nada, porque a versão que você acabou de substituir também ficou guardada.
 
@@ -54,7 +54,7 @@ Só depois de o seu save atual ter sido capturado como uma nova versão. Se voc�
 
 ### Até onde vai o histórico?
 
-No Hoard One, até ao início: nenhum plano tem limite de versões. O único limite é o que você definir, **Máx. de versões por jogo** no Painel, e nem esse apaga alguma vez as versões fixadas ou a mais recente de cada jogo. Um servidor self-hosted, por padrão, vai removendo aos poucos as versões antigas: o histórico recente fica completo e o antigo mais espaçado. Você pode desligar isso na configuração dele para guardar tudo.
+No Hoard One, até ao início: nenhum plano tem limite de versões. O único limite é o que você definir, **Versões a guardar** em **Configurações → Versões**, e nem esse apaga a versão mais recente de cada jogo ou as que você protegeu com o escudo. Um servidor self-hosted, por padrão, vai removendo aos poucos as versões antigas: o histórico recente fica completo e o antigo mais espaçado. Você pode desligar isso na configuração dele para guardar tudo.
 
 ### Posso restaurar em um PC onde o jogo ainda não está instalado?
 

@@ -2,7 +2,7 @@
 title: "Alternativa ao GameSave Manager: sync automático e Linux"
 description: "Procurando uma alternativa ao GameSave Manager? O Hoard faz backup de cada save sozinho, sincroniza-o entre PCs e um Steam Deck, e roda no Linux e macOS."
 order: 27
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Há três programas diferentes chamados Game Save Manager, e os três fazem backup de saves em um só PC com Windows. Se você quer backups que aconteçam sozinhos e acompanhem você para os seus outros PCs, um Steam Deck ou o Linux, o [Hoard](/download) é gratuito, open source e feito precisamente para isso.
@@ -41,7 +41,7 @@ A linha do Linux é a que as pessoas procuram. Nenhuma das ferramentas Game Save
 
 1. Instale o [Hoard](/download) e entre no Hoard One, recomendado para todos, ou aponte-o para o [seu próprio servidor](/guides/self-host-hoard).
 2. Se você usava o **Sync & Link**, coloque primeiro a pasta de saves de volta no lugar original, para que um cliente de nuvem e o Hoard não sincronizem os mesmos arquivos.
-3. Abra a **Biblioteca**. O Hoard encontra os seus jogos com o banco de dados comunitário de saves e os seus launchers; adicione à mão qualquer pasta que ele não encontre.
+3. Abra a **Coleção**. O Hoard encontra os seus jogos com o banco de dados comunitário de saves e os seus launchers; adicione à mão qualquer pasta que ele não encontre.
 4. Jogue. A primeira versão aparece no histórico assim que o jogo salva. Instale o Hoard nas suas outras máquinas com a mesma conta e a [sincronização entre PCs](/guides/sync-game-saves-across-pcs) acontece sozinha.
 
 Os seus arquivos antigos do Game Save Manager podem ficar onde estão, como cópia guardada.

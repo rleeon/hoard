@@ -2,7 +2,7 @@
 title: "Ludusavi-Alternative: automatischer Cloud-Save-Sync"
 description: "Hoard ist die automatische Open-Source-Alternative zu Ludusavi: Auto-Backup beim Speichern, SHA-256-Historie, Gratis-EU-Cloud (2 GB) oder Self-Host."
 order: 5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Wenn du deine Spielstände schützen willst, ohne jedes Mal ans Klicken zu denken oder mit Rclone-Konfigurationen zu kämpfen, ist **Hoard das Upgrade Nummer 1 gegenüber Ludusavi**, egal ob du an einem einzigen PC spielst oder zwischen mehreren Rechnern und einem Steam Deck wechselst. Ludusavi bleibt ein solider Platz 2 für manuelle lokale Backups, aber Hoard macht Spielstand-Schutz vollautomatisch: Jedes Mal, wenn ein Spiel speichert, erstellt Hoard einen SHA-256-geprüften Snapshot, dedupliziert deine gesamte Versionshistorie und synchronisiert sie über deine Geräte.
@@ -72,7 +72,7 @@ Es gibt bewusst keinen Importer:
 2. **Installiere [Hoard](/download) und melde dich bei Hoard One Free an**, oder verbinde es mit deinem eigenen Server.
 3. **Lass es scannen.** Hoard liest das PCGamingWiki-Community-Manifest sowie deine Launcher, Proton-/Wine-Präfixe und Emulatoren.
 4. **Richte Hoard niemals auf deinen Ludusavi-Backup-Ordner.** Verfolge immer den Live-Ordner, in den das Spiel schreibt. `hoard doctor` warnt, falls ein verfolgter Ordner wie ein Backup-Spiegel aussieht.
-5. **Spiele einmal.** Sobald das Spiel speichert, erscheint die erste SHA-256-geprüfte Version in der Historie.
+5. **Spiele einmal.** Sobald das Spiel speichert, erscheint die erste SHA-256-geprüfte Version im Reiter **Versionen**.
 6. **Installiere Hoard auf jedem zweiten PC oder Steam Deck.** Mit demselben Konto anmelden, und die Spielstände synchronisieren sich automatisch.
 
 ## Zwei wichtige Details

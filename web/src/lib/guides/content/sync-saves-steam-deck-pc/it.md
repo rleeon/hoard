@@ -2,7 +2,7 @@
 title: "Come sincronizzare i salvataggi tra Steam Deck e PC"
 description: "Sincronizza in automatico i salvataggi di Steam Deck e PC, anche giochi fuori da Steam, emulatori e senza Steam Cloud. Configurazione, percorsi, trappole."
 order: 10
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Per i giochi Steam con Steam Cloud, il tuo Deck e il tuo PC condividono già i salvataggi. Tutto il resto ha bisogno di una mano: i giochi in cui lo sviluppatore non ha mai attivato Steam Cloud, i giochi Epic e GOG avviati con Heroic, gli emulatori e qualsiasi cosa tu abbia aggiunto come gioco non Steam. Hoard li copre tutti in automatico. Ogni volta che un gioco salva su una macchina, Hoard copia la partita, e l'altra macchina la scarica, con ogni versione precedente conservata nel caso qualcosa vada storto.
@@ -36,10 +36,10 @@ Sul tuo PC, lo stesso gioco scrive in `C:\Users\<tu>\...`. Due percorsi diversi 
 1. Sul Deck, passa alla modalità desktop: **tasto Steam → Spegni → Passa al desktop**.
 2. Apri un browser, vai alla [pagina di download](/download) e scarica **Hoard Setup** per Linux. Nel file manager, apri le proprietà del file, consentine l'esecuzione come programma e avvialo.
 3. Accedi con lo stesso account che usi sul PC, oppure punta l'app al tuo server.
-4. Apri la **Libreria** e controlla cosa ha trovato Hoard. Aggiungi quello che manca indicando la sua cartella: un prefisso di Heroic, un emulatore, un gioco installato da te.
+4. Apri la **Collezione** e controlla cosa ha trovato Hoard. Aggiungi quello che manca indicando la sua cartella: un prefisso di Heroic, un emulatore, un gioco installato da te.
 5. Installa Hoard sul PC con lo stesso account. Gli stessi giochi si abbinano da soli.
 6. Torna alla modalità gioco. Non serve tornare al desktop.
-7. Opzionale: se usi Decky Loader, installa [il plugin Decky di Hoard](/download#decky) per ricevere notifiche di caricamento, ripristino ed errori in modalità Gioco e avere un pulsante di caricamento manuale.
+7. Opzionale: se usi Decky Loader, installa [il plugin Decky di Hoard](/download#decky) per fare il backup, ripristinare qualsiasi versione, mettere in pausa e cercare nuovi giochi senza uscire dalla modalità Gioco, con un avviso a ogni caricamento, ripristino o errore.
 
 Hoard Setup mette l'app nella tua cartella home e il motore di sincronizzazione in un servizio in background che parte con il Deck. Non scrive nulla nel sistema in sola lettura di SteamOS, quindi gli aggiornamenti di sistema non lo toccano.
 
@@ -77,7 +77,7 @@ Per i giochi Steam, il salvataggio sta in `userdata/<UserID>/<AppID>/remote/`. L
 
 DroidDeck esegue SteamOS dentro un'app Android. Non ha un gestore di servizi che avvii il motore di Hoard insieme al dispositivo, e chiude tutti i programmi quando passi dalla modalità desktop alla modalità Gioco o viceversa. Hoard sincronizza lo stesso, ma ogni modalità lo avvia a modo suo:
 
-- **Modalità desktop:** con **Apri la finestra di Hoard al login** attivo nelle Impostazioni (lo è di default), Hoard si apre all'avvio del desktop e sincronizza finché ci sei.
+- **Modalità desktop:** con **Apri la finestra di Hoard all'accesso** attivo nelle Impostazioni (lo è di default), Hoard si apre all'avvio del desktop e sincronizza finché ci sei.
 - **Modalità Gioco:** lì niente avvia Hoard da solo. Attiva Decky Loader in DroidDeck e installa [il plugin Decky di Hoard](/download#decky): avvia il motore di sincronizzazione quando parte la modalità Gioco. Senza, quello che giochi in modalità Gioco viene caricato solo la prossima volta che sei in modalità desktop, e un salvataggio più recente del tuo PC non viene scaricato prima di allora.
 
 Se all'accesso non si apre nessun browser, Hoard prova con quello del telefono e, se non basta, ti mostra il link da aprire a mano. Funziona anche dal terminale: `hoard login`.
@@ -100,7 +100,7 @@ Se preferisci tenere i salvataggi a casa, avvia `hoard-server` sul tuo PC o su u
 
 ### Hoard funziona in modalità gioco?
 
-Sì. Il motore di sincronizzazione è un servizio in background che parte con il Deck, quindi salva e ripristina senza nessuna finestra aperta. La modalità desktop serve solo per installarlo e per aggiungere cartelle a mano. Se vuoi anche notifiche di sincronizzazione e un pulsante di caricamento manuale in modalità Gioco, installa [il plugin Decky Loader di Hoard](/download#decky).
+Sì. Il motore di sincronizzazione è un servizio in background che parte con il Deck, quindi salva e ripristina senza nessuna finestra aperta. La modalità desktop serve solo per installarlo e per aggiungere cartelle a mano. Per fare il backup, ripristinare una versione o cercare nuovi giochi dalla modalità Gioco, installa [il plugin Decky Loader di Hoard](/download#decky).
 
 ### Un aggiornamento di SteamOS lo rimuove?
 

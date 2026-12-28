@@ -2,7 +2,7 @@
 title: "非 Steam ゲームのセーブ同期：Heroic・Lutris・Deck"
 description: "非 Steam、Heroic、Lutris、DRM フリー、独自フォルダーの PC・Steam Deck セーブ保存先と、Hoard で自動バックアップ・同期する方法。"
 order: 11.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Steam クラウドが使えるのは Steam で購入し開発元が対応したゲームだけです。GOG オフラインインストーラー、itch.io、Heroic・Lutris・Bottles 経由のゲーム、Steam Deck に追加した非 Steam ゲーム、スタンドアロンや独自構成の PC インストールは Steam クラウドの対象外です。[Hoard](/download) はディスク上のローカルフォルダーを直接監視するため、数千本の非 Steam タイトルを自動検出し、未登録の任意フォルダーも 1 クリックで履歴付き同期できます。
@@ -35,13 +35,13 @@ Steam Deck で特に多い落とし穴：
 ## Hoard で非 Steam ゲームを自動バックアップ・同期する
 
 1. PC と Steam Deck に [Hoard をインストール](/download)し、**Hoard One Free**（2 GB・3 台まで無料、カード不要）へサインインするか[自分のサーバー](/guides/self-host-hoard)を接続します。
-2. **ライブラリ**を開きます。Hoard はコミュニティデータベース（20,000 本以上）と Heroic・Lutris・Bottles・Proton プレフィックスや Steam に追加した非 Steam ショートカットを自動スキャンします。
+2. **コレクション**を開きます。Hoard はコミュニティデータベース（20,000 本以上）と Heroic・Lutris・Bottles・Proton プレフィックスや Steam に追加した非 Steam ショートカットを自動スキャンします。
 3. 未登録や独自フォルダーのゲームは、**セーブフォルダーを手動で一度追加**するだけです。
 4. あとは普通に遊ぶだけ。セーブ時と終了時に SHA-256 検証・重複排除付きのスナップショットを残し、起動中のゲームのセーブを上書きすることはありません。
 
 ゲームの終了時だけ、最大で 10 分に 1 回、または自分で押したときだけバックアップしたい場合は、[バックアップのタイミングを選ぶ](/guides/back-up-game-saves#ハ-ックアッフ-のタイミンク-を選ふ)をご覧ください。
 
-Steam Deck ではゲームモードの裏で `hoardd` が動作し、[Hoard の Decky プラグイン](/download#decky)で同期通知と手動アップロードボタンも使えます。
+Steam Deck ではゲームモードの裏で `hoardd` が動作し、[Hoard の Decky プラグイン](/download#decky)を使えば、その場でバックアップ、好きなバージョンの復元、一時停止、新しいゲームの検索ができ、アップロード・ダウンロード・失敗も通知されます。
 
 ## Hoard One かセルフホスト
 

@@ -3,7 +3,7 @@ title: "Come self-hostare Hoard con Docker"
 description: "Avvia il tuo server Hoard con Docker Compose e sincronizza i salvataggi tra tutti i dispositivi: gratis, open source, senza account presso di noi e senza quota."
 order: 0
 featured: true
-updated: 2026-12-02
+updated: 2026-12-28
 ---
 
 Hoard è open source e self-hostabile. Invece di usare Hoard One, puoi eseguire lo stesso `hoard-server` sulla tua macchina e puntarci ogni dispositivo — senza account da noi e senza limiti di spazio oltre al disco che gli dai. Questa guida mette in piedi un server con Docker in pochi minuti.
@@ -95,7 +95,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Se ti fermi alla prima, il vecchio container continua a girare intatto: `/v1/health` riporta ancora la versione precedente e l'aggiornamento sembra fallito in silenzio. `git pull` non aggiorna né l'uno né l'altro: quello che gira è l'immagine pubblicata, non la tua copia del repository. Fissa una versione (`ghcr.io/rleeon/hoard:1.3`) al posto di `:latest` se preferisci scegliere tu quando ne arriva una nuova.
+Se ti fermi alla prima, il vecchio container continua a girare intatto: `/v1/health` riporta ancora la versione precedente e l'aggiornamento sembra fallito in silenzio. `git pull` non aggiorna né l'uno né l'altro: quello che gira è l'immagine pubblicata, non la tua copia del repository. Fissa una versione (`ghcr.io/rleeon/hoard:2.0`) al posto di `:latest` se preferisci scegliere tu quando ne arriva una nuova.
 
 **Synology (Container Manager).** Una volta sola: nello YAML del progetto, sostituisci la riga `image:` con queste due. È la stessa immagine, replicata su Docker Hub, e i tuoi dati restano dove sono.
 
@@ -114,13 +114,13 @@ Container Manager mostra *Update available* solo per le immagini `:latest` di Do
 
 ## Quanta cronologia conserva
 
-Hoard One conserva tutte le versioni. Un server self-hosted, così com'è, sfoltisce quelle vecchie: la cronologia recente resta completa e quella più vecchia si dirada. Con l'impostazione predefinita tiene le 15 versioni più recenti di ogni gioco e poi l'ultima di ciascuna delle 19 ore, degli 11 giorni e delle 6 settimane più recenti in cui hai giocato. Le versioni più vecchie vengono eliminate, tranne quelle fissate e la più recente di ogni gioco, e una versione eliminata resta 30 giorni nel cestino del server prima di sparire del tutto.
+Hoard One conserva tutte le versioni. Un server self-hosted, così com'è, sfoltisce quelle vecchie: la cronologia recente resta completa e quella più vecchia si dirada. Con l'impostazione predefinita tiene le 15 versioni più recenti di ogni gioco e poi l'ultima di ciascuna delle 19 ore, degli 11 giorni e delle 6 settimane più recenti in cui hai giocato. Le versioni più vecchie vengono eliminate, tranne quelle che hai protetto e la più recente di ogni gioco, e una versione eliminata resta 30 giorni nel cestino del server prima di sparire del tutto.
 
 Per tenere tutto, imposta `snapshot_pruning = false` nella sezione `[retention]` di `config.toml` (in `./config/`, accanto al file compose) e riavvia il server (`docker compose restart` con Docker). Nella stessa sezione, `data_saving` sposta l'equilibrio: `0.0` tiene quasi tutto, `1.0` solo l'essenziale.
 
 ## In produzione
 
-Per tutto ciò che è esposto oltre la rete locale, termina il TLS su un reverse proxy (Caddy, nginx o Traefik). Preferisci il bare metal? Il repository include anche uno script di installazione `systemd` e un comando `hoard-server upgrade` che sostituisce il binario in modo atomico senza interrompere una sync in corso.
+Per tutto ciò che è esposto oltre la rete locale, termina il TLS su un reverse proxy (Caddy, nginx o Traefik). Dalla 2.0 i file oltre i 64 MB salgono a pezzi, quindi un proxy che limita la dimensione di ogni richiesta non li blocca più. Preferisci il bare metal? Il repository include anche uno script di installazione `systemd` e un comando `hoard-server upgrade` che sostituisce il binario in modo atomico senza interrompere una sync in corso.
 
 ## Self-host o Hoard One?
 

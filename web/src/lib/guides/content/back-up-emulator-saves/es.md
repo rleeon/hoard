@@ -2,7 +2,7 @@
 title: "Copia y sincroniza partidas de emuladores (PC y Deck)"
 description: "Copia y sincroniza partidas de emuladores entre PC y Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation y más, con historial y dónde guarda cada uno."
 order: 6
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Las partidas de emulador se pierden con facilidad: los archivos de guardado y los estados guardados viven en carpetas dispersas, y una reinstalación o un PC nuevo pueden borrar años de progreso. Hoard hace la copia automáticamente y los mantiene sincronizados entre equipos, Steam Deck incluida.
@@ -22,7 +22,7 @@ Como Hoard combina el manifiesto comunitario de PCGamingWiki (más de 20.000 jue
 ## Configura la copia de partidas de emulador
 
 1. **Instala Hoard** para Windows, macOS o Linux e inicia sesión.
-2. Abre la **Biblioteca** y añade tu emulador, o añade manualmente su carpeta de guardados/estados si has cambiado la ubicación por defecto.
+2. Abre la **Colección** y mira que esté tu emulador. Si no está, o moviste su carpeta, añádelo en **Ajustes → Detección → Vigilar a mano**, en **Emulador**. Cuando un emulador guarda todos los juegos en una sola carpeta, **Ajustes → Detección → Escanear carpeta** la separa y cada juego tiene sus propias versiones.
 3. Mantén el **modo automático** activado. Hoard hace la copia cada vez que el emulador guarda, y otra vez al salir, y guarda un historial versionado.
 4. Instala Hoard en tus otros PC con la misma cuenta para sincronizar esas partidas en todas partes; mira [cómo sincronizar partidas entre PC](/guides/sync-game-saves-across-pcs).
 

@@ -2,7 +2,7 @@
 title: "EmuDeck Cloud-Saves: Steam Deck & PC Emulatoren syncen"
 description: "Synchronisiere EmuDeck-Spielstände automatisch zwischen Steam Deck und PC mit Verlauf: ~/Emulation/saves-Pfade, Hoards Decky-Plugin und Einrichtung."
 order: 14.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 EmuDeck richtet Emulatoren auf dem Steam Deck ein und sammelt ihre Spielstände unter `~/Emulation/saves/`. Diese Spielstände aber zuverlässig mit einem Windows- oder Linux-PC abzugleichen — samt echtem Versionsverlauf — ist eine eigene Aufgabe. [Hoard](/download) sichert und synchronisiert EmuDeck-Emulatoren automatisch im Hintergrund aus dem Spielmodus heraus, bringt ein [Decky-Loader-Plugin](/download#decky) mit und ordnet Deck-Ordner direkt denselben Emulatoren auf dem PC zu.
@@ -45,8 +45,8 @@ Hoard kennt 21 Emulator-Presets unter Windows, Linux, macOS und Steam Deck (Flat
 
 1. Wechsle auf dem Steam Deck in den **Desktop-Modus**, öffne [die Download-Seite](/download) und starte **Hoard Setup** für Linux. Alles landet im Home-Ordner und überlebt SteamOS-Updates.
 2. Melde dich bei **Hoard One Free** an (2 GB, 3 Geräte, ohne Karte) oder verbinde [deinen eigenen Server](/guides/self-host-hoard).
-3. Öffne die **Bibliothek** und aktiviere deine Emulatoren (bei microSD-Installation den jeweiligen Save-Ordner einmal angeben).
-4. Optional: Installiere [Hoards Decky-Plugin](/download#decky) für Sync-Benachrichtigungen und manuellen Upload im Spielmodus.
+3. Öffne die **Sammlung**: Hoard erkennt installierte Emulatoren selbst. Liegt EmuDeck auf einer microSD-Karte, gib den Save-Ordner jedes Emulators einmal unter **Einstellungen → Erkennung → Manuell überwachen** an.
+4. Optional: Installiere [Hoards Decky-Plugin](/download#decky), um im Spielmodus zu sichern, jede Version wiederherzustellen, zu pausieren und neue Spiele zu suchen, mit einer Meldung bei jedem Upload, jeder Wiederherstellung und jedem Fehler.
 5. Installiere Hoard mit demselben Konto auf dem PC und aktiviere dieselben Emulatoren.
 6. Zurück in den Spielmodus — `hoardd` läuft automatisch im Hintergrund.
 
@@ -72,7 +72,7 @@ Ja. Gib die Save-Ordner auf der Karte einmal in Hoard an. Ist die Karte nicht ei
 
 ### Gibt es ein Decky-Loader-Plugin für Hoard?
 
-Ja. Der Sync läuft auch ohne Plugin im Spielmodus, und [Hoards Decky-Plugin](/download#decky) ergänzt Benachrichtigungen für Uploads, Wiederherstellungen und Fehler sowie einen manuellen Upload-Button.
+Ja. Der Sync läuft auch ohne Plugin im Spielmodus, und [Hoards Decky-Plugin](/download#decky) ergänzt die Liste deiner Spiele mit dem Stand jedes einzelnen: sichern, jede Version wiederherstellen, pausieren, neue suchen und eine Meldung bei jedem Upload, jeder Wiederherstellung und jedem Fehler.
 
 ### Kann ich EmuDeck-Saves mit einem Windows-PC synchronisieren?
 

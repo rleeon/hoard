@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 50
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
@@ -79,6 +79,8 @@ jobs:
 
       - name: Notify IndexNow (Bing and partner search engines)
         continue-on-error: true
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
           KEY="4f8e2c9a7b1d4e6f90a3c5d8e2b7149a"
           python3 - "$KEY" <<'PY'
@@ -89,7 +91,8 @@ jobs:
           site = f"https://{host}"
           locales = ["", "/es", "/de", "/fr", "/it", "/ja", "/pt", "/zh"]
 
-          # Always refresh core hubs; add any hand-written guide touched in the latest commit.
+          # Always refresh core hubs; add every guide the push touched, and all the
+          # per-game pages when their data or their template changes.
           urls = {
               f"{site}/",
               f"{site}/guides",
@@ -102,12 +105,15 @@ jobs:
               f"{site}/llms-full.txt",
           }
 
-          try:
-              diff = subprocess.check_output(
-                  ["git", "diff", "--name-only", "HEAD~1", "HEAD"], text=True
-              ).splitlines()
-          except Exception:
-              diff = []
+          diff = []
+          for base in (os.environ.get("BEFORE"), "HEAD~1"):
+              try:
+                  diff = subprocess.check_output(
+                      ["git", "diff", "--name-only", base, "HEAD"], text=True
+                  ).splitlines()
+                  break
+              except Exception:
+                  pass
 
           for path in diff:
               m = re.match(r"^web/src/lib/guides/content/([^/]+)/([^/]+)\.md$", path)
@@ -115,15 +121,17 @@ jobs:
                   slug, lang = m.group(1), m.group(2)
                   prefix = "" if lang == "en" else f"/{lang}"
                   urls.add(f"{site}{prefix}/guides/{slug}")
-              elif path == "web/src/lib/saves/index.ts":
+              elif path in ("web/src/lib/saves/games.json", "web/src/lib/server/saves.ts"):
+                  games = json.load(open("web/src/lib/saves/games.json"))
                   for p in locales:
                       urls.add(f"{site}{p}/saves")
+                      urls.update(f"{site}{p}/guides/{g['s']}-save-location" for g in games)
 
           payload = json.dumps({
               "host": host,
               "key": key,
               "keyLocation": f"{site}/{key}.txt",
-              "urlList": sorted(urls)[:500],
+              "urlList": sorted(urls)[:10000],
           }).encode("utf-8")
 
           req = urllib.request.Request(

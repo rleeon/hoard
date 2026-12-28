@@ -2,7 +2,7 @@
 title: "PCSX2 cloud saves: sync PS2 memory cards (PC & Deck)"
 description: "PCSX2 has no cloud saves. Sync your PS2 memory cards automatically between PCs and Steam Deck, with version history: paths, folder cards and traps."
 order: 16
-updated: 2026-12-23
+updated: 2026-12-28
 related: back-up-emulator-saves, dolphin-cloud-saves, retroarch-save-sync, sync-saves-steam-deck-pc, duckstation-cloud-saves, emudeck-cloud-saves
 published: 2026-10-10
 ---
@@ -45,7 +45,7 @@ Neither machine has to be on at the same time. The cards wait on the server unti
 ## Set it up
 
 1. Install Hoard on each machine and sign in with the same account.
-2. In the **Library**, add PCSX2 from the emulator list.
+2. Open the **Collection** and check that PCSX2 is there. If it isn't, add it in **Settings → Detection → Watch manually**, under **Emulator**.
 3. Check that every machine uses the same card type, names and slots.
 4. Play, close PCSX2, and carry on on the other machine.
 

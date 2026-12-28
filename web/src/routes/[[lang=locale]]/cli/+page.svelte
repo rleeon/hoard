@@ -5,11 +5,11 @@
   import { reveal } from '$lib/actions/reveal';
   import { tilt } from '$lib/actions/tilt';
   import { localeHref } from '$lib/i18n/href';
+  import { detectPlatform, type Platform } from '$lib/platform';
   import { onMount } from 'svelte';
   import { Apple, Github, Monitor, Terminal, ArrowRight, Server, Cpu, Copy, Check } from 'lucide-svelte';
   import { release, ALL_RELEASES } from '$lib/version';
 
-  type Platform = 'windows' | 'macos' | 'linux';
   let detected = $state<Platform | null>(null);
 
   // The served copies, the same files the "read before running" links open.
@@ -75,10 +75,8 @@
   });
 
   onMount(() => {
-    const ua = navigator.userAgent.toLowerCase();
-    if (ua.includes('win')) detected = 'windows';
-    else if (ua.includes('mac')) detected = 'macos';
-    else if (ua.includes('linux')) detected = 'linux';
+    const platform = detectPlatform();
+    detected = platform === 'mobile' ? null : platform;
   });
 
   const order: Platform[] = ['windows', 'macos', 'linux'];

@@ -2,7 +2,7 @@
 title: "Onde ficam os saves de Marvel's Spider-Man 2 (PC e Steam Deck)"
 description: "Onde o Marvel's Spider-Man 2 guarda os saves no PC, a pasta do número longo, a armadilha do OneDrive, o caminho no Steam Deck, backup e sincronização."
 order: 22
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 No PC, o Marvel's Spider-Man 2 guarda os saves em `Documentos\Marvel's Spider-Man 2\`, dentro de uma subpasta com um número longo. No Steam, esse número é o seu ID do Steam. Abaixo tem o que isso significa na prática, a armadilha do OneDrive, o caminho no Steam Deck e como manter os saves com backup e sincronizados entre o PC e o Steam Deck.
@@ -44,7 +44,7 @@ Sim, Steam Cloud, que mantém em dia os últimos saves entre máquinas com a mes
 O [Hoard](/download) faz backup da pasta de saves sempre que o jogo salva e outra vez quando você sai, e guarda todas as versões. Também a sincroniza entre os seus PCs e um Steam Deck, para que o jogo continue onde você o deixou em qualquer um deles. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 1. Instale o Hoard e entre na sua conta, ou aponte-o para [seu próprio servidor](/guides/self-host-hoard).
-2. Abra a **Biblioteca** e confirme que a pasta mostrada para o Spider-Man 2 é a de `Documentos` (ou `OneDrive\Documents`). Se apontar para outro lugar, mude-a para essa pasta.
+2. Abra a **Coleção** e confirme que a pasta mostrada para o Spider-Man 2 é a de `Documentos` (ou `OneDrive\Documents`). Se apontar para outro lugar, mude-a para essa pasta.
 3. Jogue. A primeira versão aparece no histórico pouco depois de o jogo salvar.
 
 Se mais tarde um save se estragar, [restaurar uma versão anterior](/guides/restore-a-game-save) devolve-o.

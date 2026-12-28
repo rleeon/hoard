@@ -1,5 +1,5 @@
 import { LOCALES, DEFAULT_LOCALE, HREFLANG, SITE_URL, withLocale } from '$lib/i18n/locales';
-import { getGuide, guideSlugs } from '$lib/guides';
+import { getGuide, guideSlugs } from '$lib/server/guides';
 
 export const prerender = true;
 

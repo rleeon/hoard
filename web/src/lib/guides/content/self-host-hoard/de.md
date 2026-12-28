@@ -3,7 +3,7 @@ title: "Hoard mit Docker selbst hosten (Self-Hosting)"
 description: "Betreibe deinen eigenen Hoard-Server mit Docker Compose und synchronisiere darüber alle Geräte: kostenlos, quelloffen, ohne Konto bei uns, ohne Kontingent."
 order: 0
 featured: true
-updated: 2026-12-02
+updated: 2026-12-28
 ---
 
 Hoard ist Open Source und selbst hostbar. Statt Hoard One zu nutzen, kannst du denselben `hoard-server` auf deiner eigenen Maschine betreiben und jedes Gerät darauf verweisen – ohne Konto bei uns und ohne Speicherlimit außer der Festplatte, die du ihm gibst. Diese Anleitung bringt einen Server in wenigen Minuten mit Docker zum Laufen.
@@ -95,7 +95,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Hörst du nach der ersten auf, läuft der alte Container unberührt weiter: `/v1/health` meldet weiterhin die alte Version, und das Update sieht aus, als wäre es still gescheitert. `git pull` aktualisiert weder das eine noch das andere — was läuft, ist das veröffentlichte Image, nicht dein Checkout. Nagle eine Version fest (`ghcr.io/rleeon/hoard:1.3`) statt `:latest`, wenn du lieber selbst entscheidest, wann eine neue kommt.
+Hörst du nach der ersten auf, läuft der alte Container unberührt weiter: `/v1/health` meldet weiterhin die alte Version, und das Update sieht aus, als wäre es still gescheitert. `git pull` aktualisiert weder das eine noch das andere — was läuft, ist das veröffentlichte Image, nicht dein Checkout. Nagle eine Version fest (`ghcr.io/rleeon/hoard:2.0`) statt `:latest`, wenn du lieber selbst entscheidest, wann eine neue kommt.
 
 **Synology (Container Manager).** Einmalig: Ersetze im YAML des Projekts die Zeile `image:` durch diese beiden. Es ist dasselbe Image, gespiegelt auf Docker Hub, und deine Daten bleiben, wo sie sind.
 
@@ -114,13 +114,13 @@ Container Manager zeigt *Update available* nur bei `:latest`-Images von Docker H
 
 ## Wie viel Historie er behält
 
-Hoard One behält jede Version. Ein selbst gehosteter Server dünnt alte Versionen ab Werk aus: Die jüngere Historie bleibt vollständig, die ältere wird lückenhafter. Mit der Standardeinstellung behält er die 15 neuesten Versionen eines Spiels und danach jeweils die letzte der 19 jüngsten Stunden, 11 jüngsten Tage und 6 jüngsten Wochen, in denen du gespielt hast. Ältere Versionen werden entfernt, außer angehefteten und der neuesten jedes Spiels, und eine entfernte Version liegt 30 Tage im Papierkorb des Servers, bevor sie endgültig gelöscht wird.
+Hoard One behält jede Version. Ein selbst gehosteter Server dünnt alte Versionen ab Werk aus: Die jüngere Historie bleibt vollständig, die ältere wird lückenhafter. Mit der Standardeinstellung behält er die 15 neuesten Versionen eines Spiels und danach jeweils die letzte der 19 jüngsten Stunden, 11 jüngsten Tage und 6 jüngsten Wochen, in denen du gespielt hast. Ältere Versionen werden entfernt, außer geschützten und der neuesten jedes Spiels, und eine entfernte Version liegt 30 Tage im Papierkorb des Servers, bevor sie endgültig gelöscht wird.
 
 Um alles zu behalten, setze `snapshot_pruning = false` im Abschnitt `[retention]` der `config.toml` (in `./config/` neben der Compose-Datei) und starte den Server neu (`docker compose restart` mit Docker). Im selben Abschnitt verschiebt `data_saving` die Balance: `0.0` behält fast alles, `1.0` nur das Nötigste.
 
 ## Im Produktivbetrieb
 
-Für alles, was über dein lokales Netz hinausgeht, beende TLS an einem Reverse-Proxy (Caddy, nginx oder Traefik). Lieber Bare Metal? Das Repo liefert auch ein `systemd`-Installationsskript und einen Befehl `hoard-server upgrade`, der die Binärdatei atomar austauscht, ohne einen laufenden Sync abzubrechen.
+Für alles, was über dein lokales Netz hinausgeht, beende TLS an einem Reverse-Proxy (Caddy, nginx oder Traefik). Seit 2.0 gehen Dateien über 64 MB in Teilen hoch, ein Proxy mit Größenlimit pro Anfrage hält sie also nicht mehr auf. Lieber Bare Metal? Das Repo liefert auch ein `systemd`-Installationsskript und einen Befehl `hoard-server upgrade`, der die Binärdatei atomar austauscht, ohne einen laufenden Sync abzubrechen.
 
 ## Selbst hosten oder Hoard One?
 

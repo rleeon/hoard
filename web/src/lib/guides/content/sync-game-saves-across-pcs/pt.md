@@ -2,7 +2,7 @@
 title: "Como sincronizar saves entre vários PCs"
 description: "Jogue no desktop, no notebook e no Steam Deck sem perder progresso: sincronize os saves entre PCs automaticamente, com histórico. Passo a passo."
 order: 2
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Se você joga em mais de um computador — um desktop em casa e um notebook em viagem — o Hoard mantém os seus saves sincronizados para que você retome sempre onde você parou.
@@ -26,7 +26,7 @@ Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 m
 
 1. Instale o **Hoard** em cada PC onde você joga (Windows, macOS ou Linux).
 2. Entre com a **mesma conta** em cada máquina, ou conecte-as ao mesmo servidor self-hosted.
-3. Adicione os mesmos jogos à **Biblioteca** em cada PC. O Hoard os associa por jogo, por isso um save feito em um aparece nos outros.
+3. Adicione os mesmos jogos à **Coleção** em cada PC. O Hoard os associa por jogo, por isso um save feito em um aparece nos outros.
 4. Mantenha o **modo automático** ligado. O Hoard envia sempre que o jogo salva e baixa a versão mais recente antes de começar.
 
 ## Vindo do Ludusavi?
@@ -76,7 +76,7 @@ Por isso o Hoard classifica o que encontra em uma pasta de saves:
 - **Os arquivos de configurações** (`graphics.ini`, `settings.cfg` e afins) ficam em cada backup, por isso nunca se perdem, mas uma restauração não os escreve por cima dos de outra máquina. Se a entrada do jogo no banco de dados de saves disser que um `.ini` *é* o save, é tratado como save.
 - **O lixo**, como crash dumps, arquivos temporários, logs do motor tipo `Player.log` e a contabilidade própria do Steam, nem sequer entra no backup, para que abrir um jogo não crie por si só uma versão nova.
 
-Quando você quiser mesmo que as configurações viajem, marque **Restaurar também os arquivos de configurações** ao restaurar uma versão a partir do histórico, ou configure o jogo com **Restaurar também as configurações** para que cada restauração as traga, incluindo as automáticas. Útil quando os dois PCs têm a mesma tela e já ajustou o jogo uma vez.
+Quando você quiser mesmo que as configurações viajem, marque **Restaurar também os arquivos de configuração** ao restaurar uma versão, ou marque o tipo deles em **Tipos de arquivo**, na aba **Versões** do jogo nos dois PCs, para que cada restauração as traga, incluindo as automáticas. Útil quando os dois PCs têm a mesma tela e já ajustou o jogo uma vez.
 
 ## Sincronizar sem passar pelos nossos servidores
 
@@ -89,7 +89,7 @@ O mesmo programa, a mesma detecção. O que muda é de quem é o armazenamento, 
 
 ## Dica
 
-Dê a cada máquina um momento para terminar a sincronização antes de abrir um jogo — o painel mostra o estado em tempo real, por isso sabe que o save mais recente já está no lugar.
+Abra o jogo com **Jogar** no Hoard: ele procura um save mais novo nos seus outros dispositivos, baixa e só então abre o jogo. Se você abrir de outro jeito, espere o Hoard terminar primeiro; a **Coleção** mostra o estado de cada jogo.
 
 <!-- faq -->
 
@@ -117,4 +117,4 @@ Não. Em modo self-hosted não há conta conosco nem telemetria para nós: os se
 
 ### Posso copiar as minhas configurações para o outro PC mesmo assim?
 
-Sim. Marque **Restaurar também os arquivos de configurações** ao restaurar uma versão, ou configure o jogo com **Restaurar também as configurações** para as trazer em cada restauração. Na linha de comando, `hoard restore --allow-ini` faz o mesmo.
+Sim. Marque **Restaurar também os arquivos de configuração** ao restaurar uma versão, ou marque o tipo deles em **Tipos de arquivo**, nos dois PCs, para trazê-las em cada restauração. Na linha de comando, `hoard restore --allow-ini` faz o mesmo.

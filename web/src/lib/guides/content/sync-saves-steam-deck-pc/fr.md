@@ -2,7 +2,7 @@
 title: "Synchroniser ses sauvegardes entre Steam Deck et PC"
 description: "Synchronisez automatiquement les sauvegardes du Steam Deck et du PC, jeux hors Steam, émulateurs et jeux sans Steam Cloud compris. Étapes, chemins, pièges."
 order: 10
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Pour les jeux Steam compatibles Steam Cloud, votre Deck et votre PC partagent déjà les sauvegardes. Tout le reste a besoin d'un coup de main : les jeux dont le développeur n'a jamais activé Steam Cloud, les jeux Epic et GOG lancés avec Heroic, les émulateurs et tout ce que vous avez ajouté comme jeu non-Steam. Hoard s'occupe de tout cela automatiquement. Chaque fois qu'un jeu enregistre sur une machine, il sauvegarde la partie, et l'autre machine la récupère, avec chaque version précédente conservée au cas où quelque chose tourne mal.
@@ -36,10 +36,10 @@ Sur votre PC, le même jeu écrit dans `C:\Users\<vous>\...`. Deux chemins diff�
 1. Sur le Deck, passez en mode Bureau : **bouton Steam → Alimentation → Passer au bureau**.
 2. Ouvrez un navigateur, allez sur [la page de téléchargement](/download) et récupérez **Hoard Setup** pour Linux. Dans le gestionnaire de fichiers, ouvrez les propriétés du fichier, autorisez son exécution comme programme, puis lancez-le.
 3. Connectez-vous avec le compte que vous utilisez sur votre PC, ou pointez l'application vers votre propre serveur.
-4. Ouvrez la **Bibliothèque** et vérifiez ce que Hoard a trouvé. Ajoutez ce qui manque en indiquant son dossier : un préfixe Heroic, un émulateur, un jeu installé vous-même.
+4. Ouvrez la **Collection** et vérifiez ce que Hoard a trouvé. Ajoutez ce qui manque en indiquant son dossier : un préfixe Heroic, un émulateur, un jeu installé vous-même.
 5. Installez Hoard sur votre PC avec le même compte. Les mêmes jeux s'associent tout seuls.
 6. Revenez en mode Jeu. Inutile de repasser en mode Bureau.
-7. Optionnel : si vous utilisez Decky Loader, installez [le plugin Decky de Hoard](/download#decky) pour afficher les notifications d'envoi, de restauration et d'erreur en mode Jeu, plus un bouton d'envoi manuel.
+7. Optionnel : si vous utilisez Decky Loader, installez [le plugin Decky de Hoard](/download#decky) pour sauvegarder, restaurer n'importe quelle version, mettre en pause et chercher de nouveaux jeux sans quitter le mode Jeu, avec une notification à chaque envoi, restauration ou erreur.
 
 Hoard Setup place l'application dans votre dossier personnel et le moteur de synchronisation dans un service d'arrière-plan qui démarre avec le Deck. Rien n'est écrit dans le système en lecture seule de SteamOS, donc les mises à jour du système n'y touchent pas.
 
@@ -77,7 +77,7 @@ Pour les jeux Steam, la sauvegarde se trouve dans `userdata/<UserID>/<AppID>/rem
 
 DroidDeck fait tourner SteamOS dans une application Android. Il n'a pas de gestionnaire de services pour lancer le moteur de Hoard avec l'appareil, et il ferme tous les programmes quand vous passez du mode Bureau au mode Jeu, ou l'inverse. Hoard synchronise quand même, mais chaque mode le lance à sa façon :
 
-- **Mode Bureau :** avec **Ouvrir la fenêtre de Hoard à la session** activé dans les Paramètres (c'est le cas par défaut), Hoard s'ouvre au démarrage du bureau et synchronise tant que vous y êtes.
+- **Mode Bureau :** avec **Ouvrir la fenêtre de Hoard à l'ouverture de session** activé dans les Paramètres (c'est le cas par défaut), Hoard s'ouvre au démarrage du bureau et synchronise tant que vous y êtes.
 - **Mode Jeu :** rien n'y lance Hoard tout seul. Activez Decky Loader dans DroidDeck et installez [le plugin Decky de Hoard](/download#decky) : il lance le moteur de synchronisation au démarrage du mode Jeu. Sans lui, ce que vous jouez en mode Jeu n'est envoyé que la prochaine fois que vous êtes en mode Bureau, et une sauvegarde plus récente de votre PC n'est pas récupérée avant non plus.
 
 Si aucun navigateur ne s'ouvre à la connexion, Hoard essaie celui du téléphone et, à défaut, affiche le lien à ouvrir à la main. Le terminal marche aussi : `hoard login`.
@@ -100,7 +100,7 @@ Si vous préférez garder vos sauvegardes chez vous, lancez `hoard-server` sur v
 
 ### Hoard fonctionne-t-il en mode Jeu ?
 
-Oui. Le moteur de synchronisation est un service d'arrière-plan qui démarre avec le Deck, il sauvegarde et restaure donc sans aucune fenêtre ouverte. Le mode Bureau ne sert qu'à l'installer et à ajouter des dossiers à la main. Si vous voulez aussi des notifications de synchro et un bouton d'envoi manuel en mode Jeu, installez [le plugin Decky Loader de Hoard](/download#decky).
+Oui. Le moteur de synchronisation est un service d'arrière-plan qui démarre avec le Deck, il sauvegarde et restaure donc sans aucune fenêtre ouverte. Le mode Bureau ne sert qu'à l'installer et à ajouter des dossiers à la main. Pour sauvegarder, restaurer une version ou chercher de nouveaux jeux depuis le mode Jeu, installez [le plugin Decky Loader de Hoard](/download#decky).
 
 ### Une mise à jour de SteamOS va-t-elle le supprimer ?
 

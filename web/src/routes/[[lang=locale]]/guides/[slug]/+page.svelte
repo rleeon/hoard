@@ -6,13 +6,12 @@
   import { tilt } from '$lib/actions/tilt';
   import { localeHref } from '$lib/i18n/href';
   import { DEFAULT_LOCALE, isLocale, SITE_URL, withLocale, localePrefix, HREFLANG, type Locale } from '$lib/i18n/locales';
-  import { relatedGuides } from '$lib/guides';
   import { ArrowLeft, ArrowRight } from 'lucide-svelte';
 
   let { data } = $props();
   const guide = $derived(data.guide);
   const active = $derived<Locale>(isLocale($locale) ? ($locale as Locale) : DEFAULT_LOCALE);
-  const related = $derived(relatedGuides(guide.slug, active));
+  const related = $derived(data.related);
   const url = $derived(SITE_URL + withLocale(`/guides/${guide.slug}`, active));
 
   // Guide bodies use root-relative links (e.g. /guides/ludusavi-alternative).

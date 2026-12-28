@@ -2,7 +2,7 @@
 title: "Partidas de juegos fuera de Steam: Heroic, Lutris y Deck"
 description: "Dónde guardan los juegos fuera de Steam, Heroic, Lutris, DRM-free y carpetas personalizadas en PC y Steam Deck, y cómo sincronizarlos con Hoard."
 order: 11.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Steam Cloud solo funciona en juegos comprados en Steam donde el desarrollador lo activó. Todo lo demás —instaladores offline de GOG, juegos de itch.io, títulos lanzados con Heroic, Lutris o Bottles, accesos directos fuera de Steam en Steam Deck e instalaciones independientes o personalizadas en PC— queda sin nube. [Hoard](/download) vigila carpetas locales directamente en disco, detecta miles de juegos fuera de Steam de forma automática y permite añadir cualquier carpeta personalizada con un clic y con historial completo de versiones.
@@ -39,13 +39,13 @@ Cuando veas la carpeta, solo tienes que señalársela una vez a Hoard. Ver [dón
 Hoard trabaja por carpeta en disco, no por tienda, así que una copia DRM-free en tu PC y una instalación en Heroic o Proton en tu Steam Deck comparten un único historial:
 
 1. [Instala Hoard](/download) en tu PC y Steam Deck e inicia sesión en **Hoard One Free** (2 GB y 3 dispositivos sin tarjeta) o conecta [tu propio servidor](/guides/self-host-hoard).
-2. Abre la **Biblioteca**. Hoard escanea automáticamente la base de datos comunitaria (más de 20.000 juegos) y los prefijos de Heroic, Lutris, Bottles y Proton, además de accesos directos no-Steam añadidos a Steam.
+2. Abre la **Colección**. Hoard escanea automáticamente la base de datos comunitaria (más de 20.000 juegos) y los prefijos de Heroic, Lutris, Bottles y Proton, además de accesos directos no-Steam añadidos a Steam.
 3. Para cualquier juego independiente, personalizado o no listado, **añade su carpeta de guardado a mano** una sola vez.
 4. Juega con normalidad. Hoard crea snapshots en cada guardado y al salir, verifica cada archivo con SHA-256, deduplica versiones y nunca sobrescribe una partida mientras el juego sigue abierto.
 
 ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).
 
-En Steam Deck, `hoardd` corre en silencio en modo Juego y [el plugin de Decky de Hoard](/download#decky) añade notificaciones de subida, restauración y error más un botón de subida manual.
+En Steam Deck, `hoardd` corre en silencio en modo Juego y [el plugin de Decky de Hoard](/download#decky) te deja copiar, restaurar cualquier versión, pausar y buscar juegos nuevos desde ahí, y te avisa cuando una partida sube, baja o falla.
 
 ## Hoard One o tu propio servidor
 

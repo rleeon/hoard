@@ -2,7 +2,7 @@
 title: "Sauvegardes cloud DuckStation : PS1 (PC & Steam Deck)"
 description: "DuckStation n'a pas de cloud intégré. Synchronisez vos cartes mémoire PS1 entre PC et Steam Deck avec historique : chemins, types de cartes et pièges."
 order: 16.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 DuckStation ne synchronise pas vos sauvegardes tout seul : vos cartes mémoire PS1 restent dans un dossier local sur la machine utilisée. [Hoard](/download) ajoute la synchronisation cloud automatique et l'historique des versions. Chaque fois que DuckStation écrit sur une carte, il sauvegarde votre dossier `memcards`, récupère les nouvelles cartes sur vos autres PC et votre Steam Deck et garde chaque version antérieure.
@@ -31,7 +31,7 @@ Quel que soit votre choix, **utilisez le même réglage sur chaque machine**. Si
 
 Jouez sur PC et sauvegardez en jeu. Dès que `memcards` ne bouge plus, Hoard envoie les fichiers `.mcd` modifiés, compressés et vérifiés en SHA-256. Dès que le Steam Deck est en ligne, Hoard télécharge la nouvelle version avant le lancement. Les deux machines n'ont pas besoin d'être allumées en même temps. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
-Avec Decky Loader, [le plugin Decky de Hoard](/download#decky) affiche les notifications d'envoi et de restauration en mode Jeu avec un bouton d'envoi manuel.
+Avec Decky Loader, [le plugin Decky de Hoard](/download#decky) vous laisse sauvegarder, restaurer n'importe quelle version ou mettre en pause sans quitter le mode Jeu, et vous prévient quand une sauvegarde part ou arrive.
 
 ## Pièges à connaître
 
@@ -42,7 +42,7 @@ Avec Decky Loader, [le plugin Decky de Hoard](/download#decky) affiche les notif
 ## Mise en place
 
 1. [Installez Hoard](/download) sur PC et Steam Deck et connectez-vous à Hoard One Free (2 Go, 3 appareils, sans carte) ou à [votre propre serveur](/guides/self-host-hoard).
-2. Dans la **Bibliothèque**, activez **DuckStation** (ou ajoutez votre dossier `memcards` portable).
+2. Ouvrez la **Collection** et vérifiez que DuckStation y est. Sinon, ou avec une version portable, ajoutez-le dans **Paramètres → Détection → Surveiller manuellement**, sous **Émulateur**, et indiquez votre dossier `memcards`.
 3. Vérifiez que les deux appareils utilisent le même mode de carte mémoire.
 4. Jouez, sauvegardez en jeu puis fermez DuckStation.
 

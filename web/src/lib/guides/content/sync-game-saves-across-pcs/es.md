@@ -2,7 +2,7 @@
 title: "Cómo sincronizar partidas guardadas entre varios PC"
 description: "Juega en tu sobremesa, tu portátil y tu Steam Deck sin perder progreso: sincroniza tus partidas entre PC automáticamente, con historial. Paso a paso."
 order: 2
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Si juegas en más de un ordenador —un sobremesa en casa y un portátil de viaje— Hoard mantiene tus partidas sincronizadas para que siempre retomes donde lo dejaste.
@@ -26,7 +26,7 @@ Hoard es de las segundas. Paso a paso:
 
 1. Instala **Hoard** en cada PC en el que juegues (Windows, macOS o Linux).
 2. Inicia sesión con la **misma cuenta** en cada equipo, o conéctalos al mismo servidor autoalojado.
-3. Añade los mismos juegos a tu **Biblioteca** en cada PC. Hoard los empareja por juego, así que una partida guardada en uno aparece en los demás.
+3. Añade los mismos juegos a tu **Colección** en cada PC. Hoard los empareja por juego, así que una partida guardada en uno aparece en los demás.
 4. Mantén el **modo automático** activado. Hoard sube cada vez que el juego guarda y descarga la última versión antes de empezar.
 
 ## ¿Vienes de Ludusavi?
@@ -76,7 +76,7 @@ Por eso Hoard clasifica lo que encuentra en una carpeta de partidas:
 - **Los ficheros de ajustes** (`graphics.ini`, `settings.cfg` y similares) se guardan en cada copia, así que nunca se pierden, pero una restauración no los escribe encima de los de otra máquina. Si la entrada del juego en la base de datos de partidas dice que un `.ini` *es* la partida, se trata como partida.
 - **La basura**, como volcados de errores, ficheros temporales, registros del motor tipo `Player.log` y la contabilidad propia de Steam, no se copia, para que abrir un juego sin más no cree una versión nueva.
 
-Cuando sí quieras que los ajustes viajen, marca **Restaurar también los ficheros de ajustes** al restaurar una versión desde el historial, o configura el juego con **Restaurar también los ajustes** para que cada restauración los traiga, también las automáticas. Útil cuando los dos PC tienen la misma pantalla y ya dejaste el juego afinado una vez.
+Cuando sí quieras que los ajustes viajen, marca **Restaurar también los archivos de ajustes** al restaurar una versión, o marca su tipo en **Tipos de archivo**, en la pestaña **Versiones** del juego en los dos PC, para que cada restauración los traiga, también las automáticas. Útil cuando los dos PC tienen la misma pantalla y ya dejaste el juego afinado una vez.
 
 ## Sincronizar sin pasar por nuestros servidores
 
@@ -89,7 +89,7 @@ El mismo programa, la misma detección. Lo que cambia es de quién es el almacen
 
 ## Consejo
 
-Deja que cada equipo termine de sincronizar antes de abrir un juego: el panel muestra el estado en vivo, así sabes que la última partida ya está en su sitio.
+Abre el juego con **Jugar** en Hoard: busca una partida más nueva en tus otros equipos, la baja y solo entonces abre el juego. Si lo abres de otra forma, deja que Hoard termine primero; la **Colección** muestra el estado de cada juego.
 
 <!-- faq -->
 
@@ -117,4 +117,4 @@ No. En modo autoalojado no hay cuenta con nosotros ni telemetría hacia nosotros
 
 ### ¿Puedo copiar mis ajustes al otro PC de todas formas?
 
-Sí. Marca **Restaurar también los ficheros de ajustes** al restaurar una versión, o configura el juego con **Restaurar también los ajustes** para traerlos en cada restauración. Desde la línea de comandos, `hoard restore --allow-ini` hace lo mismo.
+Sí. Marca **Restaurar también los archivos de ajustes** al restaurar una versión, o marca su tipo en **Tipos de archivo**, en los dos PC, para traerlos en cada restauración. Desde la línea de comandos, `hoard restore --allow-ini` hace lo mismo.

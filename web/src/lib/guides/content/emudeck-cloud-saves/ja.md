@@ -2,7 +2,7 @@
 title: "EmuDeck クラウドセーブ：Steam Deck と PC を自動同期"
 description: "EmuDeck のエミュレーターセーブを Steam Deck と PC 間で自動同期・履歴保存する方法。~/Emulation/saves の仕組み、Decky プラグイン、設定手順。"
 order: 14.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 EmuDeck は Steam Deck 上のエミュレーター環境を整え、セーブを `~/Emulation/saves/` 配下にまとめてくれますが、Windows や Linux PC と履歴付きで自動同期し続けるのは別の課題です。[Hoard](/download) はゲームモードの裏で EmuDeck のセーブを自動バックアップ・同期し、[Decky Loader プラグイン](/download#decky)とも連携し、Steam Deck と PC の異なるパスをエミュレーター単位で自動的に結び付けます。
@@ -45,8 +45,8 @@ Hoard は Windows・Linux・macOS・Steam Deck（Flatpak・EmuDeck）の 21 種�
 
 1. Steam Deck を**デスクトップモード**に切り替え、[ダウンロードページ](/download)から Linux 版 **Hoard Setup** を実行します。ホームフォルダーに入るため SteamOS 更新で消えません。
 2. **Hoard One Free**（2 GB・3 台まで無料、カード不要）にサインインするか、[自分のサーバー](/guides/self-host-hoard)を指定します。
-3. **ライブラリ**で対象エミュレーターを有効にします（microSD 構成の場合はカード上のセーブフォルダーを一度指定）。
-4. 任意：Decky Loader を使っている場合は [Hoard の Decky プラグイン](/download#decky)を入れると、ゲームモードでアップロード・復元・エラー通知と手動アップロードボタンが使えます。
+3. **コレクション** を開きます。インストール済みのエミュレーターは自動で検出されます。EmuDeck が microSD にある場合は、各エミュレーターのセーブフォルダーを **設定 → 検出 → 手動で監視** で一度指定します。
+4. 任意：Decky Loader を使っている場合は [Hoard の Decky プラグイン](/download#decky)を入れると、ゲームモードを離れずにバックアップ、好きなバージョンの復元、一時停止、新しいゲームの検索ができ、アップロード・復元・エラーも通知されます。
 5. PC 側にも同じアカウントで Hoard を入れ、同じエミュレーターを有効にします。
 6. ゲームモードに戻ります。`hoardd` が画面なしで自動同期します。
 
@@ -72,7 +72,7 @@ Hoard は無料のオープンソース（AGPL-3.0）です。EU 拠点の **Hoa
 
 ### ゲームモード向けの Decky Loader プラグインはありますか？
 
-はい。同期自体はプラグインなしでも動作し、[Hoard の Decky プラグイン](/download#decky)を入れるとゲームモード内に同期通知と手動アップロードボタンが追加されます。
+はい。同期自体はプラグインなしでも動作し、[Hoard の Decky プラグイン](/download#decky)を入れると、ゲームモードの中でゲームの一覧とそれぞれの状態を見ながら、バックアップ、好きなバージョンの復元、一時停止、新しいゲームの検索ができ、アップロード・復元・エラーが通知されます。
 
 ### Windows PC の単体エミュレーターと EmuDeck を同期できますか？
 

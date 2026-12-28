@@ -2,7 +2,7 @@
 title: "Onde ficam os saves de Crimson Desert (PC e Steam Deck)"
 description: "Onde o Crimson Desert guarda os saves no Windows, Steam Deck e Mac, que pasta os contém realmente e como fazer backup e sincronizá-los entre PCs."
 order: 21
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 No Windows, o Crimson Desert guarda os saves em `%LOCALAPPDATA%\Pearl Abyss\CD\save`. É a pasta que a Pearl Abyss indica no seu próprio FAQ. Abaixo tem os caminhos no Steam Deck e no Mac, o que há lá dentro e como a manter com backup e sincronizada entre o PC e o Steam Deck.
@@ -46,7 +46,7 @@ Serve como cópia pontual antes de uma grande atualização ou de uma reinstala�
 O [Hoard](/download) faz backup da pasta de saves sempre que o jogo salva e outra vez quando você sai, e guarda todas as versões, por isso você pode voltar atrás depois de um save estragado ou de uma escolha de que você se arrepende. Também mantém a pasta sincronizada entre os seus PCs e um Steam Deck. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
 1. Instale o Hoard e entre na sua conta, ou aponte-o para [seu próprio servidor](/guides/self-host-hoard).
-2. Abra a **Biblioteca**. O Crimson Desert é detectado a partir da sua biblioteca Steam e do banco de dados comunitário de saves, no caminho acima.
+2. Abra a **Coleção**. O Crimson Desert é detectado a partir da sua biblioteca Steam e do banco de dados comunitário de saves, no caminho acima.
 3. Jogue. A primeira versão aparece no histórico pouco depois de o jogo salvar.
 
 A partir daí cada gravação junta uma versão, e a mais recente está na máquina em que você se sentar a seguir. Se um save se estragar, [restaurar um anterior](/guides/restore-a-game-save) são dois cliques.

@@ -3,7 +3,7 @@ title: "DuckStation cloud saves: sync PS1 saves (PC & Deck)"
 description: "DuckStation has no built-in cloud saves. Sync PS1 memory cards automatically between PC and Steam Deck with version history: paths, card types and traps."
 order: 16.5
 published: 2026-11-30
-updated: 2026-12-23
+updated: 2026-12-28
 related: back-up-emulator-saves, pcsx2-cloud-saves, dolphin-cloud-saves, emudeck-cloud-saves, sync-saves-steam-deck-pc
 ---
 
@@ -33,7 +33,7 @@ Whichever mode you pick, **use the same setting on every machine**. If your desk
 
 Play on your PC and save at a save point. Once `memcards` goes quiet, Hoard uploads the changed `.mcd` files, compressed and checked with SHA-256. Next time you pick up your Steam Deck online, Hoard downloads the newer cards into the Deck's folder before you launch. Neither machine needs to be turned on at the same time. Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).
 
-If you use Decky Loader on the Deck, [Hoard's Decky plugin](/download#decky) shows upload and restore notifications right inside Game Mode and adds a Manual Upload button.
+If you use Decky Loader on the Deck, [Hoard's Decky plugin](/download#decky) lets you back up, restore any version or pause it without leaving Game Mode, and tells you when a save goes up or comes down.
 
 ## Traps worth knowing
 
@@ -44,7 +44,7 @@ If you use Decky Loader on the Deck, [Hoard's Decky plugin](/download#decky) sho
 ## Set it up
 
 1. [Install Hoard](/download) on your PC and Steam Deck and sign in to Hoard One Free (2 GB, 3 devices, no card required), or point it at [your own server](/guides/self-host-hoard).
-2. Open the **Library** and enable **DuckStation** from the emulator list (or point Hoard at your portable `memcards` folder).
+2. Open the **Collection** and check that DuckStation is there. If it isn't, or your install is portable, add it in **Settings → Detection → Watch manually**, under **Emulator**, and point it at your `memcards` folder.
 3. Verify both machines use the same Memory Card mode in DuckStation.
 4. Play, save in-game and close DuckStation. The first version appears in your history automatically.
 

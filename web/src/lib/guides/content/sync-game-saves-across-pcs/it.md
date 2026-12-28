@@ -2,7 +2,7 @@
 title: "Come sincronizzare i salvataggi tra più PC"
 description: "Gioca su fisso, portatile e Steam Deck senza perdere progressi: sincronizza i salvataggi tra PC in automatico, con cronologia. Passo dopo passo."
 order: 2
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Se giochi su più di un computer — un fisso a casa e un portatile in giro — Hoard mantiene i salvataggi sincronizzati così riprendi sempre da dove avevi lasciato.
@@ -26,7 +26,7 @@ Preferisci il backup solo alla chiusura del gioco, al massimo ogni 10 minuti o s
 
 1. Installa **Hoard** su ogni PC su cui giochi (Windows, macOS o Linux).
 2. Accedi con lo **stesso account** su ogni macchina, o collegale allo stesso server self-hosted.
-3. Aggiungi gli stessi giochi alla **Libreria** su ogni PC. Hoard li abbina per gioco, così un salvataggio fatto su uno appare sugli altri.
+3. Aggiungi gli stessi giochi alla **Collezione** su ogni PC. Hoard li abbina per gioco, così un salvataggio fatto su uno appare sugli altri.
 4. Tieni attiva la **modalità automatica**. Hoard carica a ogni salvataggio del gioco e scarica l'ultima versione prima che inizi.
 
 ## Arrivi da Ludusavi?
@@ -76,7 +76,7 @@ Per questo Hoard classifica ciò che trova in una cartella di salvataggio:
 - **I file di impostazioni** (`graphics.ini`, `settings.cfg` e simili) restano in ogni backup, quindi non si perdono mai, ma un ripristino non li scrive sopra quelli di un'altra macchina. Se la voce del gioco nel database dei salvataggi dice che un `.ini` *è* il salvataggio, viene trattato come salvataggio.
 - **Il superfluo**, come crash dump, file temporanei, log del motore tipo `Player.log` e la contabilità di Steam, non viene salvato affatto, così aprire un gioco non crea da solo una nuova versione.
 
-Se invece vuoi che le impostazioni viaggino, spunta **Ripristina anche i file di impostazioni** quando ripristini una versione dalla cronologia, oppure imposta il gioco su **Ripristina anche le impostazioni** perché ogni ripristino le porti, compresi quelli automatici. Utile quando i due PC hanno lo stesso schermo e hai già messo a punto il gioco una volta.
+Se invece vuoi che le impostazioni viaggino, spunta **Ripristina anche i file di impostazioni** quando ripristini una versione, oppure spunta il loro tipo in **Tipi di file**, nella scheda **Versioni** del gioco su entrambi i PC, perché ogni ripristino le porti, compresi quelli automatici. Utile quando i due PC hanno lo stesso schermo e hai già messo a punto il gioco una volta.
 
 ## Sincronizzare senza passare dai nostri server
 
@@ -89,7 +89,7 @@ Stesso programma, stesso rilevamento. Cambia di chi è lo spazio di archiviazion
 
 ## Suggerimento
 
-Lascia che ogni macchina finisca di sincronizzare prima di avviare un gioco — la dashboard mostra lo stato in tempo reale, così sai che l'ultimo salvataggio è al suo posto.
+Avvia il gioco con **Gioca** in Hoard: cerca un salvataggio più recente sugli altri dispositivi, lo scarica e solo allora apre il gioco. Se lo avvii in un altro modo, lascia prima che Hoard finisca; la **Collezione** mostra lo stato di ogni gioco.
 
 <!-- faq -->
 
@@ -117,4 +117,4 @@ No. In modalità self-hosted non c'è alcun account con noi né telemetria verso
 
 ### Posso comunque copiare le mie impostazioni sull'altro PC?
 
-Sì. Spunta **Ripristina anche i file di impostazioni** quando ripristini una versione, oppure imposta il gioco su **Ripristina anche le impostazioni** per portarle a ogni ripristino. Da riga di comando, `hoard restore --allow-ini` fa lo stesso.
+Sì. Spunta **Ripristina anche i file di impostazioni** quando ripristini una versione, oppure spunta il loro tipo in **Tipi di file**, su entrambi i PC, per portarle a ogni ripristino. Da riga di comando, `hoard restore --allow-ini` fa lo stesso.

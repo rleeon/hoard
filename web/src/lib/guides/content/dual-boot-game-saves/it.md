@@ -2,7 +2,7 @@
 title: "Sincronizzare i salvataggi tra Windows e Linux su un PC in dual boot"
 description: "Un PC, due sistemi, due cartelle di salvataggio. Sincronizza i salvataggi tra Windows e Linux in automatico, perché una cartella NTFS condivisa si rompe."
 order: 18
-updated: 2026-11-05
+updated: 2026-12-28
 ---
 
 Su un PC in dual boot, lo stesso gioco tiene due salvataggi separati: uno nella tua cartella utente di Windows e uno dentro un prefisso Proton su Linux. Steam Cloud li collega nei giochi che lo supportano; tutto il resto si separa la prima volta che cambi sistema. Hoard li tiene sincronizzati in automatico. Installalo su entrambi i sistemi con lo stesso account, e il salvataggio di ogni gioco ti segue qualunque sistema avvii.
@@ -35,7 +35,7 @@ Lasciare che ogni sistema tenga i salvataggi dove il gioco se li aspetta, e sinc
 1. **Su Windows**, installa Hoard e accedi.
 2. **Su Linux**, installa Hoard dalla [pagina di download](/download) e accedi con lo stesso account.
 3. **Avvia una volta ogni gioco Proton su Linux**, così esiste il suo prefisso. Prima non c'è nessuna cartella dove mettere il salvataggio.
-4. Controlla la **Libreria** su entrambi i sistemi: devono comparire gli stessi giochi, e Hoard li abbina per gioco.
+4. Controlla la **Collezione** su entrambi i sistemi: devono comparire gli stessi giochi, e Hoard li abbina per gioco.
 
 ## La trappola che ha solo il dual boot
 

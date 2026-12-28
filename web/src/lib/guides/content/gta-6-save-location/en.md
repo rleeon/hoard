@@ -3,7 +3,7 @@ title: "GTA 6 save location & PC backup (PS5, Xbox & PC)"
 description: "Where GTA 6 saves live on PS5 and Xbox, expected PC save paths, and how to back up and sync any standalone or custom GTA 6 PC save folder with Hoard."
 order: 25
 published: 2026-10-18
-updated: 2026-12-23
+updated: 2026-12-28
 related: where-are-pc-game-saves-stored, back-up-game-saves, non-steam-game-saves, sync-game-saves-across-pcs
 ---
 
@@ -35,7 +35,7 @@ Hoard does not depend on Steam Cloud, the Rockstar Games Launcher or a game alre
 If you are backing up an unlisted or custom-path PC folder:
 
 1. **Locate the active save folder.** Check `Documents\Rockstar Games`, `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games`, or inside the game's own install directory. The fastest way to be sure is to save in-game, quit, and search `datemodified:today` in Windows Explorer inside `C:\Users\<you>` (or `find ~ -type f -mmin -5 -not -path '*/.cache/*'` on Linux and Steam Deck). See [where PC game saves are stored](/guides/where-are-pc-game-saves-stored).
-2. **Add the folder manually in Hoard.** [Download Hoard](/download) (Windows, Linux, macOS or Steam Deck), sign in to Hoard One Free (2 GB, 3 devices, no card required) or connect [your own self-hosted server](/guides/self-host-hoard), open **Library**, and point Hoard at that save folder once as a custom game.
+2. **Add the folder manually in Hoard.** [Download Hoard](/download) (Windows, Linux, macOS or Steam Deck), sign in to Hoard One Free (2 GB, 3 devices, no card required) or connect [your own self-hosted server](/guides/self-host-hoard), open **Collection**, and point Hoard at that save folder once as a custom game.
 3. **Play with automatic version history.** Every time the game writes a save and again when you quit, Hoard creates a SHA-256 verified, deduplicated snapshot. If a crash or unstable build corrupts your save file, open the history and roll back to the previous working version in one click, or sync the exact same folder across a second PC or Steam Deck.
 
 Prefer backups only when the game closes, every 10 minutes at most, or only when you ask? [Choose when Hoard backs up](/guides/back-up-game-saves#choose-when-hoard-backs-up).

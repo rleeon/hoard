@@ -2,29 +2,29 @@
 title: "Comment restaurer une ancienne sauvegarde"
 description: "Sauvegarde corrompue, mod cassé ou choix regretté ? Revenez à une version antérieure de votre partie, pas à pas, sans perdre l'état actuel."
 order: 3
-updated: 2026-12-02
+updated: 2026-12-28
 ---
 
 Une mauvaise décision en jeu, un fichier corrompu ou un mod qui casse tout — parfois, il faut juste revenir en arrière. Comme Hoard conserve un historique complet des versions de chaque sauvegarde, en restaurer une plus ancienne prend quelques secondes. Et comme cet historique vit sur le serveur et que toutes vos machines le partagent, vous pouvez revenir en arrière depuis n'importe quel PC ou Steam Deck, pas seulement celui où le problème est survenu.
 
 ## Restaurer une version précédente
 
-1. Ouvrez **Hoard** et allez au jeu dans votre **Bibliothèque**.
-2. Ouvrez son onglet **Historique**. Vous verrez chaque sauvegarde avec sa date et sa taille.
+1. Ouvrez **Hoard** et allez au jeu dans votre **Collection**.
+2. Ouvrez son onglet **Versions**. Vous verrez chaque sauvegarde avec sa date et sa taille.
 3. Choisissez la version voulue et cliquez sur **Restaurer**.
 4. Hoard réécrit cet instantané dans le dossier de sauvegarde du jeu. Votre sauvegarde actuelle est d'abord sauvegardée, la restauration est donc réversible.
 
 ## Restaurer sur un PC neuf ou réinstallé
 
 1. Installez Hoard et connectez-vous avec votre compte.
-2. Ajoutez le jeu à votre Bibliothèque — Hoard trouve la sauvegarde cloud correspondante.
+2. Installez le jeu, puis cherchez-le dans la **Collection**, qui montre aussi ce que vous avez dans le cloud. S'il indique **Cloud**, appuyez sur **Associer** pour le relier à son dossier sur ce PC.
 3. Restaurez la dernière version, ou une plus ancienne, et continuez à jouer.
 
 Comme Hoard localise les dossiers de sauvegarde grâce au manifeste communautaire PCGamingWiki (plus de 20 000 jeux) plus la détection des lanceurs et de Proton/Wine, il sait où placer une sauvegarde restaurée même sur une installation neuve, sans chercher le chemin à la main.
 
 ## Quand une sauvegarde est corrompue ou qu'un mod l'a cassée
 
-Un jeu qui plante au chargement, un mod qui a réécrit ce qu'il ne fallait pas, une sauvegarde automatique tombée en plein milieu d'une écriture : le remède est le même. Ouvrez l'**Historique** du jeu, choisissez la dernière version d'avant le problème et restaurez-la. Les dates et les tailles suffisent en général à repérer le moment où ça a dérapé — une chute brutale de taille indique souvent une sauvegarde tronquée.
+Un jeu qui plante au chargement, un mod qui a réécrit ce qu'il ne fallait pas, une sauvegarde automatique tombée en plein milieu d'une écriture : le remède est le même. Ouvrez les **Versions** du jeu, choisissez la dernière version d'avant le problème et restaurez-la. Les dates et les tailles suffisent en général à repérer le moment où ça a dérapé — une chute brutale de taille indique souvent une sauvegarde tronquée.
 
 Si vous ne savez pas laquelle est la bonne, restaurez la candidate la plus probable et vérifiez en jeu. Recommencer ne coûte rien, puisque la version que vous venez de remplacer a été conservée elle aussi.
 
@@ -54,7 +54,7 @@ Seulement après que votre sauvegarde actuelle a été capturée comme nouvelle 
 
 ### Jusqu'où remonte l'historique ?
 
-Sur Hoard One, jusqu'au début : aucune offre n'a de limite de versions. La seule limite est celle que vous fixez vous-même, **Max. de versions par jeu** dans le Tableau de bord, et même elle ne supprime jamais les versions épinglées ni la plus récente d'un jeu. Un serveur auto-hébergé élague par défaut les anciennes versions : l'historique récent reste complet et l'ancien devient plus clairsemé. Vous pouvez le désactiver dans sa configuration pour tout garder.
+Sur Hoard One, jusqu'au début : aucune offre n'a de limite de versions. La seule limite est celle que vous fixez vous-même, **Versions à garder** dans **Paramètres → Versions**, et même elle ne supprime jamais la version la plus récente d'un jeu ni celles que vous avez protégées avec le bouclier. Un serveur auto-hébergé élague par défaut les anciennes versions : l'historique récent reste complet et l'ancien devient plus clairsemé. Vous pouvez le désactiver dans sa configuration pour tout garder.
 
 ### Puis-je restaurer sur un PC où le jeu n'est pas encore installé ?
 

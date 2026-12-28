@@ -2,7 +2,7 @@
 title: "博德之门 3（Baldur's Gate 3）存档位置（PC 与 Steam Deck）"
 description: "Baldur's Gate 3 在 Windows、Steam Deck 和 Mac 上的存档位置，哪些是存档、哪些是 Mod 或设置，荣誉模式，以及如何备份和同步存档。"
 order: 23
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 在 Windows 上，Baldur's Gate 3 把存档放在 `%LOCALAPPDATA%\Larian Studios\Baldur's Gate 3\PlayerProfiles\Public\Savegames\Story`，每个存档一个文件夹。这是 Larian 在官方支持 FAQ 中给出的路径。下面是 Steam Deck 和 Mac 上的路径、存档旁边都有什么、荣誉模式，以及如何把一切都备份好，并在 PC 和 Steam Deck 之间保持同步。
@@ -51,7 +51,7 @@ updated: 2026-12-23
 [Hoard](/download) 会在游戏每次存档时以及你退出时备份存档文件夹，并保留每一个版本，所以被 Mod 更新或补丁弄坏的存档，只需一次恢复就能找回。它还会在你的 PC 和 Steam Deck 之间保持这个文件夹同步。想让 Hoard 只在关闭游戏时备份、最多每 10 分钟备份一次，或者只在你要求时备份？[选择 Hoard 何时备份](/guides/back-up-game-saves#选择-hoard-何时备份)。
 
 1. 安装 Hoard 并登录 Hoard One（推荐所有人使用），或把它指向[你自己的服务器](/guides/self-host-hoard)。
-2. 打开**库**。Baldur's Gate 3 会通过你的 Steam 库和社区存档数据库被识别出来。
+2. 打开**收藏**。Baldur's Gate 3 会通过你的 Steam 库和社区存档数据库被识别出来。
 3. 开始游戏。游戏存档后不久，第一个版本就会出现在历史记录里。
 
 每次备份都会增加一个包含所有存档的版本。想退回去时，打开历史记录并[恢复旧版本](/guides/restore-a-game-save)；你电脑上现有的内容会先被备份，所以试一个旧版本从来不是单程票。
@@ -60,7 +60,7 @@ updated: 2026-12-23
 
 Hoard 把整个 `Story` 文件夹当作一个存档，所以计算的是整个文件夹的大小。不过里面的每个存档都是单独的文件，而备份只上传新增或改动过的文件：已经保存的存档不会再次发送，也不会重复存储。因此保留十个版本占用的空间只比一个版本多一点，而不是十倍。
 
-在 Hoard One 的免费方案里，单个存档最大 1 GB，你可以在应用的**账户**、**每个存档大小**里把它提高到 1.5 GB。[Pro](/pricing) 可达每个存档 10 GB、总共 100 GB。在你自己的服务器上，上限由你决定：配置里的 `max_snapshot_size_mb`，示例文件中是 4 GB。如果文件夹超过上限，Hoard 会告诉你，并等到文件夹发生变化再试；你电脑上的文件不会被动到。
+在 Hoard One 的免费方案里，单个存档最大 1 GB，你可以在应用的**账户**、**单个存档大小**里把它提高到 1.5 GB。[Pro](/pricing) 可达每个存档 10 GB、总共 100 GB。在你自己的服务器上，上限由你决定：配置里的 `max_snapshot_size_mb`，示例文件中是 4 GB。如果文件夹超过上限，Hoard 会告诉你，并等到文件夹发生变化再试；你电脑上的文件不会被动到。
 
 <!-- faq -->
 
@@ -80,7 +80,7 @@ Hoard 把整个 `Story` 文件夹当作一个存档，所以计算的是整个�
 
 ### 为什么我的 Baldur's Gate 3 存档没有备份？
 
-通常是因为 `Story` 文件夹超过了单个存档的上限，Hoard One 免费方案为 1 GB。在游戏的读取存档界面删除不再需要的存档，或者在**账户**、**每个存档大小**里把上限提高到 1.5 GB。
+通常是因为 `Story` 文件夹超过了单个存档的上限，Hoard One 免费方案为 1 GB。在游戏的读取存档界面删除不再需要的存档，或者在**账户**、**单个存档大小**里把上限提高到 1.5 GB。
 
 ### 为什么我的存档提示缺少 Mod？
 

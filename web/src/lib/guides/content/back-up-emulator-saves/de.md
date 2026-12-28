@@ -2,7 +2,7 @@
 title: "Emulator-Spielstände sichern & synchronisieren (PC & Deck)"
 description: "Emulator-Spielstände zwischen PCs und Steam Deck sichern und syncen: RetroArch, Dolphin, PCSX2, DuckStation und mehr, mit Verlauf und allen Speicherorten."
 order: 6
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Emulator-Spielstände gehen leicht verloren: Speicherdateien und Savestates liegen in verstreuten Ordnern, und eine Neuinstallation oder ein neuer PC kann Jahre an Fortschritt löschen. Hoard sichert sie automatisch und hält sie zwischen deinen Rechnern synchron, Steam Deck eingeschlossen.
@@ -22,7 +22,7 @@ Da Hoard das PCGamingWiki-Community-Manifest (über 20.000 Spiele) mit 21 eingeb
 ## Emulator-Backups einrichten
 
 1. **Installiere Hoard** für Windows, macOS oder Linux und melde dich an.
-2. Öffne die **Bibliothek** und füge deinen Emulator hinzu, oder ergänze seinen Stände-/Savestate-Ordner manuell, falls du den Standardort geändert hast.
+2. Öffne die **Sammlung** und prüfe, ob dein Emulator dabei ist. Wenn nicht oder wenn du seinen Ordner verschoben hast, füge ihn unter **Einstellungen → Erkennung → Manuell überwachen** bei **Emulator** hinzu. Legt ein Emulator alle Spiele in einen Ordner, teilt **Einstellungen → Erkennung → Ordner scannen** ihn auf, und jedes Spiel bekommt eigene Versionen.
 3. Lass den **Automatikmodus** an. Hoard sichert bei jedem Speichern des Emulators und noch einmal beim Beenden und führt eine versionierte Historie.
 4. Installiere Hoard mit demselben Konto auf deinen anderen PCs, um diese Stände überall zu synchronisieren — siehe [Spielstände zwischen PCs synchronisieren](/guides/sync-game-saves-across-pcs).
 

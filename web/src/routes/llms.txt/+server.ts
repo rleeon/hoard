@@ -1,5 +1,5 @@
 import { DEFAULT_LOCALE, SITE_URL } from '$lib/i18n/locales';
-import { listGuides } from '$lib/guides';
+import { listGuides } from '$lib/server/guides';
 
 export const prerender = true;
 

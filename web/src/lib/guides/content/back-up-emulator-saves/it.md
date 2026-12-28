@@ -2,7 +2,7 @@
 title: "Backup e sync dei salvataggi di emulatori (PC e Deck)"
 description: "Backup e sync dei salvataggi degli emulatori tra PC e Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation e altri, con cronologia e percorsi di ognuno."
 order: 6
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 I salvataggi degli emulatori si perdono facilmente: file di salvataggio e save state vivono in cartelle sparse, e una reinstallazione o un PC nuovo possono cancellare anni di progressi. Hoard ne fa il backup in automatico e li tiene sincronizzati tra le tue macchine, Steam Deck compresa.
@@ -22,7 +22,7 @@ Dato che Hoard combina il manifesto comunitario PCGamingWiki (oltre 20.000 gioch
 ## Imposta i backup dei salvataggi degli emulatori
 
 1. **Installa Hoard** per Windows, macOS o Linux e accedi.
-2. Apri la **Libreria** e aggiungi il tuo emulatore, oppure aggiungi manualmente la sua cartella di salvataggi/stati se hai cambiato la posizione predefinita.
+2. Apri la **Collezione** e controlla che ci sia il tuo emulatore. Se non c'è, o ne hai spostato la cartella, aggiungilo in **Impostazioni → Rilevamento → Monitora manualmente**, alla voce **Emulatore**. Quando un emulatore tiene tutti i giochi in una sola cartella, **Impostazioni → Rilevamento → Scansiona una cartella** la divide e ogni gioco ha le sue versioni.
 3. Tieni attiva la **modalità automatica**. Hoard fa il backup ogni volta che l'emulatore salva, e di nuovo quando esci, e conserva una cronologia versionata.
 4. Installa Hoard sugli altri PC con lo stesso account per sincronizzare quei salvataggi ovunque — vedi [sincronizzare i salvataggi tra più PC](/guides/sync-game-saves-across-pcs).
 

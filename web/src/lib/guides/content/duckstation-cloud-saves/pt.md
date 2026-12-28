@@ -2,7 +2,7 @@
 title: "DuckStation na nuvem: sincronize PS1 (PC e Steam Deck)"
 description: "O DuckStation não tem nuvem nativa. Sincronize memory cards de PS1 entre PC e Steam Deck automaticamente com histórico: caminhos, tipos de card e dicas."
 order: 16.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 O DuckStation não sincroniza saves sozinho: seus memory cards de PS1 ficam em uma pasta local na máquina em que você jogou. O [Hoard](/download) adiciona sincronização automática na nuvem e histórico de versões por cima. Sempre que o DuckStation salva em um card, ele faz backup da pasta `memcards`, baixa os cards atualizados nos seus outros PCs e no Steam Deck e guarda cada versão anterior.
@@ -31,7 +31,7 @@ Qualquer que seja a escolha, **use a mesma opção em todas as máquinas**. Se o
 
 Jogue no PC e salve dentro do jogo. Assim que a pasta `memcards` para de mudar, o Hoard envia os arquivos `.mcd` modificados, compactados e verificados com SHA-256. Quando você ligar o Steam Deck online, o Hoard baixa os cards novos antes de abrir o jogo. Os dois aparelhos não precisam ficar ligados ao mesmo tempo. Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).
 
-Se você usa Decky Loader no Steam Deck, [o plugin Decky do Hoard](/download#decky) mostra notificações de envio e restauração direto no Modo Jogo e adiciona um botão de Envio Manual.
+Se você usa Decky Loader no Steam Deck, [o plugin Decky do Hoard](/download#decky) deixa você fazer backup, restaurar qualquer versão ou pausar sem sair do Modo Jogo, e avisa quando um save sobe ou desce.
 
 ## Armadilhas para evitar
 
@@ -42,7 +42,7 @@ Se você usa Decky Loader no Steam Deck, [o plugin Decky do Hoard](/download#dec
 ## Como configurar
 
 1. [Instale o Hoard](/download) no PC e no Steam Deck e entre no Hoard One Free (2 GB e 3 dispositivos, sem cartão) ou aponte para [seu próprio servidor](/guides/self-host-hoard).
-2. Na **Biblioteca**, ative o **DuckStation** na lista de emuladores (ou adicione sua pasta `memcards` portátil).
+2. Abra a **Coleção** e veja se o DuckStation está lá. Se não estiver, ou se você usa uma versão portátil, adicione-o em **Configurações → Detecção → Monitorar manualmente**, em **Emulador**, e aponte para a sua pasta `memcards`.
 3. Confira se as duas máquinas usam o mesmo modo de memory card.
 4. Jogue, salve no jogo e feche o DuckStation.
 

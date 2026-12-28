@@ -2,7 +2,7 @@
 title: "Emplacement des sauvegardes de Cyberpunk 2077 (PC et Steam Deck)"
 description: "Où sont les sauvegardes de Cyberpunk 2077 sur PC, Steam Deck et Mac, pourquoi les autosaves disparaissent, et comment tout copier automatiquement."
 order: 20
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Sous Windows, Cyberpunk 2077 range ses sauvegardes dans `%USERPROFILE%\Saved Games\CD Projekt Red\Cyberpunk 2077`, un dossier par sauvegarde. Voilà la réponse courte. La suite couvre les chemins sur Steam Deck et Mac, ce que contient vraiment le dossier et comment le garder sauvegardé et synchronisé entre votre PC et votre Steam Deck.
@@ -48,7 +48,7 @@ Ce qu'aucun des deux ne fait :
 [Hoard](/download) sauvegarde le dossier chaque fois que le jeu enregistre, et une fois de plus quand vous quittez, puis garde toutes les versions : une sauvegarde corrompue ou une sauvegarde automatique écrasée est à un clic. Il synchronise aussi le dossier entre vos PC et un Steam Deck. Vous préférez une sauvegarde seulement à la fermeture du jeu, au plus toutes les 10 minutes ou uniquement quand vous le demandez ? [Choisissez quand Hoard sauvegarde](/guides/back-up-game-saves#choisissez-quand-hoard-sauvegarde).
 
 1. Installez Hoard et connectez-vous, ou pointez-le vers [votre propre serveur](/guides/self-host-hoard).
-2. Ouvrez la **Bibliothèque**. Cyberpunk est détecté à partir de votre bibliothèque Steam et de la base de données communautaire des sauvegardes.
+2. Ouvrez la **Collection**. Cyberpunk est détecté à partir de votre bibliothèque Steam et de la base de données communautaire des sauvegardes.
 3. Vérifiez que le dossier affiché est celui de `Saved Games\CD Projekt Red\Cyberpunk 2077`. S'il affiche celui d'`AppData\Local`, changez-le : celui-là ne contient que des réglages.
 4. Jouez. La première version apparaît dans l'historique peu après la première sauvegarde du jeu.
 

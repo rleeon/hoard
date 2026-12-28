@@ -2,7 +2,7 @@
 title: "Como transferir saves de jogos para um PC novo"
 description: "PC novo ou vai reinstalar o Windows? Leve todos os seus saves: o que o Steam Cloud cobre, como copiar à mão, como sincronizar sozinho e as armadilhas."
 order: 13
-updated: 2026-12-02
+updated: 2026-12-28
 ---
 
 Os jogos com Steam Cloud voltam sozinhos quando você entra na sua conta no PC novo. Todo o resto é uma pasta que você tem que levar você: jogos sem saves na nuvem, emuladores, qualquer coisa fora do Steam. Você pode copiar essas pastas à mão, ou deixar o Hoard fazer backup delas no PC antigo e pôr cada uma no lugar certo no novo. Aqui estão as duas formas, e as armadilhas que custam os saves a muita gente.
@@ -34,8 +34,8 @@ Funciona. O problema é que é uma cópia de uma só vez: você tem que se lembr
 
 O Hoard transforma a mudança naquilo que faz todos os dias: backup em uma máquina, restauração em outra.
 
-1. **No PC antigo**, instale o Hoard e entre na sua conta. Abra a **Biblioteca**: o Hoard lista os saves que encontrou para os seus jogos usando o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) mais detecção de launchers e emuladores. Acrescente o que faltar apontando para a pasta.
-2. **Confirme que cada jogo tem uma versão** no seu **Histórico**. É a sua rede de segurança antes de excluir o disco antigo.
+1. **No PC antigo**, instale o Hoard e entre na sua conta. Abra a **Coleção**: o Hoard lista os saves que encontrou para os seus jogos usando o manifesto comunitário da PCGamingWiki (mais de 20 000 jogos) mais detecção de launchers e emuladores. Acrescente o que faltar apontando para a pasta.
+2. **Confirme que cada jogo tem uma versão** na aba **Versões**. É a sua rede de segurança antes de excluir o disco antigo.
 3. **No PC novo**, instale o Hoard, entre com a mesma conta e instale os seus jogos. O Hoard os associa aos seus backups jogo a jogo e restaura a última versão na pasta que esta máquina espera, mesmo que o caminho seja outro (outro disco, outro nome de usuário, um prefixo do Proton em um Deck).
 4. **Antes de começar um jogo novo**, deixe o Hoard terminar de restaurar os seus saves. O app mostra o estado de cada jogo.
 

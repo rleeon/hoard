@@ -2,7 +2,7 @@
 title: "GameSave Manager alternative: auto sync on Windows & Linux"
 description: "Looking for a GameSave Manager alternative? Hoard backs up every save on its own, syncs it between PCs and a Steam Deck, and runs on Linux and macOS."
 order: 27
-updated: 2026-12-23
+updated: 2026-12-28
 related: game-save-sync-comparison, ludusavi-alternative, back-up-game-saves, transfer-game-saves-to-new-pc, sync-game-saves-across-pcs
 published: 2026-11-05
 ---
@@ -43,7 +43,7 @@ The Linux row is the one people search for. None of the Game Save Manager tools 
 
 1. Install [Hoard](/download) and sign in to Hoard One, recommended for everyone, or point it at [your own server](/guides/self-host-hoard).
 2. If you used **Sync & Link**, put the save folder back in its original place first, so a cloud client and Hoard aren't both syncing the same files.
-3. Open the **Library**. Hoard finds your games from the community save database and your launchers; add any folder it misses by hand.
+3. Open the **Collection**. Hoard finds your games from the community save database and your launchers; add any folder it misses by hand.
 4. Play. The first version appears in the history as soon as the game saves. Install Hoard on your other machines with the same account and [sync between PCs](/guides/sync-game-saves-across-pcs) happens on its own.
 
 Your old Game Save Manager archives can stay where they are as a cold copy.

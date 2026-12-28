@@ -2,7 +2,7 @@
 title: "Dolphin en la nube: sincroniza GameCube y Wii (PC y Deck)"
 description: "Dolphin no tiene partidas en la nube. Sincroniza GameCube y Wii entre PC y Steam Deck automáticamente, con historial: rutas, tarjetas y trampas."
 order: 17
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Dolphin no sincroniza las partidas entre máquinas: tus tarjetas de memoria de GameCube y tu Wii emulada viven en una carpeta de un solo PC. Hoard las sincroniza de forma automática. Cada vez que Dolphin guarda, respalda tus partidas de GameCube y Wii, las baja en tus otros PC y en tu Steam Deck, y guarda todas las versiones para que siempre puedas volver atrás.
@@ -37,7 +37,7 @@ Las tarjetas también van **por región** (USA, EUR, JAP). Una copia PAL y una N
 
 ## Wii: la memoria de la consola emulada
 
-Las partidas de Wii viven dentro de la carpeta `Wii`, en `Wii/title/00010000/<ID del juego>/data` para los juegos en disco. Esa carpeta es toda la memoria de la consola emulada: partidas, Miis, ajustes del sistema y cualquier canal que hayas instalado. Hoard la respalda como un solo elemento, así que restaurar una versión devuelve la memoria de la consola tal como estaba en ese momento. Antes de confirmar, Hoard te enseña qué va a cambiar, y tus ficheros actuales se guardan primero.
+Las partidas de Wii viven dentro de la carpeta `Wii`, en `Wii/title/00010000/<ID del juego>/data` para los juegos en disco. Esa carpeta es toda la memoria de la consola emulada: partidas, Miis, ajustes del sistema y cualquier canal que hayas instalado. Hoard copia solo las partidas, cada juego por su lado, así que restaurar uno no toca los demás ni los ajustes de la consola. Antes de confirmar, Hoard te enseña qué va a cambiar, y tus ficheros actuales se guardan primero.
 
 Si solo quieres pasar una partida de Wii a mano, Dolphin puede exportarla: clic derecho sobre el juego en la lista y **Export Wii Save**.
 
@@ -54,7 +54,7 @@ Juegas en el sobremesa. Cada vez que guardas, Hoard espera a que las carpetas se
 ## Configurarlo
 
 1. Instala Hoard en cada máquina e inicia sesión con la misma cuenta.
-2. En la **Biblioteca**, añade Dolphin desde la lista de emuladores.
+2. Abre la **Colección** y mira que esté Dolphin. Si no está, añádelo en **Ajustes → Detección → Vigilar a mano**, en **Emulador**, como dos entradas: Dolphin para GameCube y Dolphin (Wii) para Wii.
 3. Usa el mismo ajuste de tarjeta y la misma región en todas las máquinas.
 4. Juega, cierra Dolphin y sigue en la otra máquina.
 
@@ -78,7 +78,7 @@ Para sincronizar, carpeta GCI: cada partida es su propio fichero, así que las v
 
 ### ¿Sincroniza también las partidas de Wii?
 
-Sí. La carpeta `Wii` guarda la memoria de la consola emulada, partidas incluidas, y Hoard la respalda y sincroniza igual que las tarjetas de GameCube.
+Sí. Hoard encuentra la partida de cada juego dentro de la carpeta `Wii` y la copia y sincroniza por separado, igual que las tarjetas de GameCube.
 
 ### ¿Hoard sincroniza los estados de Dolphin?
 

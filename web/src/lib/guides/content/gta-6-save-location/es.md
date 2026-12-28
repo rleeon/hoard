@@ -2,7 +2,7 @@
 title: "Partidas de GTA 6: ubicación y backup en PC, PS5 y Xbox"
 description: "Dónde se guardan las partidas de GTA 6 en PS5 y Xbox, rutas esperadas en PC y cómo hacer copia y sync de cualquier carpeta personalizada en PC con Hoard."
 order: 25
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 GTA 6 es de momento **solo de consola (PS5 y Xbox Series X|S)**, sin fecha oficial de lanzamiento en PC anunciada por Rockstar. En consola las partidas viven dentro del sistema cerrado de la máquina y su nube, no en una carpeta que puedas abrir. Aquí tienes dónde se guardan en consola, dónde es más probable que guarden en PC según los lanzamientos recientes de Rockstar y cómo respaldar y sincronizar automáticamente **cualquier carpeta de guardado de PC independiente, no listada o personalizada** con [Hoard](/download) para que un fallo o cierre brusco no arruine tu partida.
@@ -33,7 +33,7 @@ Hoard no depende de Steam Cloud, del Rockstar Games Launcher ni de que un juego 
 Para proteger una carpeta de PC no listada o personalizada:
 
 1. **Encuentra la carpeta real de guardado.** Revisa `Documents\Rockstar Games`, `%APPDATA%`, `%LOCALAPPDATA%`, `%USERPROFILE%\Saved Games` o la propia carpeta de instalación del juego. La forma más rápida de confirmarlo es guardar en el juego, salir y buscar `datemodified:today` en el Explorador dentro de `C:\Users\<tu usuario>` (o `find ~ -type f -mmin -5 -not -path '*/.cache/*'` en Linux y Steam Deck). Ver [dónde se guardan las partidas en PC](/guides/where-are-pc-game-saves-stored).
-2. **Añade la carpeta a mano en Hoard.** [Descarga Hoard](/download) (Windows, Linux, macOS o Steam Deck), inicia sesión en Hoard One Free (2 GB y 3 dispositivos sin tarjeta) o conecta [tu propio servidor](/guides/self-host-hoard), abre la **Biblioteca** y añade esa carpeta una sola vez como juego personalizado.
+2. **Añade la carpeta a mano en Hoard.** [Descarga Hoard](/download) (Windows, Linux, macOS o Steam Deck), inicia sesión en Hoard One Free (2 GB y 3 dispositivos sin tarjeta) o conecta [tu propio servidor](/guides/self-host-hoard), abre la **Colección** y añade esa carpeta una sola vez como juego personalizado.
 3. **Juega con historial automático de versiones.** Cada vez que el juego guarda y de nuevo al salir, Hoard crea una copia deduplicada y verificada con SHA-256. Si un crash corrompe la partida, vuelves a la versión anterior con un clic o la sincronizas automáticamente con otro PC o una Steam Deck.
 
 ¿Prefieres que Hoard copie solo al cerrar el juego, como mucho cada 10 minutos o solo cuando tú se lo pidas? [Elige cuándo copia Hoard](/guides/back-up-game-saves#elige-cuando-copia-hoard).

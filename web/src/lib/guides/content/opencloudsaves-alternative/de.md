@@ -2,7 +2,7 @@
 title: "OpenCloudSaves-Alternative: gepflegter Open-Source-Sync"
 description: "OpenCloudSaves ist seit Januar 2025 archiviert. Hoard ist ein gepflegter Open-Source-Ersatz, der von selbst synchronisiert und jede Version behält."
 order: 28
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 OpenCloudSaves wurde am 20. Januar 2025 archiviert. Der Code und die letzte Version sind noch da, aber das Projekt nimmt keine Änderungen mehr an, also repariert es niemand für neue Spiele, neue Launcher oder Systemupdates. Hat es deine Spielstände über einen Cloud-Speicher synchronisiert, ist [Hoard](/download) ein kostenloser Open-Source-Ersatz, der aktiv gepflegt wird, deine Spielstände selbst findet und sie bei jedem Speichern synchronisiert.
@@ -41,7 +41,7 @@ Das Einzige, was Hoard nicht macht, ist in dein Google Drive oder OneDrive zu sc
 1. Kopiere deine Spielstand-Ordner an einen sicheren Ort, bevor du irgendetwas änderst.
 2. Lass OpenCloudSaves diese Ordner nicht mehr synchronisieren, damit nie zwei Tools in denselben Spielstand schreiben.
 3. Installiere Hoard und melde dich bei Hoard One an, empfohlen für alle, oder richte es auf [deinen eigenen Server](/guides/self-host-hoard).
-4. Öffne die **Bibliothek**. Hoard findet deine Spiele; eigene Ordner fügst du von Hand hinzu. Die erste Version erscheint im Verlauf, sobald das Spiel speichert.
+4. Öffne die **Sammlung**. Hoard findet deine Spiele; eigene Ordner fügst du von Hand hinzu. Die erste Version erscheint im Verlauf, sobald das Spiel speichert.
 5. Installiere Hoard mit demselben Konto auf deinen anderen Rechnern.
 
 ## Hoard One oder dein eigener Server

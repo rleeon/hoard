@@ -2,7 +2,7 @@
 title: "Sincronizzare i salvataggi di RetroArch tra PC e Steam Deck"
 description: "Sincronizza salvataggi e stati di RetroArch tra PC, Steam Deck e portatile: dove stanno i .srm, Cloud Sync integrato o sync automatico, e le trappole."
 order: 14
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 RetroArch tiene i salvataggi del gioco come file `.srm` in una cartella `saves` e gli stati in una cartella `states`. Per sincronizzarli tra dispositivi puoi usare il Cloud Sync integrato di RetroArch con un server WebDAV tuo, oppure uno strumento che tenga d'occhio entrambe le cartelle. Hoard fa la seconda cosa in automatico: salva le due cartelle ogni volta che RetroArch ci scrive e di nuovo quando lo chiudi, le scarica sulle altre macchine, conserva ogni versione e capisce le installazioni con EmuDeck.
@@ -35,7 +35,7 @@ Un'altra trappola con gli stati: uno stato contiene la memoria del gioco, salvat
 Per essere onesti con entrambi:
 
 - **Il Cloud Sync di RetroArch** è integrato e sincronizza salvataggi e stati con un server WebDAV che gestisci o affitti. Funziona anche su Android e iOS, cosa che Hoard oggi non fa. Se usi già Nextcloud, che conserva per conto suo le versioni dei file, va benissimo, ed è la scelta migliore se il telefono fa parte del tuo setup.
-- **Hoard** non ha bisogno di un server WebDAV. Salva e sincronizza in automatico, tiene una cronologia di versioni a cui tornare e copre anche gli emulatori standalone e i giochi PC. Tratta l'intera cartella `saves` come un unico elemento, quindi tornare indietro ripristina ogni gioco che contiene così com'era in quel momento. Prima di confermare ti mostra cosa cambierà, e i file attuali vengono copiati prima.
+- **Hoard** non ha bisogno di un server WebDAV. Salva e sincronizza in automatico, tiene una cronologia di versioni a cui tornare e copre anche gli emulatori standalone e i giochi PC. Prende la cartella `saves` intera oppure, se preferisci, gioco per gioco: sceglila in **Impostazioni → Rilevamento → Scansiona una cartella** e ogni gioco ha le sue versioni, così tornare indietro in uno non tocca mai gli altri. Prima di confermare ti mostra cosa cambierà, e i file attuali vengono copiati prima.
 
 Scegline uno per cartella. Due strumenti che scrivono gli stessi salvataggi sono la ricetta dei conflitti.
 
@@ -56,7 +56,7 @@ Hoard non ha bisogno di niente di tutto questo: è lo stesso accesso su ogni dis
 ## Configurarlo con Hoard
 
 1. Installa Hoard su ogni dispositivo e accedi con lo stesso account.
-2. Nella **Libreria**, aggiungi RetroArch. Salvataggi e stati compaiono come due elementi.
+2. Apri la **Collezione** e controlla che ci siano RetroArch e RetroArch States: uno per i salvataggi, l'altro per gli stati. Se non ci sono, aggiungili in **Impostazioni → Rilevamento → Monitora manualmente**, alla voce **Emulatore**.
 3. Allinea le impostazioni qui sopra su tutti i dispositivi.
 4. Gioca, chiudi RetroArch e riprendi sull'altro dispositivo.
 

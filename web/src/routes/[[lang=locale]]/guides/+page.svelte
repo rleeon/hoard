@@ -3,12 +3,13 @@
   import Seo from '$lib/components/Seo.svelte';
   import { localeHref } from '$lib/i18n/href';
   import { reveal } from '$lib/actions/reveal';
-  import { listGuides } from '$lib/guides';
+  import type { GuideCard } from '$lib/server/guides';
   import { DEFAULT_LOCALE, isLocale, SITE_URL, withLocale, type Locale } from '$lib/i18n/locales';
   import { ArrowRight } from 'lucide-svelte';
 
   const active = $derived<Locale>(isLocale($locale) ? ($locale as Locale) : DEFAULT_LOCALE);
-  const guides = $derived(listGuides(active));
+  let { data }: { data: { guides: GuideCard[] } } = $props();
+  const guides = $derived(data.guides);
 
   // ItemList structured data so search engines see the guide collection.
   const listLd = $derived(

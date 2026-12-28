@@ -2,7 +2,7 @@
 title: "EmuDeck en la nube: sincroniza emuladores (Deck y PC)"
 description: "Sincroniza las partidas de EmuDeck entre Steam Deck y PC automáticamente con historial: rutas de ~/Emulation/saves, plugin de Decky y configuración."
 order: 14.5
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 EmuDeck instala tus emuladores en la Steam Deck y agrupa sus carpetas de guardado bajo `~/Emulation/saves/`, pero mantener esas partidas sincronizadas con un PC Windows o Linux —y con historial de versiones por si una tarjeta de memoria se corrompe— es otro trabajo. [Hoard](/download) copia y sincroniza tus emuladores de EmuDeck automáticamente en segundo plano desde el modo Juego, cuenta con un [plugin para Decky Loader](/download#decky) y empareja las carpetas de la Deck con los mismos emuladores en tu sobremesa.
@@ -48,8 +48,8 @@ Hoard incluye 21 presets de emuladores en Windows, Linux, macOS y Steam Deck (Fl
 
 1. En la Steam Deck pasa a **Modo Escritorio**, entra en [la página de descarga](/download) y ejecuta **Hoard Setup** para Linux. Se instala en tu carpeta de usuario, así que las actualizaciones de SteamOS no lo borran.
 2. Inicia sesión en **Hoard One Free** (2 GB y 3 dispositivos sin tarjeta) o conecta [tu propio servidor](/guides/self-host-hoard).
-3. Abre la **Biblioteca**. Hoard detecta automáticamente los emuladores instalados (RetroArch, PCSX2, Dolphin, DuckStation, PPSSPP, RPCS3, Cemu, Ryujinx y más). Si EmuDeck vive en una microSD, añade la carpeta de cada emulador una sola vez.
-4. Opcional: si usas Decky Loader, instala [el plugin de Decky de Hoard](/download#decky) para ver notificaciones de subida, restauración o error en el modo Juego y tener un botón de **Subida manual**.
+3. Abre la **Colección**. Hoard detecta automáticamente los emuladores instalados (RetroArch, PCSX2, Dolphin, DuckStation, PPSSPP, RPCS3, Cemu, Ryujinx y más). Si EmuDeck vive en una microSD, añade la carpeta de cada emulador una sola vez en **Ajustes → Detección → Vigilar a mano**.
+4. Opcional: si usas Decky Loader, instala [el plugin de Decky de Hoard](/download#decky) para copiar, restaurar cualquier versión, pausar y buscar juegos nuevos sin salir del modo Juego, con un aviso cada vez que una partida se sube, se restaura o falla.
 5. Instala Hoard en tu PC Windows o Linux con la misma cuenta y activa los mismos emuladores.
 6. Vuelve al modo Juego. `hoardd` funciona en segundo plano sin ninguna ventana abierta.
 
@@ -75,7 +75,7 @@ Sí. Si EmuDeck guarda `Emulation/saves` en tu microSD, añade esas carpetas una
 
 ### ¿Hoard tiene plugin de Decky Loader para el modo Juego?
 
-Sí. El motor ya sincroniza en modo Juego sin plugin, y [el plugin de Decky de Hoard](/download#decky) añade notificaciones en pantalla de subidas, restauraciones y errores más un botón de subida manual.
+Sí. El motor ya sincroniza en modo Juego sin plugin, y [el plugin de Decky de Hoard](/download#decky) añade tu lista de juegos con el estado de cada uno: copiar, restaurar cualquier versión, pausar, buscar nuevos y recibir un aviso con cada subida, restauración o error.
 
 ### ¿Puedo sincronizar EmuDeck con emuladores independientes en Windows?
 

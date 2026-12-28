@@ -2,7 +2,7 @@
 title: "Comment sauvegarder vos parties automatiquement"
 description: "Sauvegardez vos parties PC automatiquement à chaque sauvegarde du jeu et synchronisez-les avec vos autres PC et votre Steam Deck, avec historique des versions."
 order: 1
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 Perdre une sauvegarde, c'est perdre des heures de progression. **Hoard** est un outil gratuit et open source (AGPL-3.0) qui sauvegarde vos parties PC automatiquement chaque fois qu'un jeu enregistre, vérifie chaque fichier en SHA-256, garde un historique complet des versions pour revenir en arrière en un clic et synchronise vos sauvegardes entre vos PC et votre Steam Deck.
@@ -19,7 +19,7 @@ Pour trouver où chaque jeu range ses sauvegardes, Hoard lit le manifeste commun
 
 1. **Téléchargez et installez Hoard** pour Windows, macOS ou Linux depuis la page de téléchargement.
 2. Connectez-vous, ou pointez l'application vers votre serveur auto-hébergé.
-3. Ouvrez la **Bibliothèque**. Hoard recherche les jeux installés et liste les sauvegardes trouvées.
+3. Ouvrez la **Collection**. Hoard recherche les jeux installés et liste les sauvegardes trouvées.
 4. Ajoutez les jeux à protéger. Hoard localise chaque dossier de sauvegarde automatiquement ; vous pouvez ajouter un chemin à la main si un jeu n'est pas détecté.
 5. Laissez le **mode automatique** activé. Hoard surveille les dossiers de sauvegarde et les sauvegarde chaque fois qu'un jeu enregistre.
 
@@ -61,7 +61,7 @@ Chaque capture est une version. Les instantanés sont stockés par empreinte de 
 
 Sauvegarder à chaque enregistrement est le réglage par défaut, pas une règle. C'est vous qui décidez :
 
-- **Chaque fois que le jeu sauvegarde :** le réglage par défaut. La copie part 5 secondes après la dernière écriture, ou au bout de 30 si le jeu n'arrête jamais d'écrire. Un jeu qui sauvegarde automatiquement sans arrêt se stabilise à une version par minute.
+- **Chaque fois que le jeu sauvegarde :** le réglage par défaut. La copie part 5 secondes après la dernière écriture, et **Attendre avant de sauvegarder**, dans **Paramètres**, vous laisse choisir entre 3 et 15. Elle part au bout de 30 secondes si le jeu n'arrête jamais d'écrire. Un jeu qui sauvegarde automatiquement sans arrêt se stabilise à une version par minute.
 - **Seulement à la fermeture du jeu :** **Sauvegarder à la fermeture du jeu**, dans **Paramètres**, s'applique à tous les jeux, et chaque jeu peut avoir son propre réglage. Les très longues sessions gardent une copie de sécurité toutes les quatre heures, et si Hoard ne voit pas que le jeu tourne, il sauvegarde au fil des enregistrements.
 - **De temps en temps :** sur la page du jeu, le préréglage **Économie de données** fait au plus une sauvegarde toutes les 10 minutes, et **Session courte** au plus une toutes les 30 secondes.
 - **Seulement quand vous le voulez :** avec **Tout manuel**, dans **Paramètres**, rien n'est envoyé ni récupéré tout seul. Vous appuyez sur **Sauvegarder maintenant**, un bouton qui marche dans tous les modes.
@@ -77,7 +77,7 @@ Si vous préférez n'utiliser le cloud de personne, faites tourner `hoard-server
 
 ## Astuce : consultez votre historique
 
-Ouvrez l'onglet **Historique** d'un jeu pour voir chaque sauvegarde avec sa date et sa taille. De là, vous pouvez restaurer n'importe quelle version précédente en un clic. Vos sauvegardes circulent chiffrées, sont stockées dans l'UE, et vous pouvez les exporter ou les supprimer quand vous voulez.
+Ouvrez l'onglet **Versions** d'un jeu pour voir chaque sauvegarde avec sa date et sa taille. De là, vous pouvez restaurer n'importe quelle version précédente en un clic. Vos sauvegardes circulent chiffrées, sont stockées dans l'UE, et vous pouvez les exporter ou les supprimer quand vous voulez.
 
 Vous voulez voir comment Hoard se place face aux outils de sauvegarde manuelle ? Consultez notre [comparatif complet des outils de sauvegarde et synchro](/guides/game-save-sync-comparison) ou le face-à-face [Hoard contre Ludusavi](/guides/ludusavi-alternative).
 

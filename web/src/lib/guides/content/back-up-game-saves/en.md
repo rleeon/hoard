@@ -2,7 +2,7 @@
 title: "How to back up your game saves automatically"
 description: "Back up PC game saves automatically each time the game writes one, and sync them to your other PCs and Steam Deck with full version history."
 order: 1
-updated: 2026-12-23
+updated: 2026-12-28
 related: restore-a-game-save, sync-game-saves-across-pcs, steam-cloud-alternative, where-are-pc-game-saves-stored, recover-corrupted-game-save
 published: 2026-06-16
 ---
@@ -21,7 +21,7 @@ To find where each game stores its saves, Hoard reads the PCGamingWiki community
 
 1. **Download and install Hoard** for Windows, macOS or Linux from the download page.
 2. Sign in, or point the app at your self-hosted server.
-3. Open the **Library**. Hoard scans for installed games and lists the saves it finds.
+3. Open the **Collection**. Hoard scans for installed games and lists the saves it finds.
 4. Add the games you want to protect. Hoard locates each save folder automatically; you can add a path by hand if a game isn't detected.
 5. Leave **automatic mode** on. Hoard watches the save folders and backs them up every time a game saves.
 
@@ -63,7 +63,7 @@ Each capture is a version. Snapshots are stored by content hash, so unchanged fi
 
 Backing up on every save is the default, not a rule. You decide:
 
-- **Every time the game saves:** the default. The copy goes up 5 seconds after the last write, or after 30 if the game never stops writing. A game that autosaves nonstop settles at one version a minute.
+- **Every time the game saves:** the default. The copy goes up 5 seconds after the last write, and **Wait before backing up**, in **Settings**, lets you pick anything from 3 to 15. It goes up after 30 seconds if the game never stops writing. A game that autosaves nonstop settles at one version a minute.
 - **Only when the game closes:** **Back up when the game closes**, in **Settings**, sets it for every game, and each game can choose its own. Very long sessions still get a safety copy every four hours, and if Hoard can't see the game running, it backs up as it saves.
 - **Every so often:** on the game's page, the **Data saver** preset makes one backup every 10 minutes at most, and **Short session** one every 30 seconds at most.
 - **Only when you ask:** with **All manual**, in **Settings**, nothing goes up or comes down on its own. You press **Back up now**, a button that works in every mode.
@@ -79,7 +79,7 @@ If you'd rather not use anyone's cloud, run `hoard-server` yourself and point th
 
 ## Tip: check your history
 
-Open a game's **History** tab to see every backup with its date and size. From there you can restore any previous version in one click. Your saves travel encrypted, are stored in the EU, and you can export or delete them whenever you want.
+Open a game's **Versions** tab to see every backup with its date and size. From there you can restore any previous version in one click. Your saves travel encrypted, are stored in the EU, and you can export or delete them whenever you want.
 
 Looking for how Hoard stacks up against manual backup tools? Read our [full game save backup and sync comparison](/guides/game-save-sync-comparison) or the direct [Hoard vs Ludusavi comparison](/guides/ludusavi-alternative).
 

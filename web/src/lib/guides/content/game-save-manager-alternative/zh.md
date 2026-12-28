@@ -2,7 +2,7 @@
 title: "GameSave Manager 替代方案：自动同步，支持 Linux"
 description: "在找 GameSave Manager 的替代品？Hoard 会自动备份每个存档，在多台 PC 和 Steam Deck 之间同步，并且支持 Linux 和 macOS。"
 order: 27
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 叫 Game Save Manager 的程序有三个，而且三个都只在一台 Windows 电脑上备份存档。如果你想要自动进行、并能跟着你去其他电脑、Steam Deck 或 Linux 的备份，[Hoard](/download) 免费、开源，正是为此而做的。
@@ -41,7 +41,7 @@ updated: 2026-12-23
 
 1. 安装 [Hoard](/download)，登录我们推荐给所有人的 Hoard One，或者把它指向[你自己的服务器](/guides/self-host-hoard)。
 2. 如果你用过 **Sync & Link**，先把存档文件夹放回原来的位置，免得云盘客户端和 Hoard 同步同一批文件。
-3. 打开**库**。Hoard 会借助社区存档数据库和你的启动器找到游戏；它漏掉的文件夹可以手动添加。
+3. 打开**收藏**。Hoard 会借助社区存档数据库和你的启动器找到游戏；它漏掉的文件夹可以手动添加。
 4. 开始玩。游戏一存档，第一个版本就会出现在历史里。在其他机器上用同一账号安装 Hoard，[多台 PC 之间的同步](/guides/sync-game-saves-across-pcs)就会自动进行。
 
 旧的 Game Save Manager 归档可以原样留着，当作冷备份。

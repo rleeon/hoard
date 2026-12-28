@@ -2,7 +2,7 @@
 title: "PCSX2 en la nube: sincroniza tarjetas PS2 (PC y Deck)"
 description: "PCSX2 no tiene partidas en la nube. Sincroniza tus tarjetas de PS2 entre PC y Steam Deck automáticamente, con historial: rutas, tarjetas de carpeta y trampas."
 order: 16
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 PCSX2 no sincroniza las partidas por su cuenta: tu progreso de PS2 vive en ficheros de tarjeta de memoria en una sola máquina, y la otra nunca se entera. Hoard las sincroniza de forma automática. Cada vez que PCSX2 escribe en una tarjeta, respalda tus tarjetas de memoria, las baja en tus otros PC y en tu Steam Deck, y guarda todas las versiones para que una mala partida nunca te cueste la aventura.
@@ -43,7 +43,7 @@ Ninguna de las dos máquinas tiene que estar encendida a la vez. Las tarjetas es
 ## Configurarlo
 
 1. Instala Hoard en cada máquina e inicia sesión con la misma cuenta.
-2. En la **Biblioteca**, añade PCSX2 desde la lista de emuladores.
+2. Abre la **Colección** y mira que esté PCSX2. Si no está, añádelo en **Ajustes → Detección → Vigilar a mano**, en **Emulador**.
 3. Comprueba que todas las máquinas usan el mismo tipo de tarjeta, los mismos nombres y las mismas ranuras.
 4. Juega, cierra PCSX2 y sigue en la otra máquina.
 

@@ -2,7 +2,7 @@
 title: "Back up & sync emulator saves (RetroArch, Dolphin, PCSX2)"
 description: "Back up and sync emulator saves between PCs and Steam Deck: RetroArch, Dolphin, PCSX2, DuckStation and more, with version history and where each one saves."
 order: 6
-updated: 2026-12-23
+updated: 2026-12-28
 related: sync-game-saves-across-pcs, back-up-game-saves, ludusavi-alternative, retroarch-save-sync, pcsx2-cloud-saves, dolphin-cloud-saves, duckstation-cloud-saves, emudeck-cloud-saves
 published: 2026-06-28
 ---
@@ -24,7 +24,7 @@ Because Hoard combines the PCGamingWiki community save manifest (20,000+ games) 
 ## Set up emulator save backups
 
 1. **Install Hoard** for Windows, macOS or Linux and sign in.
-2. Open the **Library** and add your emulator, or add its saves/states folder manually if you've changed the default location.
+2. Open the **Collection** and check that your emulator is there. If it isn't, or you moved its folder, add it in **Settings → Detection → Watch manually**, under **Emulator**. When an emulator keeps every game in one folder, **Settings → Detection → Scan folder** splits it, so each game gets its own versions.
 3. Keep **automatic mode** on. Hoard backs up every time the emulator saves, and again when you quit, and keeps a versioned history.
 4. Install Hoard on your other PCs with the same account to sync those saves everywhere — see [syncing saves across PCs](/guides/sync-game-saves-across-pcs).
 

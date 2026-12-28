@@ -2,7 +2,7 @@
 title: "Alternativa ao SaveSync: sync de saves grátis e open source"
 description: "Procurando uma alternativa gratuita ao SaveSync? O Hoard faz backup e sincroniza saves de todos os jogos, não só cooperativos, em PC, Linux, macOS e Deck."
 order: 29
-updated: 2026-12-23
+updated: 2026-12-28
 ---
 
 O SaveSync é um app pago no Steam, em acesso antecipado, pensado para o cooperativo: mantém um mundo compartilhado disponível para o grupo através de entradas privadas do Steam Workshop, mesmo quando o anfitrião está offline. Se o que você quer é sincronizar de graça seus próprios saves, de todos os jogos que você joga e em todas as máquinas que você tem, o [Hoard](/download) faz isso, e é open source.
@@ -29,7 +29,7 @@ A última linha é a honesta. Se o objetivo é passar um mundo entre amigos, o S
 ## Como começar
 
 1. Instale o Hoard e entre no Hoard One, recomendado para todos, ou aponte-o para o [seu próprio servidor](/guides/self-host-hoard).
-2. Abra a **Biblioteca**. Os seus jogos são detectados a partir dos seus launchers e do banco de dados comunitário de saves.
+2. Abra a **Coleção**. Os seus jogos são detectados a partir dos seus launchers e do banco de dados comunitário de saves.
 3. Jogue. Cada gravação junta uma versão, e com o Hoard nas suas outras máquinas com a mesma conta, a mais recente espera você lá. Veja [como sincronizar saves entre o Steam Deck e o PC](/guides/sync-saves-steam-deck-pc).
 
 Prefere que o Hoard faça backup só quando o jogo fecha, no máximo a cada 10 minutos ou só quando você pedir? [Escolha quando o Hoard faz backup](/guides/back-up-game-saves#escolha-quando-o-hoard-faz-backup).

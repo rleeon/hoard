@@ -2,7 +2,7 @@
 title: "OpenCloudSaves alternative: maintained open-source sync"
 description: "OpenCloudSaves was archived in January 2025. Hoard is a maintained, open-source replacement that syncs saves automatically and keeps every version."
 order: 28
-updated: 2026-12-23
+updated: 2026-12-28
 related: game-save-sync-comparison, ludusavi-alternative, onedrive-game-saves, syncthing-game-saves, self-host-hoard
 published: 2026-11-05
 ---
@@ -43,7 +43,7 @@ The one thing Hoard won't do is write into your Google Drive or OneDrive. It syn
 1. Before changing anything, copy your save folders somewhere safe.
 2. Stop OpenCloudSaves from syncing those folders, so two tools never write to the same save.
 3. Install Hoard and sign in to Hoard One, recommended for everyone, or point it at [your own server](/guides/self-host-hoard).
-4. Open the **Library**. Hoard finds your games; add any custom folder by hand. The first version appears in the history as soon as the game saves.
+4. Open the **Collection**. Hoard finds your games; add any custom folder by hand. The first version appears in the history as soon as the game saves.
 5. Install Hoard on your other machines with the same account.
 
 ## Hoard One, or your own server
