@@ -157,6 +157,10 @@ their uploads in parts.
   full copy of the save on disk to bring in the files that had changed: 1.6 GB
   written for 66 MB of news, once a minute, with a big Factorio folder. Files
   that are already right now stay where they are.
+- **A big save that changes every minute could reach your other devices minutes
+  late.** Hoard One counted the whole save against the transfer limit each time,
+  1.6 GB for a 33 MB download, and after about nine versions made the device
+  wait. It counts only what is downloaded now.
 - **A restore cut short could break a save.** With a full disk, or if the computer
   went off halfway through an automatic restore, the save was left incomplete,
   went up as the newest version and replaced the good one on your other devices.

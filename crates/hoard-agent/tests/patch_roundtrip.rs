@@ -7,6 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -32,6 +33,12 @@ struct Cloud {
     pending: Vec<(String, String, usize)>,
     puts: Vec<(String, usize)>,
     last_manifest_query: Option<String>,
+    /// Takes the files a restore lacks and links only those.
+    pick: bool,
+    /// What each of those requests asked for: what Cloud would charge.
+    picked: Vec<Vec<String>>,
+    /// Written when the first one arrives: the game saving in the middle.
+    on_pick: Option<(PathBuf, Vec<u8>)>,
     /// Named by the last init, on a server that names uploads. The commit has to
     /// give it back, and send nothing to one that doesn't.
     upload_id: Option<i64>,
@@ -156,6 +163,9 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
             let mut h = serde_json::json!({
                 "status": "ok", "version": "test", "mode": "cloud", "blob_zstd": true, "blob_patch": true
             });
+            if c.pick {
+                h["manifest_pick"] = true.into();
+            }
             if c.v3 {
                 h["blob_encodings"] = serde_json::json!([
                     "zstd",
@@ -321,12 +331,30 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
                 serde_json::json!({"save_id": SAVE, "version_num": c.versions.len(), "committed": true}),
             )
         }
-        ("GET", p) if p.ends_with("/manifest") => {
+        ("GET" | "POST", p) if p.ends_with("/manifest") => {
             c.last_manifest_query = Some(r.query.clone());
+            let want: Option<Vec<String>> = (method == "POST").then(|| {
+                let req: serde_json::Value = serde_json::from_slice(body).unwrap();
+                serde_json::from_value(req["want"].clone()).unwrap()
+            });
+            if let Some(want) = &want {
+                assert!(c.pick, "asked a server that never offered it");
+                c.picked.push(want.clone());
+                if let Some((path, bytes)) = c.on_pick.take() {
+                    std::fs::write(path, bytes).unwrap();
+                }
+            }
+            let links = want.is_some() || r.query.contains("presign=true");
             let v: usize = p.rsplit('/').nth(1).unwrap().parse().unwrap();
             let files: Vec<serde_json::Value> = c.versions[v - 1]
                 .iter()
+                .filter(|(_, s, _)| want.as_ref().is_none_or(|w| w.contains(s)))
                 .map(|(rel, s, z)| {
+                    if !links {
+                        return serde_json::json!({
+                            "relative_path": rel, "sha256": s, "size_bytes": z, "modified_at": 1_700_000_000,
+                        });
+                    }
                     let (enc, base) = c.blobs[s].clone();
                     let key = match (&enc, &base) {
                         (Some(e), Some(b)) if e == "hoard-patch-v3" => format!("{s}.vp3.{b}"),
@@ -1218,4 +1246,100 @@ async fn v3_cloud_and_self_hosted_roundtrip() {
     let (_, enc2, base2, _) = s.puts.iter().find(|p| p.0 == sha(&png2)).unwrap();
     assert_eq!(enc2.as_deref(), Some("hoard-patch-v3"));
     assert_eq!(base2.as_deref(), Some(sha(&png1).as_str()));
+}
+
+/// Two versions of a folder of saves, the second with one file changed, and a
+/// folder still holding the first.
+async fn rotated(
+    home: &std::path::Path,
+    pick: bool,
+) -> (ApiClient, Arc<Mutex<Cloud>>, PathBuf, [Vec<u8>; 4]) {
+    let (base, cloud) = spawn_cloud();
+    cloud.lock().unwrap().pick = pick;
+    let client = ApiClient::new(&base, "token").unwrap();
+    let [a, b, old, new] = [1, 2, 3, 4].map(|seed| save_bytes(40_000, seed));
+    let src = home.join("source");
+    let dest = home.join("dest");
+    for dir in [&src, &dest] {
+        std::fs::create_dir_all(dir).unwrap();
+        for (name, bytes) in [("a.zip", &a), ("b.zip", &b), ("auto.zip", &old)] {
+            std::fs::write(dir.join(name), bytes).unwrap();
+        }
+    }
+    backup(&client, &src, None).await.unwrap();
+    std::fs::write(src.join("auto.zip"), &new).unwrap();
+    backup(&client, &src, Some(1)).await.unwrap();
+    (client, cloud, dest, [a, b, old, new])
+}
+
+async fn pull(client: &ApiClient, dest: &std::path::Path, home: &std::path::Path) {
+    let options = RestoreOptions {
+        reuse_from: Some(dest.to_path_buf()),
+        ..options(home)
+    };
+    download_snapshot(client, SAVE, 2, dest, options, |_, _| {})
+        .await
+        .unwrap();
+}
+
+/// Cloud charges every link it hands out, so a restore asks only for the file
+/// that changed, not for the two it already has.
+#[tokio::test]
+async fn a_restore_asks_only_for_what_it_lacks() {
+    let _env = ENV.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let _profile = isolate(home.path());
+    let (client, cloud, dest, [a, b, _, new]) = rotated(home.path(), true).await;
+
+    pull(&client, &dest, home.path()).await;
+    assert_eq!(cloud.lock().unwrap().picked, [vec![sha(&new)]]);
+    for (name, bytes) in [("a.zip", &a), ("b.zip", &b), ("auto.zip", &new)] {
+        assert_eq!(&std::fs::read(dest.join(name)).unwrap(), bytes, "{name}");
+    }
+
+    // With everything already here it still says so: the server's brake on a
+    // looping restore counts these.
+    pull(&client, &dest, home.path()).await;
+    assert_eq!(cloud.lock().unwrap().picked[1..], [Vec::<String>::new()]);
+}
+
+/// The game saves between the look at the folder and the copy: what was going
+/// to come from disk is asked for after all, and nothing else.
+#[tokio::test]
+async fn a_local_copy_gone_bad_is_asked_for_after() {
+    let _env = ENV.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let _profile = isolate(home.path());
+    let (client, cloud, dest, [a, b, _, new]) = rotated(home.path(), true).await;
+    let played = save_bytes(40_000, 9);
+    cloud.lock().unwrap().on_pick = Some((dest.join("a.zip"), played));
+
+    pull(&client, &dest, home.path()).await;
+    assert_eq!(
+        cloud.lock().unwrap().picked,
+        [vec![sha(&new)], vec![sha(&a)]]
+    );
+    for (name, bytes) in [("a.zip", &a), ("b.zip", &b), ("auto.zip", &new)] {
+        assert_eq!(&std::fs::read(dest.join(name)).unwrap(), bytes, "{name}");
+    }
+}
+
+/// A server that doesn't offer it is asked the way it always was.
+#[tokio::test]
+async fn an_older_cloud_is_asked_for_every_link() {
+    let _env = ENV.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let _profile = isolate(home.path());
+    let (client, cloud, dest, [_, _, _, new]) = rotated(home.path(), false).await;
+
+    pull(&client, &dest, home.path()).await;
+    let c = cloud.lock().unwrap();
+    assert!(c.picked.is_empty());
+    assert!(c
+        .last_manifest_query
+        .as_ref()
+        .unwrap()
+        .contains("presign=true"));
+    drop(c);
+    assert_eq!(std::fs::read(dest.join("auto.zip")).unwrap(), new);
 }

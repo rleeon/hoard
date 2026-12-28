@@ -1016,13 +1016,27 @@ where
     // presigned GETs) and download each blob. Legacy archive versions report
     // `content_addressed = false` and fall through to the whole-archive path.
     let started = std::time::Instant::now();
+    // With a folder to take bytes from, the links wait until it's known which
+    // files it lacks: the server charges every link it hands out against the
+    // account's bandwidth, used or not.
+    let pick = options
+        .reuse_from
+        .as_deref()
+        .is_some_and(crate::filegroup::exists)
+        && client.picks_from_manifest().await;
     let manifest = client
-        .cloud_version_manifest(save_id, version, true)
+        .cloud_version_manifest(save_id, version, !pick)
         .await?;
     let manifest_ms = started.elapsed().as_millis() as u64;
     if manifest.content_addressed {
-        let mut fetched = restore_cloud_cas(client, dest, out, options, manifest, progress).await?;
-        fetched.outcome.timings.manifest_ms = manifest_ms;
+        let links = pick.then_some(Links {
+            client,
+            save_id,
+            version,
+        });
+        let mut fetched =
+            restore_cloud_cas(client, dest, out, options, manifest, links, progress).await?;
+        fetched.outcome.timings.manifest_ms += manifest_ms;
         fetched.outcome.timings.total_ms = started.elapsed().as_millis() as u64;
         return Ok(fetched);
     }
@@ -1243,6 +1257,60 @@ async fn copy_local_blob(
 enum Origin {
     Reused,
     Downloaded,
+    /// Neither yet: the local copy went bad and there is no link to fall back on.
+    Missed,
+}
+
+/// Where the links of a version come from when the manifest was asked for
+/// without them ([`ApiClient::cloud_manifest_pick`]).
+#[derive(Clone, Copy)]
+struct Links<'a> {
+    client: &'a ApiClient,
+    save_id: &'a str,
+    version: i64,
+}
+
+impl Links<'_> {
+    /// Fill in the links of the files that have to be downloaded, and only
+    /// those. It asks even when there are none, so the server still sees the
+    /// restore: that is what its brake on a looping client counts.
+    async fn fill(&self, round: &mut [Landing]) -> Result<()> {
+        let mut want: Vec<String> = round
+            .iter()
+            .filter(|l| l.source == ByteSource::Download)
+            .map(|l| l.file.sha256.clone())
+            .collect();
+        want.sort_unstable();
+        want.dedup();
+        let found: HashMap<String, crate::api::CloudManifestFile> = self
+            .client
+            .cloud_manifest_pick(self.save_id, self.version, &want)
+            .await?
+            .into_iter()
+            .map(|f| (f.sha256.clone(), f))
+            .collect();
+        for l in round {
+            if l.source != ByteSource::Download {
+                continue;
+            }
+            // One that didn't come back has no link, and fails as such.
+            if let Some(f) = found.get(&l.file.sha256) {
+                l.file.download = f.download.clone();
+                l.file.encoding = f.encoding.clone();
+                l.file.base_sha256 = f.base_sha256.clone();
+                l.file.base_download = f.base_download.clone();
+                l.file.base_encoding = f.base_encoding.clone();
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One file of the version on its way to `path`.
+struct Landing {
+    file: crate::api::CloudManifestFile,
+    path: PathBuf,
+    source: ByteSource,
 }
 
 fn as_mib(bytes: u64) -> f64 {
@@ -1265,6 +1333,7 @@ async fn restore_cloud_cas<F>(
     out: &Path,
     mut options: RestoreOptions,
     manifest: crate::api::CloudVersionManifestOut,
+    links: Option<Links<'_>>,
     progress: F,
 ) -> Result<Fetched>
 where
@@ -1348,6 +1417,21 @@ where
     };
     let index_ms = index_started.elapsed().as_millis() as u64;
 
+    let mut round: Vec<Landing> = jobs
+        .into_iter()
+        .zip(plan)
+        .map(|((file, path), source)| Landing {
+            file: file.clone(),
+            path,
+            source,
+        })
+        .collect();
+    let links_started = std::time::Instant::now();
+    if let Some(links) = links {
+        links.fill(&mut round).await?;
+    }
+    let links_ms = links_started.elapsed().as_millis() as u64;
+
     // A few blobs download in flight at once: presigned-GET round-trip
     // latency dominates the many-small-files shape. Each blob writes to its
     // own dest path and verifies independently, so completion order doesn't
@@ -1378,22 +1462,29 @@ where
     let in_prefix = in_wine_prefix(dest);
     let leave_in_place = options.leave_in_place && may_leave_in_place(dest, single_file);
     let in_place = std::sync::Mutex::new(Vec::<InPlace>::new());
-    let mut small_futs = Vec::new();
-    let mut large_futs = Vec::new();
-    for ((file, dest_path), planned) in jobs.iter().zip(plan.iter()) {
-        let landed = &landed;
-        let progress = &progress;
-        let options = &options;
-        let store = store.as_ref();
-        let keyframes = &keyframes;
-        let patch_gate = &patch_gate;
-        let in_place = &in_place;
-        let queue = if (file.size_bytes.max(0) as u64) < crate::backup::SMALL_BLOB_BYTES {
-            &mut small_futs
-        } else {
-            &mut large_futs
-        };
-        queue.push(
+    let mut restored: Vec<(u64, Origin)> = Vec::with_capacity(round.len());
+    // One round, nearly always. The second fetches what the first meant to take
+    // from the folder and couldn't, because the game rewrote it in between.
+    loop {
+        let missed = std::sync::Mutex::new(Vec::<usize>::new());
+        let mut small_futs = Vec::new();
+        let mut large_futs = Vec::new();
+        for (at, landing) in round.iter().enumerate() {
+            let (file, dest_path, planned) = (&landing.file, &landing.path, &landing.source);
+            let missed = &missed;
+            let landed = &landed;
+            let progress = &progress;
+            let options = &options;
+            let store = store.as_ref();
+            let keyframes = &keyframes;
+            let patch_gate = &patch_gate;
+            let in_place = &in_place;
+            let queue = if (file.size_bytes.max(0) as u64) < crate::backup::SMALL_BLOB_BYTES {
+                &mut small_futs
+            } else {
+                &mut large_futs
+            };
+            queue.push(
             async move {
                 // Only when the index found these bytes somewhere in the folder, so
                 // a file that did change isn't read for nothing.
@@ -1437,6 +1528,10 @@ where
                             error = %format!("{e:#}"),
                             "cloud restore: local reuse failed verification, downloading the blob"
                         ),
+                    }
+                    if links.is_some() && file.download.is_none() {
+                        missed.lock().unwrap().push(at);
+                        return Ok((0, Origin::Missed));
                     }
                 }
 
@@ -1597,16 +1692,33 @@ where
             }
             .boxed(),
         );
+        }
+        let (small, large) = futures::try_join!(
+            futures::stream::iter(small_futs)
+                .buffer_unordered(small_restore_concurrency())
+                .try_collect::<Vec<(u64, Origin)>>(),
+            futures::stream::iter(large_futs)
+                .buffer_unordered(restore_concurrency())
+                .try_collect::<Vec<(u64, Origin)>>(),
+        )?;
+        let landed_now = small.into_iter().chain(large);
+        restored.extend(landed_now.filter(|(_, origin)| *origin != Origin::Missed));
+
+        let missed: HashSet<usize> = missed.into_inner().unwrap().into_iter().collect();
+        let Some(links) = links.filter(|_| !missed.is_empty()) else {
+            break;
+        };
+        round = round
+            .into_iter()
+            .enumerate()
+            .filter(|(at, _)| missed.contains(at))
+            .map(|(_, landing)| Landing {
+                source: ByteSource::Download,
+                ..landing
+            })
+            .collect();
+        links.fill(&mut round).await?;
     }
-    let (mut restored, large) = futures::try_join!(
-        futures::stream::iter(small_futs)
-            .buffer_unordered(small_restore_concurrency())
-            .try_collect::<Vec<(u64, Origin)>>(),
-        futures::stream::iter(large_futs)
-            .buffer_unordered(restore_concurrency())
-            .try_collect::<Vec<(u64, Origin)>>(),
-    )?;
-    restored.extend(large);
     let transfer_ms = transfer_started.elapsed().as_millis() as u64;
     let in_place = in_place.into_inner().unwrap();
     if let Ok(kf) = keyframes.lock() {
@@ -1630,6 +1742,7 @@ where
                 files_downloaded += 1;
                 bytes_downloaded += bytes;
             }
+            Origin::Missed => {}
         }
     }
     // The dogfooding check for D.13: on a save that rotated one file out of a dozen
@@ -1662,7 +1775,8 @@ where
             files_reused,
             bytes_reused,
             timings: RestoreTimings {
-                manifest_ms: 0, // filled in by `download_snapshot_cloud`, which asked for it
+                // `download_snapshot_cloud` adds the listing, which it asked for.
+                manifest_ms: links_ms,
                 index_ms,
                 transfer_ms,
                 total_ms: 0,
@@ -3922,6 +4036,7 @@ mod tests {
                 &staging,
                 options,
                 manifest.clone(),
+                None,
                 |_, _| {},
             )
             .await

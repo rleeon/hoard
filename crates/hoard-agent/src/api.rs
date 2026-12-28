@@ -656,6 +656,7 @@ pub struct ApiClient {
     save_version_cap: Arc<OnceCell<bool>>,
     version_counts: Arc<OnceCell<bool>>,
     save_places: Arc<OnceCell<bool>>,
+    manifest_pick: Arc<OnceCell<bool>>,
     version_marks: Arc<OnceCell<bool>>,
     /// The plan's per-save cap, learned from the last 413.
     ///
@@ -763,6 +764,7 @@ impl ApiClient {
             save_version_cap: Arc::new(OnceCell::new()),
             version_counts: Arc::new(OnceCell::new()),
             save_places: Arc::new(OnceCell::new()),
+            manifest_pick: Arc::new(OnceCell::new()),
             version_marks: Arc::new(OnceCell::new()),
             plan_cap: Arc::new(RwLock::new(None)),
             sync_cache: Arc::new(std::sync::Mutex::new(None)),
@@ -859,6 +861,7 @@ impl ApiClient {
                 let _ = self.save_version_cap.set(h.save_version_cap);
                 let _ = self.version_counts.set(h.version_counts);
                 let _ = self.save_places.set(h.save_places);
+                let _ = self.manifest_pick.set(h.manifest_pick);
                 let _ = self.version_marks.set(h.version_marks);
                 Ok::<_, anyhow::Error>(h.mode)
             })
@@ -1665,6 +1668,45 @@ impl ApiClient {
             .await?;
         let resp = Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
         Ok(resp.json().await?)
+    }
+
+    /// Can a restore ask for just the files it lacks? Off on any doubt: the
+    /// whole version's links work everywhere.
+    pub async fn picks_from_manifest(&self) -> bool {
+        let _ = self.server_mode().await;
+        self.manifest_pick.get().copied().unwrap_or(false)
+    }
+
+    /// `POST /v1/cloud/saves/:id/versions/:n/manifest`: download links for the
+    /// contents in `want`, which are all the bandwidth it charges. Only the
+    /// files that carry them come back.
+    pub async fn cloud_manifest_pick(
+        &self,
+        save_id: &str,
+        version: i64,
+        want: &[String],
+    ) -> Result<Vec<CloudManifestFile>> {
+        let resp = self
+            .http
+            .post(self.url(&format!(
+                "/v1/cloud/saves/{save_id}/versions/{version}/manifest"
+            )))
+            .query(&[
+                ("zstd", "true"),
+                ("patch", "true"),
+                ("encodings", CLIENT_CODECS),
+            ])
+            .header("authorization", self.auth_header())
+            .header(
+                "x-hoard-device-fp",
+                crate::logship::device_identity().fingerprint,
+            )
+            .json(&serde_json::json!({ "want": want }))
+            .send()
+            .await?;
+        let resp = Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
+        let out: CloudVersionManifestOut = resp.json().await?;
+        Ok(out.files)
     }
 
     /// `POST /v1/presence/heartbeat`: the presence beat (Cloud). It carries the

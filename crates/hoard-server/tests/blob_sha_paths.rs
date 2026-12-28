@@ -1086,3 +1086,97 @@ async fn me_writes_the_profile_only_when_it_changes() {
 
     cleanup(&pool, user).await;
 }
+
+/// `POST` on the manifest: what is charged is what was asked for. Before it
+/// existed, a machine missing one file of a big save was charged for all of it,
+/// and a game saving every minute ran the window dry.
+#[tokio::test]
+async fn picking_from_a_manifest_charges_only_what_it_links() {
+    let Some(pool) = pool().await else { return };
+    let (user, save_id) = seed(&pool, 1, 3).await;
+    let state = state_for(pool.clone()).await;
+    let user_ctx = hoard_server::cloud::auth::CloudUser {
+        user_id: user,
+        email: format!("{user}@test.invalid"),
+        role: "authenticated".into(),
+        avatar_url: None,
+        display_name: None,
+    };
+    let charged = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT coalesce(sum(bytes_used), 0)::bigint FROM bandwidth_usage WHERE user_id = $1),
+                    (SELECT coalesce(sum(bytes), 0)::bigint FROM sync_log
+                      WHERE user_id = $1 AND kind = 'download')",
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .expect("the charge")
+    };
+    let pick = |want: Vec<String>| {
+        let (state, user_ctx, save_id) = (state.clone(), user_ctx.clone(), save_id.clone());
+        async move {
+            let resp = hoard_server::cloud::routes::saves::pick_from_manifest(
+                axum::extract::State(state),
+                axum::Extension(user_ctx),
+                axum::extract::Path((save_id, 1i64)),
+                axum::http::HeaderMap::new(),
+                axum::extract::Query(hoard_server::cloud::routes::saves::ManifestQuery {
+                    encodings: None,
+                    presign: false,
+                    zstd: true,
+                    patch: false,
+                }),
+                axum::Json(hoard_server::cloud::routes::saves::ManifestPickIn { want }),
+            )
+            .await
+            .expect("pick runs");
+            assert_eq!(resp.status(), 200);
+            let bytes = axum::body::to_bytes(resp.into_body(), 1024 * 1024)
+                .await
+                .expect("body");
+            let json: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+            json["files"].as_array().expect("files").clone()
+        }
+    };
+
+    let all: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT encode(sha256, 'hex'), size_bytes FROM manifest_files
+          WHERE save_id = $1 AND version_num = 1 ORDER BY relative_path",
+    )
+    .bind(&save_id)
+    .fetch_all(&pool)
+    .await
+    .expect("the version");
+    assert_eq!(all.len(), 3);
+
+    // Nothing missing: no links and no charge, but the restore is on the log.
+    assert!(pick(Vec::new()).await.is_empty());
+    assert_eq!(charged().await, (0, 0));
+    let (rows,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM sync_log WHERE user_id = $1 AND kind = 'download'")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .expect("the log");
+    assert_eq!(rows, 1, "the brake on a looping restore counts these");
+
+    // One of the three, and one that isn't in this version.
+    let (sha_wanted, size) = all[1].clone();
+    let files = pick(vec![sha_wanted.clone(), sha(250)]).await;
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["sha256"], sha_wanted.as_str());
+    assert!(files[0]["download"]["url"].is_string());
+    assert_eq!(charged().await, (size, size));
+
+    // The old request still charges the whole version.
+    assert_eq!(
+        manifest_files(&state, &user_ctx, &save_id, true)
+            .await
+            .len(),
+        3
+    );
+    let whole: i64 = all.iter().map(|(_, z)| z).sum();
+    assert_eq!(charged().await, (size + whole, size + whole));
+    cleanup(&pool, user).await;
+}
