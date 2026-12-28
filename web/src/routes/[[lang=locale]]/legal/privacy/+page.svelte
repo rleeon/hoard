@@ -119,7 +119,8 @@
           <strong>Decisiones de las IAs</strong> (sólo con Hoard One, mientras las afinamos): qué
           carpetas, programas abiertos y archivos miraron los tres modelos que funcionan en tu
           equipo, y qué decidió cada uno, con la ruta y la lista de lo que hay en la carpeta
-          (nombres, tamaños y fechas). Sirve para corregirlos y entrenarlos. Nunca enviamos el
+          (nombres, tamaños y fechas). También qué programa elegiste a mano para abrir un juego
+          y qué opinaban de él. Sirve para corregirlos y entrenarlos. Nunca enviamos el
           contenido de tus archivos. Tu nombre de usuario, tu identificador de Steam y los
           correos se tapan antes de salir de tu equipo. Se borra a los 90 días.
         </li>
@@ -429,7 +430,8 @@
           <strong>AI decisions</strong> (Hoard One only, while we tune them): which folders, open
           programs and files the three models that run on your machine looked at, and what each
           one decided, with the path and a list of what is in the folder (names, sizes and
-          dates). It is used to correct and train them. We never send the contents of your files.
+          dates). Also which program you picked by hand to open a game, and what they made of it.
+          It is used to correct and train them. We never send the contents of your files.
           Your username, your Steam ID and any email addresses are masked before leaving your
           machine. Deleted after 90 days.
         </li>
