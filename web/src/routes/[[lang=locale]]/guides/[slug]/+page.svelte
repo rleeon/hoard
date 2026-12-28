@@ -25,8 +25,11 @@
       : guide.html
   );
 
-  // A per-game page answers in its first paragraph; the buttons go right after it.
-  const lead = $derived(guide.paths ? localizedHtml.indexOf('</p>') + 4 : 0);
+  // Per-game save-location pages sit under /saves in the site hierarchy; every
+  // other guide sits under /guides.
+  const isSavePage = $derived(guide.slug.endsWith('-save-location'));
+  // They answer in the first paragraph; the buttons go right after it.
+  const lead = $derived(isSavePage ? localizedHtml.indexOf('</p>') + 4 : 0);
 
   // JSON-LD is emitted as a raw script block, so a closing script tag coming
   // from guide content would end it early. Escaping `<` keeps the payload inert
@@ -58,9 +61,6 @@
     })
   );
 
-  // Per-game save-location pages sit under /saves in the site hierarchy; every
-  // other guide sits under /guides.
-  const isSavePage = $derived(guide.slug.endsWith('-save-location'));
   const breadcrumbLd = $derived(
     ld({
       '@context': 'https://schema.org',
@@ -143,7 +143,7 @@
     </p>
   {/if}
 
-  {#if guide.paths}
+  {#if isSavePage}
     <div class="prose mt-8">{@html localizedHtml.slice(0, lead)}</div>
     <SavePageActions paths={guide.paths} />
     <div class="prose">{@html localizedHtml.slice(lead)}</div>

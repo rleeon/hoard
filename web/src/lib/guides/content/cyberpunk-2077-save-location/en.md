@@ -5,6 +5,9 @@ order: 20
 updated: 2026-12-28
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
 published: 2026-10-03
+path_windows: %USERPROFILE%\Saved Games\CD Projekt Red\Cyberpunk 2077
+path_linux: ~/.local/share/Steam/steamapps/compatdata/1091500/pfx/drive_c/users/steamuser/Saved Games/CD Projekt Red/Cyberpunk 2077
+path_macos: ~/Library/Application Support/CD Projekt Red/Cyberpunk 2077/Saves
 ---
 
 On Windows, Cyberpunk 2077 keeps its saves in `%USERPROFILE%\Saved Games\CD Projekt Red\Cyberpunk 2077`, one folder per save. That's the short answer. The rest of this page covers the Steam Deck and Mac paths, what's actually in the folder, and how to keep it backed up and in sync between your PC and Steam Deck.

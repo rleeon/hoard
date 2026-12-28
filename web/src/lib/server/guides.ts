@@ -42,7 +42,8 @@ export type Guide = GuideMeta & {
   html: string;
   faq: Faq[];
   markdown: string;
-  /** Generated per-game pages only: the save folder on each system, to copy. */
+  /** Per-game pages only: the save folder on each system, to copy. Hand-written
+   *  ones name it in `en.md` as `path_windows`, `path_linux` and `path_macos`. */
   paths?: Partial<Record<Platform, string>>;
 };
 
@@ -194,6 +195,19 @@ for (const [path, src] of Object.entries(raw)) {
     faq: extractFaq(body),
     markdown: trimmed
   };
+}
+
+// The folders are the same in every language, so they live once in `en.md` too.
+for (const [path, src] of Object.entries(raw)) {
+  const slug = path.match(/\/content\/([^/]+)\/en\.md$/)?.[1];
+  if (!slug) continue;
+  const { meta } = split(src);
+  const paths: Guide['paths'] = {};
+  for (const os of ['windows', 'linux', 'macos'] as const) {
+    if (meta[`path_${os}`]) paths[os] = meta[`path_${os}`];
+  }
+  if (!Object.keys(paths).length) continue;
+  for (const g of Object.values(registry[slug])) g.paths = paths;
 }
 
 // `published` lives once in `en.md`, the same way `related` does, so localized

@@ -5,6 +5,8 @@ order: 24
 updated: 2026-12-28
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
 published: 2026-10-03
+path_windows: %LOCALAPPDATA%\Pal\Saved\SaveGames
+path_linux: ~/.local/share/Steam/steamapps/compatdata/1623730/pfx/drive_c/users/steamuser/AppData/Local/Pal/Saved/SaveGames
 ---
 
 On PC (Steam), Palworld keeps its saves in `%LOCALAPPDATA%\Pal\Saved\SaveGames\<your Steam ID>`, with one folder per world inside. That's the path Pocketpair gives in its official FAQ. Below is the Steam Deck path, what each file does, how co-op changes things, and how to keep your worlds backed up and in sync between your PC and Steam Deck.

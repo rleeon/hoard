@@ -5,6 +5,8 @@ order: 26
 updated: 2026-12-28
 related: back-up-game-saves, restore-a-game-save, recover-corrupted-game-save, sync-saves-steam-deck-pc, steam-cloud-alternative
 published: 2026-10-18
+path_windows: %APPDATA%\EldenRing
+path_linux: ~/.local/share/Steam/steamapps/compatdata/1245620/pfx/drive_c/users/steamuser/AppData/Roaming/EldenRing
 ---
 
 On PC, Elden Ring keeps its saves in `%APPDATA%\EldenRing\<your Steam ID>`, in a single file called `ER0000.sl2` that holds every character you've made, up to ten. Below is the Steam Deck path, what else is in the folder, where Seamless Co-op and Nightreign keep their saves, and how to keep all of it backed up and in sync between your PC and Steam Deck.

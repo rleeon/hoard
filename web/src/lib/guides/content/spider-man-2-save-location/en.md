@@ -5,6 +5,8 @@ order: 22
 updated: 2026-12-28
 related: sync-game-saves-across-pcs, restore-a-game-save, steam-cloud-alternative
 published: 2026-10-03
+path_windows: %USERPROFILE%\Documents\Marvel's Spider-Man 2
+path_linux: ~/.local/share/Steam/steamapps/compatdata/2651280/pfx/drive_c/users/steamuser/Documents/Marvel's Spider-Man 2
 ---
 
 On PC, Marvel's Spider-Man 2 keeps its saves in `Documents\Marvel's Spider-Man 2\`, inside a subfolder named with a long number. On Steam, that number is your Steam ID. Below is what that means in practice, the OneDrive trap, the Steam Deck path, and how to keep the saves backed up and in sync between your PC and Steam Deck.

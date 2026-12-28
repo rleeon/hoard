@@ -5,13 +5,13 @@
   import { localeHref } from '$lib/i18n/href';
   import { detectPlatform, sendToPc, type Platform } from '$lib/platform';
 
-  let { paths }: { paths: Partial<Record<Platform, string>> } = $props();
+  let { paths = {} }: { paths?: Partial<Record<Platform, string>> } = $props();
 
   let platform = $state<ReturnType<typeof detectPlatform>>(null);
   onMount(() => (platform = detectPlatform()));
 
   // The page opens with the Windows folder, so that is what anyone whose system
-  // has no folder of its own here gets.
+  // has no folder of its own here gets. A game with no PC version has none.
   const path = $derived((platform && platform !== 'mobile' && paths[platform]) || paths.windows);
 
   let done = $state<'path' | 'link' | null>(null);
@@ -23,7 +23,7 @@
   }
   async function copyPath() {
     try {
-      await navigator.clipboard.writeText(path ?? '');
+      await navigator.clipboard.writeText(path!);
       flash('path');
     } catch {
       /* clipboard blocked, the path is on the page to select by hand */
@@ -56,13 +56,15 @@
       {/if}
     </a>
   {/if}
-  <button type="button" onclick={copyPath} class={quiet}>
-    {#if done === 'path'}
-      <Check class="h-4 w-4 text-ink" />
-      {$_('press.copied')}
-    {:else}
-      <Copy class="h-4 w-4" />
-      {$_('guides.copy_path')}
-    {/if}
-  </button>
+  {#if path}
+    <button type="button" onclick={copyPath} class={quiet}>
+      {#if done === 'path'}
+        <Check class="h-4 w-4 text-ink" />
+        {$_('press.copied')}
+      {:else}
+        <Copy class="h-4 w-4" />
+        {$_('guides.copy_path')}
+      {/if}
+    </button>
+  {/if}
 </div>
