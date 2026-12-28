@@ -101,6 +101,11 @@ pub struct RestoreOptions {
     /// a staging folder first, so the files worth reusing are never where the
     /// download lands.
     pub reuse_from: Option<PathBuf>,
+    /// Don't stage what the destination already holds at its own path with the
+    /// version's bytes: report it in [`RestoreOutcome::in_place`] instead. For
+    /// the merge of the automatic restore, which reads that list; a placement
+    /// that only walks staging would take those files for missing.
+    pub leave_in_place: bool,
     /// Which of the snapshot's files may touch the disk.
     ///
     /// The snapshot carries inside it the configuration of the machine that
@@ -146,6 +151,44 @@ pub struct RestoreOutcome {
     /// Where the files this restore replaced were copied first: the way back.
     /// `None` when it replaced nothing.
     pub kept_in: Option<PathBuf>,
+    /// With [`RestoreOptions::leave_in_place`], the files that never went through
+    /// staging. They count as reused above.
+    pub(crate) in_place: Vec<InPlace>,
+}
+
+/// A file of the version that the destination already holds, read and verified
+/// where it is.
+///
+/// Copying these to staging only to find out they were identical rewrote a whole
+/// 1.6 GB Factorio folder for every autosave another machine uploaded: 66 MB of
+/// news, once a minute, 60 GB an hour of disk writes (Dec 2026).
+#[derive(Debug, Clone)]
+pub(crate) struct InPlace {
+    /// As the version names it.
+    pub(crate) rel: PathBuf,
+    pub(crate) size: u64,
+    /// The file when it was verified. The merge comes later, and the game may
+    /// have written in between.
+    pub(crate) seen: Seen,
+}
+
+impl InPlace {
+    /// `Some` when `live` holds exactly these bytes. Anything else, an unreadable
+    /// file included, sends the caller down the path that stages a copy.
+    async fn check(live: PathBuf, rel: &Path, size: u64, sha256: &str) -> Option<Self> {
+        let live = through_link(live).ok()?;
+        let seen = Seen::at(&live);
+        if seen.len() != Some(size) || !live.is_file() {
+            return None;
+        }
+        let got = crate::backup::hash_file(&live).await.ok()?;
+        // Looked at again: a write that landed mid-read may have been missed by it.
+        (got == sha256 && Seen::at(&live) == seen).then(|| Self {
+            rel: rel.to_path_buf(),
+            size,
+            seen,
+        })
+    }
 }
 
 /// How a restore's time is split between its phases.
@@ -457,9 +500,10 @@ where
 
     if !fetched.single_file && FileGroup::of(dest).is_none() {
         let (target, staged) = (dest.to_path_buf(), staging.path().to_path_buf());
-        let misrooted = tokio::task::spawn_blocking(move || misrooted_snapshot(&target, &staged))
-            .await
-            .context("comparing the version with the folder")?;
+        let misrooted =
+            tokio::task::spawn_blocking(move || misrooted_snapshot(&target, &staged, &[]))
+                .await
+                .context("comparing the version with the folder")?;
         if let Some(why) = misrooted {
             bail!("{why}");
         }
@@ -741,6 +785,10 @@ where
         .sum();
     let cap = restore_byte_cap(Some(declared));
 
+    let in_prefix = in_wine_prefix(dest);
+    let leave_in_place = options.leave_in_place && may_leave_in_place(dest, single_file);
+    let mut in_place: Vec<InPlace> = Vec::new();
+
     let mut entries = archive.entries().context("opening tar archive")?;
     let mut files_extracted = 0usize;
     let mut bytes_extracted = 0u64;
@@ -774,6 +822,14 @@ where
         }
         if !awaited.remove(&key) {
             bail!("archive carries {key} twice");
+        }
+        if let (true, Some(sha)) = (leave_in_place, &meta.sha256) {
+            let live = dest_in(dest, &safe_rel, in_prefix);
+            let size = meta.size_bytes.max(0) as u64;
+            if let Some(file) = InPlace::check(live, &safe_rel, size, sha.as_str()).await {
+                in_place.push(file);
+                continue;
+            }
         }
 
         let dest_path = out.join(&safe_rel);
@@ -854,8 +910,8 @@ where
 
     Ok(Fetched {
         outcome: RestoreOutcome {
-            files_extracted,
-            bytes_extracted,
+            files_extracted: files_extracted + in_place.len(),
+            bytes_extracted: bytes_extracted + in_place.iter().map(|f| f.size).sum::<u64>(),
             destination: dest.to_path_buf(),
             // A whole tar has no separable phases: download, decompression and
             // writing all happen in the same loop. There is only a total.
@@ -863,10 +919,11 @@ where
                 total_ms: started.elapsed().as_millis() as u64,
                 ..Default::default()
             },
-            // Whole-archive path: nothing to skip per file.
-            files_reused: 0,
-            bytes_reused: 0,
+            // The whole archive travels either way; these were just not written.
+            files_reused: in_place.len(),
+            bytes_reused: in_place.iter().map(|f| f.size).sum(),
             kept_in: None,
+            in_place,
         },
         single_file,
     })
@@ -1009,6 +1066,13 @@ where
             single_file,
         }
     })
+}
+
+/// Whether the merge can match a file of the version to one on disk by path
+/// alone. A file group renames what it takes and a one-file save has no folder
+/// to look in; both are small, and go through staging as ever.
+fn may_leave_in_place(dest: &Path, single_file: bool) -> bool {
+    !single_file && crate::filegroup::FileGroup::of(dest).is_none()
 }
 
 /// Files already on disk, keyed by the SHA-256 of their contents. Built by
@@ -1311,6 +1375,9 @@ where
     };
     let keyframes = std::sync::Mutex::new(crate::bases::Keyframes::open(dest));
     let patch_gate = tokio::sync::Semaphore::new(1);
+    let in_prefix = in_wine_prefix(dest);
+    let leave_in_place = options.leave_in_place && may_leave_in_place(dest, single_file);
+    let in_place = std::sync::Mutex::new(Vec::<InPlace>::new());
     let mut small_futs = Vec::new();
     let mut large_futs = Vec::new();
     for ((file, dest_path), planned) in jobs.iter().zip(plan.iter()) {
@@ -1320,6 +1387,7 @@ where
         let store = store.as_ref();
         let keyframes = &keyframes;
         let patch_gate = &patch_gate;
+        let in_place = &in_place;
         let queue = if (file.size_bytes.max(0) as u64) < crate::backup::SMALL_BLOB_BYTES {
             &mut small_futs
         } else {
@@ -1327,6 +1395,20 @@ where
         };
         queue.push(
             async move {
+                // Only when the index found these bytes somewhere in the folder, so
+                // a file that did change isn't read for nothing.
+                if let (true, ByteSource::Reuse(_)) = (leave_in_place, planned) {
+                    let rel = dest_path.strip_prefix(out)?;
+                    let live = dest_in(dest, rel, in_prefix);
+                    let n = file.size_bytes.max(0) as u64;
+                    if let Some(found) = InPlace::check(live, rel, n, &file.sha256).await {
+                        in_place.lock().unwrap().push(found);
+                        let done = landed.fetch_add(n, Ordering::Relaxed) + n;
+                        progress(done, total);
+                        return Ok::<(u64, Origin), anyhow::Error>((n, Origin::Reused));
+                    }
+                }
+
                 if let Some(parent) = dest_path.parent() {
                     tokio::fs::create_dir_all(parent)
                         .await
@@ -1526,6 +1608,7 @@ where
     )?;
     restored.extend(large);
     let transfer_ms = transfer_started.elapsed().as_millis() as u64;
+    let in_place = in_place.into_inner().unwrap();
     if let Ok(kf) = keyframes.lock() {
         kf.save();
     }
@@ -1555,6 +1638,7 @@ where
     // always "doing what?", and answering that on two separate lines forces you to
     // match them up by timestamp when several saves are in flight.
     tracing::info!(
+        files_in_place = in_place.len(),
         files_reused,
         mib_reused = as_mib(bytes_reused),
         files_downloaded,
@@ -1584,6 +1668,7 @@ where
                 total_ms: 0,
             },
             kept_in: None,
+            in_place,
         },
         single_file,
     })
@@ -2010,6 +2095,7 @@ where
         // stopwatch (asking for the manifest included).
         timings: RestoreTimings::default(),
         kept_in: None,
+        in_place: Vec::new(),
     })
 }
 
@@ -2127,13 +2213,20 @@ where
 ///
 /// Told apart by path, not by bytes: the same files of the same game are named
 /// the same on both machines even when their contents differ.
-pub(crate) fn misrooted_snapshot(target: &Path, staged: &Path) -> Option<String> {
+///
+/// `in_place` is what the version holds and staging doesn't.
+pub(crate) fn misrooted_snapshot(
+    target: &Path,
+    staged: &Path,
+    in_place: &[InPlace],
+) -> Option<String> {
     const BUDGET: usize = 20_000;
     let local = relative_files(target, BUDGET);
     if local.is_empty() {
         return None;
     }
-    let snap = relative_files(staged, BUDGET);
+    let mut snap = relative_files(staged, BUDGET);
+    snap.extend(in_place.iter().map(|f| slashed(&f.rel).to_lowercase()));
     let aligned = snap.iter().filter(|p| local.contains(*p)).count();
 
     // Taken one level up: the snapshot holds a folder named like `target`.
@@ -2497,6 +2590,10 @@ impl Seen {
 
     fn of(meta: Option<&std::fs::Metadata>) -> Self {
         Self(meta.map(|m| (m.len(), m.modified().ok())))
+    }
+
+    fn len(&self) -> Option<u64> {
+        self.0.map(|(len, _)| len)
     }
 }
 
@@ -3155,12 +3252,12 @@ mod tests {
                 "Cache/blob.bin",
             ],
         );
-        assert!(misrooted_snapshot(&target, &staged).is_some());
+        assert!(misrooted_snapshot(&target, &staged, &[]).is_some());
 
         // Even sharing no file: the version holds a folder named like the target.
         let other = tmp.path().join("other/SavedArksLocal");
         tree(&other, &["Genesis_WP/Genesis_WP.ark"]);
-        assert!(misrooted_snapshot(&other, &staged).is_some());
+        assert!(misrooted_snapshot(&other, &staged, &[]).is_some());
     }
 
     #[test]
@@ -3177,7 +3274,7 @@ mod tests {
         );
         let staged = tmp.path().join("staged");
         tree(&staged, &["slot1.sav", "slot2.sav"]);
-        assert!(misrooted_snapshot(&target, &staged).is_some());
+        assert!(misrooted_snapshot(&target, &staged, &[]).is_some());
     }
 
     #[test]
@@ -3190,15 +3287,15 @@ mod tests {
             &staged,
             &["slot1.sav", "slot2.sav", "backup/slot1.sav", "profile.dat"],
         );
-        assert_eq!(misrooted_snapshot(&target, &staged), None);
+        assert_eq!(misrooted_snapshot(&target, &staged, &[]), None);
         // Other file names entirely is no evidence either way.
         let staged2 = tmp.path().join("staged2");
         tree(&staged2, &["autosave_0917.sav"]);
-        assert_eq!(misrooted_snapshot(&target, &staged2), None);
+        assert_eq!(misrooted_snapshot(&target, &staged2, &[]), None);
         // And an empty folder has nothing to tell by.
         let empty = tmp.path().join("empty");
         std::fs::create_dir_all(&empty).unwrap();
-        assert_eq!(misrooted_snapshot(&empty, &staged), None);
+        assert_eq!(misrooted_snapshot(&empty, &staged, &[]), None);
     }
 
     #[test]
@@ -3777,6 +3874,93 @@ mod tests {
     /// The set of sizes a manifest of these blobs would declare.
     fn sizes_of(blobs: &[Vec<u8>]) -> HashSet<u64> {
         blobs.iter().map(|b| b.len() as u64).collect()
+    }
+
+    /// Factorio rotating its autosaves: only what is not at its own path with the
+    /// version's bytes may reach staging. Nothing here can be downloaded (no
+    /// server answers), so what the test needs has to come off the disk.
+    #[tokio::test]
+    async fn files_already_at_their_path_are_not_staged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (live, staging) = (tmp.path().join("saves"), tmp.path().join("staging"));
+        std::fs::create_dir_all(&staging).unwrap();
+        let same = seed(&live, "sub/base.zip", b"the big old save");
+        let moved = seed(&live, "_autosave1.zip", b"a minute ago");
+        seed(&live, "_autosave2.zip", b"two minutes ago");
+        let entry = |rel: &str, sha: &str, len: usize| crate::api::CloudManifestFile {
+            relative_path: rel.to_string(),
+            sha256: sha.to_string(),
+            size_bytes: len as i64,
+            modified_at: Some(1_700_000_000),
+            download: None,
+            encoding: None,
+            base_sha256: None,
+            base_download: None,
+            base_encoding: None,
+        };
+        let manifest = crate::api::CloudVersionManifestOut {
+            content_addressed: true,
+            files: vec![
+                entry("sub/base.zip", &same, 16),
+                entry("_autosave1.zip", &moved, 12),
+                entry("_autosave2.zip", &moved, 12),
+            ],
+        };
+        let client = ApiClient::new("http://127.0.0.1:1", "t").unwrap();
+        let before = Seen::at(&live.join("sub/base.zip"));
+
+        for leave_in_place in [true, false] {
+            let options = RestoreOptions {
+                force: true,
+                reuse_from: Some(live.clone()),
+                leave_in_place,
+                ..RestoreOptions::default()
+            };
+            let got = restore_cloud_cas(
+                &client,
+                &live,
+                &staging,
+                options,
+                manifest.clone(),
+                |_, _| {},
+            )
+            .await
+            .unwrap()
+            .outcome;
+            let mut rels: Vec<String> = got.in_place.iter().map(|f| slashed(&f.rel)).collect();
+            rels.sort();
+            let staged = list_staged(&staging).unwrap();
+            if leave_in_place {
+                assert_eq!(rels, ["_autosave1.zip", "sub/base.zip"]);
+                assert_eq!(staged, [PathBuf::from("_autosave2.zip")]);
+                assert_eq!(read(&staging.join("_autosave2.zip")), b"a minute ago");
+            } else {
+                assert!(rels.is_empty());
+                assert_eq!(staged.len(), 3);
+            }
+            assert_eq!((got.files_reused, got.bytes_reused), (3, 40));
+        }
+        // Not even its date is touched.
+        assert_eq!(Seen::at(&live.join("sub/base.zip")), before);
+    }
+
+    /// A version whose files all sit where they should is not one taken from the
+    /// wrong folder, even when the only staged one looks like it.
+    #[test]
+    fn files_left_in_place_still_say_how_the_version_is_rooted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (target, staged) = (tmp.path().join("Saves"), tmp.path().join("staging"));
+        for name in ["a.sav", "b.sav", "c.sav"] {
+            seed(&target, name, b"x");
+        }
+        seed(&staged, "Saves/a.sav", b"y");
+        assert!(misrooted_snapshot(&target, &staged, &[]).is_some());
+        let held = ["b.sav", "c.sav"].map(|name| InPlace {
+            rel: PathBuf::from(name),
+            size: 1,
+            seen: Seen::at(&target.join(name)),
+        });
+        assert_eq!(misrooted_snapshot(&target, &staged, &held), None);
     }
 
     /// N manifest entries, N-1 of them already on disk → exactly one download.

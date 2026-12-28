@@ -259,6 +259,7 @@ pub async fn apply(
         // Extraction goes straight into `dest`, so that's also the folder worth
         // deduping against: identical bytes already there aren't downloaded again.
         reuse_from: Some(dest.clone()),
+        leave_in_place: false,
         gate,
         backup_root: None,
         staging_root: None,

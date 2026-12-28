@@ -199,6 +199,7 @@ fn options(backup_root: &Path) -> RestoreOptions {
         // said to overwrite.
         force: true,
         reuse_from: None,
+        leave_in_place: false,
         gate: RestoreGate::permissive(),
         backup_root: Some(backup_root.to_path_buf()),
         // Beside it, in the test's own temp folder: never the real state folder

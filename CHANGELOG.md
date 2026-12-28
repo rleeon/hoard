@@ -153,6 +153,10 @@ their uploads in parts.
 - **Installing Hoard again from scratch could erase that computer's hours from
   the cloud** as soon as you played something. They stay now, and the new ones
   are added to them.
+- **A save arriving from another device rewrote the whole folder.** Hoard made a
+  full copy of the save on disk to bring in the files that had changed: 1.6 GB
+  written for 66 MB of news, once a minute, with a big Factorio folder. Files
+  that are already right now stay where they are.
 - **A restore cut short could break a save.** With a full disk, or if the computer
   went off halfway through an automatic restore, the save was left incomplete,
   went up as the newest version and replaced the good one on your other devices.

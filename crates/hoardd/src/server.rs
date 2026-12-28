@@ -1194,6 +1194,7 @@ impl Daemon {
                     skip_verify: false,
                     force: true,
                     reuse_from: Some(local_path.clone()),
+                    leave_in_place: false,
                     gate,
                     backup_root: None,
                     staging_root: None,

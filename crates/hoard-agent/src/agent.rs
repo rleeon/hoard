@@ -4012,10 +4012,11 @@ async fn run_auto_restore(
             force: false,
             // Dedup against the *live* folder, not `staging`: staging is empty
             // by construction, so indexing it would find nothing to reuse.
-            // Files already on disk are copied into staging instead of pulled
-            // from R2, and the merge below treats them exactly like downloaded
-            // ones (ADR 0021 D.13).
+            // Bytes already on disk aren't pulled again (ADR 0021 D.13): under
+            // another name they are copied into staging, and at their own path
+            // they stay put and the merge below takes them from `in_place`.
             reuse_from: Some(save.local_path.clone()),
+            leave_in_place: true,
             // Auto-restore: gate shut unless the user opened it for this game.
             // Writing the config of the PC that uploaded the snapshot over this
             // one with nobody watching is exactly the crash to avoid, so the
@@ -4049,20 +4050,20 @@ async fn run_auto_restore(
     )
     .await;
 
-    let outcome = match download_result {
-        Ok(o) => o,
+    let in_place = match download_result {
+        Ok(o) => o.in_place,
         Err(e) => {
             cleanup_staging(&staging).await;
             return Err(e);
         }
     };
-    let _ = outcome; // we walk the staging dir directly for the diff
 
-    let (target, staged) = (save.local_path.clone(), staging.clone());
-    let misrooted =
-        tokio::task::spawn_blocking(move || crate::restore::misrooted_snapshot(&target, &staged))
-            .await
-            .unwrap_or(None);
+    let (target, staged, held) = (save.local_path.clone(), staging.clone(), in_place.clone());
+    let misrooted = tokio::task::spawn_blocking(move || {
+        crate::restore::misrooted_snapshot(&target, &staged, &held)
+    })
+    .await
+    .unwrap_or(None);
     if let Some(why) = misrooted {
         cleanup_staging(&staging).await;
         anyhow::bail!("{why}");
@@ -4113,6 +4114,7 @@ async fn run_auto_restore(
     let copy_result = restore_files_into_with(
         &save.local_path,
         &staging,
+        &in_place,
         conflict_backup_dir.as_deref(),
         &crate::backup::SourceFilter::for_slug(&save.game_slug),
         local_in_cloud,
@@ -4318,9 +4320,14 @@ pub(crate) async fn cleanup_old_conflicts(conflict_root: &Path, retention: Durat
 /// `local_in_cloud` says `target` is still exactly as the last sync left it:
 /// then a file the remote replaces is a version the cloud already keeps, and it
 /// is replaced with no conflict copy.
+///
+/// `in_place` is the rest of the version: the files the download found in
+/// `target` already and left there. They are part of it for every question about
+/// its shape, and only counted here, unless they changed since.
 pub(crate) async fn restore_files_into_with(
     target: &Path,
     source: &Path,
+    in_place: &[crate::restore::InPlace],
     conflict_backup_dir: Option<&Path>,
     filter: &crate::backup::SourceFilter,
     local_in_cloud: bool,
@@ -4329,7 +4336,12 @@ pub(crate) async fn restore_files_into_with(
         let source = source.to_path_buf();
         tokio::task::spawn_blocking(move || crate::restore::list_staged(&source)).await??
     };
-    let names: Vec<String> = staged.iter().map(|p| crate::restore::slashed(p)).collect();
+    // Staged ones first: the loop below walks both lists together.
+    let names: Vec<String> = staged
+        .iter()
+        .chain(in_place.iter().map(|f| &f.rel))
+        .map(|p| crate::restore::slashed(p))
+        .collect();
     let narrowing = crate::backup::Narrowing::of(target, filter);
     let group = crate::filegroup::FileGroup::of(target);
     // A save that is one file: `target` is the file itself, not a folder to
@@ -4453,6 +4465,26 @@ pub(crate) async fn restore_files_into_with(
             keep_at,
             decided_on: Some(seen),
         });
+    }
+
+    for file in in_place {
+        let dest = crate::restore::dest_in(target, &file.rel, in_prefix);
+        source_rels.insert(dest.strip_prefix(target).unwrap_or(&file.rel).to_path_buf());
+        if !narrowing.keeps(&crate::restore::slashed(&file.rel), file.size) {
+            continue;
+        }
+        let dest = crate::restore::through_link(dest)?;
+        if crate::restore::Seen::at(&dest) == file.seen {
+            stats.skipped += 1;
+        } else if dest.is_file() {
+            // Written since it was read, so newer than the version and not in it.
+            tracing::debug!(rel = %file.rel.display(), "auto-restore diff: changed under the restore, kept");
+            stats.conflicts_resolved_local += 1;
+        } else {
+            // Gone, and there is no staged copy to put back. Nothing has been
+            // written yet: the next pass finds it missing and brings it down.
+            anyhow::bail!("{} changed while it was being restored", dest.display());
+        }
     }
 
     if !incoming.is_empty() {
@@ -8455,7 +8487,7 @@ mod tests {
         conflict_backup_dir: Option<&Path>,
         filter: &crate::backup::SourceFilter,
     ) -> Result<RestoreStats> {
-        restore_files_into_with(target, source, conflict_backup_dir, filter, false).await
+        restore_files_into_with(target, source, &[], conflict_backup_dir, filter, false).await
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -8790,6 +8822,7 @@ mod tests {
         let stats = restore_files_into_with(
             target,
             source,
+            &[],
             Some(backup),
             &crate::backup::SourceFilter::default(),
             true,
@@ -8813,6 +8846,48 @@ mod tests {
             0,
             "nothing parked"
         );
+    }
+
+    /// What the download left in place belongs to the version: identical is
+    /// skipped, written since is news the version lacks, and gone stops the merge
+    /// before it writes anything, for there is no copy to put back.
+    #[tokio::test(flavor = "current_thread")]
+    async fn files_left_in_place_are_looked_at_again_before_the_merge() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (source, target) = (tmp.path().join("source"), tmp.path().join("target"));
+        write_file(&source.join("_autosave2.zip"), b"remote");
+        for name in ["old/base.zip", "_autosave1.zip"] {
+            write_file(&target.join(name), b"held");
+        }
+        let held: Vec<_> = ["old/base.zip", "_autosave1.zip"]
+            .iter()
+            .map(|name| crate::restore::InPlace {
+                rel: PathBuf::from(name),
+                size: 4,
+                seen: crate::restore::Seen::at(&target.join(name)),
+            })
+            .collect();
+        let filter = crate::backup::SourceFilter::default();
+        let merge = || restore_files_into_with(&target, &source, &held, None, &filter, true);
+
+        let stats = merge().await.unwrap();
+        assert_eq!((stats.restored, stats.skipped), (1, 2));
+        assert_eq!((stats.conflicts_resolved_local, stats.target_only), (0, 0));
+
+        write_file(&source.join("_autosave2.zip"), b"remote");
+        write_file(&target.join("_autosave1.zip"), b"played meanwhile");
+        let stats = merge().await.unwrap();
+        assert_eq!(stats.conflicts_resolved_local, 1, "has to be uploaded");
+        assert_eq!(
+            std::fs::read(target.join("_autosave1.zip")).unwrap(),
+            b"played meanwhile"
+        );
+
+        std::fs::remove_file(target.join("old/base.zip")).unwrap();
+        write_file(&source.join("new.zip"), b"remote");
+        let err = merge().await.unwrap_err();
+        assert!(format!("{err:#}").contains("base.zip"), "{err:#}");
+        assert!(!target.join("new.zip").exists(), "nothing written");
     }
 
     /// One file of two can't be written: the one that could goes back too, so the
@@ -8851,6 +8926,7 @@ mod tests {
             let err = restore_files_into_with(
                 &target,
                 &source,
+                &[],
                 Some(&backup),
                 &crate::backup::SourceFilter::default(),
                 local_in_cloud,

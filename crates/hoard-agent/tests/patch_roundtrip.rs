@@ -567,6 +567,7 @@ fn options(tmp: &std::path::Path) -> RestoreOptions {
         skip_verify: false,
         force: true,
         reuse_from: None,
+        leave_in_place: false,
         gate: RestoreGate::permissive(),
         backup_root: Some(tmp.join("kept")),
         staging_root: Some(tmp.join("staging")),

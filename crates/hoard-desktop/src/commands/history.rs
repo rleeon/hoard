@@ -586,6 +586,7 @@ pub async fn restore_snapshot(
             // the right bytes is copied into the staging folder instead of
             // re-downloaded.
             reuse_from: Some(local_path.clone()),
+            leave_in_place: false,
             gate,
             backup_root: None,
             staging_root: None,

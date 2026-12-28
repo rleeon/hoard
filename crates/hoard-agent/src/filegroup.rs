@@ -1486,6 +1486,7 @@ mod tests {
         let stats = crate::agent::restore_files_into_with(
             &snes.join("Mario.*"),
             &staging,
+            &[],
             Some(&tmp.path().join("conflicts")),
             &crate::backup::SourceFilter::for_slug("emu-snes-mario"),
             true,
@@ -1504,6 +1505,7 @@ mod tests {
         crate::agent::restore_files_into_with(
             &snes.join("Mario.*"),
             &mixed,
+            &[],
             None,
             &crate::backup::SourceFilter::for_slug("emu-snes-mario"),
             false,
