@@ -468,6 +468,8 @@
   "ai.cta_skill": "Leer la skill",
   "ai.works_any": "Funciona con cualquier agente que ejecute comandos, en la nube o con modelos locales",
   "ai.agents_aria": "Agentes de IA que pueden manejar Hoard",
+  "ai.tag_open": "código abierto",
+  "ai.tag_local": "local",
   "ai.s1_title": "Instala la CLI",
   "ai.s1_body": "Instálala en la máquina donde corre tu agente e inicia sesión una vez con hoard login.",
   "ai.s2_title": "Pégale esto a tu agente",

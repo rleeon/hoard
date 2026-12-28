@@ -468,6 +468,8 @@
   "ai.cta_skill": "阅读技能文件",
   "ai.works_any": "适用于任何能执行命令的智能体，云端或本地模型均可",
   "ai.agents_aria": "可以操作 Hoard 的 AI 智能体",
+  "ai.tag_open": "开源",
+  "ai.tag_local": "本地",
   "ai.s1_title": "安装 CLI",
   "ai.s1_body": "装在智能体运行的那台机器上，然后用 hoard login 登录一次。",
   "ai.s2_title": "把这段话发给你的智能体",

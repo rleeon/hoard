@@ -468,6 +468,8 @@
   "ai.cta_skill": "スキルを読む",
   "ai.works_any": "コマンドを実行できるエージェントなら、クラウドでもローカルモデルでも使えます",
   "ai.agents_aria": "Hoardを操作できるAIエージェント",
+  "ai.tag_open": "オープンソース",
+  "ai.tag_local": "ローカル",
   "ai.s1_title": "CLIをインストール",
   "ai.s1_body": "エージェントが動いているマシンに入れて、hoard login で一度だけサインインします。",
   "ai.s2_title": "これをエージェントに貼り付け",
