@@ -8,6 +8,8 @@ Entries are reviewed line by line by the [maintainer](https://github.com/rleeon)
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-28
+
 The whole app is new. It is built for a controller and a couch and works just
 as well with a mouse: your games on the left, the one you pick filling the rest
 of the window with its own art. Hoard now opens your games too, after checking
