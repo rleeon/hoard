@@ -449,6 +449,8 @@
   "guides.index_intro": "Practical, step-by-step guides to back up, sync and restore your game saves on every PC: Steam, emulators (RetroArch, Dolphin, PCSX2) and more. Hoard combines the PCGamingWiki community save database with automatic cloud backup, cross-device sync and SHA-256 verified version history.",
   "guides.back": "All guides",
   "guides.updated": "Updated",
+  "guides.get_hoard": "Download Hoard free",
+  "guides.copy_path": "Copy the path",
   "guides.cta_title": "Ready to protect and sync your saves?",
   "guides.cta_text": "Download Hoard: automatic, versioned backups and your saves in sync across all your devices, set up in a couple of minutes.",
   "guides.related": "Related guides",

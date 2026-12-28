@@ -449,6 +449,8 @@
   "guides.index_intro": "Guide pratiche passo passo per sfruttare al massimo Hoard: esegui backup, sincronizza e ripristina i tuoi salvataggi su tutti i PC.",
   "guides.back": "Tutte le guide",
   "guides.updated": "Aggiornato",
+  "guides.get_hoard": "Scarica Hoard gratis",
+  "guides.copy_path": "Copia il percorso",
   "guides.cta_title": "Pronto a proteggere e sincronizzare i tuoi salvataggi?",
   "guides.cta_text": "Scarica Hoard: backup automatici con cronologia e salvataggi sincronizzati su tutti i tuoi dispositivi, pronto in un paio di minuti.",
   "guides.related": "Guide correlate",

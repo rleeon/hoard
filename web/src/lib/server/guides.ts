@@ -1,5 +1,6 @@
 import { marked, type Tokens } from 'marked';
 import { LOCALES, DEFAULT_LOCALE, type Locale } from '$lib/i18n/locales';
+import type { Platform } from '$lib/platform';
 import {
   GAMES_PUBLISHED,
   GAMES_UPDATED,
@@ -37,7 +38,13 @@ export type GuideMeta = {
 /** One question/answer pair lifted out of a guide body, for FAQPage JSON-LD. */
 export type Faq = { question: string; answer: string };
 
-export type Guide = GuideMeta & { html: string; faq: Faq[]; markdown: string };
+export type Guide = GuideMeta & {
+  html: string;
+  faq: Faq[];
+  markdown: string;
+  /** Generated per-game pages only: the save folder on each system, to copy. */
+  paths?: Partial<Record<Platform, string>>;
+};
 
 marked.setOptions({ gfm: true, breaks: false });
 
@@ -212,7 +219,7 @@ function gameGuide(slug: string, locale: Locale): Guide | null {
   const key = `${locale}/${slug}`;
   let guide = generated.get(key);
   if (!guide) {
-    const { title, description, body } = gameMarkdown(game, locale);
+    const { title, description, body, paths } = gameMarkdown(game, locale);
     guide = {
       slug,
       title,
@@ -224,7 +231,8 @@ function gameGuide(slug: string, locale: Locale): Guide | null {
       related: GAME_RELATED,
       html: renderMarkdown(body),
       faq: extractFaq(body),
-      markdown: body
+      markdown: body,
+      paths
     };
     generated.set(key, guide);
   }

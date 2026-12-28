@@ -5,7 +5,7 @@
   import { reveal } from '$lib/actions/reveal';
   import { onMount } from 'svelte';
   import { Apple, Github, Monitor, Copy, Check } from 'lucide-svelte';
-  import { detectPlatform, type Platform } from '$lib/platform';
+  import { detectPlatform, sendToPc, type Platform } from '$lib/platform';
   import { version, release, ALL_RELEASES, CHANGELOG_URL, RELEASES_LATEST } from '$lib/version';
 
   type Arch = 'x64' | 'arm64';
@@ -204,28 +204,24 @@
   let uninstallOs = $state<Platform>('windows');
 
   let copied = $state<string | null>(null);
+  function flash(id: string) {
+    copied = id;
+    setTimeout(() => {
+      if (copied === id) copied = null;
+    }, 2000);
+  }
   async function copy(text: string, id: string) {
     try {
       await navigator.clipboard.writeText(text);
-      copied = id;
-      setTimeout(() => {
-        if (copied === id) copied = null;
-      }, 2000);
+      flash(id);
     } catch {
       /* clipboard blocked, the command is still visible to select manually */
     }
   }
 
-  /** On a phone the useful thing is getting this page to the computer: the
-   *  system's share sheet, or the link on the clipboard where there is none. */
-  async function sendToPc() {
-    const url = location.origin + location.pathname;
-    if (!navigator.share) return copy(url, 'link');
-    try {
-      await navigator.share({ title: 'Hoard', url });
-    } catch {
-      /* the sheet was closed without choosing */
-    }
+  /** On a phone the useful thing is getting this page to the computer. */
+  async function send() {
+    if (await sendToPc(location.origin + location.pathname)) flash('link');
   }
 
   onMount(() => {
@@ -301,7 +297,7 @@
     <div class="reveal mt-10 flex flex-col items-center gap-3 text-center" use:reveal>
       <button
         type="button"
-        onclick={sendToPc}
+        onclick={send}
         class="glow pop-self rounded-lg border border-emerald-800/80 bg-black px-8 py-3 font-medium text-emerald-500 ring-focus transition-colors hover:border-emerald-600 hover:text-emerald-400"
       >
         {copied === 'link' ? $_('download.phone_copied') : $_('download.phone_cta')}

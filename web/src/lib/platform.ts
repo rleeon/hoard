@@ -11,3 +11,18 @@ export function detectPlatform(): Platform | 'mobile' | null {
   if (ua.includes('linux')) return 'linux';
   return null;
 }
+
+/** Gets a page from a phone to the computer: the system's share sheet, or the
+ *  link on the clipboard where there is none. True when it was copied. */
+export async function sendToPc(url: string): Promise<boolean> {
+  try {
+    if (!navigator.share) {
+      await navigator.clipboard.writeText(url);
+      return true;
+    }
+    await navigator.share({ title: 'Hoard', url });
+  } catch {
+    /* the sheet was closed without choosing, or the clipboard is blocked */
+  }
+  return false;
+}

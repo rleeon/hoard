@@ -1,5 +1,6 @@
 import data from '../saves/games.json';
 import type { Locale } from '$lib/i18n/locales';
+import type { Platform } from '$lib/platform';
 
 /**
  * Generated "<game> save location" guides: one Markdown template per locale,
@@ -652,6 +653,16 @@ Não. No seu próprio servidor não existe conta conosco nem telemetria para nó
   }
 };
 
+/** The part of a folder that can be pasted as is: `<user-id>` or `$SteamID`
+ *  stands for a name only the reader's disk knows, and Explorer refuses a path
+ *  that carries it. */
+function pasteable(dir: string): string {
+  const sep = dir.includes('\\') ? '\\' : '/';
+  const parts = dir.split(sep);
+  const cut = parts.findIndex((x) => /[<$]/.test(x));
+  return cut < 0 ? dir : parts.slice(0, cut).join(sep);
+}
+
 /** The page for one game in one locale, as Markdown plus its metadata. */
 export function gameMarkdown(g: Game, locale: Locale) {
   const t = T[locale] ?? T.en;
@@ -687,5 +698,9 @@ export function gameMarkdown(g: Game, locale: Locale) {
   ]
     .filter(Boolean)
     .join('\n\n');
-  return { title: t.title(g.n, g.t), description: t.desc(g.n), body };
+  const paths: Partial<Record<Platform, string>> = { windows: pasteable(win) };
+  // Steam runs a native build by default, on a Deck too; Proton is for the rest.
+  if (linux || deck) paths.linux = pasteable(linux ?? deck);
+  if (g.m.length) paths.macos = pasteable(folders(g.m)[0].dir);
+  return { title: t.title(g.n, g.t), description: t.desc(g.n), body, paths };
 }

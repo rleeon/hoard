@@ -449,6 +449,8 @@
   "guides.index_intro": "Guías prácticas paso a paso para hacer copia, sincronizar y restaurar tus partidas guardadas en todos tus PC: Steam, emuladores (RetroArch, Dolphin, PCSX2) y más. Hoard combina la base comunitaria de PCGamingWiki con backup automático en la nube, sincronización entre equipos e historial verificado con SHA-256.",
   "guides.back": "Todas las guías",
   "guides.updated": "Actualizado",
+  "guides.get_hoard": "Descargar Hoard gratis",
+  "guides.copy_path": "Copiar la ruta",
   "guides.cta_title": "¿Listo para proteger y sincronizar tus partidas?",
   "guides.cta_text": "Descarga Hoard: copias automáticas con historial y tus partidas sincronizadas en todos tus dispositivos, listo en un par de minutos.",
   "guides.related": "Guías relacionadas",

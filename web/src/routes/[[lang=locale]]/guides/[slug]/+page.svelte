@@ -1,6 +1,7 @@
 <script lang="ts">
   import { _, locale } from 'svelte-i18n';
   import Seo from '$lib/components/Seo.svelte';
+  import SavePageActions from '$lib/components/SavePageActions.svelte';
   import SyncDiagram from '$lib/components/SyncDiagram.svelte';
   import { reveal } from '$lib/actions/reveal';
   import { tilt } from '$lib/actions/tilt';
@@ -23,6 +24,9 @@
       ? guide.html.replace(/href="\/(?!\/)/g, `href="${localePrefix(active)}/`)
       : guide.html
   );
+
+  // A per-game page answers in its first paragraph; the buttons go right after it.
+  const lead = $derived(guide.paths ? localizedHtml.indexOf('</p>') + 4 : 0);
 
   // JSON-LD is emitted as a raw script block, so a closing script tag coming
   // from guide content would end it early. Escaping `<` keeps the payload inert
@@ -139,9 +143,15 @@
     </p>
   {/if}
 
-  <div class="prose mt-8">
-    {@html localizedHtml}
-  </div>
+  {#if guide.paths}
+    <div class="prose mt-8">{@html localizedHtml.slice(0, lead)}</div>
+    <SavePageActions paths={guide.paths} />
+    <div class="prose">{@html localizedHtml.slice(lead)}</div>
+  {:else}
+    <div class="prose mt-8">
+      {@html localizedHtml}
+    </div>
+  {/if}
 
   {#if related.length}
     <nav class="mt-14" aria-labelledby="related-guides">

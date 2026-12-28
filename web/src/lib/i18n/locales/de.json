@@ -449,6 +449,8 @@
   "guides.index_intro": "Praktische Schritt-für-Schritt-Anleitungen, um das Beste aus Hoard herauszuholen: Spielstände sichern, synchronisieren und auf allen PCs wiederherstellen.",
   "guides.back": "Alle Anleitungen",
   "guides.updated": "Aktualisiert",
+  "guides.get_hoard": "Hoard kostenlos herunterladen",
+  "guides.copy_path": "Pfad kopieren",
   "guides.cta_title": "Bereit, deine Spielstände zu schützen und zu synchronisieren?",
   "guides.cta_text": "Lade Hoard herunter: automatische, versionierte Backups und synchrone Spielstände auf all deinen Geräten, in wenigen Minuten eingerichtet.",
   "guides.related": "Verwandte Anleitungen",

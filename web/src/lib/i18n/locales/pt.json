@@ -449,6 +449,8 @@
   "guides.index_intro": "Guias práticos, passo a passo, para tirar o máximo proveito do Hoard: faça backup, sincronize e restaure os seus saves em todos os PCs.",
   "guides.back": "Todos os guias",
   "guides.updated": "Atualizado",
+  "guides.get_hoard": "Baixar o Hoard grátis",
+  "guides.copy_path": "Copiar o caminho",
   "guides.cta_title": "Pronto para proteger e sincronizar os seus saves?",
   "guides.cta_text": "Baixe o Hoard: backups automáticos e versionados e os seus saves sincronizados em todos os seus dispositivos, configurado em poucos minutos.",
   "guides.related": "Guias relacionados",
