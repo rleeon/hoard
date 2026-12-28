@@ -129,6 +129,11 @@ pub struct Health {
     /// do (`/v1/device-saves`). Absent, nobody reports and nothing is shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub save_places: bool,
+    /// `POST` on a version's manifest takes the files the client lacks, and
+    /// links and charges only those. Cloud only: self-hosted counts no bandwidth.
+    /// Absent, the client asks for the links of the whole version.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manifest_pick: bool,
     /// Client-side blob encodings this server accepts and stores without
     /// recompressing (`zstd`, `zstd-patch`, `zstd-patch-inflated`,
     /// `zstd-patch-inflated-v2`, `lepton-jpeg`, `hoard-v3`, `hoard-patch-v3`).

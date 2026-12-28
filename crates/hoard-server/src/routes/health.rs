@@ -54,6 +54,7 @@ fn body(status: &str, uptime_secs: u64) -> Health {
         version_counts: false,
         version_marks: true,
         save_places: true,
+        manifest_pick: false,
         blob_encodings: vec![
             "zstd".to_string(),
             crate::patch::ENCODING.to_string(),

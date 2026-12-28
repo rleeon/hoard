@@ -2031,6 +2031,41 @@ pub async fn version_manifest(
     headers: axum::http::HeaderMap,
     axum::extract::Query(q): axum::extract::Query<ManifestQuery>,
 ) -> Result<Response, CloudError> {
+    manifest_response(state, user, save_id, version, headers, q, None).await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ManifestPickIn {
+    /// The contents the client doesn't have, by sha256.
+    pub want: Vec<String>,
+}
+
+/// `POST` on the same path: links for the files named in `want`, and bandwidth
+/// charged for those alone. A client that already holds most of a version asks
+/// here; the `GET` can only charge all of it, and a 1.6 GB save that rotates one
+/// file a minute emptied the window without downloading a tenth of it.
+pub async fn pick_from_manifest(
+    State(state): State<CloudState>,
+    Extension(user): Extension<CloudUser>,
+    Path((save_id, version)): Path<(String, i64)>,
+    headers: axum::http::HeaderMap,
+    axum::extract::Query(mut q): axum::extract::Query<ManifestQuery>,
+    Json(body): Json<ManifestPickIn>,
+) -> Result<Response, CloudError> {
+    q.presign = true;
+    let want = body.want.into_iter().collect();
+    manifest_response(state, user, save_id, version, headers, q, Some(want)).await
+}
+
+async fn manifest_response(
+    state: CloudState,
+    user: CloudUser,
+    save_id: String,
+    version: i64,
+    headers: axum::http::HeaderMap,
+    q: ManifestQuery,
+    want: Option<std::collections::HashSet<String>>,
+) -> Result<Response, CloudError> {
     let vrow: Option<(Uuid, String, bool)> = sqlx::query_as(
         r#"
         SELECT s.user_id, s.game_slug, sv.content_addressed
@@ -2058,7 +2093,7 @@ pub async fn version_manifest(
         .into_response());
     }
 
-    let rows: Vec<(String, String, i64, Option<i64>)> = sqlx::query_as(
+    let mut rows: Vec<(String, String, i64, Option<i64>)> = sqlx::query_as(
         "SELECT relative_path, encode(sha256, 'hex'), size_bytes, modified_at FROM manifest_files
             WHERE save_id = $1 AND version_num = $2
          ORDER BY relative_path",
@@ -2067,6 +2102,11 @@ pub async fn version_manifest(
     .bind(version)
     .fetch_all(&state.pool)
     .await?;
+    // Before anything is counted, so what is charged is exactly what is handed
+    // over: naming fewer files gets fewer links, not cheaper ones.
+    if let Some(want) = &want {
+        rows.retain(|(_, sha, _, _)| want.contains(sha));
+    }
 
     if !q.presign {
         let files = rows

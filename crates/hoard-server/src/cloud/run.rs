@@ -232,7 +232,7 @@ pub async fn run(cfg: Config) -> Result<()> {
         )
         .route(
             "/v1/cloud/saves/{save_id}/versions/{version}/manifest",
-            get(saves::version_manifest),
+            get(saves::version_manifest).post(saves::pick_from_manifest),
         )
         .route(
             "/v1/cloud/saves/{save_id}/versions/{version}/download",
@@ -681,6 +681,7 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         version_counts: true,
         version_marks: true,
         save_places: true,
+        manifest_pick: true,
         log_min_level: "warn",
         ai_decisions: true,
     })
@@ -726,4 +727,6 @@ struct HealthBody {
     version_marks: bool,
     /// Machines report where they keep each save (`routes::device_saves`).
     save_places: bool,
+    /// A restore can ask for just the files it lacks (`saves::pick_from_manifest`).
+    manifest_pick: bool,
 }
