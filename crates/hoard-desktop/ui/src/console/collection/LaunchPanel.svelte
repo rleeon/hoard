@@ -346,9 +346,20 @@
   const TIERS = ["platinum", "gold", "silver", "bronze", "borked", "pending"];
   const tierLabel = (t: string) => (TIERS.includes(t) ? $_(`console.tier_${t}`) : t);
 
-  async function pickFile(title: string): Promise<string | null> {
+  // Windows tells a program by its extension; anywhere else a filter would hide
+  // most of them.
+  const PROGRAM_EXT = ["exe", "bat", "cmd"];
+  async function pickFile(title: string, from?: string | null): Promise<string | null> {
     try {
-      const f = await openDialog({ multiple: false, directory: false, title });
+      const f = await openDialog({
+        multiple: false,
+        directory: false,
+        title,
+        defaultPath: from ?? undefined,
+        filters: isWindows()
+          ? [{ name: $_("console.launch_program"), extensions: PROGRAM_EXT }]
+          : undefined,
+      });
       return typeof f === "string" ? f : null;
     } catch {
       return null;
@@ -560,7 +571,7 @@
         class="cx-btn muted"
         disabled={busy}
         onclick={async () => {
-          const f = await pickFile(title);
+          const f = await pickFile(title, value);
           if (f) set(f);
         }}>{$_("console.pick")}</button
       >
@@ -672,7 +683,7 @@
         disabled={busy}
         data-tip={isWindows() ? undefined : $_("tip.launch_pick")}
         onclick={async () => {
-          const f = await pickFile($_("console.launch_pick"));
+          const f = await pickFile($_("console.launch_pick"), cfg.program ?? gl.install_dir);
           if (f) void save({ program: f });
         }}>{$_("console.launch_pick")}</button
       >
