@@ -28,7 +28,7 @@ custom-protocol = ["tauri/custom-protocol"]
 # the type these crates know.
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.101"
 # The system's touch keyboard (`touch_keyboard.rs`). The version webview2-com
 # already pulls in.
 windows = { version = "0.62", features = [
