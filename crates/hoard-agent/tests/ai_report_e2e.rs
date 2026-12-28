@@ -111,6 +111,7 @@ fn look_around(rt: &tokio::runtime::Runtime, exe: &Path, pid: u32, saves: &Path)
     let proc = sys.process(pid).expect("the game is running");
     hoard_agent::correlation::looks_like_game_now(&sys, pid, proc, "Celeste", Some(exe));
     hoard_agent::ai::writer::judge(exe, saves, "");
+    hoard_agent::ai::process::compare_with_pick(&sys, pid, proc, "Celeste", exe, "celeste");
 }
 
 #[test]
@@ -175,7 +176,9 @@ fn ai_decisions_travel_only_after_a_yes_and_without_a_name() {
     for _ in 0..6 {
         look_around(&rt, &exe, child.id(), &saves);
         rows.extend(ai_rows(&rx, Duration::from_secs(5), |r| {
-            has(r, "folder") && has(r, "process") && has(r, "writer")
+            ["folder", "process", "writer", "picked"]
+                .iter()
+                .all(|w| has(r, w))
         }));
         if has(&rows, "folder") && has(&rows, "process") {
             break;
@@ -224,4 +227,10 @@ fn ai_decisions_travel_only_after_a_yes_and_without_a_name() {
         .filter(|r| r["what"] == "process" && r["exe"] == process["exe"])
         .count();
     assert_eq!(same, 1);
+
+    let picked: Vec<&Value> = rows.iter().filter(|r| r["what"] == "picked").collect();
+    assert_eq!(picked.len(), 1, "once, however often it is seen open");
+    assert_eq!(picked[0]["game"], "celeste");
+    assert_eq!(picked[0]["exe"], process["exe"]);
+    assert_eq!(picked[0]["decision"], process["decision"]);
 }

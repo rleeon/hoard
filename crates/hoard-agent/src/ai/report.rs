@@ -493,6 +493,34 @@ pub(crate) fn game_running(name: &str, exe: &Path) {
     }));
 }
 
+/// Once per program and run, so the poll does not ask the model again every few seconds.
+pub(crate) fn wants_pick(exe: &Path, slug: &str) -> bool {
+    sharing() && first_look(&format!("{slug}|{}", exe.display()), "picked")
+}
+
+/// The program somebody chose for a game's Play button, with what the model says of it.
+pub(crate) fn picked(name: &str, exe: &Path, slug: &str, d: &ProcDecision, build: u32) {
+    let verdict = d.verdict.as_str();
+    let row = json!({
+        "ai": "lynceus",
+        "what": "picked",
+        "build": build,
+        "name": name,
+        "exe": exe.to_string_lossy(),
+        "game": slug,
+        "decision": verdict,
+        "p": permille(d.p_game as f32),
+        "guard": d.guard,
+    });
+    let key = format!("picked|{build}|{}|{slug}|{verdict}", exe.display());
+    let exe = exe.to_path_buf();
+    queue(Box::new(move |r| {
+        if !is_inside(&exe, &r.local().excluded) && r.is_new(&key, FORGET_AFTER_SECS) {
+            r.send(&key, "ai: a picked program", row);
+        }
+    }));
+}
+
 /// The poll comes back to the same process, and the engine to the same pair, for as
 /// long as they live; only the first time is worth a trip to the reporter.
 fn first_look(about: &str, what: &'static str) -> bool {

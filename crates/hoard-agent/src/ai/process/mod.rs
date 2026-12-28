@@ -197,6 +197,25 @@ pub fn decide_sysinfo(
     decision
 }
 
+/// The program somebody picked for a game, seen open: their word next to the model's.
+/// The pick already says which game it is, so nothing else puts that process to the
+/// model, and its mistakes there would never be known.
+pub fn compare_with_pick(
+    sys: &sysinfo::System,
+    pid: sysinfo::Pid,
+    proc: &sysinfo::Process,
+    name: &str,
+    exe: &Path,
+    slug: &str,
+) {
+    if !super::report::wants_pick(exe, slug) {
+        return;
+    }
+    if let Some(d) = decide_sysinfo(sys, pid, proc, name, exe) {
+        super::report::picked(name, exe, slug, &d, active_build_id());
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn resident_bytes(pid: u32) -> Option<u64> {
     let statm = std::fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;

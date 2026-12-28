@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A compile helper, an installer step or a crash reporter is gone well before this.
-const MIN_AGE: Duration = Duration::from_secs(60);
+pub const MIN_AGE: Duration = Duration::from_secs(60);
 /// Two looks this far apart, both saying game, and nothing in between saying not.
 const HOLD: Duration = Duration::from_secs(20);
 /// A game saves every few minutes, and its next look may be that far off.

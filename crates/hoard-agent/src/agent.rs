@@ -6729,10 +6729,14 @@ fn process_poll(
         }
         // The program the user picked for Play is the game by their own word.
         if !defunct {
-            if let Some(ids) = picked
-                .game_of(image.name(), exe)
-                .and_then(|slug| saves_of.get(slug))
-            {
+            let slug = picked.game_of(image.name(), exe);
+            if let (Some(slug), Some(exe)) = (slug, exe) {
+                // Past its splash screen, when it already looks like what it is.
+                if proc.run_time() >= crate::ai::process::watch::MIN_AGE.as_secs() {
+                    crate::ai::process::compare_with_pick(sys, *pid, proc, &name, exe, slug);
+                }
+            }
+            if let Some(ids) = slug.and_then(|slug| saves_of.get(slug)) {
                 matched_tracked = true;
                 running.extend(ids.iter().map(|id| id.to_string()));
             }
