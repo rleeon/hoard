@@ -1704,6 +1704,17 @@ impl ApiClient {
             .json(&serde_json::json!({ "want": want }))
             .send()
             .await?;
+        // What the server offers is read once, so a server put back to an older
+        // version is still asked. It gets the request it does know.
+        if resp.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED {
+            tracing::info!(
+                save_id,
+                version,
+                "restore: the server no longer takes a pick; asking for every link"
+            );
+            let whole = self.cloud_version_manifest(save_id, version, true).await?;
+            return Ok(whole.files);
+        }
         let resp = Self::ok_or_err(resp).await.map_err(|e| anyhow!(e))?;
         let out: CloudVersionManifestOut = resp.json().await?;
         Ok(out.files)

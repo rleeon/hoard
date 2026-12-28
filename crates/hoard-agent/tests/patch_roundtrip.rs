@@ -35,6 +35,8 @@ struct Cloud {
     last_manifest_query: Option<String>,
     /// Takes the files a restore lacks and links only those.
     pick: bool,
+    /// Went back to a version without it after saying it had it.
+    rolled_back: bool,
     /// What each of those requests asked for: what Cloud would charge.
     picked: Vec<Vec<String>>,
     /// Written when the first one arrives: the game saving in the middle.
@@ -330,6 +332,9 @@ fn handle(r: &Req, c: &mut Cloud) -> (&'static str, Vec<u8>) {
             ok(
                 serde_json::json!({"save_id": SAVE, "version_num": c.versions.len(), "committed": true}),
             )
+        }
+        ("POST", p) if p.ends_with("/manifest") && c.rolled_back => {
+            ("405 Method Not Allowed", Vec::new())
         }
         ("GET" | "POST", p) if p.ends_with("/manifest") => {
             c.last_manifest_query = Some(r.query.clone());
@@ -1342,4 +1347,22 @@ async fn an_older_cloud_is_asked_for_every_link() {
         .contains("presign=true"));
     drop(c);
     assert_eq!(std::fs::read(dest.join("auto.zip")).unwrap(), new);
+}
+
+/// The server is put back to an older version with the client already running,
+/// which remembers what the newer one offered. Saves keep arriving.
+#[tokio::test]
+async fn a_cloud_put_back_to_an_older_version_still_restores() {
+    let _env = ENV.lock().await;
+    let home = tempfile::tempdir().unwrap();
+    let _profile = isolate(home.path());
+    let (client, cloud, dest, [a, b, _, new]) = rotated(home.path(), true).await;
+    assert!(client.picks_from_manifest().await);
+    cloud.lock().unwrap().rolled_back = true;
+
+    pull(&client, &dest, home.path()).await;
+    assert!(cloud.lock().unwrap().picked.is_empty());
+    for (name, bytes) in [("a.zip", &a), ("b.zip", &b), ("auto.zip", &new)] {
+        assert_eq!(&std::fs::read(dest.join(name)).unwrap(), bytes, "{name}");
+    }
 }
