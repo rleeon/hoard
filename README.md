@@ -13,12 +13,15 @@ You can Self-Host **[Without Account or Telemetry](EXPLAINING.md#what-leaves-you
 The desktop app and the CLI work the same against either. Self-hosting
 needs no Hoard account and has no quota beyond your own disk.
 
-![Hoard app photo](web/static/WEB.webp)
+https://github.com/user-attachments/assets/c0320ade-b83e-4f78-8a2a-8d48a7e89db5
 
 <p>
+  <img src="web/static/WEB.webp" width="49.5%" alt="Main page" />
+  <img src="web/static/versions.webp" width="49.5%" alt="Every version of a save, with the device it came from and a button to restore it" />
   <img src="web/static/stats.webp" width="49.5%" alt="Your year in Hoard: hours, days played and your top games" />
   <img src="web/static/game-stats.webp" width="49.5%" alt="The hours of one game, month by month and by day of the week" />
 </p>
+
 
 > *Ships in eight languages, You can ask for other Language.*
 
