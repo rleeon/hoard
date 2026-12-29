@@ -768,8 +768,15 @@ fn ingest_op_result(
             match op {
                 Some(Op::Backup) => {
                     // The content reached a version, or already was in one, so
-                    // either way the changes stop being unversioned.
-                    next.has_pending = false;
+                    // either way the changes stop being unversioned. Unless this
+                    // tick's look at the folder tells it from what went up: the
+                    // game wrote while the upload ran, the write's own hint was
+                    // spent on it, and a game closed right after never sends
+                    // another.
+                    next.has_pending = matches!(
+                        (obs.local_fingerprint, fingerprint),
+                        (Some(on_disk), Some(sent)) if on_disk != sent
+                    );
                     // And commit or no-op, the upload is no longer stuck: the
                     // unresolvable 409 resolved. The whole escalation is released,
                     // which is also what turns the warning off in the UI.
@@ -1952,8 +1959,8 @@ mod tests {
         let (plain, d_plain) = reconcile(&state, &obs, world(0));
         assert_eq!(plain.known_version, Some(5));
         assert!(
-            acts(&d_plain).contains(&&Action::Restore),
-            "without the head, v6 comes down over the restore: {d_plain:?}"
+            plain.pull_pending && acts(&d_plain).contains(&&Action::Backup),
+            "without the head it goes up on v5, behind v6: a 409 and a merge: {d_plain:?}"
         );
 
         let adopted = Observation {
@@ -2137,6 +2144,65 @@ mod tests {
         state.failure_backoff_until = state.next_backup_at;
         assert_eq!(manual_backup(&mut state, at(later)), ManualBackup::Lifted);
         assert_eq!(state.manual_lifts.used, 1);
+    }
+
+    /// Factorio finished an autosave four seconds before the upload that had
+    /// started without it did. Had the game been closed there, no other hint was
+    /// coming and that autosave was in no version.
+    #[test]
+    fn a_write_during_the_upload_is_still_owed() {
+        let state = State {
+            has_pending: true,
+            in_flight: Some(Op::Backup),
+            synced_fingerprint: Some(1),
+            debounce_until: Some(at(5)),
+            ..base_state()
+        };
+        let finished = |on_disk| Observation {
+            local_fingerprint: on_disk,
+            op_result: Some(OpResult::Ok {
+                version: Some(4),
+                fingerprint: Some(2),
+                wrote: true,
+            }),
+            ..quiet_obs()
+        };
+
+        let (next, ds) = reconcile(&state, &finished(Some(3)), world(0));
+        assert!(next.has_pending);
+        assert_eq!(next.synced_fingerprint, Some(2));
+        assert_eq!(ds, vec![hold(HOLD_BACKUP_DEBOUNCE)]);
+        let (_, ds) = reconcile(&next, &quiet_obs(), world(6));
+        assert_eq!(acts(&ds), vec![&Action::Backup]);
+
+        for same_or_unseen in [Some(2), None] {
+            let (next, ds) = reconcile(&state, &finished(same_or_unseen), world(0));
+            assert!(!next.has_pending, "{same_or_unseen:?}");
+            assert!(acts(&ds).is_empty(), "{ds:?}");
+        }
+    }
+
+    /// And no pull lands on it either, however far ahead the cloud is.
+    #[test]
+    fn a_write_during_the_upload_is_not_restored_over() {
+        let state = State {
+            has_pending: true,
+            in_flight: Some(Op::Backup),
+            ..base_state()
+        };
+        let obs = Observation {
+            cloud_version: Some(9),
+            local_fingerprint: Some(3),
+            op_result: Some(OpResult::Ok {
+                version: Some(4),
+                fingerprint: Some(2),
+                wrote: true,
+            }),
+            ..quiet_obs()
+        };
+        let (next, ds) = reconcile(&state, &obs, world(0));
+        assert!(next.pull_pending);
+        assert!(!acts(&ds).contains(&&Action::Restore), "{ds:?}");
     }
 
     #[test]

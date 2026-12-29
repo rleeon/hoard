@@ -347,6 +347,12 @@ pub fn classify(rel_path: &str, shields: &[String]) -> FileClass {
         if JUNK_EXTS.contains(&ext) {
             return FileClass::Junk;
         }
+        // Half-written under the final extension: Factorio fills
+        // `_autosave2.tmp.zip`, locked, and renames it to `_autosave2.zip`. Not
+        // `.tmp.bak`, which the catalogue does list as a save (Groovekeeper).
+        if ext != "bak" && extension_of(stem_of(name)) == Some("tmp") {
+            return FileClass::Junk;
+        }
     }
     if junk_location(&lower) {
         return FileClass::Junk;
@@ -733,9 +739,31 @@ mod tests {
             "crash_2026.dmp",
             "save.sav.tmp",
             "download.part",
+            "_autosave2.tmp.zip",
+            "saves/World.TMP.zip",
         ] {
             assert_eq!(c(p), FileClass::Junk, "{p}");
         }
+    }
+
+    #[test]
+    fn a_name_that_only_mentions_tmp_is_still_a_save() {
+        for p in [
+            "_autosave2.zip",
+            "tmp.zip",
+            ".tmp.zip",
+            "save_tmp.zip",
+            "Game_0_backup_27tmp.db",
+            "tmp.d/save.zip",
+            "save_slot_1.es3.tmp.bak",
+        ] {
+            assert_eq!(c(p), FileClass::SaveData, "{p}");
+        }
+        assert_eq!(
+            classify("world.tmp.zip", &["*.zip".to_string()]),
+            FileClass::SaveData,
+            "the catalogue's pattern outranks the rule"
+        );
     }
 
     #[test]

@@ -2013,6 +2013,8 @@ fn execute_backup(
         p.abort();
     }
     slot.next_scheduled_backup_at = None;
+    // From here on it marks a write this upload may have missed.
+    slot.first_pending_event_at = None;
     let save = slot.save.clone();
     let prev_set_hash = slot.last_set_hash.clone();
     let base_version = slot.known_version;
@@ -2982,32 +2984,7 @@ async fn run_agent(
                 // regression). That distinction lived here as shell bookkeeping; now
                 // it is in the kernel (D.8.2), where C.5's replay reproduces it.
                 if let Some(slot) = slots.get_mut(&done.save_id) {
-                    slot.next_scheduled_backup_at = None;
-                    slot.debounce_until = None;
-                    slot.first_pending_event_at = None;
-                    if let Some(h) = &done.new_set_hash {
-                        slot.last_set_hash = Some(h.clone());
-                        // The result clears `has_pending`, and with it whatever the
-                        // game wrote while the upload ran. One more look tells the
-                        // folder from what went up. Not after a partial version: it
-                        // never matches the folder.
-                        if done.committed && !crate::backup::is_partial_signature(h) {
-                            slot.needs_l1 = true;
-                        }
-                    }
-                    slot.pending_op_result = Some(kernel::OpResult::Ok {
-                        version: done.version_num,
-                        fingerprint: done.new_set_hash.as_deref().map(fingerprint_from_set_hash),
-                        wrote: done.committed,
-                    });
-                    // The content-addressed check's answer (D.8.3) travels in the
-                    // same observation as the op's result: it is what lets the
-                    // reducer tell this no-op (nothing uploaded and nothing written
-                    // to the folder) from the 409 settled onto the head, which did
-                    // write and therefore stamps `last_restore_at`.
-                    if done.landed {
-                        slot.pending_upload_landed = Some(true);
-                    }
+                    upload_finished(slot, &done, &config, OffsetDateTime::now_utc());
                 }
                 reconcile_all(
                     &mut slots, &api, &events_tx, &cmd_tx, &config, &done_tx, &cloud_heads,
@@ -3024,6 +3001,49 @@ async fn run_agent(
                 );
             }
         }
+    }
+}
+
+/// Takes a finished upload into its slot, for the reducer to read on the next pass.
+///
+/// The result clears `has_pending`, and with it whatever the game wrote while the
+/// upload ran, so the folder gets one more look (`needs_l1`) for the reducer to
+/// tell it from what went up. A partial version never matches the folder: that one
+/// is looked at only when a write did arrive meanwhile, or a file that stays
+/// unreadable for weeks would keep the save pending, and vetoing pulls, all along.
+fn upload_finished(
+    slot: &mut SaveSlot,
+    done: &BackupDone,
+    config: &AgentConfig,
+    now: OffsetDateTime,
+) {
+    // `execute_backup` cleared the anchor, so one here is from during the upload.
+    let written_meanwhile = slot.first_pending_event_at.take().is_some();
+    slot.next_scheduled_backup_at = None;
+    slot.debounce_until = None;
+    if let Some(h) = &done.new_set_hash {
+        slot.last_set_hash = Some(h.clone());
+        let whole = done.committed && !crate::backup::is_partial_signature(h);
+        slot.needs_l1 |= whole || written_meanwhile;
+        // If the look finds something new, the game may still be at it.
+        let secs = slot
+            .save
+            .policy
+            .debounce_secs
+            .unwrap_or(config.debounce_secs);
+        slot.debounce_until = Some(now + Duration::from_secs(secs));
+    }
+    slot.pending_op_result = Some(kernel::OpResult::Ok {
+        version: done.version_num,
+        fingerprint: done.new_set_hash.as_deref().map(fingerprint_from_set_hash),
+        wrote: done.committed,
+    });
+    // The content-addressed check's answer (D.8.3) travels in the same observation
+    // as the op's result: it is what lets the reducer tell this no-op (nothing
+    // uploaded and nothing written to the folder) from the 409 settled onto the
+    // head, which did write and therefore stamps `last_restore_at`.
+    if done.landed {
+        slot.pending_upload_landed = Some(true);
     }
 }
 
@@ -7667,6 +7687,102 @@ mod tests {
             Some("local-only")
         );
         assert_eq!(held_slot_id(&slots, &heads, "someone-else"), None);
+    }
+
+    /// What the slot owes once an upload of `sent` is over: whether it still has
+    /// something to upload, and what the reducer does with it past the debounce.
+    fn owed_after_upload(
+        dir: &Path,
+        sent: &str,
+        committed: bool,
+        written_meanwhile: bool,
+    ) -> (bool, Vec<kernel::Decision>) {
+        let mut save = tracked("s1", "fake-game", "main");
+        save.local_path = dir.to_path_buf();
+        let mut slot = test_slot(save);
+        let now = OffsetDateTime::now_utc();
+        slot.has_pending = true;
+        slot.in_flight = Some(kernel::Op::Backup);
+        slot.first_pending_event_at = written_meanwhile.then_some(now);
+        // Every tick of the upload has looked at the folder's own date.
+        slot.last_l0_mtime = folder_own_mtime(dir);
+        let config = AgentConfig {
+            min_snapshot_interval_secs: 0,
+            ..AgentConfig::default()
+        };
+        let done = BackupDone {
+            save_id: "s1".into(),
+            new_set_hash: Some(sent.to_string()),
+            committed,
+            version_num: committed.then_some(2),
+            landed: false,
+        };
+        upload_finished(&mut slot, &done, &config, now);
+        assert!(slot.first_pending_event_at.is_none());
+
+        let heads = heads_with(&[("s1", "fake-game", "main", 2)]);
+        let mut tick = |now| {
+            let obs = observe_slot(&mut slot, &heads, &config);
+            let state = state_from_slot(&slot, &config, now);
+            let (next, decisions) =
+                kernel::reconcile::reconcile(&state, &obs, kernel::World { now, seed: 0 });
+            apply_state_to_slot(&mut slot, next);
+            (slot.has_pending, decisions)
+        };
+        let (owed, first) = tick(now);
+        assert!(
+            first.iter().all(|d| d.action().is_none()),
+            "never before the debounce: {first:?}"
+        );
+        (
+            owed,
+            tick(now + Duration::from_secs(config.debounce_secs + 1)).1,
+        )
+    }
+
+    fn uploads(decisions: &[kernel::Decision]) -> bool {
+        decisions
+            .iter()
+            .any(|d| d.action() == Some(&kernel::Action::Backup))
+    }
+
+    #[test]
+    fn a_save_written_during_its_upload_goes_up_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("_autosave2.zip");
+        std::fs::write(&file, b"the one that went up").unwrap();
+        let filter = crate::backup::SourceFilter::for_slug("fake-game");
+        let files = crate::backup::walk_source(dir.path(), &filter).unwrap();
+        let sent = format!("{}:c", crate::backup::compute_set_signature(&files));
+
+        let (owed, then) = owed_after_upload(dir.path(), &sent, true, true);
+        assert!(
+            !owed && !uploads(&then),
+            "the folder is what went up: {then:?}"
+        );
+
+        std::fs::write(&file, b"finished while the other one was going up").unwrap();
+        // With or without its fs event: the watcher may be a moment behind.
+        for event in [true, false] {
+            let (owed, then) = owed_after_upload(dir.path(), &sent, true, event);
+            assert!(owed && uploads(&then), "event {event}: {then:?}");
+        }
+    }
+
+    /// A version that left a file out never matches the folder. Asking again on
+    /// that alone would never end while the file stays unreadable.
+    #[test]
+    fn a_partial_upload_is_followed_up_only_after_a_write() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("slot1.sav"), b"progress").unwrap();
+
+        let (owed, then) = owed_after_upload(dir.path(), "partial:c", true, true);
+        assert!(owed && uploads(&then), "{then:?}");
+        let (owed, then) = owed_after_upload(dir.path(), "partial:c", true, false);
+        assert!(!owed && !uploads(&then), "{then:?}");
+        // The follow-up found the same bytes: that is the end of it.
+        let (owed, then) = owed_after_upload(dir.path(), "partial:c", false, false);
+        assert!(!owed && !uploads(&then), "{then:?}");
     }
 
     /// The History dialog's restore, end to end through the shell and the
