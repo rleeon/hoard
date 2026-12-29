@@ -2439,15 +2439,25 @@ fn is_clean_catalog_folder(slug: &str, dir: &Path) -> bool {
 ///
 /// The same goes for a folder holding a file the catalogue names one by one
 /// (`savedata.ini`, `PlayerPrefs.txt`): see [`crate::savefilter::catalog_named_files`].
+///
+/// The tags alone are not enough, there has to be config: the manifest puts both
+/// on Steam's `userdata/<account>/<appid>` for 69 games, where Steam leaves a
+/// `remotecache.vdf` even if the game saves elsewhere. Unturned was offered that
+/// folder and not the one with its worlds.
 fn inspect_save_folder(slug: &str, dir: &Path, shields: &[String]) -> FolderContents {
-    match inspect_folder(dir, shields) {
-        FolderContents::NoSaveData
-            if crate::savefilter::catalog_tags_config_as_save(slug, dir)
-                || holds_a_catalog_named_file(slug, dir) =>
-        {
-            FolderContents::SaveData
+    let contents = inspect_folder(dir, shields);
+    let is_save = match contents {
+        FolderContents::NoSaveData => {
+            crate::savefilter::catalog_tags_config_as_save(slug, dir)
+                || holds_a_catalog_named_file(slug, dir)
         }
-        other => other,
+        FolderContents::Litter => holds_a_catalog_named_file(slug, dir),
+        _ => false,
+    };
+    if is_save {
+        FolderContents::SaveData
+    } else {
+        contents
     }
 }
 
@@ -3747,8 +3757,11 @@ enum FolderContents {
     /// At least one file inside is player data. Offer it.
     SaveData,
     /// Files inside, and [`fileclass`] says not one of them is player data:
-    /// settings, logs, engine bookkeeping. Not a save folder.
+    /// settings at most. Not a save folder.
     NoSaveData,
+    /// Files inside, and a backup would leave out every one of them: logs,
+    /// engine telemetry, Steam's `remotecache.vdf`.
+    Litter,
     /// No files at all. The game is installed and has not written a save yet,
     /// which is a real state, not a mistake.
     Empty,
@@ -3775,6 +3788,7 @@ fn inspect_folder(dir: &Path, shields: &[String]) -> FolderContents {
         shields: &'a [String],
         budget: usize,
         saw_file: bool,
+        saw_config: bool,
         truncated: bool,
     }
 
@@ -3814,9 +3828,11 @@ fn inspect_folder(dir: &Path, shields: &[String]) -> FolderContents {
                     continue;
                 }
                 self.saw_file = true;
-                if fileclass::classify(&child, self.shields) == fileclass::FileClass::SaveData {
+                let class = fileclass::classify(&child, self.shields);
+                if class == fileclass::FileClass::SaveData {
                     return true;
                 }
+                self.saw_config |= class.is_backed_up();
             }
             for (path, child) in &subdirs {
                 if self.scan(path, child, depth + 1) {
@@ -3831,17 +3847,18 @@ fn inspect_folder(dir: &Path, shields: &[String]) -> FolderContents {
         shields,
         budget: OFFER_SCAN_BUDGET,
         saw_file: false,
+        saw_config: false,
         truncated: false,
     };
     if walk.scan(dir, "", 0) {
         return FolderContents::SaveData;
     }
-    let (saw_file, truncated) = (walk.saw_file, walk.truncated);
-    if truncated {
-        return FolderContents::Unknown;
-    }
-    if saw_file {
+    if walk.truncated {
+        FolderContents::Unknown
+    } else if walk.saw_config {
         FolderContents::NoSaveData
+    } else if walk.saw_file {
+        FolderContents::Litter
     } else {
         FolderContents::Empty
     }
@@ -3874,7 +3891,7 @@ fn drop_folders_without_saves(g: &mut DetectedGame) -> HashSet<PathBuf> {
             continue;
         }
         match inspect_save_folder(&g.slug, &path, &shields) {
-            FolderContents::NoSaveData => {
+            FolderContents::NoSaveData | FolderContents::Litter => {
                 verdict::not_offered(&g.slug, &path, "nothing inside is player data");
             }
             FolderContents::Empty => {
@@ -7627,7 +7644,7 @@ mod tests {
         std::fs::write(dir.join("Player.log"), "boot").unwrap();
         std::fs::write(dir.join("Unity/abc-123/Analytics/events"), "{}").unwrap();
 
-        assert_eq!(inspect_folder(&dir, &[]), FolderContents::NoSaveData);
+        assert_eq!(inspect_folder(&dir, &[]), FolderContents::Litter);
 
         // The real one, one level down, is the one worth offering.
         let saves = dir.join("saves");
@@ -8637,6 +8654,29 @@ mod tests {
         );
         // A game whose catalogue folder is tagged `save` alone still drops it.
         assert!(!is_clean_catalog_folder("game-root", &dir));
+    }
+
+    /// Steam's folder for the game carries both tags too, and `remotecache.vdf`
+    /// is not config. With settings in it, the tags count as they always did.
+    #[test]
+    fn a_config_and_save_folder_holding_only_litter_is_not_a_save_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("userdata/39734273/304930");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("remotecache.vdf"), b"x").unwrap();
+        assert!(crate::savefilter::catalog_tags_config_as_save(
+            "unturned", &dir
+        ));
+        assert_eq!(
+            inspect_save_folder("unturned", &dir, &[]),
+            FolderContents::Litter
+        );
+
+        std::fs::write(dir.join("progress.cfg"), b"x").unwrap();
+        assert_eq!(
+            inspect_save_folder("unturned", &dir, &[]),
+            FolderContents::SaveData
+        );
     }
 
     /// Stellaris on the same Windows: its folder gets settings and

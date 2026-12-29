@@ -443,6 +443,7 @@ fn pack_titles(json: &[u8], packer: &mut Packer) -> serde_json::Result<Vec<Title
 fn pack_games(json: &[u8], packer: &mut Packer) -> serde_json::Result<Vec<LudusaviEntry>> {
     let mut out = Vec::new();
     read_each(json, |mut r: GameRecord| {
+        add_missing_paths(&mut r);
         if drop_shared_paths(&mut r) {
             out.push(packer.game(&r));
         }
@@ -575,6 +576,33 @@ fn drop_shared_paths(game: &mut GameRecord) -> bool {
     let paths = &game.paths;
     let left = paths.windows.len() + paths.linux.len() + paths.mac.len() + game.registry.len();
     !touched || left > 0
+}
+
+// ---- paths the manifest does not have
+
+/// Save folders the manifest leaves out, for every system. Unturned keeps its
+/// worlds inside the installation, which is also what Steam syncs, and the
+/// manifest names only Unity's folder, with its logs, and Steam's `userdata`.
+const MISSING_PATHS: &[(&str, &str)] = &[("unturned", "<base>/Worlds")];
+
+/// Add the [`MISSING_PATHS`], on load for the same reason as
+/// [`drop_shared_paths`]. Once the manifest has the folder, this does nothing.
+fn add_missing_paths(game: &mut GameRecord) {
+    for (slug, path) in MISSING_PATHS {
+        if game.slug != *slug {
+            continue;
+        }
+        let paths = &mut game.paths;
+        for list in [&mut paths.windows, &mut paths.linux, &mut paths.mac] {
+            if !list.iter().any(|p| p.path == *path) {
+                list.push(SavePathRecord {
+                    path: (*path).into(),
+                    constraints: Vec::new(),
+                    tags: vec!["save".into()],
+                });
+            }
+        }
+    }
 }
 
 #[cfg(feature = "bundled-catalog")]
@@ -1588,6 +1616,24 @@ mod tests {
         ]))
         .unwrap();
         assert!(!drop_shared_paths(&mut alone[0]));
+    }
+
+    #[test]
+    fn a_save_folder_the_manifest_lacks_is_added_once() {
+        let mut games: Vec<GameRecord> = serde_json::from_value(serde_json::json!([
+            {"slug": "unturned", "display_name": "Unturned", "paths": {"windows": [
+                {"path": "<base>/Worlds", "tags": ["save"]},
+            ]}},
+            {"slug": "other-game", "display_name": "Other Game", "paths": {}},
+        ]))
+        .unwrap();
+        games.iter_mut().for_each(add_missing_paths);
+        let paths = &games[0].paths;
+        for list in [&paths.windows, &paths.linux, &paths.mac] {
+            assert_eq!(list.len(), 1);
+            assert_eq!(list[0].path, "<base>/Worlds");
+        }
+        assert!(games[1].paths.windows.is_empty());
     }
 
     const SPLIT_SAMPLE: &str = r#"---

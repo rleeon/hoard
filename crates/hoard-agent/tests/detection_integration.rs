@@ -605,6 +605,121 @@ fn a_game_with_no_save_folder_says_so() {
     });
 }
 
+/// Steam keeps a `remotecache.vdf` in `userdata/<account>/<appid>` for every
+/// game with cloud saves, wherever the game writes them, and the manifest tags
+/// that folder `config` and `save`. It led Cuphead's list, ahead of the folder
+/// with the saves, and the first one is what automatic mode backs up.
+#[test]
+fn steams_own_folder_does_not_pass_for_a_save() {
+    let games = [
+        (
+            268910,
+            "cuphead",
+            "Cuphead",
+            "AppData/Roaming/Cuphead/cuphead_player_data_v1_slot_0.sav",
+        ),
+        (
+            892970,
+            "valheim",
+            "Valheim",
+            "AppData/LocalLow/IronGate/Valheim/worlds_local/Midgard.db",
+        ),
+        (
+            1671210,
+            "deltarune",
+            "DELTARUNE",
+            "AppData/Local/DELTARUNE/filech1_0",
+        ),
+        (
+            311690,
+            "enter-the-gungeon",
+            "Enter the Gungeon",
+            "AppData/LocalLow/Dodge Roll/Enter the Gungeon/SlotA.save",
+        ),
+        (
+            617290,
+            "remnant-from-the-ashes",
+            "Remnant",
+            "AppData/Local/Remnant/Saved/SaveGames/profile.sav",
+        ),
+    ];
+    with_isolated_linux_env(|home| {
+        let apps: Vec<(u64, &str, &str)> = games
+            .iter()
+            .map(|(id, _, dir, _)| (*id, *dir, *dir))
+            .collect();
+        let steamapps = build_steam_install(home, &apps);
+        let account = home.join(".steam/steam/userdata/39734273");
+        for (id, _, _, save) in &games {
+            write_file(&account.join(format!("{id}/remotecache.vdf")));
+            let user = build_compatdata_prefix(&steamapps, *id).join("drive_c/users/steamuser");
+            write_file(&user.join(save));
+        }
+
+        let report = block_on_detect(Os::Linux, &CliState::default());
+
+        for (id, slug, _, save) in &games {
+            let game = report
+                .games
+                .iter()
+                .find(|g| g.slug == *slug)
+                .unwrap_or_else(|| panic!("{slug} should appear in the report"));
+            let file = steamapps
+                .join(format!("compatdata/{id}/pfx/drive_c/users/steamuser"))
+                .join(save);
+            assert!(
+                game.found_paths
+                    .first()
+                    .is_some_and(|p| file.starts_with(p)),
+                "{slug}: {:?}",
+                game.found_paths
+            );
+            assert!(
+                !game.found_paths.iter().any(|p| p.starts_with(&account)),
+                "{slug}: {:?}",
+                game.found_paths
+            );
+        }
+    });
+}
+
+/// Unturned's worlds are inside its installation, and the manifest names two
+/// other folders: Unity's, with its logs, and Steam's `userdata`.
+#[test]
+fn unturned_is_found_where_its_worlds_are() {
+    with_isolated_linux_env(|home| {
+        let steamapps = build_steam_install(home, &[(304930, "Unturned", "Unturned")]);
+        let install = steamapps.join("common/Unturned");
+        write_file(&install.join("Unturned.x86_64"));
+        write_file(&home.join(".steam/steam/userdata/39734273/304930/remotecache.vdf"));
+        let unturned = |report: &hoard_agent::detection::DetectionReport| {
+            report
+                .games
+                .iter()
+                .find(|g| g.slug == "unturned")
+                .cloned()
+                .expect("unturned should appear in the report")
+        };
+
+        // Installed and never played: it asks for a folder instead of taking
+        // Steam's.
+        let game = unturned(&block_on_detect(Os::Linux, &CliState::default()));
+        assert!(game.found_paths.is_empty(), "{:?}", game.found_paths);
+        assert!(game.needs_folder);
+
+        let worlds = install.join("Worlds");
+        write_file(&worlds.join("Singleplayer_0/Level/PEI/Structures.dat"));
+        let game = unturned(&block_on_detect(Os::Linux, &CliState::default()));
+        assert_eq!(game.found_paths, vec![worlds]);
+        assert_eq!(game.confidence, Confidence::High);
+    });
+}
+
+fn write_file(path: &Path) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, "x").unwrap();
+}
+
 /// `shortcuts.vdf` with one shortcut: Steam's binary KeyValues, the appid
 /// stored signed.
 fn shortcuts_vdf(app_id: u32, name: &str) -> Vec<u8> {
