@@ -351,6 +351,11 @@ impl PlaytimeStore {
         self.live = running;
     }
 
+    #[cfg(test)]
+    pub(crate) fn live_games(&self) -> Vec<&str> {
+        self.live.iter().map(String::as_str).collect()
+    }
+
     /// Persists when there are changes and at least 30 s have passed since the
     /// last flush, so the JSON is not written on every tick.
     pub fn flush_if_due(&mut self, path: Option<&Path>, now: u64) {

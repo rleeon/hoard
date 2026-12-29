@@ -811,6 +811,9 @@ struct SaveSlot {
     /// task, a resident) discards itself instead of vetoing mid-session sync
     /// forever.
     weak_session: bool,
+    /// When a strong signal first saw this session. [`Self::running_since`] will not
+    /// do: the reducer leaves it empty on a game only its hours are kept of.
+    strong_since: Option<OffsetDateTime>,
     /// Last poll at which this slot's process was seen running. Powers the
     /// stop-debounce (`RUNNING_STICKY_SECS`): a correlation match is CPU-gated,
     /// so a Paradox game idling in a menu or on a loading screen can dip below
@@ -3140,6 +3143,7 @@ fn handle_add(
         manual_requested: false,
         is_running: false,
         weak_session: false,
+        strong_since: None,
         last_running_seen: None,
         running_since: None,
         has_pending: false,
@@ -6430,6 +6434,40 @@ fn converted_ps5_game(exe: Option<&Path>) -> Option<crate::anyps5::Game> {
 /// Spacewar, the AppID Steam's own samples use.
 const SHARED_APP_ID: u64 = 480;
 
+/// How long a write to its folder vouches for a weak signal next to a strong one.
+const WEAK_SIGNAL_PROOF: time::Duration = time::Duration::minutes(30);
+
+/// Whether a WEAK signal (folder-to-process correlation) counts this tick.
+///
+/// On its own it does. Beside another game seen on a STRONG signal it is doubted:
+/// hardly anybody plays two at once, and a correlation stuck to a background process
+/// kept a closed game "started" for 35 minutes; starting the next game switches that
+/// phantom off. A second game that is really being played writes its saves, a phantom
+/// does not, so a write newer than the other game clears the doubt for a while.
+fn weak_signal_stands(
+    slots: &HashMap<String, SaveSlot>,
+    strong: &HashSet<String>,
+    id: &str,
+    now: OffsetDateTime,
+) -> bool {
+    let Some(slot) = slots.get(id) else {
+        return false;
+    };
+    let beside: Vec<&SaveSlot> = strong.iter().filter_map(|id| slots.get(id)).collect();
+    if beside.is_empty()
+        || beside
+            .iter()
+            .any(|s| s.save.game_slug == slot.save.game_slug)
+    {
+        return true;
+    }
+    let began = beside.iter().filter_map(|s| s.strong_since).min();
+    match (slot.last_fs_event_at, began) {
+        (Some(wrote), Some(began)) => wrote > began && now - wrote < WEAK_SIGNAL_PROOF,
+        _ => false,
+    }
+}
+
 /// One sweep of the process table. It emits transitions and schedules a post-game
 /// backup when a watched game stops running.
 ///
@@ -6968,6 +7006,8 @@ fn process_poll(
             slot.last_running_seen = Some(now_inst);
             // A strong signal corroborates the session: it is no longer weak-only.
             slot.weak_session = false;
+            slot.strong_since
+                .get_or_insert_with(OffsetDateTime::now_utc);
         }
     }
     // A snapshot of the ids with a STRONG signal this tick, BEFORE weak and sticky are
@@ -6991,35 +7031,21 @@ fn process_poll(
         })
         .map(|(id, _)| id.clone())
         .collect();
-
-    // The "one game at a time" guard: the strong signals (`running`) demand the game's
-    // real exe to exist, so their slugs are games genuinely running NOW. Almost nobody
-    // plays two at once, and a correlation stuck to a background process can keep an
-    // already-closed game "started" forever. So when any game runs on a strong signal,
-    // we discard the WEAK signals (correlation) and the ones re-added by sticky for
-    // OTHER games: starting another game switches the phantom off and keeps it off
-    // while you play. With no strong game at all, correlation and sticky still count
-    // (games that ONLY match that way are still detected).
-    let strong_slugs: HashSet<String> = running
-        .iter()
-        .filter_map(|id| slots.get(id).map(|s| s.save.game_slug.clone()))
-        .collect();
-    let survives_guard = |id: &str| -> bool {
-        strong_slugs.is_empty()
-            || slots
-                .get(id)
-                .is_some_and(|s| strong_slugs.contains(&s.save.game_slug))
+    let (weak, doubted): (Vec<String>, Vec<String>) = {
+        let now = OffsetDateTime::now_utc();
+        weak_running
+            .into_iter()
+            .partition(|id| weak_signal_stands(slots, &strong_now, id, now))
     };
-    for id in weak_running.into_iter().chain(readd) {
-        if survives_guard(&id) {
-            running.insert(id);
-        } else {
-            tracing::debug!(
-                save_id = %id,
-                "agent: weak or sticky signal discarded, another game is running on a strong signal"
-            );
-        }
+    for id in doubted.iter().filter(|id| !readd.contains(id)) {
+        tracing::debug!(
+            save_id = %id,
+            "agent: weak signal discarded, another game is running on a strong signal"
+        );
     }
+    // The grace is for games a strong signal saw a moment ago, whatever else is open.
+    running.extend(readd);
+    running.extend(weak);
 
     // Playtime: attribute this tick's interval to the live games, tracked or not. The
     // cap is four times the poll (30 s minimum) so a suspend and resume is not counted
@@ -7113,6 +7139,7 @@ fn process_poll(
             if let Some(slot) = slots.get_mut(&id) {
                 slot.is_running = false;
                 slot.weak_session = false;
+                slot.strong_since = None;
             }
             // A phantom session: it started on correlation alone and died without ONE
             // write to the folder. A real game writes while being played (and every
@@ -7542,6 +7569,7 @@ mod tests {
             burst_backups: 0,
             is_running: false,
             weak_session: false,
+            strong_since: None,
             last_running_seen: None,
             running_since: None,
             has_pending: false,
@@ -7667,6 +7695,109 @@ mod tests {
             Some("local-only")
         );
         assert_eq!(held_slot_id(&slots, &heads, "someone-else"), None);
+    }
+
+    /// 29-12-2026: Factorio opened beside Rust, the next sweep missed it, and it was
+    /// "closed" four seconds in. One sweep that misses a game is not its end, whatever
+    /// else is open, and neither is two folders of it two games.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_missed_sweep_does_not_close_a_game_beside_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("hoardrusttest");
+        // Not `sleep`: where coreutils is one binary, it answers to its name only.
+        std::fs::copy("/bin/sh", &exe).unwrap();
+        let mut child = std::process::Command::new(&exe)
+            .args(["-c", "read _"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+
+        let mut slots = HashMap::new();
+        for id in ["rust-a", "rust-b"] {
+            let mut save = tracked(id, "rust", id);
+            save.processes = vec!["hoardrusttest".into()];
+            slots.insert(id.to_string(), test_slot(save));
+        }
+        for (id, seen_ago) in [("factorio", 2), ("gone", 7)] {
+            let mut slot = test_slot(tracked(id, id, "main"));
+            slot.is_running = true;
+            slot.last_running_seen = TokioInstant::now().checked_sub(Duration::from_secs(seen_ago));
+            slots.insert(id.to_string(), slot);
+        }
+
+        let (tx, mut rx) = mpsc::channel(64);
+        let mut playtime = crate::playtime::PlaytimeStore::default();
+        process_poll(
+            &mut System::new(),
+            &mut slots,
+            &tx,
+            &AgentConfig::default(),
+            &mut playtime,
+            None,
+            &mut HashSet::new(),
+            &mut Default::default(),
+            None,
+            &Default::default(),
+            &mut Default::default(),
+            &mut HashSet::new(),
+            &mut HashMap::new(),
+        );
+        let _ = child.kill();
+        let _ = child.wait();
+
+        assert!(slots["rust-a"].is_running && slots["rust-b"].is_running);
+        assert!(slots["factorio"].is_running);
+        assert!(!slots["gone"].is_running);
+        let mut stopped = vec![];
+        while let Ok(ev) = rx.try_recv() {
+            if let AgentEvent::GameStopped { save_id, .. } = ev {
+                stopped.push(save_id);
+            }
+        }
+        assert_eq!(stopped, ["gone"]);
+        assert_eq!(playtime.live_games(), ["factorio", "rust"]);
+    }
+
+    /// Rust open and seen for sure, and a second game known only by the process that
+    /// writes its folder.
+    #[test]
+    fn a_doubtful_game_counts_beside_another_once_it_writes() {
+        let now = OffsetDateTime::now_utc();
+        let ago = |mins: i64| Some(now - time::Duration::minutes(mins));
+        let mut rust = test_slot(tracked("rust", "rust", "main"));
+        rust.save.track_only = true;
+        rust.strong_since = ago(60);
+        let second = test_slot(tracked("second", "second", "main"));
+        let mut slots = HashMap::from([("rust".to_string(), rust), ("second".to_string(), second)]);
+        let alone = HashSet::new();
+        let beside = HashSet::from(["rust".to_string()]);
+
+        assert!(weak_signal_stands(&slots, &alone, "second", now));
+        assert!(!weak_signal_stands(&slots, &alone, "gone", now));
+        for (wrote, stands) in [
+            (None, false),
+            // Closed before Rust opened: the phantom this is here for.
+            (ago(61), false),
+            (ago(59), false),
+            (ago(31), false),
+            (ago(29), true),
+            (ago(0), true),
+        ] {
+            slots.get_mut("second").unwrap().last_fs_event_at = wrote;
+            assert_eq!(
+                weak_signal_stands(&slots, &beside, "second", now),
+                stands,
+                "{wrote:?}"
+            );
+        }
+        // Rust has only just opened: nothing written before it vouches for anything.
+        slots.get_mut("second").unwrap().last_fs_event_at = ago(5);
+        slots.get_mut("rust").unwrap().strong_since = ago(1);
+        assert!(!weak_signal_stands(&slots, &beside, "second", now));
+        // Another folder of the game that is open for sure.
+        slots.get_mut("second").unwrap().save.game_slug = "rust".into();
+        assert!(weak_signal_stands(&slots, &beside, "second", now));
     }
 
     /// What the slot owes once an upload of `sent` is over: whether it still has
