@@ -117,6 +117,8 @@ type Ctx = {
   linux: string | null;
   cloud: Store[];
   prefix: boolean;
+  /** `deck` itself: Steam's own `userdata` is there before the first launch. */
+  deckInPrefix: boolean;
 };
 
 type Template = {
@@ -212,7 +214,7 @@ It works, as long as you remember to do it after every session. If you're changi
           : `The save database doesn't say for ${c.n}, so check its store page. Either way, Hoard keeps its own copy with every version, on Hoard One or your own server.`,
     qDeck: (n) => `### Where are ${n} saves on Steam Deck?`,
     aDeck: (c) =>
-      `In ${code(c.deck)}.${c.prefix ? " That folder sits inside the game's Proton prefix, so it only exists once the game has run at least once." : ''}${c.linux ? ` If you play the native Linux version instead, look in ${code(c.linux)}.` : ''}`,
+      `In ${code(c.deck)}.${c.deckInPrefix ? " That folder sits inside the game's Proton prefix, so it only exists once the game has run at least once." : ''}${c.linux ? ` If you play the native Linux version instead, look in ${code(c.linux)}.` : ''}`,
     fixed: `### Is Hoard free?
 
 Yes. The app, the command line and the server are free and open source (AGPL-3.0), and running your own server costs nothing but the machine. Hoard One, the managed server we recommend for everyone, is free too with 2 GB and three devices; Pro adds room for €1.99 a month.
@@ -273,7 +275,7 @@ Funciona, siempre que te acuerdes de hacerlo después de cada sesión. Si vas a 
           : `La base de datos de partidas no lo indica para ${c.n}, así que mira su página en la tienda. En cualquier caso, Hoard guarda su propia copia con todas las versiones, en Hoard One o en tu propio servidor.`,
     qDeck: (n) => `### ¿Dónde están las partidas de ${n} en la Steam Deck?`,
     aDeck: (c) =>
-      `En ${code(c.deck)}.${c.prefix ? ' Esa carpeta está dentro del prefijo de Proton del juego, así que solo existe después de abrirlo al menos una vez.' : ''}${c.linux ? ` Si juegas a la versión nativa de Linux, mira en ${code(c.linux)}.` : ''}`,
+      `En ${code(c.deck)}.${c.deckInPrefix ? ' Esa carpeta está dentro del prefijo de Proton del juego, así que solo existe después de abrirlo al menos una vez.' : ''}${c.linux ? ` Si juegas a la versión nativa de Linux, mira en ${code(c.linux)}.` : ''}`,
     fixed: `### ¿Hoard es gratis?
 
 Sí. La aplicación, la línea de comandos y el servidor son gratis y de código abierto (AGPL-3.0), y montar tu propio servidor no cuesta más que la máquina. Hoard One, el servidor gestionado que recomendamos a todos, también es gratis con 2 GB y tres dispositivos; Pro añade espacio por 1,99 € al mes.
@@ -334,7 +336,7 @@ Das klappt, solange du nach jeder Sitzung daran denkst. Wechselst du den Rechner
           : `Die Spielstand-Datenbank sagt es für ${c.n} nicht, also sieh auf der Store-Seite nach. So oder so behält Hoard eine eigene Kopie mit jeder Version, auf Hoard One oder deinem eigenen Server.`,
     qDeck: (n) => `### Wo liegen die Spielstände von ${n} auf dem Steam Deck?`,
     aDeck: (c) =>
-      `In ${code(c.deck)}.${c.prefix ? ' Dieser Ordner liegt im Proton-Präfix des Spiels und existiert daher erst, wenn das Spiel mindestens einmal gelaufen ist.' : ''}${c.linux ? ` Spielst du stattdessen die native Linux-Version, sieh in ${code(c.linux)} nach.` : ''}`,
+      `In ${code(c.deck)}.${c.deckInPrefix ? ' Dieser Ordner liegt im Proton-Präfix des Spiels und existiert daher erst, wenn das Spiel mindestens einmal gelaufen ist.' : ''}${c.linux ? ` Spielst du stattdessen die native Linux-Version, sieh in ${code(c.linux)} nach.` : ''}`,
     fixed: `### Ist Hoard kostenlos?
 
 Ja. Die App, die Kommandozeile und der Server sind kostenlos und Open Source (AGPL-3.0), und ein eigener Server kostet dich nur die Hardware. Hoard One, der verwaltete Server, den wir allen empfehlen, ist ebenfalls kostenlos mit 2 GB und drei Geräten; Pro bringt mehr Platz für 1,99 € im Monat.
@@ -395,7 +397,7 @@ Nein. Auf deinem eigenen Server gibt es kein Konto bei uns und keine Telemetrie 
           : `La base des sauvegardes ne le précise pas pour ${c.n} : vérifiez sa page en boutique. Dans tous les cas, Hoard garde sa propre copie avec toutes les versions, sur Hoard One ou votre propre serveur.`,
     qDeck: (n) => `### Où sont les sauvegardes ${frDe(n)} sur Steam Deck ?`,
     aDeck: (c) =>
-      `Dans ${code(c.deck)}.${c.prefix ? " Ce dossier se trouve dans le préfixe Proton du jeu : il n'existe donc qu'après au moins un lancement." : ''}${c.linux ? ` Si vous jouez à la version Linux native, regardez dans ${code(c.linux)}.` : ''}`,
+      `Dans ${code(c.deck)}.${c.deckInPrefix ? " Ce dossier se trouve dans le préfixe Proton du jeu : il n'existe donc qu'après au moins un lancement." : ''}${c.linux ? ` Si vous jouez à la version Linux native, regardez dans ${code(c.linux)}.` : ''}`,
     fixed: `### Hoard est-il gratuit ?
 
 Oui. L'application, la ligne de commande et le serveur sont gratuits et open source (AGPL-3.0), et faire tourner votre propre serveur ne coûte que la machine. Hoard One, le serveur géré que nous recommandons à tous, est gratuit lui aussi avec 2 Go et trois appareils ; Pro ajoute de la place pour 1,99 € par mois.
@@ -456,7 +458,7 @@ Funziona, finché ti ricordi di farlo dopo ogni sessione. Se stai cambiando comp
           : `Il database dei salvataggi non lo indica per ${c.n}, quindi controlla la sua pagina sul negozio. In ogni caso, Hoard tiene una sua copia con ogni versione, su Hoard One o sul tuo server.`,
     qDeck: (n) => `### Dove sono i salvataggi di ${n} su Steam Deck?`,
     aDeck: (c) =>
-      `In ${code(c.deck)}.${c.prefix ? ' Quella cartella sta dentro il prefisso Proton del gioco, quindi esiste solo dopo che il gioco è stato avviato almeno una volta.' : ''}${c.linux ? ` Se giochi alla versione nativa per Linux, guarda in ${code(c.linux)}.` : ''}`,
+      `In ${code(c.deck)}.${c.deckInPrefix ? ' Quella cartella sta dentro il prefisso Proton del gioco, quindi esiste solo dopo che il gioco è stato avviato almeno una volta.' : ''}${c.linux ? ` Se giochi alla versione nativa per Linux, guarda in ${code(c.linux)}.` : ''}`,
     fixed: `### Hoard è gratuito?
 
 Sì. L'app, la riga di comando e il server sono gratuiti e open source (AGPL-3.0), e far girare il tuo server non costa altro che la macchina. Hoard One, il server gestito che consigliamo a tutti, è gratuito anche lui con 2 GB e tre dispositivi; Pro aggiunge spazio per 1,99 € al mese.
@@ -517,7 +519,7 @@ No. Sul tuo server non c'è nessun account da noi e nessuna telemetria verso di 
           : `セーブデータベースには ${c.n} についての記載がないので、ストアページで確認してください。いずれにしても、Hoard はすべての世代付きで独自のコピーを、Hoard One か自分のサーバーに残します。`,
     qDeck: (n) => `### Steam Deck での ${n} のセーブはどこですか？`,
     aDeck: (c) =>
-      `${code(c.deck)} です。${c.prefix ? 'このフォルダーはゲームの Proton プレフィックスの中にあるため、ゲームを一度起動するまでは存在しません。' : ''}${c.linux ? `ネイティブ Linux 版で遊ぶ場合は ${code(c.linux)} を見てください。` : ''}`,
+      `${code(c.deck)} です。${c.deckInPrefix ? 'このフォルダーはゲームの Proton プレフィックスの中にあるため、ゲームを一度起動するまでは存在しません。' : ''}${c.linux ? `ネイティブ Linux 版で遊ぶ場合は ${code(c.linux)} を見てください。` : ''}`,
     fixed: `### Hoard は無料ですか？
 
 はい。アプリ、コマンドライン、サーバーは無料のオープンソース（AGPL-3.0）で、自分のサーバーを動かすのにかかるのはマシン代だけです。すべての人におすすめの管理サーバーである Hoard One も 2 GB・3 台まで無料で、Pro は月 1.99 ユーロで容量を増やします。
@@ -578,7 +580,7 @@ O [Hoard](/download) é gratuito e open source. Ele faz backup dos seus saves de
           : `O banco de dados de saves não informa isso para ${c.n}, então vale conferir a página na loja. De qualquer forma, o Hoard mantém sua própria cópia com todas as versões, no Hoard One ou no seu próprio servidor.`,
     qDeck: (n) => `### Onde ficam os saves de ${n} no Steam Deck?`,
     aDeck: (c) =>
-      `Em ${code(c.deck)}.${c.prefix ? ' Essa pasta fica dentro do prefixo Proton do jogo, então só existe depois que o jogo for aberto pelo menos uma vez.' : ''}${c.linux ? ` Se você joga a versão nativa para Linux, procure em ${code(c.linux)}.` : ''}`,
+      `Em ${code(c.deck)}.${c.deckInPrefix ? ' Essa pasta fica dentro do prefixo Proton do jogo, então só existe depois que o jogo for aberto pelo menos uma vez.' : ''}${c.linux ? ` Se você joga a versão nativa para Linux, procure em ${code(c.linux)}.` : ''}`,
     fixed: `### O Hoard é gratuito?
 
 Sim. O aplicativo, a linha de comando e o servidor são gratuitos e open source (AGPL-3.0), e rodar seu próprio servidor custa apenas a máquina. O Hoard One, servidor gerenciado recomendado para todo mundo, também é grátis com 2 GB e três dispositivos; o Pro adiciona espaço por € 1,99 por mês.
@@ -638,7 +640,7 @@ Não. No seu próprio servidor não existe conta conosco nem telemetria para nó
           : `存档数据库没有记录 ${c.n} 的这项信息，请查看它的商店页面。无论如何，Hoard 都会保留一份带所有版本的副本，存放在 Hoard One 或你自己的服务器上。`,
     qDeck: (n) => `### ${n} 在 Steam Deck 上的存档在哪里？`,
     aDeck: (c) =>
-      `在 ${code(c.deck)}。${c.prefix ? '这个文件夹位于游戏的 Proton 前缀里，所以要等游戏至少运行过一次才会出现。' : ''}${c.linux ? `如果你玩的是 Linux 原生版本，请看 ${code(c.linux)}。` : ''}`,
+      `在 ${code(c.deck)}。${c.deckInPrefix ? '这个文件夹位于游戏的 Proton 前缀里，所以要等游戏至少运行过一次才会出现。' : ''}${c.linux ? `如果你玩的是 Linux 原生版本，请看 ${code(c.linux)}。` : ''}`,
     fixed: `### Hoard 免费吗？
 
 免费。应用、命令行和服务器都免费且开源（AGPL-3.0），运行你自己的服务器除了机器本身不花一分钱。我们推荐所有人使用的托管服务器 Hoard One 同样免费，提供 2 GB 和三台设备；Pro 每月 1.99 欧元，增加空间。
@@ -675,7 +677,8 @@ export function gameMarkdown(g: Game, locale: Locale) {
   const win = folders(g.w)[0].dir;
   const deck = folders(g.d)[0]?.dir ?? '';
   const linux = folders(g.l).find((f) => f.dir !== deck)?.dir ?? null;
-  const c: Ctx = { n, g, win, deck, linux, cloud, prefix };
+  const deckInPrefix = deck.includes('/compatdata/');
+  const c: Ctx = { n, g, win, deck, linux, cloud, prefix, deckInPrefix };
   const all = [...g.w, ...g.d, ...g.l, ...g.m];
   const body = [
     t.lead(c, stores),
@@ -688,7 +691,8 @@ export function gameMarkdown(g: Game, locale: Locale) {
     g.u ? t.edition(...g.u) : '',
     all.some((p) => p.includes('Program Files (x86)\\Steam')) ? t.steamDir : '',
     t.source(c),
-    t.tip(c),
+    // With the cloud unknown, neither version of the tip is ours to claim.
+    cloud.length || g.c.steam === false ? t.tip(c) : '',
     g.k.length ? `${t.cfgTitle}\n\n${t.cfg(n, g.k[0])}` : '',
     t.manual(c),
     t.hoard(n),
