@@ -14,7 +14,7 @@ import type { Platform } from '$lib/platform';
  * Windows template inside a Proton prefix (`pathexpand.rs`).
  */
 
-type Store = 'steam' | 'epic' | 'gog' | 'uplay' | 'origin' | 'rockstar' | 'own';
+type Store = 'steam' | 'epic' | 'gog' | 'uplay' | 'origin' | 'rockstar' | 'xbox' | 'own';
 
 export type Game = {
   n: string;
@@ -32,6 +32,8 @@ export type Game = {
   t?: string;
   /** Ubisoft numbers its editions: the one sold on Steam and its own. */
   u?: [string, string];
+  /** ISO date its page was first published, when it wasn't with the first batch. */
+  p?: string;
 };
 
 export const GAMES = data as Game[];
@@ -56,7 +58,7 @@ export const EDITORIAL_GAMES: readonly { n: string; s: string }[] = [
   { n: 'Palworld', s: 'palworld' }
 ];
 
-const STORES: Store[] = ['steam', 'epic', 'gog', 'uplay', 'origin', 'rockstar', 'own'];
+const STORES: Store[] = ['steam', 'epic', 'gog', 'uplay', 'origin', 'rockstar', 'xbox', 'own'];
 
 const SUFFIX = '-save-location';
 const bySlug = new Map(GAMES.map((g) => [g.s + SUFFIX, g]));
@@ -221,7 +223,7 @@ No. On your own server there's no account with us and no telemetry to us: your s
     stores: {
       steam: 'Steam Cloud', epic: 'the Epic Games Store', gog: 'GOG Galaxy',
       uplay: 'Ubisoft Connect', origin: 'the EA app', rockstar: 'the Rockstar Games Launcher',
-      own: "the game's own servers"
+      xbox: 'Xbox', own: "the game's own servers"
     },
     join: joinWith(' and ')
   },
@@ -282,7 +284,7 @@ No. En tu propio servidor no hay cuenta con nosotros ni telemetría hacia nosotr
     stores: {
       steam: 'Steam Cloud', epic: 'la Epic Games Store', gog: 'GOG Galaxy',
       uplay: 'Ubisoft Connect', origin: 'la app de EA', rockstar: 'el lanzador de Rockstar Games',
-      own: 'los servidores del propio juego'
+      xbox: 'Xbox', own: 'los servidores del propio juego'
     },
     join: joinWith(' y ')
   },
@@ -343,7 +345,7 @@ Nein. Auf deinem eigenen Server gibt es kein Konto bei uns und keine Telemetrie 
     stores: {
       steam: 'Steam Cloud', epic: 'Epic Games Store', gog: 'GOG Galaxy',
       uplay: 'Ubisoft Connect', origin: 'EA App', rockstar: 'Rockstar Games Launcher',
-      own: 'die eigenen Server des Spiels'
+      xbox: 'Xbox', own: 'die eigenen Server des Spiels'
     },
     join: joinWith(' und ')
   },
@@ -404,7 +406,7 @@ Non. Sur votre propre serveur, il n'y a ni compte chez nous ni télémétrie ver
     stores: {
       steam: 'Steam Cloud', epic: "l'Epic Games Store", gog: 'GOG Galaxy',
       uplay: 'Ubisoft Connect', origin: "l'application EA", rockstar: 'le Rockstar Games Launcher',
-      own: 'les serveurs du jeu'
+      xbox: 'Xbox', own: 'les serveurs du jeu'
     },
     join: joinWith(' et ')
   },
@@ -465,7 +467,7 @@ No. Sul tuo server non c'è nessun account da noi e nessuna telemetria verso di 
     stores: {
       steam: 'Steam Cloud', epic: "l'Epic Games Store", gog: 'GOG Galaxy',
       uplay: 'Ubisoft Connect', origin: "l'app EA", rockstar: 'il Rockstar Games Launcher',
-      own: 'i server del gioco'
+      xbox: 'Xbox', own: 'i server del gioco'
     },
     join: joinWith(' e ')
   },
@@ -526,7 +528,7 @@ No. Sul tuo server non c'è nessun account da noi e nessuna telemetria verso di 
     stores: {
       steam: 'Steam クラウド', epic: 'Epic Games Store', gog: 'GOG Galaxy',
       uplay: 'Ubisoft Connect', origin: 'EA app', rockstar: 'Rockstar Games Launcher',
-      own: 'ゲーム独自のサーバー'
+      xbox: 'Xbox', own: 'ゲーム独自のサーバー'
     },
     join: joinWith('、', '、')
   },
@@ -587,7 +589,7 @@ Não. No seu próprio servidor não existe conta conosco nem telemetria para nó
     stores: {
       steam: 'Steam Cloud', epic: 'Epic Games Store', gog: 'GOG Galaxy',
       uplay: 'Ubisoft Connect', origin: 'o app da EA', rockstar: 'o Rockstar Games Launcher',
-      own: 'os servidores do próprio jogo'
+      xbox: 'Xbox', own: 'os servidores do próprio jogo'
     },
     join: joinWith(' e ')
   },
@@ -647,7 +649,7 @@ Não. No seu próprio servidor não existe conta conosco nem telemetria para nó
     stores: {
       steam: 'Steam 云', epic: 'Epic Games Store', gog: 'GOG Galaxy',
       uplay: 'Ubisoft Connect', origin: 'EA app', rockstar: 'Rockstar Games Launcher',
-      own: '游戏自己的服务器'
+      xbox: 'Xbox', own: '游戏自己的服务器'
     },
     join: joinWith(' 和 ', '、')
   }
