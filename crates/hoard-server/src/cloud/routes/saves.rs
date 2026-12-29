@@ -630,6 +630,45 @@ pub async fn cas_init(
     let sizes: Vec<i64> = body.files.iter().map(|f| f.size_bytes.max(0)).collect();
     let mtimes: Vec<Option<i64>> = body.files.iter().map(|f| f.modified_at).collect();
 
+    // The catalogue key has no size in it, so an entry keeps the first one it was
+    // ever given. 1.3.1 on Windows declared the stale size of a file the game held
+    // open: the commit refused it, the entry stayed, and every retry met the same
+    // refusal, even from the 2.0 that declares it right (714 for one file in three
+    // days, Dec 2026). Only while no finished version uses the entry: its size is
+    // part of that version's digest and what a restore goes by.
+    //
+    // Not `ON CONFLICT DO UPDATE` below, which locks every row it meets, changed or
+    // not: 81,279 row writes to upload one file.
+    let resized = sqlx::query(
+        r#"
+        UPDATE file_entries e
+           SET size_bytes = i.z
+          FROM UNNEST($2::text[], $3::text[], $4::bigint[]) AS i(p, s, z)
+         WHERE e.save_id = $1
+           AND e.relative_path = i.p
+           AND e.sha256 = decode(i.s, 'hex')
+           AND e.size_bytes <> i.z
+           AND NOT EXISTS (SELECT 1
+                             FROM version_files vf
+                             JOIN save_versions v ON v.id = vf.version_id
+                            WHERE vf.entry_id = e.id AND v.sha256 <> '')
+        "#,
+    )
+    .bind(&save_row.0)
+    .bind(&paths)
+    .bind(&shas)
+    .bind(&sizes)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if resized > 0 {
+        tracing::info!(
+            save_id = %save_row.0,
+            entries = resized,
+            "cas_init: corrected sizes left by an upload that never finished"
+        );
+    }
+
     // The interned tables are the manifest (phase 3): the catalogue holds each
     // distinct (path, sha) once and the version keeps a reference per file, so
     // a version that changes one file stops copying the other thousand.

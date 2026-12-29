@@ -218,13 +218,18 @@ impl Rig {
 
     /// Declare a version on top of `base`. The last digit of a seed is its slot.
     async fn init(&self, base: i64, seeds: &[u16]) -> Answer {
-        let files: Vec<_> = seeds
+        let files: Vec<_> = seeds.iter().map(|s| (*s, 100)).collect();
+        self.init_sized(base, &files).await
+    }
+
+    async fn init_sized(&self, base: i64, files: &[(u16, i64)]) -> Answer {
+        let files: Vec<_> = files
             .iter()
-            .map(|s| {
+            .map(|(s, size)| {
                 serde_json::json!({
                     "relative_path": format!("slot{}.sav", s % 10),
                     "sha256": sha(*s),
-                    "size_bytes": 100,
+                    "size_bytes": size,
                     "modified_at": 0,
                 })
             })
@@ -310,6 +315,19 @@ impl Rig {
                 u16::from_str_radix(&s[..4], 16).unwrap()
             })
             .collect()
+    }
+
+    async fn declared_size(&self, version: i64, seed: u16) -> i64 {
+        sqlx::query_scalar(
+            "SELECT size_bytes FROM manifest_files
+              WHERE save_id = $1 AND version_num = $2 AND encode(sha256, 'hex') = $3",
+        )
+        .bind(&self.save)
+        .bind(version)
+        .bind(sha(seed))
+        .fetch_one(&self.state.pool)
+        .await
+        .unwrap()
     }
 
     async fn assert_clean(&self) {
@@ -409,6 +427,46 @@ async fn a_replaced_upload_is_not_told_it_landed() {
     assert_eq!(late.head, Some(2));
     // And B asking twice (a lost answer) still gets its yes.
     assert!(rig.commit(2, b).await.ok());
+    rig.assert_clean().await;
+}
+
+/// 1.3.1 declared the size Windows still had for a file the game held open. The
+/// app that replaced it declares the real one, and has to be believed.
+#[tokio::test]
+async fn a_wrong_size_does_not_outlive_the_upload_that_declared_it() {
+    let Some(rig) = rig().await else {
+        return;
+    };
+    rig.seed_first_version().await;
+
+    assert!(rig.init_sized(1, &[(1, 100), (12, 60)]).await.ok());
+    rig.upload(&[12]);
+    let stale = rig.commit(2, None).await;
+    assert_eq!(stale.status, StatusCode::BAD_REQUEST, "{stale:?}");
+
+    assert!(rig.init_sized(1, &[(1, 100), (12, 100)]).await.ok());
+    rig.upload(&[12]);
+    let fixed = rig.commit(2, None).await;
+    assert!(fixed.ok(), "{fixed:?}");
+    assert_eq!(rig.declared_size(2, 12).await, 100);
+    rig.assert_clean().await;
+}
+
+/// The other way round: an app still getting it wrong can't rewrite the size of a
+/// file some finished version already holds.
+#[tokio::test]
+async fn a_finished_version_keeps_the_sizes_it_was_closed_with() {
+    let Some(rig) = rig().await else {
+        return;
+    };
+    rig.seed_first_version().await;
+
+    assert!(rig.init_sized(1, &[(1, 60), (12, 100)]).await.ok());
+    assert_eq!(rig.declared_size(1, 1).await, 100);
+    rig.upload(&[12]);
+    assert!(rig.commit(2, None).await.ok());
+    assert_eq!(rig.declared_size(1, 1).await, 100);
+    assert_eq!(rig.declared_size(2, 1).await, 100);
     rig.assert_clean().await;
 }
 
