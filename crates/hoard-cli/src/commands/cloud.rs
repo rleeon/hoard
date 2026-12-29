@@ -160,12 +160,7 @@ pub async fn run(cmd: CloudCommand) -> Result<()> {
             let _ = PlaytimeStore::migrate_legacy_into_current_context();
             let path = PlaytimeStore::default_path()?;
             let store = PlaytimeStore::load(&path);
-            let dev = hoard_agent::logship::device_identity();
-            let body = PlaytimeUploadBody {
-                device_fp: dev.fingerprint,
-                authoritative: store.is_authoritative(),
-                rows: store.upload_rows(),
-            };
+            let body = PlaytimeUploadBody::of(&store);
             // Push best-effort, then read the server's cross-device aggregate.
             let _ = cloud_account::push_playtime(base, "/v1/cloud/playtime", token, &body).await;
             let sum = cloud_account::fetch_playtime(base, "/v1/cloud/playtime", token)

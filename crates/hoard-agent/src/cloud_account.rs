@@ -8,9 +8,11 @@
 //! through [`crate::cloud_auth`] and prints it. The retry-after-401 stays in each
 //! frontend, because each refreshes the JWT differently.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::playtime::{PlaytimeRow, PlaytimeSummary};
+use crate::playtime::{PlaytimeRow, PlaytimeStore, PlaytimeSummary};
 
 // ---- error ------------------------------------------------------------
 
@@ -535,6 +537,20 @@ pub struct PlaytimeUploadBody {
     /// dropping a game from the count to really drop it.
     pub authoritative: bool,
     pub rows: Vec<PlaytimeRow>,
+    /// [`PlaytimeStore::overlap`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub overlap: BTreeMap<String, u64>,
+}
+
+impl PlaytimeUploadBody {
+    pub fn of(store: &PlaytimeStore) -> Self {
+        Self {
+            device_fp: crate::logship::device_identity().fingerprint,
+            authoritative: store.is_authoritative(),
+            rows: store.upload_rows(),
+            overlap: store.overlap(),
+        }
+    }
 }
 
 /// `POST {base}{path}`: uploads this machine's playtime breakdown. `path` is

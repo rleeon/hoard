@@ -30,8 +30,9 @@
 //!   can swap its source without reshaping. The synthetic `__other__` slug
 //!   (time from days that predate the per-game breakdown) counts toward `days`
 //!   and `total_secs` but is hidden from `by_game`, since it isn't a real game.
+//!   It is negative on a day two games were open at once (see `overlap`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{extract::State, http::StatusCode, response::Json, Extension};
 use serde::{Deserialize, Serialize};
@@ -63,6 +64,10 @@ pub struct PlaytimeUpload {
     #[serde(default)]
     pub authoritative: bool,
     pub rows: Vec<PlaytimeRowIn>,
+    /// Day to the seconds `rows` holds more than once, because two games were open
+    /// together. Clients up to 2.0.0 do not send it.
+    #[serde(default)]
+    pub overlap: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -177,6 +182,35 @@ pub async fn upload(
         .execute(&mut *tx)
         .await?;
         accepted += 1;
+    }
+    // Two games open at once are in the rows once each, and every reader adds a day
+    // up. What was counted twice comes off the row that belongs to no game, which
+    // goes below zero for it. Only on days just rewritten, or each upload would take
+    // it off again, and never more than the day holds.
+    let restated: BTreeSet<&str> = body.rows.iter().map(|r| r.day.as_str()).collect();
+    for (day, secs) in &body.overlap {
+        if *secs == 0 || !valid_day(day) || !restated.contains(day.as_str()) {
+            continue;
+        }
+        let secs = i64::try_from(*secs).unwrap_or(i64::MAX);
+        sqlx::query(
+            r#"
+            INSERT INTO playtime (user_id, device_fp, day, game_slug, secs, updated_at)
+            SELECT $1, $2, $3::date, $4, -LEAST($5::bigint, SUM(secs)::bigint), now()
+              FROM playtime
+             WHERE user_id = $1 AND device_fp = $2 AND day = $3::date
+            HAVING SUM(secs) > 0
+            ON CONFLICT (user_id, device_fp, day, game_slug)
+            DO UPDATE SET secs = playtime.secs + EXCLUDED.secs, updated_at = now()
+            "#,
+        )
+        .bind(user.user_id)
+        .bind(fp)
+        .bind(day)
+        .bind(OTHER_SLUG)
+        .bind(secs)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
 

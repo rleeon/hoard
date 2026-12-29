@@ -7,15 +7,17 @@
 //! "hours played" that the recap consumes through `list_playtime`, and the data
 //! is entirely local; nothing leaves the machine.
 //!
-//! The accumulation model is anchors: for each live save we keep the instant of
-//! the last attribution (`anchors`, in memory only). On the next tick, if the game
-//! is still alive, we add the whole seconds since the anchor to the day's bucket and
-//! move the anchor by as many. A game that stops being alive loses its anchor, and its final tail, at
-//! most one poll interval, is not counted, which is a bounded error and irrelevant
-//! at the scale of hours. The step is capped (`max_step_secs`) so a suspend and
-//! resume does not count hours of a sleeping machine as play time.
+//! One clock runs while anything is being played: the instant up to which time has
+//! been counted (`counted_to`, in memory only). Each tick adds the whole seconds
+//! since then to every game that was alive on the last tick and still is, once to
+//! the day, and moves the clock by as many. The clock is shared so that the day is
+//! real time: two games open for an hour are an hour each and one hour of the day.
+//! A game's final tail, at most one poll interval, is not counted, which is a
+//! bounded error and irrelevant at the scale of hours. The step is capped
+//! (`max_step_secs`) so a suspend and resume does not count hours of a sleeping
+//! machine as play time.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
@@ -94,10 +96,12 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Playtime buckets persisted to disk, plus in-memory anchors.
+/// Playtime buckets persisted to disk, plus the clock in memory.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PlaytimeStore {
-    /// Local day `YYYY-MM-DD` to seconds played that day, across all games.
+    /// Local day `YYYY-MM-DD` to seconds played that day, at anything. Less than its
+    /// games add up to when two were open at once; files from 2.0.0 and earlier counted
+    /// that time once per game, and nothing in them tells how much it was.
     #[serde(default)]
     days: BTreeMap<String, u64>,
     /// `game_slug` to seconds played, accumulated over all time.
@@ -117,9 +121,12 @@ pub struct PlaytimeStore {
     #[serde(default)]
     total_secs: u64,
 
-    /// Memory only: `save_id` to the instant (epoch-ms) of the last attribution.
+    /// Memory only: the games alive on the last tick.
     #[serde(skip)]
-    anchors: HashMap<String, u64>,
+    live: BTreeSet<String>,
+    /// Memory only: the instant (epoch-ms) up to which `live` has been counted.
+    #[serde(skip)]
+    counted_to: u64,
     #[serde(skip)]
     dirty: bool,
     #[serde(skip)]
@@ -299,50 +306,49 @@ impl PlaytimeStore {
         Ok(())
     }
 
-    /// Accumulates time for the saves alive this tick. `running` are
-    /// `(save_id, game_slug)` pairs. `max_step_secs` caps the per-anchor step,
-    /// which is the suspend-and-resume guard.
-    pub fn accrue(&mut self, running: &[(String, String)], now: u64, max_step_secs: u64) {
-        let live: HashSet<&str> = running.iter().map(|(id, _)| id.as_str()).collect();
-        for (id, slug) in running {
-            let Some(anchor) = self.anchors.get_mut(id) else {
-                // First observation: anchor only, attribute nothing, because we do
-                // not know how long it had been alive before we saw it.
-                self.anchors.insert(id.clone(), now);
-                continue;
-            };
-            let gap = now.saturating_sub(*anchor) / 1000;
-            let secs = gap.min(max_step_secs);
-            // The part of a second left over waits for the next tick. The poll never
-            // lands on whole seconds, and dropping it took a quarter off every
-            // session until 25-12-2026. What a capped step leaves out was sleep, and
-            // a clock set back starts again from where it is.
-            *anchor = if gap > max_step_secs || now < *anchor {
-                now
-            } else {
-                *anchor + secs * 1000
-            };
-            if secs == 0 {
-                continue;
-            }
+    /// Accumulates time for the games alive this tick, by `game_slug`: a game with
+    /// two folders is one game, and its hours counted double up to 2.0.0.
+    /// `max_step_secs` caps the step, which is the suspend-and-resume guard.
+    pub fn accrue(&mut self, running: BTreeSet<String>, now: u64, max_step_secs: u64) {
+        // A game seen for the first time gets nothing: we do not know how long it had
+        // been alive before we saw it.
+        let playing: Vec<&String> = running.intersection(&self.live).collect();
+        if playing.is_empty() {
+            self.live = running;
+            self.counted_to = now;
+            return;
+        }
+        let gap = now.saturating_sub(self.counted_to) / 1000;
+        let secs = gap.min(max_step_secs);
+        // The part of a second left over waits for the next tick. The poll never
+        // lands on whole seconds, and dropping it took a quarter off every
+        // session until 25-12-2026. What a capped step leaves out was sleep, and
+        // a clock set back starts again from where it is.
+        self.counted_to = if gap > max_step_secs || now < self.counted_to {
+            now
+        } else {
+            self.counted_to + secs * 1000
+        };
+        if secs > 0 {
             let day = local_day_key(now);
-            *self.days.entry(day.clone()).or_insert(0) += secs;
-            *self.by_game.entry(slug.clone()).or_insert(0) += secs;
-            *self
-                .daily_by_game
-                .entry(day)
-                .or_default()
-                .entry(slug.clone())
-                .or_insert(0) += secs;
-            self.last_played_ms
-                .entry(slug.clone())
-                .and_modify(|t| *t = (*t).max(now))
-                .or_insert(now);
+            for slug in playing {
+                *self.by_game.entry(slug.clone()).or_insert(0) += secs;
+                *self
+                    .daily_by_game
+                    .entry(day.clone())
+                    .or_default()
+                    .entry(slug.clone())
+                    .or_insert(0) += secs;
+                self.last_played_ms
+                    .entry(slug.clone())
+                    .and_modify(|t| *t = (*t).max(now))
+                    .or_insert(now);
+            }
+            *self.days.entry(day).or_insert(0) += secs;
             self.total_secs += secs;
             self.dirty = true;
         }
-        // Forget the anchors of games that are no longer alive.
-        self.anchors.retain(|id, _| live.contains(id.as_str()));
+        self.live = running;
     }
 
     /// Persists when there are changes and at least 30 s have passed since the
@@ -389,7 +395,7 @@ impl PlaytimeStore {
     /// `__other__` slug carrying `days[day]` minus the sum of the games when that
     /// is positive: that way the days from before this breakdown existed, whose
     /// total lives only in `days`, still balance in the server's aggregate without
-    /// inventing which game they went to.
+    /// inventing which game they went to. The opposite case is [`Self::overlap`].
     pub fn upload_rows(&self) -> Vec<PlaytimeRow> {
         let mut rows = Vec::new();
         for (day, total) in &self.days {
@@ -419,6 +425,20 @@ impl PlaytimeStore {
         }
         rows
     }
+
+    /// Day to the seconds its rows hold more than once, because two games were open
+    /// together. The server adds the rows up, so it needs telling; one that does not
+    /// know the field ignores it.
+    pub fn overlap(&self) -> BTreeMap<String, u64> {
+        self.daily_by_game
+            .iter()
+            .filter_map(|(day, games)| {
+                let real = self.days.get(day)?;
+                let extra = games.values().sum::<u64>().saturating_sub(*real);
+                (extra > 0).then(|| (day.clone(), extra))
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -429,20 +449,24 @@ mod tests {
         PlaytimeStore::default()
     }
 
+    fn games(slugs: &[&str]) -> BTreeSet<String> {
+        slugs.iter().map(|s| s.to_string()).collect()
+    }
+
     #[test]
-    fn first_observation_only_anchors() {
+    fn the_first_sighting_counts_nothing() {
         let mut s = store();
-        s.accrue(&[("a".into(), "game".into())], 10_000, 60);
+        s.accrue(games(&["game"]), 10_000, 60);
         assert_eq!(s.total_secs, 0, "no time on the very first sighting");
-        assert!(s.anchors.contains_key("a"));
+        assert_eq!((s.live, s.counted_to), (games(&["game"]), 10_000));
     }
 
     #[test]
     fn accrues_between_ticks() {
         let mut s = store();
-        s.accrue(&[("a".into(), "game".into())], 10_000, 60);
+        s.accrue(games(&["game"]), 10_000, 60);
         // 12 s later.
-        s.accrue(&[("a".into(), "game".into())], 22_000, 60);
+        s.accrue(games(&["game"]), 22_000, 60);
         assert_eq!(s.total_secs, 12);
         assert_eq!(*s.by_game.get("game").unwrap(), 12);
         assert_eq!(s.days.values().sum::<u64>(), 12);
@@ -451,12 +475,12 @@ mod tests {
     #[test]
     fn caps_implausible_jumps() {
         let mut s = store();
-        s.accrue(&[("a".into(), "g".into())], 0, 40);
+        s.accrue(games(&["g"]), 0, 40);
         // An hour later (machine asleep): only the cap counts.
-        s.accrue(&[("a".into(), "g".into())], 3_600_000, 40);
+        s.accrue(games(&["g"]), 3_600_000, 40);
         assert_eq!(s.total_secs, 40);
         // And the rest of that hour does not come in with the next ticks.
-        s.accrue(&[("a".into(), "g".into())], 3_602_000, 40);
+        s.accrue(games(&["g"]), 3_602_000, 40);
         assert_eq!(s.total_secs, 42);
     }
 
@@ -464,23 +488,72 @@ mod tests {
     fn ticks_off_the_second_lose_nothing() {
         let mut s = store();
         let mut now = 5_000;
-        s.accrue(&[("a".into(), "g".into())], now, 30);
+        s.accrue(games(&["g"]), now, 30);
         // Ten minutes at the service's pace, each tick a little early or late.
         for i in 0..300 {
             now += if i % 2 == 0 { 1_999 } else { 2_001 };
-            s.accrue(&[("a".into(), "g".into())], now, 30);
+            s.accrue(games(&["g"]), now, 30);
         }
         assert_eq!(s.total_secs, 600);
         assert_eq!(s.days.values().sum::<u64>(), 600);
     }
 
+    /// 28-12-2026: Rust and Factorio open together made an 11-hour day. Seven people
+    /// had days of more than 24 h on one device, up to 37.
+    #[test]
+    fn two_games_at_once_are_one_hour_of_the_day() {
+        let mut s = store();
+        let mut now = 5_000;
+        let mut play = |s: &mut PlaytimeStore, slugs: &[&str], ticks: u64| {
+            for i in 0..ticks {
+                now += if i % 2 == 0 { 1_999 } else { 2_001 };
+                s.accrue(games(slugs), now, 30);
+            }
+        };
+        play(&mut s, &["rust"], 1);
+        play(&mut s, &["rust"], 900);
+        play(&mut s, &["factorio", "rust"], 1);
+        play(&mut s, &["factorio", "rust"], 900);
+        play(&mut s, &["factorio"], 900);
+        assert_eq!(s.by_game["rust"], 3_601);
+        assert_eq!(s.by_game["factorio"], 3_600);
+        assert_eq!(s.total_secs, 5_401);
+        assert_eq!(s.days.values().sum::<u64>(), 5_401);
+        assert_eq!(s.overlap().values().sum::<u64>(), 1_800);
+        assert!(s.upload_rows().iter().all(|r| r.game_slug != "__other__"));
+    }
+
+    /// Swapping games never leaves a day longer than what was played in it, nor time
+    /// that belongs to no game.
+    #[test]
+    fn the_day_holds_exactly_its_games() {
+        let mut s = store();
+        let sets: [&[&str]; 7] = [
+            &["a"],
+            &["a", "b"],
+            &["b"],
+            &["c"],
+            &[],
+            &["c", "a"],
+            &["a"],
+        ];
+        for i in 0..2_000u64 {
+            s.accrue(games(sets[(i / 7) as usize % 7]), i * 1_730, 30);
+        }
+        let games: u64 = s.by_game.values().sum();
+        assert!(s.total_secs * 1_000 <= 2_000 * 1_730);
+        assert!(s.by_game.values().all(|g| *g <= s.total_secs));
+        assert_eq!(s.total_secs + s.overlap().values().sum::<u64>(), games);
+        assert!(s.upload_rows().iter().all(|r| r.game_slug != "__other__"));
+    }
+
     #[test]
     fn a_clock_set_back_keeps_counting() {
         let mut s = store();
-        s.accrue(&[("a".into(), "g".into())], 900_000, 30);
-        s.accrue(&[("a".into(), "g".into())], 300_000, 30);
+        s.accrue(games(&["g"]), 900_000, 30);
+        s.accrue(games(&["g"]), 300_000, 30);
         assert_eq!(s.total_secs, 0);
-        s.accrue(&[("a".into(), "g".into())], 302_000, 30);
+        s.accrue(games(&["g"]), 302_000, 30);
         assert_eq!(s.total_secs, 2);
     }
 
@@ -515,16 +588,16 @@ mod tests {
     }
 
     #[test]
-    fn drops_anchor_when_game_stops() {
+    fn a_closed_game_leaves_its_gap_out() {
         let mut s = store();
-        s.accrue(&[("a".into(), "g".into())], 0, 60);
-        s.accrue(&[("a".into(), "g".into())], 10_000, 60);
+        s.accrue(games(&["g"]), 0, 60);
+        s.accrue(games(&["g"]), 10_000, 60);
         assert_eq!(s.total_secs, 10);
-        // Tick sin juegos vivos: olvida el ancla.
-        s.accrue(&[], 20_000, 60);
-        assert!(!s.anchors.contains_key("a"));
-        // Si vuelve, no atribuye el hueco (re-ancla).
-        s.accrue(&[("a".into(), "g".into())], 30_000, 60);
+        // A tick with nothing open forgets it.
+        s.accrue(games(&[]), 20_000, 60);
+        assert!(s.live.is_empty());
+        // Back again, the time it was closed is not its.
+        s.accrue(games(&["g"]), 30_000, 60);
         assert_eq!(s.total_secs, 10);
     }
 
@@ -532,8 +605,8 @@ mod tests {
     fn upload_rows_split_and_remainder() {
         let mut s = store();
         // A day with a real breakdown: 12 s on "g".
-        s.accrue(&[("a".into(), "g".into())], 10_000, 60);
-        s.accrue(&[("a".into(), "g".into())], 22_000, 60);
+        s.accrue(games(&["g"]), 10_000, 60);
+        s.accrue(games(&["g"]), 22_000, 60);
         // Simulates a historical day with no breakdown (only in `days`).
         s.days.insert("2020-01-01".into(), 100);
         let rows = s.upload_rows();
@@ -559,8 +632,8 @@ mod tests {
     fn round_trips_to_disk() {
         let tmp = std::env::temp_dir().join(format!("hoard-playtime-{}.json", now_ms()));
         let mut s = store();
-        s.accrue(&[("a".into(), "g".into())], 0, 60);
-        s.accrue(&[("a".into(), "g".into())], 5_000, 60);
+        s.accrue(games(&["g"]), 0, 60);
+        s.accrue(games(&["g"]), 5_000, 60);
         s.flush(Some(&tmp), 5_000);
         let loaded = PlaytimeStore::load(&tmp);
         assert_eq!(loaded.total_secs, 5);
@@ -577,8 +650,8 @@ mod tests {
     fn a_store_born_empty_never_speaks_for_the_past() {
         let dir = tempfile::tempdir().unwrap();
         let play = |s: &mut PlaytimeStore, from: u64| {
-            s.accrue(&[("a".into(), "g".into())], from, 60);
-            s.accrue(&[("a".into(), "g".into())], from + 5_000, 60);
+            s.accrue(games(&["g"]), from, 60);
+            s.accrue(games(&["g"]), from + 5_000, 60);
         };
         // A clean install, and a file cut short by a crash.
         for (name, before) in [("new.json", None), ("broken.json", Some("{\"days\": {"))] {

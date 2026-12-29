@@ -22,7 +22,7 @@
 //! events the UI can show. Loss-of-network is the common case and we want it
 //! to look like "we'll retry in a bit", not a crash.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -1390,16 +1390,10 @@ async fn ship_playtime(api: ApiClient, path: Option<PathBuf>) {
     }
     let Some(path) = path else { return };
     let store = crate::playtime::PlaytimeStore::load(&path);
-    let rows = store.upload_rows();
-    if rows.is_empty() {
+    let body = crate::cloud_account::PlaytimeUploadBody::of(&store);
+    if body.rows.is_empty() {
         return;
     }
-    let dev = crate::logship::device_identity();
-    let body = crate::cloud_account::PlaytimeUploadBody {
-        device_fp: dev.fingerprint,
-        authoritative: store.is_authoritative(),
-        rows,
-    };
     match api.push_playtime(&body).await {
         Ok(()) => tracing::debug!("agent: playtime shipped"),
         Err(e) => tracing::debug!(error = %e, "agent: playtime ship failed; retrying next round"),
@@ -7027,37 +7021,23 @@ fn process_poll(
         }
     }
 
-    // Playtime: attribute this tick's interval to the live games. The cap is four
-    // times the poll (30 s minimum) so a suspend and resume is not counted as play.
-    let mut running_games: Vec<(String, String)> = running
+    // Playtime: attribute this tick's interval to the live games, tracked or not. The
+    // cap is four times the poll (30 s minimum) so a suspend and resume is not counted
+    // as play.
+    let mut playing: BTreeSet<String> = running
         .iter()
-        .filter_map(|id| {
-            slots
-                .get(id)
-                .map(|s| (id.clone(), s.save.game_slug.clone()))
-        })
+        .filter_map(|id| slots.get(id).map(|s| s.save.game_slug.clone()))
+        .chain(slotless_running.iter().cloned())
         .collect();
-    // Add the played-but-untracked games no slot already counts (which avoids
-    // double counting by slug). The synthetic `save_id` is stable across ticks (it is
-    // the anchor key in `PlaytimeStore::accrue`) and its prefix makes it obvious in
-    // logs.
-    if !slotless_running.is_empty() {
-        let counted: HashSet<String> = running_games.iter().map(|(_, s)| s.clone()).collect();
-        for slug in &slotless_running {
-            if !counted.contains(slug) {
-                running_games.push((format!("playtime:slotless:{slug}"), slug.clone()));
-            }
-        }
-    }
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
     // A game the user switched off is still watched for its save, just not timed.
-    running_games.retain(|(_, slug)| !crate::playtime::is_excluded(slug));
+    playing.retain(|slug| !crate::playtime::is_excluded(slug));
     let max_step = config.poll_secs.saturating_mul(4).max(30);
-    crate::ai::compress::set_game_active(!running_games.is_empty());
-    playtime.accrue(&running_games, now_ms, max_step);
+    crate::ai::compress::set_game_active(!playing.is_empty());
+    playtime.accrue(playing, now_ms, max_step);
 
     // Diff against previous tick to fire transition events.
     // We collect first, then mutate, to keep the borrow-checker happy.
@@ -7196,7 +7176,7 @@ fn process_poll(
         }
     }
 
-    // PLAYTIME: vuelca a disco (inmediato al parar un juego, throttled si no).
+    // Playtime to disk: at once when a game stops, throttled otherwise.
     if any_stop {
         playtime.flush(playtime_path, now_ms);
     } else {

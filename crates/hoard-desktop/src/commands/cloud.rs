@@ -1169,12 +1169,7 @@ pub async fn cloud_sync_playtime(
     // Build the upload body from the local store (shared by both modes).
     let path = PlaytimeStore::default_path().map_err(|e| e.to_string())?;
     let store = PlaytimeStore::load(&path);
-    let dev = hoard_agent::logship::device_identity();
-    let body = PlaytimeUploadBody {
-        device_fp: dev.fingerprint,
-        authoritative: store.is_authoritative(),
-        rows: store.upload_rows(),
-    };
+    let body = PlaytimeUploadBody::of(&store);
 
     let Some(creds) = active_creds(&app).await.map_err(|e| e.to_string())? else {
         // No cloud session. In self-hosted mode the recap reads the user's OWN
