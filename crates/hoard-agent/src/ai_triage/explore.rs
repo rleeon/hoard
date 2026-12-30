@@ -37,8 +37,16 @@ const SAFETY_MAX_DEPTH: usize = 24;
 const SURE_PROB: f32 = 0.955;
 /// From here up a folder the walk went into for nothing is worth a question.
 const UNIT_PROB: f32 = 0.5;
+/// What Steam keeps for itself among the games of its cloud: its settings, screenshots,
+/// controller layouts, SteamVR and the notes on games.
+const STEAMS_OWN: [&str; 5] = ["7", "760", "241100", "250820", "2371090"];
+/// Why a folder is only asked about: the save is loose among the game's own files.
+const AMONG_GAME_FILES: &str = "save_among_game_files";
 const MAX_CHILDREN_DEPTH1: usize = 350;
 const MAX_CHILDREN_DEEP: usize = 96;
+/// Games in one place: a Steam library, the Proton folders, the Flatpak apps. It was 200,
+/// and a Linux PC with 206 Proton folders never had the last six looked at (Dec 2026).
+const MAX_GAMES_PER_PLACE: usize = 2_000;
 const MAX_TOTAL_VISITS: usize = 4_000;
 /// The folders the catalogue lists, and the ones on the way to them, have a budget of
 /// their own: on a PC full of games, everything past the limits above was lost, known
@@ -66,6 +74,9 @@ pub(crate) struct CatalogBook {
     /// as a game when the peek resolves a name found inside a file.
     by_title_key: HashMap<String, Option<GameMeta>>,
     by_slug_templates: HashMap<&'static str, Vec<String>>,
+    /// Save files a game keeps loose among its own: the folder, under the install, and the
+    /// file's name or pattern.
+    loose_saves: HashMap<&'static str, Vec<(String, String)>>,
 }
 
 enum PeekIdentityVerdict {
@@ -286,6 +297,24 @@ pub(crate) fn normalize_catalog_template(raw: &str) -> Option<(String, bool)> {
     Some((out.join("/"), stripped_concrete_file))
 }
 
+/// The folder, under the game's install, and the file name of a save the catalogue knows
+/// there: `<base>/SaveFile.gwsave`, `<base>/LUNACID_Data/SAVE_*.MIDNIGHT`. The walk never
+/// looks at a whole install, passes over its bulky data, and takes a folder full of the
+/// game's own files for just that (Duke Nukem 3D's `gameroot`).
+fn loose_save(item: &hoard_manifest::ludusavi::LudusaviSavePath) -> Option<(String, String)> {
+    if !item.tags.contains(&"save") {
+        return None;
+    }
+    let path = item.path.replace('\\', "/");
+    let path = path.strip_prefix("<base>/")?;
+    let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let dir = dir.strip_suffix("**").unwrap_or(dir).trim_end_matches('/');
+    let names_a_file = file
+        .rsplit_once('.')
+        .is_some_and(|(stem, ext)| ext != "*" && !(stem.is_empty() || ext.is_empty()));
+    (names_a_file && !dir.contains(['<', '*', '?'])).then(|| (dir.to_string(), file.to_string()))
+}
+
 /// Where the Ubisoft launcher keeps every game's saves, wherever it is installed:
 /// `<ubisoft>/savegames/<guid>/<game id>`.
 const UBISOFT: &str = "<ubisoft>";
@@ -391,6 +420,12 @@ impl CatalogBook {
 
             for list in path_lists {
                 for item in list {
+                    if let Some(loose) = loose_save(item) {
+                        let known = book.loose_saves.entry(meta.slug).or_default();
+                        if !known.contains(&loose) {
+                            known.push(loose);
+                        }
+                    }
                     let Some((canon, is_single_file)) = normalize_catalog_template(item.path)
                     else {
                         continue;
@@ -1146,7 +1181,7 @@ fn add_windows_roots(
         );
     }
     if let Some(home) = &at.home {
-        add_windows_profile_roots(home, roots, seen);
+        add_windows_profile_roots(home, book, roots, seen);
     }
     for dir in at.roaming.iter().chain(&at.local) {
         push_if_dir(roots, seen, ExploreRoot::at(dir.clone()));
@@ -1161,7 +1196,7 @@ fn add_windows_roots(
         let Ok(rd) = fs::read_dir(library.join("steamapps").join("common")) else {
             continue;
         };
-        for e in rd.flatten().take(200) {
+        for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
             if e.file_type().is_ok_and(|t| t.is_dir()) {
                 let name = e.file_name().to_string_lossy().to_lowercase();
                 let meta = book.by_install_dir.get(&name).cloned();
@@ -1246,34 +1281,46 @@ fn add_drive_game_roots(
             continue;
         }
         for coll in DRIVE_GAME_DIRS {
-            let Ok(rd) = fs::read_dir(drive.join(coll)) else {
-                continue;
-            };
-            for e in rd.flatten().take(200) {
-                if !e.file_type().is_ok_and(|t| t.is_dir()) {
-                    continue;
-                }
-                let name = e.file_name().to_string_lossy().to_string();
-                // Store apps put the game one level down, in `Content`.
-                let path = if coll.eq_ignore_ascii_case("XboxGames")
-                    && e.path().join("Content").is_dir()
-                {
-                    e.path().join("Content")
-                } else {
-                    e.path()
-                };
-                let meta = book.by_install_dir.get(&name.to_lowercase()).cloned();
-                push_if_dir(roots, seen, ExploreRoot::install(path, meta));
-            }
+            add_games_in(&drive.join(coll), book, roots, seen);
         }
         add_named_installs(&drive, book, roots, seen);
     }
     if os_kind == OS_WINDOWS {
         for programs in ["ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(dir) = env::var_os(programs) {
-                add_named_installs(Path::new(&dir), book, roots, seen);
+                let dir = Path::new(&dir);
+                add_games_in(&dir.join("GOG Galaxy").join("Games"), book, roots, seen);
+                add_named_installs(dir, book, roots, seen);
             }
         }
+    }
+}
+
+/// Every folder of `dir`, a place that only holds games, as an install root.
+fn add_games_in(
+    dir: &Path,
+    book: &CatalogBook,
+    roots: &mut Vec<ExploreRoot>,
+    seen: &mut HashSet<PathBuf>,
+) {
+    let xbox = dir
+        .file_name()
+        .is_some_and(|n| n.eq_ignore_ascii_case("XboxGames"));
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        // Store apps put the game one level down, in `Content`.
+        let content = e.path().join("Content");
+        let path = if xbox && content.is_dir() {
+            content
+        } else {
+            e.path()
+        };
+        let meta = book.by_install_dir.get(&name).cloned();
+        push_if_dir(roots, seen, ExploreRoot::install(path, meta));
     }
 }
 
@@ -1407,6 +1454,7 @@ pub(crate) fn explore_machine(model: &TriageModel, excluded: &[PathBuf]) -> Expl
 
 fn add_windows_profile_roots(
     home: &Path,
+    book: &CatalogBook,
     roots: &mut Vec<ExploreRoot>,
     seen: &mut HashSet<PathBuf>,
 ) {
@@ -1434,7 +1482,9 @@ fn add_windows_profile_roots(
             },
         );
     }
-    push_if_dir(roots, seen, ExploreRoot::at(home.join("Games")));
+    let games = home.join("Games");
+    push_if_dir(roots, seen, ExploreRoot::at(games.clone()));
+    add_named_installs(&games, book, roots, seen);
     push_if_dir(
         roots,
         seen,
@@ -1449,7 +1499,7 @@ fn scan_wine_prefix_collection(
     seen: &mut HashSet<PathBuf>,
 ) {
     let Ok(rd) = fs::read_dir(parent) else { return };
-    for e in rd.flatten().take(128) {
+    for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
@@ -1496,7 +1546,7 @@ fn add_linux_home_roots(
     // Native Flatpak game XDG sandboxes (`~/.var/app/<app-id>/{data,config}`) on Fedora, Arch, Bazzite, SteamOS.
     let flatpak_apps = h.join(".var/app");
     if let Ok(rd) = fs::read_dir(&flatpak_apps) {
-        for e in rd.flatten().take(200) {
+        for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
             if !e.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;
             }
@@ -1553,7 +1603,7 @@ fn add_linux_home_roots(
     for lib in steam_libs {
         let compat = lib.join("steamapps/compatdata");
         if let Ok(rd) = fs::read_dir(&compat) {
-            for e in rd.flatten().take(200) {
+            for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
                 if !e.file_type().is_ok_and(|t| t.is_dir()) {
                     continue;
                 }
@@ -1564,7 +1614,7 @@ fn add_linux_home_roots(
         }
         let common = lib.join("steamapps/common");
         if let Ok(rd) = fs::read_dir(&common) {
-            for e in rd.flatten().take(200) {
+            for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
                 if !e.file_type().is_ok_and(|t| t.is_dir()) {
                     continue;
                 }
@@ -1611,7 +1661,7 @@ fn add_macos_home_roots(
     // Sandboxed Mac App Store / indie containers (`~/Library/Containers/<bundle>/Data/Library/Application Support`).
     let containers = h.join("Library/Containers");
     if let Ok(rd) = fs::read_dir(&containers) {
-        for e in rd.flatten().take(200) {
+        for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
             if !e.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;
             }
@@ -1640,7 +1690,7 @@ fn add_macos_home_roots(
         }
         let common = steam.join("steamapps/common");
         if let Ok(rd) = fs::read_dir(&common) {
-            for e in rd.flatten().take(200) {
+            for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
                 if !e.file_type().is_ok_and(|t| t.is_dir()) {
                     continue;
                 }
@@ -1721,6 +1771,22 @@ fn add_wine_prefix_roots(
                 },
             );
         }
+        // Windows XP's names. Proton links them to the new ones, except where a game or an
+        // old prefix made them as folders.
+        for (old, new) in [
+            ("Application Data", "<appdata>"),
+            ("Local Settings/Application Data", "<localappdata>"),
+        ] {
+            push_if_dir(
+                roots,
+                seen,
+                ExploreRoot {
+                    context_appid: appid,
+                    context_game: meta,
+                    ..ExploreRoot::at(upath.join(old)).called(new)
+                },
+            );
+        }
         // Proton makes this folder for the game alone, but plain Wine links it to the
         // person's own Documents.
         let documents = upath.join("Documents");
@@ -1734,6 +1800,15 @@ fn add_wine_prefix_roots(
                 context_game: meta,
                 listed_only: !own,
                 ..ExploreRoot::at(documents)
+            },
+        );
+        push_if_dir(
+            roots,
+            seen,
+            ExploreRoot {
+                context_appid: appid,
+                context_game: meta,
+                ..ExploreRoot::listed_only(upath)
             },
         );
     }
@@ -1897,6 +1972,37 @@ fn has_positive_game_proof(
     false
 }
 
+/// `dir/name`, found even when the disk minds the case and the catalogue spells it
+/// another way. `dir` itself when there is no name.
+fn child_whatever_its_case(dir: &Path, name: &str) -> Option<PathBuf> {
+    let mut at = dir.to_path_buf();
+    for part in name.split('/').filter(|p| !p.is_empty()) {
+        let exact = at.join(part);
+        at = if exact.is_dir() {
+            exact
+        } else {
+            fs::read_dir(&at)
+                .ok()?
+                .flatten()
+                .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(part))?
+                .path()
+        };
+    }
+    at.is_dir().then_some(at)
+}
+
+fn holds_file(dir: &Path, pattern: &str) -> bool {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .take(4096)
+        .any(|e| {
+            crate::pathexpand::glob_match(pattern, &e.file_name().to_string_lossy())
+                && e.file_type().is_ok_and(|t| t.is_file())
+        })
+}
+
 fn is_install_child_plausible(name_low: &str) -> bool {
     // Inside a game install root, skip obvious multi-GB asset/binary subtrees.
     if matches!(
@@ -1942,6 +2048,63 @@ fn is_install_child_plausible(name_low: &str) -> bool {
         return false;
     }
     true
+}
+
+/// What a game's maker chose to keep in the store's cloud is a save nearly always, however
+/// little it looks like one: Kind Words' `kindwords.json` scored 0.01 in Steam's, Palworld's
+/// container 0.01 in Xbox's (Dec 2026). Settings alone are not worth a question.
+fn is_kept_by_the_store(cp: &CanonicalPath, disk: &DiskFeatures) -> bool {
+    let below = |parents: &[&str]| {
+        let above = cp.raw_segments.len().saturating_sub(1);
+        let from = above.saturating_sub(parents.len());
+        cp.raw_segments[from..above]
+            .iter()
+            .map(|s| s.to_lowercase())
+            .eq(parents.iter().map(|s| s.to_string()))
+    };
+    if below(&["systemappdata", "wgs"]) {
+        return disk.subdirs > 0 && disk.files > 0;
+    }
+    // `config` and `gamerecordings` sit among the games there, and are Steam's.
+    let games_folder = match cp.raw_segments.as_slice() {
+        [_, appid] => appid.parse::<u64>().is_ok(),
+        [_, appid, folder] => appid.parse::<u64>().is_ok() && folder == "remote",
+        _ => false,
+    };
+    cp.root_kind == ROOT_STEAMCLOUD
+        && games_folder
+        && disk.names.iter().any(|(name, _)| {
+            let (folder, file) = name.rsplit_once('/').unwrap_or(("", name));
+            let ext = file.rsplit_once('.').map_or("", |(_, ext)| ext);
+            !folder.split('/').any(|f| matches!(f, "local" | "cfg"))
+                && !matches!(
+                    ext,
+                    "cfg" | "vcfg" | "ini" | "config" | "lst" | "vdf" | "log"
+                )
+        })
+}
+
+/// One of the copies a game or a mod tool makes of its saves, one folder per date, or
+/// anything inside one: STALKER 2's `Backups/<steam id>/2026.10.03-09.35.51.457`, and
+/// `save-backups/20261126-163151/save/<player>/slot_04`, 114 folders of one PC taken for
+/// good because only the last name was read. The save it copies is what to keep.
+fn is_dated_copy(cp: &CanonicalPath) -> bool {
+    let dated = |name: &str| {
+        let numbers: Vec<&str> = name
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|n| !n.is_empty())
+            .collect();
+        numbers.first().is_some_and(|n| {
+            n.starts_with("20") && (n.len() == 4 && numbers.len() >= 3 || n.len() == 8)
+        })
+    };
+    let names = &cp.raw_segments;
+    (1..names.len()).any(|i| {
+        dated(&names[i])
+            && names[i.saturating_sub(2)..i]
+                .iter()
+                .any(|above| ends_with_backup_suffix(above))
+    })
 }
 
 fn decide_descend(
@@ -2061,10 +2224,92 @@ impl<'a> Explorer<'a> {
         };
         self.skip = skip;
         self.walk_children(&root.path, root, 1, root.listed_only);
+        self.ask_about_loose_saves(root);
+    }
+
+    /// A save among the game's own files is always a question: keeping it means keeping
+    /// the folder it is in, which can be the whole game. Only where the walk found nothing.
+    fn ask_about_loose_saves(&mut self, root: &ExploreRoot) {
+        let (Some(install), Some(game)) = (&root.install_root, root.context_game) else {
+            return;
+        };
+        let Some(known) = self.book.loose_saves.get(game.slug) else {
+            return;
+        };
+        for (dir, file) in known {
+            let Some(path) = child_whatever_its_case(install, dir) else {
+                continue;
+            };
+            let told = self
+                .findings
+                .iter()
+                .any(|f| f.path.starts_with(&path) && !dir.is_empty() || path == f.path);
+            let left_out = self.skip.iter().any(|s| path.starts_with(s));
+            if told || left_out || !holds_file(&path, file) {
+                continue;
+            }
+            let Some(disk) = scan_disk_features(&path, 0) else {
+                continue;
+            };
+            let vpath = self.virtual_path(&path, root);
+            let cp = canonicalize_path(&vpath);
+            let mut ctx = CatalogContext::empty(self.os_kind);
+            ctx.slug = Some(game.slug.to_string());
+            ctx.in_dangerous_zone = 1.0;
+            let out = self.model.triage(&cp, &ctx, Some(&disk));
+            self.stats.listed += 1;
+            self.stats.visited_total += 1;
+            let guard = Some(AMONG_GAME_FILES);
+            if let Some(log) = self.visited_log.as_mut() {
+                log.push(VisitedRowJson {
+                    path: path.clone(),
+                    virtual_path: vpath.clone(),
+                    canonical_path: cp.canonical_str.clone(),
+                    depth: 0,
+                    dangerous_zone: true,
+                    decision: Decision::Review.as_str(),
+                    explorer_action: "REVIEW".into(),
+                    outcome: "listed",
+                    p_route: out.p_route,
+                    p_full: out.p_full,
+                    p_descend: out.p_descend,
+                    hard_guard: guard,
+                    peek_tag: None,
+                    slug: game.slug.to_string(),
+                    from_catalog: true,
+                    files: disk.files,
+                    subdirs: disk.subdirs,
+                    total_bytes: disk.total_bytes,
+                });
+            }
+            self.findings.push(ExploreFinding {
+                path: path.clone(),
+                virtual_path: vpath,
+                canonical_path: cp.canonical_str,
+                slug: game.slug.to_string(),
+                from_catalog: true,
+                is_catalog_exact: false,
+                dangerous_zone: true,
+                leaf_is_save_named: disk.leaf_is_save_named,
+                depth: 0,
+                decision: Decision::Review,
+                p_route: out.p_route,
+                p_full: out.p_full,
+                hard_guard: guard,
+                peek_tag: None,
+                peek_names: Vec::new(),
+                discard_reason: None,
+                files: disk.files,
+                subdirs: disk.subdirs,
+                total_bytes: disk.total_bytes,
+            });
+        }
     }
 
     /// The game Steam's appid gives a folder: the one the log of its Unreal project
-    /// names, or the one of the prefix it is in.
+    /// names, the one of the prefix it is in, or its own number in Steam's cloud. Without
+    /// that last one 31 cloud saves of 10 PCs had no name, and what has none is never
+    /// shown (Dec 2026).
     fn steam_owner(&mut self, dir: &Path, root: &ExploreRoot) -> Option<SteamOwner> {
         let logged = unreal_project_of(dir).and_then(|project| {
             *self
@@ -2075,6 +2320,7 @@ impl<'a> Explorer<'a> {
         logged
             .and_then(steam_owner::by_log)
             .or_else(|| root.context_appid.and_then(steam_owner::by_prefix))
+            .or_else(|| steam_owner::by_cloud(dir))
     }
 
     fn walk_children(&mut self, dir: &Path, root: &ExploreRoot, depth: usize, listed_only: bool) {
@@ -2193,6 +2439,14 @@ impl<'a> Explorer<'a> {
                 continue;
             }
 
+            if cp.root_kind == ROOT_STEAMCLOUD
+                && cp
+                    .raw_segments
+                    .get(1)
+                    .is_some_and(|id| STEAMS_OWN.contains(&id.as_str()))
+            {
+                continue;
+            }
             let mut cat_match = self.book.lookup(
                 &cp,
                 &lookup_key,
@@ -2374,7 +2628,15 @@ impl<'a> Explorer<'a> {
                     None | Some("container_dir_without_own_files")
                 )
                 && holds_only_players(&path);
+            // Unity keeps each game's saves at `<studio>/<game>` and below. HorizonWalker has
+            // them three folders down, and the walk stopped at the game (a PC, Dec 2026).
+            let unity_game = cp.root_kind == ROOT_LOCALLOW
+                && cp.segments.len() == 2
+                && disk.subdirs > 0
+                && out.decision == Decision::Reject
+                && out.used_hard_guard.is_none();
             let descend = players
+                || unity_game
                 || !cloud_unit && decide_descend(depth, &out, &disk, is_anc, root.dangerous);
             if depth == 1 {
                 if descend {
@@ -2409,6 +2671,13 @@ impl<'a> Explorer<'a> {
             // pure DESCEND containers stay silent. Anything the model rated TRACK or REVIEW that
             // does not surface is kept as `discarded`, so the report shows it with its reason.
             const EXPLORE_REVIEW_MIN_PROB: f32 = 0.15;
+            let store_keeps_it = out.decision != Decision::Track
+                && out.used_hard_guard.is_none()
+                && is_kept_by_the_store(&cp, &disk);
+            if store_keeps_it {
+                out.decision = Decision::Review;
+                out.used_hard_guard = Some("kept_by_the_store");
+            }
             let mut proved = has_positive_game_proof(&cp, &cat_match, &disk);
             let p_now = out.p_full.unwrap_or(out.p_route);
             // Save vocabulary in the files is a reason to ask, never to TRACK alone.
@@ -2438,7 +2707,14 @@ impl<'a> Explorer<'a> {
             {
                 unbacked = true;
             }
-            let proved_for_review = proved || words_only || unbacked;
+            // A model that reads the names of the files is right often enough to ask on its
+            // word alone: GTA V's profiles in Documents scored 0.57 and nobody was told. One
+            // that does not would ask 200 times more for the same saves (23 PCs, Dec 2026).
+            if out.decision == Decision::Review && self.model.names.is_some() && p_now >= UNIT_PROB
+            {
+                unbacked = true;
+            }
+            let proved_for_review = proved || words_only || unbacked || store_keeps_it;
             // If selective multi-file peek confirmed negative file content (logs/code/license/exec)
             // on an uncataloged non-save-named folder, do not spam REVIEW.
             let peek_vetoed_review =
@@ -2456,9 +2732,12 @@ impl<'a> Explorer<'a> {
                     .as_deref()
                     .is_some_and(|rel| !rel.split('/').any(segment_is_save_named));
             let review_plausible = cat_match.is_exact
+                || store_keeps_it
                 || out.used_hard_guard == Some("empty_folder_wait")
                 || out.p_full.unwrap_or(out.p_route) >= EXPLORE_REVIEW_MIN_PROB;
+            let own_copy = !cat_match.is_exact && is_dated_copy(&cp);
             let keep_finding = match out.decision {
+                _ if own_copy => false,
                 Decision::Track => proved,
                 Decision::Review => {
                     proved_for_review && !peek_vetoed_review && !install_data && review_plausible
@@ -2468,6 +2747,7 @@ impl<'a> Explorer<'a> {
             let discard_reason = match out.decision {
                 Decision::Reject => None,
                 _ if keep_finding => None,
+                _ if own_copy => Some("dated_copy"),
                 Decision::Track => Some("no_game_proof"),
                 Decision::Review if !proved_for_review => Some("no_game_proof"),
                 Decision::Review if peek_vetoed_review => Some("peek_negative_content"),
@@ -2699,35 +2979,35 @@ fn dedupe_nested_tracks(findings: &mut Vec<ExploreFinding>) -> usize {
             .len()
     };
 
-    let mut drop_set: HashSet<usize> = HashSet::new();
-    for (pi, p_norm) in &track_indices {
-        let prefix = format!("{p_norm}/");
-        for (ci, c_norm) in &track_indices {
-            if pi == ci || !c_norm.starts_with(&prefix) {
-                continue;
-            }
-            let parent = &findings[*pi];
-            let child = &findings[*ci];
-            let same_owner = parent.slug == child.slug || !child.from_catalog;
-            if !same_owner {
-                if other_games_inside(*pi, p_norm) >= 2 {
-                    drop_set.insert(*pi);
-                } else {
-                    drop_set.insert(*ci);
-                }
-                continue;
-            }
-            if parent.leaf_is_save_named {
-                // Parent is already the dedicated save folder (e.g. Saves -> Saves/SaveList).
-                drop_set.insert(*ci);
-            } else if child.leaf_is_save_named {
-                // Child is more specific (e.g. GameDir -> GameDir/Saves).
-                drop_set.insert(*pi);
-            } else {
-                drop_set.insert(*ci);
-            }
-        }
-    }
+    let inside: Vec<(usize, usize, bool)> = track_indices
+        .iter()
+        .flat_map(|(pi, p_norm)| {
+            let prefix = format!("{p_norm}/");
+            track_indices
+                .iter()
+                .filter(move |(ci, c_norm)| ci != pi && c_norm.starts_with(&prefix))
+                .map(|(ci, _)| {
+                    let (parent, child) = (&findings[*pi], &findings[*ci]);
+                    let outer_goes = if parent.slug != child.slug && child.from_catalog {
+                        other_games_inside(*pi, p_norm) >= 2
+                    } else {
+                        // `GameDir` -> `GameDir/Saves`, but not `Saves` -> `Saves/SaveList`.
+                        !parent.leaf_is_save_named && child.leaf_is_save_named
+                    };
+                    (*pi, *ci, outer_goes)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut drop_set: HashSet<usize> = inside.iter().filter(|x| x.2).map(|x| x.0).collect();
+    // Only an outer folder that stays covers what is in it. Forza Horizon 6 keeps two saves
+    // side by side: one of them sent the outer folder away, and the outer folder the other.
+    let covered: Vec<usize> = inside
+        .iter()
+        .filter(|(outer, _, _)| !drop_set.contains(outer))
+        .map(|(_, inner, _)| *inner)
+        .collect();
+    drop_set.extend(covered);
 
     if drop_set.is_empty() {
         return 0;
@@ -2743,8 +3023,10 @@ fn dedupe_nested_tracks(findings: &mut Vec<ExploreFinding>) -> usize {
 }
 
 /// Prunes redundant REVIEW entries without ever removing a TRACK:
-/// 1) Any REVIEW that is a strict parent directory of a more specific TRACK or REVIEW.
-/// 2) Empty/stub REVIEW folders (`empty_folder_wait` / `catalog_exact_no_silent_reject`) for
+/// 1) Any REVIEW that is a strict parent directory of a more specific TRACK or REVIEW,
+///    unless the catalogue knows of a save right in it.
+/// 2) Any REVIEW inside a TRACK of the same game: that folder is being kept already.
+/// 3) Empty/stub REVIEW folders (`empty_folder_wait` / `catalog_exact_no_silent_reject`) for
 ///    a catalog game that already has a live TRACK folder elsewhere.
 fn prune_redundant_reviews(findings: &mut Vec<ExploreFinding>) -> usize {
     let norm_paths: Vec<String> = findings.iter().map(|f| norm_cmp_path(&f.path)).collect();
@@ -2764,11 +3046,17 @@ fn prune_redundant_reviews(findings: &mut Vec<ExploreFinding>) -> usize {
             continue;
         }
         let prefix = format!("{}/", norm_paths[i]);
-        let has_specific_child = norm_paths
-            .iter()
-            .enumerate()
-            .any(|(j, np)| j != i && np.starts_with(&prefix));
-        if has_specific_child {
+        let has_specific_child = f.hard_guard != Some(AMONG_GAME_FILES)
+            && norm_paths
+                .iter()
+                .enumerate()
+                .any(|(j, np)| j != i && np.starts_with(&prefix));
+        let kept_already = findings.iter().enumerate().any(|(j, outer)| {
+            outer.decision == Decision::Track
+                && (outer.slug == f.slug || !f.from_catalog)
+                && norm_paths[i].starts_with(&format!("{}/", norm_paths[j]))
+        });
+        if has_specific_child || kept_already {
             drop_set.insert(i);
             continue;
         }
@@ -3014,7 +3302,7 @@ mod tests {
             offered(disk.path(), low, false),
             [(store.to_string(), Decision::Track)]
         );
-        // Anywhere else: asked about, once.
+        // Anywhere else it is kept or asked about, as sure as the model is, and once.
         let docs = "Users/u/Documents";
         let profiles = "Rockstar Games/Red Dead Redemption 2/Profiles";
         for f in ["SRDR30000", "SRDR30001", "Player", "ProfileSettings"] {
@@ -3023,7 +3311,6 @@ mod tests {
         let asked = offered(disk.path(), docs, false);
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert!(asked[0].0.starts_with(profiles));
-        assert_eq!(asked[0].1, Decision::Review);
     }
 
     /// A sure yes in Documents is asked about first, and with nothing to back the question
@@ -3698,5 +3985,255 @@ mod tests {
         let (found, _) = tour(disk, OS_LINUX, &roots);
         let save = format!("don-t-starve {user}/Documents/Klei/DoNotStarve/save");
         assert!(found.contains(&save), "{found:#?}");
+    }
+
+    /// Forza Horizon 6 keeps two saves side by side. The one with a save's name sent the
+    /// folder above away, and the folder above took the other with it (a PC, Dec 2026).
+    #[test]
+    fn a_folder_that_is_not_kept_takes_no_save_with_it() {
+        let game = Path::new("/games/ForzaHorizon6");
+        let save = |rel: &str, save_named: bool| ExploreFinding {
+            leaf_is_save_named: save_named,
+            ..finding(
+                &game.join(rel),
+                "forza-horizon-6",
+                false,
+                Decision::Track,
+                0.99,
+            )
+        };
+        let mut found = vec![
+            save("", false),
+            save("User_1", false),
+            save("SaveGames", true),
+            save("SaveGames/old", false),
+        ];
+        dedupe_nested_tracks(&mut found);
+        let left: Vec<_> = found.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(left, [game.join("User_1"), game.join("SaveGames")]);
+    }
+
+    /// Red Dead Redemption 2: `Profiles` was kept and `Profiles/AE5E2B3F` still asked about.
+    #[test]
+    fn nobody_is_asked_about_what_is_kept_already() {
+        let profiles = Path::new("/docs/Red Dead Redemption 2/Profiles");
+        let game = |path: &Path, slug: &str, decision| finding(path, slug, true, decision, 0.9);
+        let mut found = vec![
+            game(profiles, "red-dead-redemption-2", Decision::Track),
+            game(
+                &profiles.join("AE5E2B3F"),
+                "red-dead-redemption-2",
+                Decision::Review,
+            ),
+            // Another game's save in there is a question of its own.
+            game(
+                &profiles.join("Undead"),
+                "undead-nightmare",
+                Decision::Review,
+            ),
+        ];
+        prune_redundant_reviews(&mut found);
+        let left: Vec<_> = found.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(left, [profiles.to_path_buf(), profiles.join("Undead")]);
+    }
+
+    /// Two thousand games write their save next to their own files, and the walk looked
+    /// neither at a game's whole folder nor at its data.
+    #[test]
+    fn a_save_among_the_games_own_files_is_asked_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let common = "Steam/steamapps/common";
+        let games = [
+            (format!("{common}/Tallowmere"), "Settings.csharp.tallowmere"),
+            (format!("{common}/Lunacid/LUNACID_Data"), "SAVE_0.MIDNIGHT"),
+            (format!("{common}/Duke Nukem 3D/gameroot"), "game0.sav"),
+        ];
+        for (folder, save) in &games {
+            write(disk, &format!("{folder}/level0"), b"\0\x01", 9_000);
+            write(disk, &format!("{folder}/{save}"), b"\0\x02", 5_000);
+        }
+        // Installed and never played: nothing to ask.
+        write(
+            disk,
+            &format!("{common}/Inscryption/level0"),
+            b"\0\x01",
+            9_000,
+        );
+        let at = WindowsPlaces {
+            steam: vec![disk.join("Steam")],
+            ..WindowsPlaces::default()
+        };
+        let (found, _) = windows_tour(disk, &at);
+        for (folder, _) in &games {
+            assert_eq!(
+                found
+                    .iter()
+                    .filter(|f| f.ends_with(folder.as_str()))
+                    .count(),
+                1,
+                "{folder}: {found:#?}"
+            );
+        }
+        assert!(
+            !found.iter().any(|f| f.contains("Inscryption")),
+            "{found:#?}"
+        );
+    }
+
+    #[test]
+    fn a_loose_save_is_one_the_catalogue_names_as_a_save() {
+        let item = |path, tags| hoard_manifest::ludusavi::LudusaviSavePath {
+            path,
+            tags,
+            constraints: &[],
+        };
+        let loose = |path| loose_save(&item(path, &["save"]));
+        let at = |dir: &str, file: &str| Some((dir.to_string(), file.to_string()));
+        assert_eq!(loose("<base>/SaveFile.gwsave"), at("", "SaveFile.gwsave"));
+        assert_eq!(loose("<base>/**/*.tallowmere"), at("", "*.tallowmere"));
+        assert_eq!(loose("<base>/a/b/S_*.sav"), at("a/b", "S_*.sav"));
+        // These would match a game's own files, or are not in its folder.
+        for path in ["<base>/*", "<base>/*.*", "<base>/*/a.sav", "<home>/a.sav"] {
+            assert_eq!(loose(path), None, "{path}");
+        }
+        assert_eq!(loose_save(&item("<base>/options.ini", &["config"])), None);
+    }
+
+    /// STALKER 2's copies of its own saves, and what only looks like one.
+    #[test]
+    fn a_games_dated_copies_are_not_its_save() {
+        let copy = |p: &str| is_dated_copy(&canonicalize_path(p));
+        let local = r"C:\Users\u\AppData\Local\Game";
+        for dated in [
+            r"Backups\76561197960271872\2026.10.03-09.35.51.457",
+            r"Backup\20261003",
+            r"SaveBackups\2026-10-03",
+            r"save-backups\20261126-163151\save\76561197960271872\slot_04",
+        ] {
+            assert!(copy(&format!(r"{local}\{dated}")), "{dated}");
+        }
+        for save in [
+            r"Backups",
+            r"Saves\2026-10-03",
+            r"Backups\76561197960271872",
+            r"Backups\2077",
+        ] {
+            assert!(!copy(&format!(r"{local}\{save}")), "{save}");
+        }
+    }
+
+    /// A PC with 206 Proton folders: the last six were never looked at (Dec 2026).
+    #[test]
+    fn every_game_of_a_big_library_is_searched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = tmp.path().join(".local/share/Steam");
+        for id in 0..300 {
+            let user = format!("steamapps/compatdata/{id}/pfx/drive_c/users/steamuser");
+            fs::create_dir_all(lib.join(user).join("AppData/LocalLow")).unwrap();
+        }
+        let book = CatalogBook::default();
+        let (mut roots, mut seen) = (Vec::new(), HashSet::new());
+        let home = tmp.path();
+        let (data, config) = (home.join(".local/share"), home.join(".config"));
+        add_linux_home_roots(home, data, config, &book, &mut roots, &mut seen);
+        let searched: HashSet<_> = roots.iter().filter_map(|r| r.context_appid).collect();
+        assert_eq!(searched.len(), 300);
+    }
+
+    /// An old prefix keeps Windows XP's folders as folders, and Proton links them.
+    #[test]
+    fn a_prefix_with_windows_xp_folders_is_searched_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let user = "compatdata/736190/pfx/drive_c/users/steamuser";
+        save_in(
+            disk,
+            &format!("{user}/Local Settings/Application Data/Lollipop/Saved/SaveGames"),
+        );
+        let roaming = disk.join(user).join("AppData/Roaming");
+        fs::create_dir_all(&roaming).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&roaming, disk.join(user).join("Application Data")).unwrap();
+        let book = CatalogBook::from_catalog(OS_LINUX);
+        let (mut roots, mut seen) = (Vec::new(), HashSet::new());
+        let prefix = disk.join("compatdata/736190/pfx");
+        add_wine_prefix_roots(&prefix, None, &book, &mut roots, &mut seen);
+        assert!(!roots
+            .iter()
+            .any(|r| r.path.ends_with("steamuser/Application Data")));
+        let (found, _) = tour(disk, OS_LINUX, &roots);
+        assert!(
+            found.iter().any(|f| f.contains("Lollipop/Saved")),
+            "{found:#?}"
+        );
+    }
+
+    /// Three saves the model gave 0.01, on three PCs (Dec 2026).
+    #[test]
+    fn what_a_store_keeps_in_its_cloud_is_asked_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let steam = "Program Files (x86)/Steam/userdata/52079950";
+        let xbox = "Users/ana/AppData/Local/Packages/PocketpairInc.Palworld_ad4psfrxyesvt";
+        let container = format!("{xbox}/SystemAppData/wgs/000901F70625EBE8_6B210A9C");
+        write(
+            disk,
+            &format!("{steam}/1070710/remote/kindwords.json"),
+            b"{}",
+            900,
+        );
+        write(disk, &format!("{container}/containers.index"), b"\x0e", 200);
+        fs::create_dir_all(
+            disk.join(&container)
+                .join("26D8CEFE093A40C589FFE249092A2372"),
+        )
+        .unwrap();
+        let roots = [steam, "Users/ana/AppData/Local"].map(|r| ExploreRoot::at(disk.join(r)));
+        let (found, _) = tour(disk, OS_WINDOWS, &roots);
+        for save in [format!("{steam}/1070710/remote"), container] {
+            assert!(
+                found.iter().any(|f| f.ends_with(&save)),
+                "{save}: {found:#?}"
+            );
+        }
+
+        // Settings are not worth a question, nor is what Steam keeps on this PC alone.
+        for own in [
+            "730/remote/cfg/config.cfg",
+            "550/remote/keys.vcfg",
+            "730/local/save.dat",
+            "gamerecordings/gamerecording.pb",
+        ] {
+            write(disk, &format!("{steam}/{own}"), b"bind", 900);
+        }
+        for (folder, asked) in [
+            ("1070710", true),
+            ("1070710/remote", true),
+            ("730", false),
+            ("730/remote", false),
+            ("550/remote", false),
+            ("gamerecordings", false),
+        ] {
+            let path = disk.join(steam).join(folder);
+            let cp = canonicalize_path(&format!(r"C:\{steam}\{folder}"));
+            let held = scan_disk_features(&path, 0).unwrap();
+            assert_eq!(is_kept_by_the_store(&cp, &held), asked, "{folder}");
+        }
+    }
+
+    /// Steam names the folders of its cloud by number. A game the catalogue has no folder
+    /// for had no name there, so nobody ever heard of its save.
+    #[test]
+    fn a_save_in_steams_cloud_goes_by_its_games_title() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let steam = "Program Files (x86)/Steam/userdata/52079950";
+        save_in(disk, &format!("{steam}/2431700/remote"));
+        save_in(disk, &format!("{steam}/250820/remote"));
+        let (found, visited) = tour(disk, OS_WINDOWS, &[ExploreRoot::at(disk.join(steam))]);
+        let save = format!("vampire-the-masquerade-justice {steam}/2431700/remote");
+        assert_eq!(found.last(), Some(&save), "{found:#?}");
+        assert!(!visited.iter().any(|v| v.contains("250820")));
     }
 }

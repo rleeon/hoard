@@ -552,7 +552,9 @@ fn replace_candidates(report: &mut DetectionReport, outcome: &ExploreOutcome, ke
         let known = facts.get(&slug);
         let entry = hoard_manifest::ludusavi::find_by_slug(&slug);
         // A game Steam names and the catalogue does not list.
-        let owner = crate::steam_owner::of_folder(&list[0].path).filter(|o| o.slug == slug);
+        let owner = crate::steam_owner::of_folder(&list[0].path)
+            .or_else(|| crate::steam_owner::by_cloud(&list[0].path))
+            .filter(|o| o.slug == slug);
         let display_name = known
             .map(|g| g.display_name.clone())
             .or_else(|| entry.map(|e| e.display_name.to_string()))

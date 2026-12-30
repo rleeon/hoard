@@ -60,16 +60,29 @@ pub fn of_folder(path: &Path) -> Option<SteamOwner> {
         .or_else(|| prefix_app_id(path).and_then(by_prefix))
 }
 
-/// The appid of the Proton prefix `path` is in (`compatdata/<appid>/pfx/...`).
-fn prefix_app_id(path: &Path) -> Option<u64> {
-    let names: Vec<&str> = path
-        .components()
+/// The game a folder of Steam's cloud is for (`userdata/<account>/<appid>/...`), which
+/// Steam names by its number alone.
+pub fn by_cloud(path: &Path) -> Option<SteamOwner> {
+    let number = |s: &str| s.parse::<u64>().ok();
+    names_in(path)
+        .windows(3)
+        .find(|w| w[0].eq_ignore_ascii_case("userdata") && number(w[1]).is_some())
+        .and_then(|w| number(w[2]))
+        .and_then(by_prefix)
+}
+
+fn names_in(path: &Path) -> Vec<&str> {
+    path.components()
         .filter_map(|c| match c {
             Component::Normal(s) => s.to_str(),
             _ => None,
         })
-        .collect();
-    names
+        .collect()
+}
+
+/// The appid of the Proton prefix `path` is in (`compatdata/<appid>/pfx/...`).
+fn prefix_app_id(path: &Path) -> Option<u64> {
+    names_in(path)
         .windows(3)
         .find(|w| w[0] == "compatdata" && w[2] == "pfx")
         .and_then(|w| w[1].parse().ok())
@@ -124,6 +137,17 @@ mod tests {
             of_folder(Path::new("/s/compatdata/3000000000/pfx/drive_c/users/u")),
             None
         );
+    }
+
+    #[test]
+    fn steams_cloud_names_a_game_the_catalogue_has_no_folder_for() {
+        let cloud = |rest: &str| by_cloud(Path::new(&format!("/s/userdata/52079950/{rest}")));
+        let owner = cloud("2431700/remote").unwrap();
+        assert_eq!(owner.slug, "vampire-the-masquerade-justice");
+        assert_eq!(cloud("2431700"), Some(owner));
+        assert_eq!(cloud("config"), None);
+        assert_eq!(cloud("3000000000/remote"), None);
+        assert_eq!(by_cloud(Path::new("/s/userdata/52079950")), None);
     }
 
     #[test]

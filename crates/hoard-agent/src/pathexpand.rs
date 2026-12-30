@@ -270,7 +270,7 @@ fn has_glob(s: &str) -> bool {
 /// Match a single path segment against a simple glob pattern (`*` = any
 /// run of chars, `?` = exactly one char). ASCII case-insensitive so Windows
 /// and Wine/Proton catalog patterns like `*.sav` still match `SAVE01.SAV`.
-fn glob_match(pattern: &str, name: &str) -> bool {
+pub(crate) fn glob_match(pattern: &str, name: &str) -> bool {
     let p = pattern.as_bytes();
     let n = name.as_bytes();
     let (mut pi, mut ni) = (0, 0);
