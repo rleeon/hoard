@@ -7762,8 +7762,15 @@ mod tests {
     async fn a_missed_sweep_does_not_close_a_game_beside_another() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("hoardrusttest");
-        // Not `sleep`: where coreutils is one binary, it answers to its name only.
-        std::fs::copy("/bin/sh", &exe).unwrap();
+        // Not `sleep`: where coreutils is one binary, it answers to its name only. And
+        // copied by `cp`, not from here: a process another test starts meanwhile gets
+        // this one's open files, and Linux runs nothing that is still open for writing.
+        let copied = std::process::Command::new("cp")
+            .arg("/bin/sh")
+            .arg(&exe)
+            .status()
+            .unwrap();
+        assert!(copied.success());
         let mut child = std::process::Command::new(&exe)
             .args(["-c", "read _"])
             .stdin(std::process::Stdio::piped())
