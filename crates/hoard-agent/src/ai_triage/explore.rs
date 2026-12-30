@@ -24,7 +24,7 @@ use super::features::{
     canonicalize_path, ends_with_backup_suffix, enrich_disk_with_peek, is_cache_or_neg_dir,
     is_dangerous_root_canon, scan_disk_features, segment_is_save_named, CanonicalPath,
     CatalogContext, DiskFeatures, PeekIdentity, OS_LINUX, OS_MACOS, OS_WINDOWS, ROOT_EMUCLOUD,
-    ROOT_GAMEDIR, ROOT_LOCALAPPDATA, ROOT_MYGAMES, ROOT_SAVEDGAMES, ROOT_STEAMCLOUD,
+    ROOT_GAMEDIR, ROOT_LOCALAPPDATA, ROOT_LOCALLOW, ROOT_MYGAMES, ROOT_SAVEDGAMES, ROOT_STEAMCLOUD,
 };
 use super::model::{Decision, ExplorerAction, TriageModel, TriageOutput};
 use crate::retrobat::RetroBat;
@@ -32,6 +32,10 @@ use crate::steam_owner::{self, SteamOwner};
 
 // Cycle guard only; depth itself is a soft recommendation inside `decide_descend`.
 const SAFETY_MAX_DEPTH: usize = 24;
+/// From here up the model is sure enough to keep a folder nothing else vouches for.
+const SURE_PROB: f32 = 0.955;
+/// From here up a folder the walk went into for nothing is worth a question.
+const UNIT_PROB: f32 = 0.5;
 const MAX_CHILDREN_DEPTH1: usize = 350;
 const MAX_CHILDREN_DEEP: usize = 96;
 const MAX_TOTAL_VISITS: usize = 4_000;
@@ -1421,6 +1425,7 @@ fn add_linux_home_roots(
         h.join("Games"),
         h.join("Wine"),
         xdg_data.join("bottles/bottles"),
+        h.join(".config/hydralauncher/wine-prefixes"),
         h.join(".var/app/com.usebottles.bottles/data/bottles/bottles"),
     ] {
         scan_wine_prefix_collection(&prefix_hub, book, roots, seen);
@@ -2352,14 +2357,28 @@ impl<'a> Explorer<'a> {
             // pure DESCEND containers stay silent. Anything the model rated TRACK or REVIEW that
             // does not surface is kept as `discarded`, so the report shows it with its reason.
             const EXPLORE_REVIEW_MIN_PROB: f32 = 0.15;
-            let proved = has_positive_game_proof(&cp, &cat_match, &disk);
+            let mut proved = has_positive_game_proof(&cp, &cat_match, &disk);
+            let p_now = out.p_full.unwrap_or(out.p_route);
             // Save vocabulary in the files is a reason to ask, never to TRACK alone.
             let words_only = disk.summary_tags.iter().any(|t| t == "peek:save_words");
             if out.decision == Decision::Track && !proved && words_only {
                 out.decision = Decision::Review;
                 out.used_hard_guard = Some("save_words_only");
             }
-            let proved_for_review = proved || words_only;
+            // A folder the model tracks with nothing else to back it used to vanish: Hollow
+            // Knight's saves scored 0.99 on a Windows PC and nobody was ever told (Dec 2026).
+            // Unity keeps every game in `LocalLow/<studio>/<game>` and little else lives
+            // there, so a sure score is enough. Anywhere else it asks.
+            let mut unbacked = false;
+            if out.decision == Decision::Track && !proved {
+                if cp.root_kind == ROOT_LOCALLOW && cp.segments.len() >= 2 && p_now >= SURE_PROB {
+                    proved = true;
+                } else {
+                    out.decision = Decision::Review;
+                    unbacked = true;
+                }
+            }
+            let proved_for_review = proved || words_only || unbacked;
             // If selective multi-file peek confirmed negative file content (logs/code/license/exec)
             // on an uncataloged non-save-named folder, do not spam REVIEW.
             let peek_vetoed_review =
@@ -2430,9 +2449,18 @@ impl<'a> Explorer<'a> {
             if outcome == "rejected" {
                 self.stats.rejected += 1;
             }
+            // A folder the walk goes into may be the save itself, split in folders that mean
+            // nothing on their own. When nothing inside is one, the folder is offered.
+            let as_unit = is_container
+                && keep_finding
+                && disk.files > 0
+                && p_now >= UNIT_PROB
+                && !is_dangerous_root_canon(&cp);
             if is_container {
                 self.stats.descend_containers += 1;
-            } else if keep_finding || discard_reason.is_some() {
+            }
+            let mut unit = None;
+            if as_unit || !is_container && (keep_finding || discard_reason.is_some()) {
                 let mut peek_names: Vec<String> = disk
                     .identity
                     .mapped
@@ -2469,7 +2497,9 @@ impl<'a> Explorer<'a> {
                     subdirs: disk.subdirs,
                     total_bytes: disk.total_bytes,
                 };
-                if keep_finding {
+                if as_unit {
+                    unit = Some(finding);
+                } else if keep_finding {
                     self.findings.push(finding);
                 } else {
                     self.discarded.push(finding);
@@ -2477,7 +2507,11 @@ impl<'a> Explorer<'a> {
             }
 
             if descend {
+                let before = self.findings.len();
                 self.walk_children(&path, root, depth + 1);
+                if self.findings.len() == before {
+                    self.findings.extend(unit);
+                }
             }
         }
     }
@@ -2899,6 +2933,39 @@ mod tests {
         // A second account on the same PC is covered by the same folder.
         play("76561197960287930");
         assert_eq!(offered(disk.path(), root, false), kept);
+    }
+
+    #[test]
+    fn a_sure_save_nothing_else_backs_is_never_dropped_in_silence() {
+        let disk = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let put = |f: String| {
+            write(
+                disk.path(),
+                &f,
+                b"\x00\x01\x00\x00\xff\xff\xff\xff\x01",
+                40_000,
+            )
+        };
+        // Unity's own folder: kept.
+        let low = "Users/u/AppData/LocalLow";
+        let store = "Moon Studios/NoRestForTheWicked/DataStore";
+        for f in ["Account_76561197960271872.dat", "57c2a5273_Slot_0.dat"] {
+            put(format!("{low}/{store}/{f}"));
+        }
+        assert_eq!(
+            offered(disk.path(), low, false),
+            [(store.to_string(), Decision::Track)]
+        );
+        // Anywhere else: asked about, once.
+        let docs = "Users/u/Documents";
+        let profiles = "Rockstar Games/Red Dead Redemption 2/Profiles";
+        for f in ["SRDR30000", "SRDR30001", "Player", "ProfileSettings"] {
+            put(format!("{docs}/{profiles}/AE5E2B3F/{f}"));
+        }
+        let asked = offered(disk.path(), docs, false);
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].0.starts_with(profiles));
+        assert_eq!(asked[0].1, Decision::Review);
     }
 
     #[test]
