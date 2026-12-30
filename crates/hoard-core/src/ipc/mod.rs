@@ -509,6 +509,14 @@ pub enum Request {
     GameCloud {
         slug: String,
     },
+    /// Who keeps one game's saves: Steam and Hoard, Steam alone, or with `None`
+    /// whatever `steam_games` says in the preferences. Takes effect at once and
+    /// answers the game's new [`Payload::GameCloud`].
+    SetSteamSaves {
+        slug: String,
+        #[serde(default)]
+        choice: Option<SteamSaves>,
+    },
     /// The "Played, no backup" list. Answers [`Payload::PlaytimeGames`].
     /// Knowing what is installed sweeps the disks, network shares included, so
     /// the service works it out and no window waits on it.
@@ -1124,6 +1132,8 @@ pub struct SyncPrefs {
     pub backup_on_close: bool,
     pub backup_wait_secs: u64,
     pub conflict_retention_days: u32,
+    #[serde(default)]
+    pub steam_games: SteamSaves,
 }
 
 /// One change to the persisted sync preferences ([`Request::SetSyncPref`]).
@@ -1135,6 +1145,7 @@ pub enum SyncPrefChange {
     BackupOnClose { enabled: bool },
     BackupWait { secs: u64 },
     ConflictRetention { days: u32 },
+    SteamGames { keep: SteamSaves },
 }
 
 fn default_true() -> bool {
@@ -1208,8 +1219,17 @@ pub struct ArtMatch {
     pub whole: bool,
 }
 
-/// Another cloud that keeps one game's saves (see [`Request::GameCloud`]). It
-/// only informs: nothing that tracks, backs up or restores reads it.
+/// Who keeps the saves of a game that Steam Cloud syncs too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SteamSaves {
+    #[default]
+    Both,
+    /// Hoard leaves the game's folders alone. What it already has stays.
+    Steam,
+}
+
+/// Another cloud that keeps one game's saves (see [`Request::GameCloud`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameCloud {
     /// The catalogue says Steam Cloud syncs the game. It can be wrong for one
@@ -1220,6 +1240,13 @@ pub struct GameCloud {
     /// Cloud syncs them on this machine, whatever the catalogue says.
     #[serde(default)]
     pub steam_seen: Vec<String>,
+    /// Steam's own record lists files of this game it has put in its cloud. The
+    /// one of the three that counts for leaving a game to Steam by default.
+    #[serde(default)]
+    pub steam_copied: bool,
+    /// What was chosen for this game; `None` follows the preferences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<SteamSaves>,
 }
 
 /// The catalogue in use.
@@ -2245,6 +2272,15 @@ mod tests {
             },
             Request::SetSyncPref {
                 change: SyncPrefChange::ConflictRetention { days: 7 },
+            },
+            Request::SetSyncPref {
+                change: SyncPrefChange::SteamGames {
+                    keep: SteamSaves::Steam,
+                },
+            },
+            Request::SetSteamSaves {
+                slug: "hades".into(),
+                choice: Some(SteamSaves::Both),
             },
             Request::SetBackupWait { secs: 10 },
             Request::ListLibrary,

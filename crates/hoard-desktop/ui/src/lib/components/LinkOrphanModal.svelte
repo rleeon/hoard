@@ -259,22 +259,12 @@
         <!-- The search box only earns its space once scanning the list by eye
              stops being realistic. -->
         {#if candidates.length > 6}
-          <label class="cx-field">
-            <span class="sr-only">{$_("library.link_search_games")}</span>
-            <div class="relative">
-              <Search
-                size="1.05em"
-                class="pointer-events-none absolute left-[calc(var(--u)*16)] top-1/2 -translate-y-1/2 text-[var(--ink3)]"
-              />
-              <input
-                type="text"
-                class="cx-input w-full pl-[calc(var(--u)*42)]"
-                style="font-family: inherit"
-                bind:value={search}
-                placeholder={$_("library.link_search_games")}
-              />
-            </div>
-          </label>
+          <Input
+            icon={Search}
+            bind:value={search}
+            aria-label={$_("library.link_search_games")}
+            placeholder={$_("library.link_search_games")}
+          />
         {/if}
 
         {#if shown.length === 0}

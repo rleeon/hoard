@@ -4,6 +4,7 @@ use clap::Subcommand;
 use hoard_agent::config::CliConfig;
 use hoard_agent::prefs::{fmt_interval, AutomaticTimer, ModeChange, Prefs, ServiceLink, SyncMode};
 use hoard_core::ipc::Request;
+use hoard_core::ipc::SteamSaves;
 
 #[derive(Subcommand)]
 pub enum ConfigCommand {
@@ -24,7 +25,9 @@ pub enum ConfigCommand {
     /// save has to stay quiet before it is backed up, 3s to 15s), and automatic
     /// mode's timers: detection.scan_interval (how often it looks for new games,
     /// 1m to 1h) and detection.backup_interval (how often it re-checks every save
-    /// for changes, 5m to 24h). Times are `90s`, `10m`, `2h` or seconds. And
+    /// for changes, 5m to 24h). Times are `90s`, `10m`, `2h` or seconds. Also
+    /// steam.saves (`both` or `steam`): whether Hoard copies too the games Steam
+    /// Cloud already copies; `hoard games cloud <slug> --keep` settles one game. And
     /// diagnostics (`on` or `off`): send the app's warnings and errors and, with
     /// Hoard One, what the AI models decide, with paths and folder listings
     Set { key: String, value: String },
@@ -90,6 +93,13 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                 fmt_interval(prefs.automatic_backup_interval_secs)
             );
             println!(
+                "steam.saves = \"{}\"",
+                match prefs.steam_games {
+                    SteamSaves::Both => "both",
+                    SteamSaves::Steam => "steam",
+                }
+            );
+            println!(
                 "diagnostics = \"{}\"",
                 if prefs.anonymous_telemetry {
                     "on"
@@ -106,6 +116,9 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
         }
         ConfigCommand::Set { key, value } if key == "conflicts.retention_days" => {
             set_conflict_retention(&value).await?;
+        }
+        ConfigCommand::Set { key, value } if key == "steam.saves" => {
+            set_steam_saves(&value).await?;
         }
         ConfigCommand::Set { key, value } if key == "diagnostics" => {
             set_diagnostics(&value)?;
@@ -136,7 +149,8 @@ pub async fn run(cmd: ConfigCommand) -> Result<()> {
                 other => bail!(
                     "unknown key: {other} (supported: server.url, sync.mode, detection.auto, \
                      backup.when, backup.wait, conflicts.retention_days, \
-                     detection.scan_interval, detection.backup_interval, diagnostics)"
+                     detection.scan_interval, detection.backup_interval, steam.saves, \
+                     diagnostics)"
                 ),
             }
             cfg.save(&path)?;
@@ -278,6 +292,26 @@ async fn set_conflict_retention(value: &str) -> Result<()> {
     prefs.set_conflict_retention_days(days)?;
     prefs.save(&path)?;
     println!("conflict retention: {days} days");
+    Ok(())
+}
+
+/// `steam.saves`: what the first steps ask. The service pauses or resumes those
+/// games as it reads its watch list again.
+async fn set_steam_saves(value: &str) -> Result<()> {
+    let keep = match value {
+        "both" => SteamSaves::Both,
+        "steam" => SteamSaves::Steam,
+        other => bail!("steam.saves is `both` or `steam`, not `{other}`"),
+    };
+    let (mut prefs, path) = Prefs::load_for_cli_edit()?;
+    prefs.steam_games = keep;
+    prefs.save(&path)?;
+    let applied = crate::commands::link::notify_reload().await;
+    let said = match keep {
+        SteamSaves::Both => "Hoard copies the games Steam Cloud keeps too",
+        SteamSaves::Steam => "Hoard leaves the games Steam Cloud has copied to Steam",
+    };
+    println!("{said} ({applied})");
     Ok(())
 }
 

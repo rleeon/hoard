@@ -69,6 +69,7 @@ pub mod state;
 pub mod steam;
 pub mod steam_log;
 pub mod steam_owner;
+pub mod steam_saves;
 pub mod supervisor;
 pub mod telemetry;
 pub mod update;

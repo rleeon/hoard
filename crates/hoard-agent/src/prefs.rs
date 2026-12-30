@@ -15,7 +15,9 @@
 //! (opt-out in Settings).
 
 use anyhow::{Context, Result};
-use hoard_core::ipc::{IpcError, NotificationSwitch, NotificationSwitches, Request, SyncPrefs};
+use hoard_core::ipc::{
+    IpcError, NotificationSwitch, NotificationSwitches, Request, SteamSaves, SyncPrefs,
+};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -326,6 +328,12 @@ pub struct Prefs {
     /// limits too.
     #[serde(default)]
     pub steamgriddb_key: Option<String>,
+
+    /// Who keeps the saves of the games Steam Cloud syncs too, for every game
+    /// that was not given a choice of its own (`CliState::steam_choices`). Asked
+    /// in the first steps. See [`crate::steam_saves`].
+    #[serde(default)]
+    pub steam_games: SteamSaves,
 }
 
 pub const CONFLICT_RETENTION_DAYS: std::ops::RangeInclusive<u32> = 1..=365;
@@ -444,6 +452,7 @@ impl Default for Prefs {
             adult: None,
             adult_art: false,
             steamgriddb_key: None,
+            steam_games: SteamSaves::Both,
         }
     }
 }
@@ -549,6 +558,7 @@ impl Prefs {
             backup_on_close: self.backup_on_close,
             backup_wait_secs: self.backup_wait(),
             conflict_retention_days: self.conflict_retention_days,
+            steam_games: self.steam_games,
         }
     }
 

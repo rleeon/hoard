@@ -74,6 +74,15 @@ of it. `hoard games cloud <slug> --json` adds Steam's own word for one game:
 `steam_seen` lists its tracked folders where Steam left `steam_autocloud.vdf`,
 which it syncs on this machine.
 
+Who keeps those games is a setting with a default and one choice per game.
+`hoard config set steam.saves both|steam` is the default: `both` backs them up
+here as well, `steam` leaves to Steam the ones it has uploaded from this
+machine (`steam_copied` in `games cloud`) and goes on backing up the rest.
+`hoard games cloud <slug> --keep both|steam|default` sets one game. A game left
+to Steam shows as paused in `hoard saves`, with `left_to_steam` true, and gets
+no new versions; the ones it has stay. Leaving games to Steam means fewer
+backups, so do it only when the user asks for it.
+
 When a game the user expects is missing from the scan, or found in the wrong
 place, run `hoard games diagnose <slug> --json`. It replays detection for that
 one game and lists every step with the folders it tried, the ones it kept, and
@@ -196,8 +205,8 @@ oldest files.
 
 Reading is free: `saves`, `save show`, `snapshots list`, `status`,
 `sync status`, `devices`, `scan`, `scan --folder`, `games diagnose`,
-`games art`, `games played`, `games steam-cloud`, `games cloud` and
-`games catalog` without flags, `launch show`, `launch diagnose`,
+`games art`, `games played`, `games steam-cloud`, `games cloud` without
+`--keep` and `games catalog` without flags, `launch show`, `launch diagnose`,
 `launch size`, `compat list`, and `cloud max-save-size` without a value.
 Prefer reading and proposing over acting.
 

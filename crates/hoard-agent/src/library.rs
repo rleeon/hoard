@@ -67,6 +67,9 @@ pub struct TrackedSave {
     pub last_backup_at: Option<String>,
     #[serde(default)]
     pub paused: bool,
+    /// See [`crate::state::SaveState::left_to_steam`].
+    #[serde(default)]
+    pub left_to_steam: bool,
     #[serde(default)]
     pub total_size_bytes: i64,
     /// `true` when the save exists on the server but this machine has no `CliState`
@@ -1741,6 +1744,7 @@ pub async fn add_to_tracking_detected(
                 last_backup_at: None,
                 last_version_num: None,
                 paused: false,
+                left_to_steam: false,
                 preset: preset_name.clone(),
                 set_hash: None,
                 processes: pinned_processes.clone(),
@@ -1776,6 +1780,7 @@ pub async fn add_to_tracking_detected(
                 local_version_num: None,
                 last_backup_at: None,
                 paused: false,
+                left_to_steam: false,
                 total_size_bytes: 0,
                 orphan: false,
                 local_size_bytes: None,
@@ -1844,6 +1849,7 @@ pub async fn add_to_tracking_detected(
             last_backup_at: None,
             last_version_num: None,
             paused: false,
+            left_to_steam: false,
             preset: preset_name.clone(),
             set_hash: None,
             processes: pinned_processes.clone(),
@@ -1883,6 +1889,7 @@ pub async fn add_to_tracking_detected(
             local_version_num: None,
             last_backup_at: None,
             paused: false,
+            left_to_steam: false,
             total_size_bytes: save.total_size_bytes.unwrap_or(0),
             orphan: false,
             local_size_bytes: None,
@@ -1953,6 +1960,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
             last_backup_at: None,
             last_version_num: None,
             paused: false,
+            left_to_steam: false,
             preset: None,
             set_hash: None,
             shared_processes: !players.is_empty(),
@@ -1989,6 +1997,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
             local_version_num: None,
             last_backup_at: None,
             paused: false,
+            left_to_steam: false,
             total_size_bytes: 0,
             orphan: false,
             local_size_bytes: None,
@@ -3471,6 +3480,7 @@ fn rows_here(
                     None => format_optional_time(st.last_backup_at),
                 },
                 paused: st.paused,
+                left_to_steam: st.left_to_steam,
                 total_size_bytes: entry.map(|e| e.latest_size_bytes).unwrap_or(0),
                 orphan: false,
                 local_size_bytes: None,
@@ -3640,6 +3650,7 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 last_backup_at: Some(entry.updated_at.clone()),
                 total_size_bytes: entry.latest_size_bytes,
                 paused: false,
+                left_to_steam: false,
                 orphan: true,
                 local_size_bytes: None,
                 preset: None,
@@ -3697,6 +3708,7 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 local_version_num: st.last_version_num,
                 last_backup_at: format_optional_time(Some(s.updated_at)),
                 paused: st.paused,
+                left_to_steam: st.left_to_steam,
                 total_size_bytes: s.total_size_bytes.unwrap_or(0),
                 orphan: false,
                 local_size_bytes: None,
@@ -3715,6 +3727,7 @@ pub async fn list_tracked(client: &ApiClient) -> Result<(Vec<TrackedSave>, Vec<S
                 local_version_num: None,
                 last_backup_at: format_optional_time(Some(s.updated_at)),
                 paused: false,
+                left_to_steam: false,
                 total_size_bytes: s.total_size_bytes.unwrap_or(0),
                 orphan: true,
                 local_size_bytes: None,
@@ -3863,6 +3876,7 @@ pub async fn rename_label(
             local_version_num: local_cursor,
             last_backup_at: None,
             paused: false,
+            left_to_steam: false,
             total_size_bytes: updated.total_size_bytes.unwrap_or(0),
             orphan: false,
             local_size_bytes: None,
@@ -4030,6 +4044,7 @@ fn watched_from_snapshot(save_id: String, s: &SaveState) -> WatchedSave {
 /// does not touch it (reorganising files, modding without noisy backups).
 pub fn set_paused(save_id: &str, paused: bool) -> Result<LiveReseat> {
     let (mut cli_state, path) = CliState::load_default()?;
+    crate::steam_saves::pressed_by_hand(&mut cli_state, save_id, paused);
     let entry = cli_state
         .saves
         .get_mut(save_id)
@@ -4294,6 +4309,7 @@ mod tests {
             last_backup_at: None,
             last_version_num: None,
             paused: false,
+            left_to_steam: false,
             preset: None,
             allow_device_local: None,
             backup_on_close: None,
@@ -5681,6 +5697,7 @@ mod twin_tests {
                 last_backup_at: Some(at),
                 last_version_num: Some(7),
                 paused: false,
+                left_to_steam: false,
                 preset: None,
                 allow_device_local: None,
                 backup_on_close: None,
@@ -5733,6 +5750,7 @@ mod twin_tests {
             local_version_num: None,
             last_backup_at: None,
             paused: false,
+            left_to_steam: false,
             total_size_bytes: 0,
             orphan,
             local_size_bytes: None,
@@ -5813,6 +5831,7 @@ mod auto_declined_tests {
             local_version_num: None,
             last_backup_at: None,
             paused: false,
+            left_to_steam: false,
             total_size_bytes: 0,
             orphan: true,
             local_size_bytes: None,
@@ -6100,6 +6119,7 @@ mod playtime_list_tests {
                 last_backup_at: None,
                 last_version_num: None,
                 paused: false,
+                left_to_steam: false,
                 preset: None,
                 allow_device_local: None,
                 backup_on_close: None,
@@ -6235,6 +6255,7 @@ mod playtime_list_tests {
                 last_backup_at: None,
                 last_version_num: Some(42),
                 paused: false,
+                left_to_steam: false,
                 preset: None,
                 allow_device_local: None,
                 backup_on_close: None,
@@ -6252,6 +6273,7 @@ mod playtime_list_tests {
                 last_backup_at: None,
                 last_version_num: None,
                 paused: false,
+                left_to_steam: false,
                 preset: None,
                 allow_device_local: None,
                 backup_on_close: None,

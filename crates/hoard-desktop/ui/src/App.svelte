@@ -18,6 +18,7 @@
   // The first steps and the console; every app route is the console's.
   const loadLanguage = () => import("./console/setup/Language.svelte");
   const loadAge = () => import("./console/setup/Age.svelte");
+  const loadSteam = () => import("./console/setup/Steam.svelte");
   const loadChooseMode = () => import("./console/setup/Choose.svelte");
   const loadTerms = () => import("./console/setup/Terms.svelte");
   const loadServerSetup = () => import("./console/setup/Server.svelte");
@@ -157,6 +158,7 @@
   const routes = {
     "/onboarding/language": lazy(loadLanguage),
     "/onboarding/age": lazy(loadAge),
+    "/onboarding/steam": lazy(loadSteam),
     "/onboarding/choose": lazy(loadChooseMode),
     "/onboarding/terms": lazy(loadTerms),
     "/onboarding/server": lazy(loadServerSetup),

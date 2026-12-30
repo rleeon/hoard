@@ -55,6 +55,7 @@
       title: "Not backed up from this machine",
       cases: [
         { slug: "anno-1800", name: "Anno 1800", kind: "cloud", status: { kind: "cloud" }, when: "Its folders are in the cloud from another machine; none here." },
+        { slug: "hades", name: "Hades", kind: "tracked", status: { kind: "steam" }, when: "Left to Steam Cloud, by the default or by its own choice." },
         { slug: "victoria-3", name: "Victoria 3", kind: "detected", status: { kind: "detected" }, when: "Detection found its saves on this machine; not tracked yet." },
         { slug: "europa-universalis-v", name: "Europa Universalis V", kind: "played", status: { kind: "played", seconds: 52 * 3600 }, when: "Hoard saw it played but knows no save folder for it." },
         { slug: "sid-meier-s-civilization-vii", name: "Civilization VII", kind: "played", status: { kind: "excluded" }, when: "Played, and left out of the hours by the user." },

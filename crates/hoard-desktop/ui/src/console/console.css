@@ -2550,6 +2550,12 @@ html[data-zoomed] .cx-row > .rc {
   flex: 1;
   margin-top: 0;
 }
+.cx-fold-body .rd p {
+  margin-top: calc(var(--u) * 6);
+}
+.cx-fold-body .cx-seg {
+  flex-shrink: 0;
+}
 @media (prefers-reduced-motion: reduce) {
   .cx-fold-chev {
     transition: none;

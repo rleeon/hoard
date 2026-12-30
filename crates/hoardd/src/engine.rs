@@ -700,6 +700,7 @@ async fn start(events_tx: mpsc::Sender<AgentEvent>) -> anyhow::Result<Started> {
         Ok(_) => {}
         Err(e) => tracing::warn!(error = %e, "hoardd: couldn't reconcile with the server"),
     }
+    settle_steam_saves().await;
     let (state, _path) = CliState::load_default()?;
     hoard_agent::playtime::set_excluded(state.uncounted());
     let archived = archived_save_ids(&active.client).await;
@@ -1054,6 +1055,23 @@ fn apply_to_state(state: &mut CliState, event: &AgentEvent, now: OffsetDateTime)
     true
 }
 
+/// Pauses and resumes what Steam Cloud keeps, before the watch list is read: a
+/// game just tracked never gets a first upload it was not meant to have. True
+/// when the list changed. A failure leaves the pauses as they were.
+pub(crate) async fn settle_steam_saves() -> bool {
+    match tokio::task::spawn_blocking(hoard_agent::steam_saves::settle_on_disk).await {
+        Ok(Ok(changed)) => changed,
+        Ok(Err(e)) => {
+            tracing::warn!(error = %format!("{e:#}"), "hoardd: couldn't settle the games left to Steam");
+            false
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "hoardd: settling the games left to Steam panicked");
+            false
+        }
+    }
+}
+
 /// Re-hydrates the watched save set from `state.json` and hands the engine the
 /// difference. It is what answers [`hoard_core::ipc::Request::Reload`]: the client
 /// says the set changed and the daemon, which owns the state, decides what to
@@ -1062,6 +1080,7 @@ pub async fn reload(engine: &Engine) -> anyhow::Result<usize> {
     let Some(handle) = engine.handle() else {
         anyhow::bail!("the engine isn't running");
     };
+    settle_steam_saves().await;
     let (state, _path) = CliState::load_default()?;
     hoard_agent::playtime::set_excluded(state.uncounted());
     let archived = match engine.client() {
@@ -1147,6 +1166,7 @@ mod tests {
                 last_backup_at: None,
                 last_version_num: Some(version),
                 paused: false,
+                left_to_steam: false,
                 preset: None,
                 set_hash: Some(set_hash.into()),
                 processes: Vec::new(),

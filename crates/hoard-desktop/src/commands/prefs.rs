@@ -161,6 +161,12 @@ pub async fn save_prefs(
         )
         .await;
     }
+
+    // No request of its own: the service pauses and resumes those games as it
+    // reads its watch list again.
+    if prev.is_some_and(|p| p.steam_games != prefs.steam_games) {
+        state.daemon.notify_reload().await;
+    }
     Ok(prefs)
 }
 

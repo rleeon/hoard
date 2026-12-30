@@ -12,6 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
+use crate::launch::kv;
+
 /// How stale the cached catalogue gets before a refresh: a day, which is how often
 /// Ludusavi publishes, and what the Settings copy promises.
 pub const REFRESH_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
@@ -205,6 +207,16 @@ const STEAM_HERE_FOR: Duration = Duration::from_secs(60);
 #[derive(Debug, Default)]
 pub struct SteamHere {
     apps: HashSet<u64>,
+    accounts: Vec<SteamAccount>,
+}
+
+/// One account's folder in `userdata`, and where its owner switched Steam Cloud
+/// off.
+#[derive(Debug)]
+struct SteamAccount {
+    dir: PathBuf,
+    off: bool,
+    off_for: HashSet<u64>,
 }
 
 impl SteamHere {
@@ -229,10 +241,15 @@ impl SteamHere {
             .into_iter()
             .map(|app| app.app_id)
             .collect();
-        for account in crate::steam::steam_user_dirs(libraries).unwrap_or_default() {
-            apps.extend(cloud_records(&account));
+        let accounts: Vec<SteamAccount> = crate::steam::steam_user_dirs(libraries)
+            .unwrap_or_default()
+            .into_iter()
+            .map(SteamAccount::at)
+            .collect();
+        for account in &accounts {
+            apps.extend(cloud_records(&account.dir));
         }
-        Self { apps }
+        Self { apps, accounts }
     }
 
     /// Steam Cloud syncs this game here: the catalogue says it can, and Steam
@@ -247,6 +264,74 @@ impl SteamHere {
                     .any(|id| self.apps.contains(id))
         })
     }
+
+    /// Steam has put files of this game in its cloud and still may: what
+    /// [`crate::steam_saves`] asks before leaving a game to Steam on its own.
+    /// [`Self::syncs`] is not enough for that, it says yes to a game whose cloud
+    /// never ran.
+    pub fn copied(&self, slug: &str) -> bool {
+        hoard_manifest::ludusavi::find_by_slug(slug).is_some_and(|e| {
+            e.cloud_steam
+                && e.steam_app_id
+                    .iter()
+                    .chain(e.steam_extra_ids)
+                    .any(|id| self.accounts.iter().any(|a| a.copied(*id)))
+        })
+    }
+}
+
+impl SteamAccount {
+    fn at(dir: PathBuf) -> Self {
+        let shared = std::fs::read(dir.join("7/remote/sharedconfig.vdf"))
+            .ok()
+            .and_then(|b| kv::parse(&String::from_utf8_lossy(&b)));
+        let steam = shared
+            .as_ref()
+            .and_then(|root| root.path(&["UserRoamingConfigStore", "Software", "Valve", "Steam"]));
+        let is_off =
+            |node: &kv::Node| node.get("cloudenabled").and_then(kv::Node::str) == Some("0");
+        let off_for = match steam.and_then(|s| s.get("apps")) {
+            Some(kv::Node::Map(apps)) => apps
+                .iter()
+                .filter(|(_, app)| is_off(app))
+                .filter_map(|(id, _)| id.parse().ok())
+                .collect(),
+            _ => HashSet::new(),
+        };
+        Self {
+            off: steam.is_some_and(is_off),
+            off_for,
+            dir,
+        }
+    }
+
+    fn copied(&self, app: u64) -> bool {
+        if self.off || self.off_for.contains(&app) {
+            return false;
+        }
+        std::fs::read(self.dir.join(app.to_string()).join("remotecache.vdf"))
+            .ok()
+            .and_then(|b| kv::parse(&String::from_utf8_lossy(&b)))
+            .is_some_and(|root| lists_a_copied_file(&root))
+    }
+}
+
+/// A `remotecache.vdf` also names files Steam only plans to sync, with every
+/// field at zero: a Linux laptop had ten of those for each of two games whose
+/// cloud was empty, and on a Windows machine all 16 records of synced games had
+/// a `remotetime` in every entry (30-12-2026).
+fn lists_a_copied_file(root: &kv::Node) -> bool {
+    let kv::Node::Map(apps) = root else {
+        return false;
+    };
+    apps.iter()
+        .filter_map(|(_, app)| match app {
+            kv::Node::Map(files) => Some(files),
+            kv::Node::Str(_) => None,
+        })
+        .flatten()
+        .filter_map(|(_, file)| file.get("remotetime")?.str()?.parse::<u64>().ok())
+        .any(|at| at > 0)
 }
 
 /// The apps one account's `userdata` has a cloud record for:
@@ -294,18 +379,21 @@ const STEAM_AUTOCLOUD_MARK: &str = "steam_autocloud.vdf";
 /// Which other cloud keeps this game's saves, for its page: Steam has the game
 /// here and, stronger, the tracked folders where it left its mark.
 pub fn game_cloud(slug: &str) -> hoard_core::ipc::GameCloud {
-    let folders: Vec<PathBuf> = crate::state::CliState::load_default()
-        .map(|(state, _)| {
-            state
-                .saves
-                .values()
-                .filter(|s| s.game_slug == slug)
-                .map(|s| s.local_path.clone())
-                .collect()
-        })
+    let state = crate::state::CliState::load_default()
+        .map(|(state, _)| state)
         .unwrap_or_default();
+    let choice = state.steam_choices.get(slug).copied();
+    let folders: Vec<PathBuf> = state
+        .saves
+        .values()
+        .filter(|s| s.game_slug == slug)
+        .map(|s| s.local_path.clone())
+        .collect();
+    let steam = SteamHere::now();
     hoard_core::ipc::GameCloud {
-        steam: SteamHere::now().syncs(slug),
+        steam: steam.syncs(slug),
+        steam_copied: steam.copied(slug),
+        choice,
         steam_seen: steam_autocloud_folders(&folders)
             .into_iter()
             .map(|p| p.to_string_lossy().into_owned())
@@ -360,7 +448,7 @@ pub fn steam_autocloud_folders(folders: &[PathBuf]) -> Vec<PathBuf> {
 ///
 /// It only narrows a list. The flag can be wrong for one game (Steam Cloud
 /// switched off for it, a catalogue entry out of date), so nothing that tracks,
-/// backs up or restores reads it.
+/// backs up or restores reads it; those ask [`SteamHere::copied`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum SteamCloudFilter {
@@ -783,6 +871,55 @@ mod tests {
         assert!(here.syncs(HORIZON), "installed");
         assert!(!here.syncs("elden-ring"));
         assert!(!here.syncs("a-folder-picked-by-hand"));
+    }
+
+    /// Leaving a game to Steam takes a file Steam did put in its cloud, and a
+    /// cloud nobody switched off.
+    #[test]
+    fn a_game_is_copied_by_steam_only_once_a_file_went_up() {
+        const HORIZON: &str = "horizon-zero-dawn";
+        let lib = tempfile::tempdir().unwrap();
+        let libs = [lib.path().to_path_buf()];
+        let account = lib.path().join("userdata/1");
+        let record = account.join("1151640/remotecache.vdf");
+        let shared = account.join("7/remote/sharedconfig.vdf");
+        for f in [&record, &shared] {
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        }
+        let copied = || SteamHere::in_libraries(&libs).copied(HORIZON);
+        let entry = |remotetime: u64| {
+            format!(
+                r#""1151640" {{ "ChangeNumber" "4" "Saved Game/a.dat" {{ "root" "0" "size" "0" "remotetime" "{remotetime}" "syncstate" "2" }} }}"#
+            )
+        };
+        let settings = |steam: &str| {
+            format!(
+                r#""UserRoamingConfigStore" {{ "Software" {{ "Valve" {{ "Steam" {{ {steam} }} }} }} }}"#
+            )
+        };
+
+        std::fs::write(&record, "").unwrap();
+        assert!(!copied(), "an empty record");
+        std::fs::write(&record, entry(0)).unwrap();
+        assert!(!copied(), "files it never put up");
+        assert!(SteamHere::in_libraries(&libs).syncs(HORIZON));
+        std::fs::write(&record, entry(1_795_978_470)).unwrap();
+        assert!(copied());
+
+        std::fs::write(
+            &shared,
+            settings(r#""apps" { "1151640" { "cloudenabled" "0" } }"#),
+        )
+        .unwrap();
+        assert!(!copied(), "switched off for the game");
+        std::fs::write(
+            &shared,
+            settings(r#""apps" { "220" { "cloudenabled" "0" } }"#),
+        )
+        .unwrap();
+        assert!(copied(), "switched off for another one");
+        std::fs::write(&shared, settings(r#""CloudEnabled" "0""#)).unwrap();
+        assert!(!copied(), "switched off for all of Steam");
     }
 
     /// Steam marks the root it syncs: the folder itself, the one above it or one

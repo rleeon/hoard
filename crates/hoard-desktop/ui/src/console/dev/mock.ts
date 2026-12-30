@@ -154,6 +154,7 @@ function install(): void {
       local_version_num: orphan ? null : versions || null,
       last_backup_at: min === null ? null : ago(min),
       paused: extra?.paused ?? false,
+      left_to_steam: false,
       total_size_bytes: Math.round(mb * 1024 * 1024 * 9),
       orphan,
       local_size_bytes: orphan ? null : Math.round(mb * 1024 * 1024),
@@ -434,7 +435,22 @@ const STORES: Record<string, api.StoreGame> = {
     conflict_retention_days: 30,
     cloud_savings_mode: false,
     live_activity_visible: false,
+    steam_games: (query.get("steam") ?? "both") as api.SteamSaves,
   };
+
+  // Steam's choices, as the service settles them: Celeste is one whose cloud the
+  // catalogue names and Steam never uploaded. `?steam=steam` starts on Steam.
+  const steamChoices: Record<string, api.SteamSaves> = {};
+  const copiedBySteam = (slug: string) => STEAM_CLOUD.includes(slug) && slug !== "celeste";
+  function settleSteam(): void {
+    for (const t of tracked) {
+      const own = steamChoices[t.game_slug];
+      const steams = own ? own === "steam" : prefs.steam_games === "steam" && copiedBySteam(t.game_slug);
+      if (steams && !t.paused) Object.assign(t, { paused: true, left_to_steam: true });
+      else if (!steams && t.left_to_steam) Object.assign(t, { paused: false, left_to_steam: false });
+    }
+  }
+  settleSteam();
 
   let serviceOn = true;
   let ignored = ["wallpaper-engine", "lossless-scaling"];
@@ -551,6 +567,7 @@ const STORES: Record<string, api.StoreGame> = {
         return prefs;
       case "save_prefs":
         Object.assign(prefs, args.prefs);
+        settleSteam();
         return prefs;
       case "mark_ai_notice_seen":
         prefs.ai_notice_seen = true;
@@ -733,7 +750,8 @@ const STORES: Record<string, api.StoreGame> = {
       }
       case "set_save_paused": {
         const t = tracked.find((s) => s.save_id === args.saveId);
-        if (t) t.paused = !!args.paused;
+        if (t?.left_to_steam && !args.paused) steamChoices[t.game_slug] = "both";
+        if (t) Object.assign(t, { paused: !!args.paused, left_to_steam: false });
         return null;
       }
       case "cached_detection":
@@ -752,6 +770,22 @@ const STORES: Record<string, api.StoreGame> = {
           steam_apps_found: 40,
           scanned_at_ms: Date.now() - 600_000,
         };
+      // Enough other games for the link window to show its search box.
+      case "detected_paths_for_game": {
+        const folder = (name: string) => `C:\\Users\\player\\Documents\\My Games\\${name}\\Saves`;
+        const other = ["Fallout 4", "Lethal Company", "Kerbal Space Program", "Terraria", "Valheim", "Subnautica", "Offworld Trading Company"];
+        return {
+          game_slug: String(args.gameSlug),
+          paths: [{ path: folder("Anno 1800"), confidence: "high" }],
+          candidates: other.map((name) => ({
+            game_slug: name.toLowerCase().replaceAll(" ", "-"),
+            display_name: name,
+            affinity: 0,
+            paths: [{ path: folder(name), confidence: "high" }],
+          })),
+          scanned_at: ago(12),
+        } satisfies api.LocalDetection;
+      }
       case "list_playtime_games":
         return PLAYED.filter(([slug]) => !ignored.includes(slug)).map(([slug, name]) => ({ slug, display_name: name, excluded: false }));
       case "list_playtime":
@@ -962,7 +996,14 @@ const STORES: Record<string, api.StoreGame> = {
         const seen = ["elden-ring", "hades"].includes(slug)
           ? tracked.filter((t) => t.game_slug === slug).map((t) => t.local_path)
           : [];
-        return { steam, steam_seen: seen };
+        return { steam, steam_seen: seen, steam_copied: copiedBySteam(slug), choice: steamChoices[slug] };
+      }
+      case "set_steam_saves": {
+        const slug = String(args.slug);
+        if (args.choice) steamChoices[slug] = args.choice as api.SteamSaves;
+        else delete steamChoices[slug];
+        settleSteam();
+        return null;
       }
       case "game_launch":
         return gameLaunch(String(args.slug));

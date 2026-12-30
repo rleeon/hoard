@@ -415,6 +415,7 @@ pub fn run() {
             commands::catalog::catalog_status,
             commands::catalog::game_cloud,
             commands::catalog::steam_cloud_games,
+            commands::catalog::set_steam_saves,
             commands::updates::update_status,
             commands::updates::restart_app,
             commands::updates::apply_staged_update,

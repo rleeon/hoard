@@ -390,7 +390,7 @@ pub async fn run_scan(app: &AppHandle) {
             label: orphan.label.clone(),
             local_path: path.to_string_lossy().into_owned(),
         };
-        match crate::commands::library::adopt_save(app.clone(), args, app.state()).await {
+        match crate::commands::library::adopt_and_watch(app, args, &app.state(), false).await {
             Ok(_) => tracked_count += 1,
             Err(e) => {
                 // "server save", not "cloud": an orphan is a save the server knows

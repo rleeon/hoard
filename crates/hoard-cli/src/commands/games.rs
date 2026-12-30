@@ -10,8 +10,10 @@ use hoard_agent::library::PlaytimeGameInfo;
 use hoard_agent::manifest::Os;
 use hoard_agent::playtime::PlaytimeStore;
 use hoard_agent::state::CliState;
-use hoard_agent::{catalog, cloud_auth, detection, library, playtime_catalog, session};
-use hoard_core::ipc::{CatalogInfo, Payload, Request};
+use hoard_agent::{
+    catalog, cloud_auth, detection, library, playtime_catalog, session, steam_saves,
+};
+use hoard_core::ipc::{CatalogInfo, Payload, Request, SteamSaves};
 
 use crate::commands::link;
 use crate::output;
@@ -100,10 +102,15 @@ pub enum GameCommand {
     /// Which other cloud keeps one game's saves: whether the catalog says
     /// Steam Cloud syncs it, and the tracked folders where Steam left its
     /// `steam_autocloud.vdf` (it syncs them on this machine). What the game's
-    /// page shows under "Game's cloud". Reads only.
+    /// page shows under "Game's cloud". Reads only, unless `--keep` is given.
     Cloud {
         /// Game slug
         slug: String,
+        /// Who keeps its saves from now on: Steam and Hoard, Steam alone, or
+        /// whatever `hoard config set steam.saves` says. Hoard's copies made so
+        /// far stay
+        #[arg(long, value_enum)]
+        keep: Option<Keep>,
     },
     /// The game catalog in use: how many games it knows and when it was last
     /// updated. The sync service refreshes it once a day on its own.
@@ -112,6 +119,23 @@ pub enum GameCommand {
         #[arg(long)]
         refresh: bool,
     },
+}
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+pub enum Keep {
+    Default,
+    Both,
+    Steam,
+}
+
+impl Keep {
+    fn choice(self) -> Option<SteamSaves> {
+        match self {
+            Self::Default => None,
+            Self::Both => Some(SteamSaves::Both),
+            Self::Steam => Some(SteamSaves::Steam),
+        }
+    }
 }
 
 pub async fn run(cmd: GameCommand) -> Result<()> {
@@ -125,7 +149,7 @@ pub async fn run(cmd: GameCommand) -> Result<()> {
         GameCommand::Unignore { slugs } => unignore(slugs).await,
         GameCommand::Ignored => ignored(),
         GameCommand::SteamCloud { slugs } => steam_cloud(slugs).await,
-        GameCommand::Cloud { slug } => game_cloud(slug).await,
+        GameCommand::Cloud { slug, keep } => game_cloud(slug, keep).await,
         GameCommand::Catalog { refresh } => catalog_status(refresh).await,
     }
 }
@@ -648,7 +672,14 @@ pub async fn steam_cloud_games(slugs: Vec<String>) -> Result<BTreeSet<String>> {
     Ok(found.into_iter().collect())
 }
 
-async fn game_cloud(slug: String) -> Result<()> {
+async fn game_cloud(slug: String, keep: Option<Keep>) -> Result<()> {
+    if let Some(keep) = keep {
+        session::set_context_offline();
+        let slug = slug.clone();
+        tokio::task::spawn_blocking(move || steam_saves::choose(&slug, keep.choice())).await??;
+        let applied = link::notify_reload().await;
+        eprintln!("saved ({applied})");
+    }
     let mut cloud = None;
     if let Some(mut client) = link::detecting("game-cloud").await {
         let request = Request::GameCloud { slug: slug.clone() };
@@ -679,6 +710,17 @@ async fn game_cloud(slug: String) -> Result<()> {
         for folder in &cloud.steam_seen {
             println!("Steam Cloud syncs {folder}");
         }
+        if !cloud.steam_copied {
+            println!("Steam's record shows no file of it in the cloud yet");
+        }
+        println!(
+            "Kept by: {}",
+            match cloud.choice {
+                Some(SteamSaves::Both) => "Steam and Hoard, chosen for this game",
+                Some(SteamSaves::Steam) => "Steam alone, chosen for this game",
+                None => "the default (`hoard config show`, steam.saves)",
+            }
+        );
     })
 }
 

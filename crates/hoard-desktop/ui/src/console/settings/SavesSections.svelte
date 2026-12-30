@@ -21,6 +21,8 @@
   import Stepper from "./Stepper.svelte";
   import Toggle from "./Toggle.svelte";
   import { errorText } from "./prefs";
+  import { setSteamGames } from "./steamGames";
+  import { glide } from "../glide";
 
   let { id }: { id: "sync" | "detection" | "versions" } = $props();
 
@@ -189,6 +191,11 @@
     }
   }
 
+  const STEAM_GAMES = [
+    { keep: "steam", title: "console.steam_cloud_steam" },
+    { keep: "both", title: "console.steam_cloud_both" },
+  ] as const;
+
   // ---- finding games
   // What the Library's buttons did: scan again, scan where the periodic scan
   // does not look, scan one folder, or track by hand what no scan finds.
@@ -336,6 +343,23 @@
       : $_("settings.backup_on_close_desc")}
     tip={$_("tip.backup_on_close")}
   />
+  <div class="cx-row" data-tip={$_("tip.steam_games")}>
+    <div>
+      <div class="rt">{$_("settings.steam_games_label")}</div>
+      <div class="rd">{$_("settings.steam_games_desc")}</div>
+    </div>
+    <div class="rc">
+      <div class="cx-seg" role="group" aria-label={$_("settings.steam_games_label")} use:glide>
+        {#each STEAM_GAMES as o (o.keep)}
+          <button
+            type="button"
+            aria-pressed={($prefs?.steam_games ?? "both") === o.keep}
+            onclick={() => void setSteamGames(o.keep)}>{$_(o.title)}</button
+          >
+        {/each}
+      </div>
+    </div>
+  </div>
   <div class="cx-grp">{$_("settings.section_startup")}</div>
   <Toggle
     title={$_("settings.service_autostart_label")}

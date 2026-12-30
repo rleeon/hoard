@@ -100,6 +100,7 @@ async function hydrateNow(): Promise<void> {
       adult: null,
       adult_art: false,
       steamgriddb_key: null,
+      steam_games: "both",
     });
   }
 }

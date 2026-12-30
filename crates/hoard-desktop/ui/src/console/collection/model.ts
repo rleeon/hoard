@@ -203,6 +203,7 @@ export type GameState =
   | { kind: "uploading" }
   | { kind: "failed"; retrying: boolean }
   | { kind: "paused" }
+  | { kind: "steam" }
   | { kind: "none" }
   | { kind: "ok"; at: string; via?: "backup" | "played"; dayOnly?: boolean }
   | { kind: "cloud" }
@@ -260,7 +261,7 @@ export function stateOf(g: ConsoleGame, activity: Record<string, SaveActivity>):
   if (live.some((a) => a.state === "uploading")) return { kind: "uploading" };
   const failed = live.find((a) => a.state === "failed");
   if (failed) return { kind: "failed", retrying: !!failed.will_retry };
-  if (g.saves.every((s) => s.paused)) return { kind: "paused" };
+  if (g.saves.every((s) => s.paused)) return { kind: g.saves.every((s) => s.left_to_steam) ? "steam" : "paused" };
   if (!g.lastBackup) return { kind: "none" };
   // Keep the cover's stamp aligned with `recency()`: when a game was played
   // more recently than its last backup (no save written), show the session

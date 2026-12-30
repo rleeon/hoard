@@ -414,6 +414,8 @@ export type TrackedSave = {
   local_version_num: number | null;
   last_backup_at: string | null;
   paused: boolean;
+  /** Paused because the game was left to Steam Cloud, not by hand. */
+  left_to_steam?: boolean;
   /** Bytes occupied on the server (sum of non-deleted snapshots). */
   total_size_bytes: number;
   /** `true` when the save exists server-side but this machine has no
@@ -1166,6 +1168,8 @@ export type Prefs = {
   adult_art?: boolean;
   /** The person's own SteamGridDB API key. */
   steamgriddb_key?: string | null;
+  /** Who keeps the games Steam Cloud syncs too, unless a game says otherwise. */
+  steam_games?: SteamSaves;
 };
 
 /** The single user-facing operating mode. Mirrors `hoard_agent::prefs::SyncMode`.
@@ -2269,7 +2273,19 @@ export type GameCloud = {
   steam: boolean;
   /** Tracked folders where Steam left its mark: it syncs them on this machine. */
   steam_seen: string[];
+  /** Steam's own record lists files of the game it has uploaded. */
+  steam_copied?: boolean;
+  /** Chosen for this game; absent, it follows `Prefs.steam_games`. */
+  choice?: SteamSaves;
 };
+
+/** Who keeps the saves of a game Steam Cloud syncs too: `steam` leaves them to it. */
+export type SteamSaves = "both" | "steam";
+
+/** `null` goes back to `Prefs.steam_games` (`hoard games cloud <slug> --keep`). */
+export function setSteamSaves(slug: string, choice: SteamSaves | null): Promise<void> {
+  return invoke<void>("set_steam_saves", { slug, choice });
+}
 
 export function gameCloud(slug: string): Promise<GameCloud> {
   return invoke<GameCloud>("game_cloud", { slug });

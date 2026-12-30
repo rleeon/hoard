@@ -44,6 +44,10 @@ const EVENT_SCAN_DEBOUNCE: Duration = Duration::from_secs(60);
 /// With automatic mode off the Library's cache is still refreshed once a day, as
 /// the desktop always did; this is how often that is checked.
 const STALE_CHECK: Duration = Duration::from_secs(30 * 60);
+/// How long a game whose Steam Cloud was just switched off can go without a copy
+/// when the preference leaves those games to Steam. With the other preference
+/// the look reads two small files.
+const STEAM_LOOK: Duration = Duration::from_secs(10 * 60);
 const STALE_AFTER_SECS: i64 = 24 * 60 * 60;
 
 /// The catalogue is looked at this often and only downloaded when a day old.
@@ -233,6 +237,7 @@ pub async fn scheduler(
     let mut last_scan: Option<Instant> = None;
     let mut last_sweep: Option<Instant> = None;
     let mut last_stale_check: Option<Instant> = None;
+    let mut last_steam_look = Instant::now();
     // Logged so a support log answers on its own whether automatic mode was on and
     // what started each pass. Neither the toggle nor the pass's trigger left a line
     // before, and one report (Oct 2026) took a database dig to tell automatic
@@ -314,6 +319,14 @@ pub async fn scheduler(
                             ),
                         }
                     }
+                }
+            }
+        }
+        if last_steam_look.elapsed() >= STEAM_LOOK {
+            last_steam_look = Instant::now();
+            if engine.handle().is_some() && crate::engine::settle_steam_saves().await {
+                if let Err(e) = crate::engine::reload(&engine).await {
+                    tracing::warn!(error = %format!("{e:#}"), "couldn't reload after a change in what Steam keeps");
                 }
             }
         }

@@ -24,6 +24,8 @@ pub struct SaveRow {
     /// Absolute and untruncated. The table clips this, JSON must not.
     pub local_path: String,
     pub paused: bool,
+    /// Paused because the game was left to Steam Cloud, not by hand.
+    pub left_to_steam: bool,
     pub last_version_num: Option<i64>,
     /// RFC3339, or null when this save has never been backed up.
     pub last_backup_at: Option<String>,
@@ -62,6 +64,7 @@ pub async fn run(steam_cloud: Option<SteamCloudFilter>) -> Result<()> {
                 label: s.label.clone(),
                 local_path: s.local_path.display().to_string(),
                 paused: s.paused,
+                left_to_steam: s.left_to_steam,
                 last_version_num: s.last_version_num,
                 last_backup_at: s.last_backup_at.and_then(|t| t.format(&Rfc3339).ok()),
                 preset: s.preset.clone(),
@@ -94,7 +97,11 @@ pub async fn run(steam_cloud: Option<SteamCloudFilter>) -> Result<()> {
                 .as_deref()
                 .map(|t| t.chars().take(19).collect::<String>().replace('T', " "))
                 .unwrap_or_else(|| "—".to_string());
-            let state_label = if s.paused { "paused" } else { "active" };
+            let state_label = match (s.left_to_steam, s.paused) {
+                (true, _) => "steam",
+                (false, true) => "paused",
+                (false, false) => "active",
+            };
             println!(
                 "{:<24}  {:<10}  {:>6}  {:<20}  {:<8}  {}",
                 truncate(&s.game_slug, 24),

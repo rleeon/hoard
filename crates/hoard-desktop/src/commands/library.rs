@@ -283,9 +283,26 @@ pub async fn adopt_save(
     args: AdoptArgs,
     state: State<'_, AppState>,
 ) -> Result<TrackedSave, String> {
-    let client = current_client(&app, &state).await?;
+    adopt_and_watch(&app, args, &state, true).await
+}
+
+/// `by_hand`: somebody pressed "link", as against automatic mode finding the
+/// folder on its own, which leaves the game to whatever the Steam preference says.
+pub(crate) async fn adopt_and_watch(
+    app: &AppHandle,
+    args: AdoptArgs,
+    state: &State<'_, AppState>,
+    by_hand: bool,
+) -> Result<TrackedSave, String> {
+    let client = current_client(app, state).await?;
+    let slug = args.game_slug.clone();
     let outcome = library::adopt(&client, args).await.map_err(pretty_error)?;
-    attach_save_if_running(&state, outcome.watched).await;
+    if by_hand {
+        if let Err(e) = hoard_agent::steam_saves::linked_by_hand(&slug) {
+            tracing::warn!(error = %format!("{e:#}"), slug, "couldn't note that a linked game is Hoard's too");
+        }
+    }
+    attach_save_if_running(state, outcome.watched).await;
     Ok(outcome.tracked)
 }
 

@@ -320,7 +320,18 @@ pub(crate) async fn attach_save_if_running(state: &State<'_, AppState>, save: Wa
     let Ok(status) = state.daemon.status().await else {
         return;
     };
-    if status.engine.running && !status.slots.iter().any(|s| s.save_id == save.save_id) {
+    // The reload is also where a game is left to Steam, and that one is not
+    // watched on purpose.
+    let left_to_steam = hoard_agent::state::CliState::load_default().is_ok_and(|(state, _)| {
+        state
+            .saves
+            .get(&save.save_id)
+            .is_some_and(|s| s.left_to_steam)
+    });
+    if status.engine.running
+        && !left_to_steam
+        && !status.slots.iter().any(|s| s.save_id == save.save_id)
+    {
         tracing::warn!(
             save_id = %save.save_id,
             game_slug = %save.game_slug,

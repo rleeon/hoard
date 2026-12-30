@@ -681,6 +681,27 @@ impl Daemon {
                     Err(err) => internal(err.into()),
                 }
             }
+            Request::SetSteamSaves { slug, choice } => {
+                let chosen = slug.clone();
+                match tokio::task::spawn_blocking(move || {
+                    hoard_agent::steam_saves::choose(&chosen, choice)
+                })
+                .await
+                {
+                    Ok(Ok(())) => {
+                        if let Err(err) = engine::reload(&self.engine).await {
+                            tracing::info!(error = %format!("{err:#}"), slug, "a game's Steam choice waits for the engine");
+                        }
+                        let look = move || hoard_agent::catalog::game_cloud(&slug);
+                        match tokio::task::spawn_blocking(look).await {
+                            Ok(cloud) => Reply::Ok(Payload::GameCloud(cloud)),
+                            Err(err) => internal(err.into()),
+                        }
+                    }
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
             // Blocking for seconds on a NAS: it sweeps the disks for Steam libraries.
             Request::PlaytimeGames => {
                 match tokio::task::spawn_blocking(hoard_agent::library::playtime_games).await {
@@ -939,6 +960,9 @@ impl Daemon {
                 SyncPrefChange::ConflictRetention { days } => {
                     prefs.set_conflict_retention_days(days)?;
                 }
+                SyncPrefChange::SteamGames { keep } => {
+                    prefs.steam_games = keep;
+                }
             }
             prefs.save(&path)?;
             Ok((before, prefs))
@@ -970,6 +994,11 @@ impl Daemon {
         }
         if after.automatic_mode != before.automatic_mode {
             self.detect.automatic_changed();
+        }
+        if after.steam_games != before.steam_games {
+            if let Err(err) = engine::reload(&self.engine).await {
+                tracing::info!(error = %format!("{err:#}"), "the Steam preference waits for the engine");
+            }
         }
         Ok(after.sync_prefs())
     }
@@ -1284,11 +1313,8 @@ impl Daemon {
         };
         match hoard_agent::library::add_to_tracking(&client, args).await {
             Ok(outcome) => {
-                let _ = engine::apply_reseat(
-                    &self.engine,
-                    hoard_agent::library::LiveReseat::Attach(Box::new(outcome.watched)),
-                )
-                .await;
+                // Not attached outright: the game may be one to leave to Steam.
+                let _ = engine::reload(&self.engine).await;
                 json_payload(&outcome.tracked, |save| Payload::Tracked { save })
             }
             Err(err) => internal(err),
@@ -1307,6 +1333,7 @@ impl Daemon {
                 reason: self.engine.down_reason(),
             });
         };
+        let slug = game_slug.clone();
         let args = hoard_agent::library::AdoptArgs {
             save_id,
             game_slug,
@@ -1315,6 +1342,9 @@ impl Daemon {
         };
         match hoard_agent::library::adopt(&client, args).await {
             Ok(outcome) => {
+                if let Err(e) = hoard_agent::steam_saves::linked_by_hand(&slug) {
+                    tracing::warn!(error = %format!("{e:#}"), slug, "couldn't note that a linked game is Hoard's too");
+                }
                 let _ = engine::apply_reseat(
                     &self.engine,
                     hoard_agent::library::LiveReseat::Attach(Box::new(outcome.watched)),

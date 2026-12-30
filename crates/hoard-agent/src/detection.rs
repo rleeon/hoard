@@ -10101,6 +10101,7 @@ mod tests {
                 last_backup_at: None,
                 last_version_num: None,
                 paused: false,
+                left_to_steam: false,
                 preset: None,
                 allow_device_local: None,
                 backup_on_close: None,

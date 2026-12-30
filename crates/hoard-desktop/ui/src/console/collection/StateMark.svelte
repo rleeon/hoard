@@ -43,6 +43,12 @@
         };
       case "paused":
         return { icon: Pause, cls: "st-warn", text: $_("dashboard.paused") };
+      case "steam":
+        return {
+          icon: Cloud,
+          cls: "st-cloud",
+          text: $_(tile ? "console.steam_cloud_steam" : "console.steam_cloud_only"),
+        };
       case "none":
         return { icon: Clock, cls: "st-warn", text: tile ? $_("console.state_no_backup") : $_("dashboard.pill_no_backup") };
       case "ok":

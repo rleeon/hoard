@@ -124,6 +124,14 @@ describe("stateOf", () => {
     expect(stateOf(all, {}).kind).toBe("paused");
   });
 
+  it("tells a game left to Steam from one paused by hand", () => {
+    const left = { paused: true, left_to_steam: true };
+    const [steam] = buildGames({ ...none, tracked: [save("c", left), save("c", { ...left, slot: 2 })] });
+    expect(stateOf(steam, {}).kind).toBe("steam");
+    const [mixed] = buildGames({ ...none, tracked: [save("d", left), save("d", { paused: true, slot: 2 })] });
+    expect(stateOf(mixed, {}).kind).toBe("paused");
+  });
+
   it("has no copy yet when nothing was ever backed up", () => {
     const [fresh] = buildGames({ ...none, tracked: [save("new", { last_backup_at: null })] });
     expect(stateOf(fresh, {}).kind).toBe("none");

@@ -20,8 +20,8 @@
   const adult = $derived($prefs?.adult ?? null);
 
   async function next() {
-    await saveStep("choose");
-    push("/onboarding/choose");
+    await saveStep("steam");
+    push("/onboarding/steam");
   }
 </script>
 

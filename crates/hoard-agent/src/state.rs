@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use hoard_core::ids::{GameSlug, Repair, SaveId};
-use hoard_core::ipc::AgentSlotStatus;
+use hoard_core::ipc::{AgentSlotStatus, SteamSaves};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -73,6 +73,11 @@ pub struct SaveState {
     /// older state files without migration.
     #[serde(default)]
     pub paused: bool,
+    /// The pause is [`crate::steam_saves`]'s and not the user's: this folder was
+    /// left to Steam Cloud, and the same rule takes the pause off again. Never on
+    /// with `paused` off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left_to_steam: bool,
     /// Sync preset id for this save (see [`crate::presets`]). Resolves into a
     /// [`crate::presets::SavePolicy`] of overrides layered on the global
     /// config. `None`/absent = the implicit `standard` preset (inherit
@@ -205,6 +210,14 @@ pub struct CliState {
     /// alert does not come back for them.
     #[serde(default)]
     pub ai_alerts_dismissed: Vec<PathBuf>,
+    /// The games with a choice of their own about Steam Cloud; the rest follow
+    /// `Prefs::steam_games`. Per context, like the pauses it leads to.
+    #[serde(default)]
+    pub steam_choices: HashMap<String, SteamSaves>,
+    /// Whether the games left to Steam in 2.0, which kept no choice, have been
+    /// given one. Once per context (see `steam_saves::settle_on_disk`).
+    #[serde(default)]
+    pub steam_choices_read: bool,
     /// Slugs [`cleanse`] flagged on load: well formed but degenerate (plumbing
     /// tokens, or the system account name). Not persisted (`skip`): it is
     /// recomputed on every load from what is on disk, so the state file's shape
@@ -255,6 +268,10 @@ struct ContextSaves {
     repo_preset_cleared: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     ai_tracked: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    steam_choices: HashMap<String, SteamSaves>,
+    #[serde(default)]
+    steam_choices_read: bool,
 }
 
 /// Read + deserialize a JSON state file, self-healing a corrupt one instead of
@@ -521,6 +538,8 @@ impl CliState {
             repo_preset_cleared: ctx.repo_preset_cleared,
             ai_tracked: ctx.ai_tracked,
             ai_alerts_dismissed: prefs.ai_alerts_dismissed,
+            steam_choices: ctx.steam_choices,
+            steam_choices_read: ctx.steam_choices_read,
             quarantined_slugs: HashSet::new(),
             quarantined_save_ids: HashSet::new(),
         };
@@ -576,6 +595,8 @@ impl CliState {
                 saves: self.saves.clone(),
                 repo_preset_cleared: self.repo_preset_cleared,
                 ai_tracked: self.ai_tracked.clone(),
+                steam_choices: self.steam_choices.clone(),
+                steam_choices_read: self.steam_choices_read,
             },
         )?;
         Ok(())
@@ -776,6 +797,7 @@ mod tests {
             last_backup_at: None,
             last_version_num: Some(34),
             paused: false,
+            left_to_steam: false,
             preset: None,
             allow_device_local: None,
             backup_on_close: None,

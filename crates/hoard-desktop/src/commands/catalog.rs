@@ -18,7 +18,7 @@
 use std::time::Duration;
 
 use hoard_agent::catalog::{self, CatalogStatus, CatalogUpdate};
-use hoard_core::ipc::{ArtMatch, GameCloud, GameFacts, Payload, Request};
+use hoard_core::ipc::{ArtMatch, GameCloud, GameFacts, Payload, Request, SteamSaves};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::state::AppState;
@@ -138,6 +138,22 @@ pub async fn game_cloud(state: State<'_, AppState>, slug: String) -> Result<Game
     tokio::task::spawn_blocking(move || catalog::game_cloud(&slug))
         .await
         .map_err(|e| e.to_string())
+}
+
+/// Who keeps one game's saves, Steam alone or Hoard too; `None` follows the
+/// preference (`hoard games cloud <slug> --keep`).
+#[tauri::command]
+pub async fn set_steam_saves(
+    state: State<'_, AppState>,
+    slug: String,
+    choice: Option<SteamSaves>,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || hoard_agent::steam_saves::choose(&slug, choice))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))?;
+    state.daemon.notify_reload().await;
+    Ok(())
 }
 
 /// The slugs among `slugs` that Steam Cloud syncs, for the Library's filter

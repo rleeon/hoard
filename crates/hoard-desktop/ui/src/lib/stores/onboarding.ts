@@ -26,13 +26,15 @@ const WELCOME = "2.0";
 
 /** Routes that make up the wizard, in order.
  *
- * The path forks at `choose`: the Cloud branch is `language → age → choose →
- * terms → done` (5 steps, the browser sign-in sits between the last two), the
- * self-hosted branch is `language → age → choose → server → token → done` (6 steps).
+ * The path forks at `choose`: the Cloud branch is `language → age → steam →
+ * choose → terms → done` (6 steps, the browser sign-in sits between the last two), the
+ * self-hosted branch is `language → age → steam → choose → server → token → done`
+ * (7 steps).
  * `WizardShell` sizes the progress dots per branch. */
 export type OnboardingStep =
   | "language"
   | "age"
+  | "steam"
   | "choose"
   | "terms"
   | "server"
@@ -42,6 +44,7 @@ export type OnboardingStep =
 const STEPS: OnboardingStep[] = [
   "language",
   "age",
+  "steam",
   "choose",
   "terms",
   "server",
@@ -117,6 +120,8 @@ export function routeForStep(step: OnboardingStep): string {
       return "/onboarding/language";
     case "age":
       return "/onboarding/age";
+    case "steam":
+      return "/onboarding/steam";
     case "choose":
       return "/onboarding/choose";
     case "terms":

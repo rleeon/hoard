@@ -4820,6 +4820,7 @@ pub async fn remember_save(
         // Preserve any user-set pause flag if the entry already existed:
         // re-fetching from the server shouldn't silently un-pause it.
         let was_paused = state.saves.get(save_id).map(|s| s.paused).unwrap_or(false);
+        let left_to_steam = state.saves.get(save_id).is_some_and(|s| s.left_to_steam);
         // Preserve the skip-by-hash signature across a metadata refresh too,
         // so re-remembering a save doesn't force a redundant next upload.
         let prev_hash = state.saves.get(save_id).and_then(|s| s.set_hash.clone());
@@ -4844,6 +4845,7 @@ pub async fn remember_save(
                 last_backup_at: Some(OffsetDateTime::now_utc()),
                 last_version_num: Some(last_version_num),
                 paused: was_paused,
+                left_to_steam,
                 preset: prev_preset,
                 set_hash: prev_hash,
                 processes: prev_processes,

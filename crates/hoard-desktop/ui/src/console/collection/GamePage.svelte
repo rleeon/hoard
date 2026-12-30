@@ -252,8 +252,8 @@
     if (kind === "tracked") untrack(() => void refreshMirrors(false));
   });
   // ---- another cloud that keeps the game (Steam Cloud)
-  // Asked once per game page; "Sólo Steam" is the folders' pause, so the choice
-  // shown is read off `paused` on every reload and never stored twice.
+  // Asked once per game page, and again after each choice: the service keeps the
+  // choice, and what it did about it shows in the folders' pauses.
   let otherCloud = $state<api.GameCloud | null>(null);
   let otherCloudOpen = $state(false);
   $effect(() => {
@@ -271,10 +271,41 @@
     };
   });
   const steamKeeps = $derived(!!otherCloud && (otherCloud.steam || otherCloud.steam_seen.length > 0));
-  const steamOnly = $derived(game.saves.length > 0 && game.saves.every((s) => s.paused));
+  const allPaused = $derived(game.saves.length > 0 && game.saves.every((s) => s.paused));
+  const steamOnly = $derived(allPaused && game.saves.some((s) => s.left_to_steam));
+  const STEAM_CHOICES = ["default", "steam", "both"] as const;
+  type SteamChoice = (typeof STEAM_CHOICES)[number];
+  const STEAM_KEY: Record<SteamChoice, string> = {
+    default: "console.steam_cloud_default",
+    steam: "console.steam_cloud_steam",
+    both: "console.steam_cloud_both",
+  };
+  let steamWish = $state<SteamChoice | null>(null);
+  const steamChoice = $derived<SteamChoice>(steamWish ?? otherCloud?.choice ?? "default");
+  // Lights when pressed. Pressed again while the first is on its way, the last one
+  // is what is sent after it.
+  async function pickSteam(choice: SteamChoice) {
+    if (choice === steamChoice) return;
+    const sending = steamWish !== null;
+    steamWish = choice;
+    if (sending) return;
+    const of = slug;
+    try {
+      let sent: SteamChoice;
+      do {
+        sent = steamWish;
+        await api.setSteamSaves(of, sent === "default" ? null : sent);
+      } while (steamWish !== sent);
+      const cloud = await api.gameCloud(of);
+      await onChanged();
+      if (slug === of) otherCloud = cloud;
+    } catch (e) {
+      toastError(errText(e));
+    } finally {
+      steamWish = null;
+    }
+  }
   const keptVersions = $derived(game.saves.reduce((n, s) => n + (versionCounts[s.save_id] ?? 0), 0));
-  const writeSteamOnly = (only: boolean) =>
-    Promise.all(game.saves.map((s) => api.setSavePaused(s.save_id, only))).then(() => onChanged(), failed);
 
   function mirrorText(f: MirrorFolder): string {
     return f.keep ? $_("second_folder.status_copying") : $_(`second_folder.status_${f.status}`);
@@ -1096,7 +1127,6 @@
           </div>
         </div>
         {#if steamKeeps && otherCloud}
-          {@const only = sw.shown("steam-only", steamOnly)}
           <div class="cx-grp">{$_("console.game_cloud")}</div>
           <div class="cx-row cx-fold" class:open={otherCloudOpen}>
             <button
@@ -1108,7 +1138,13 @@
               <Cloud size="1.1em" />
               <span class="rt">{$_("console.steam_cloud_title")}</span>
               <span class="cx-fold-state"
-                >· {$_(only ? "console.steam_cloud_state_only" : "console.steam_cloud_state_both")}</span
+                >· {$_(
+                  steamOnly
+                    ? "console.steam_cloud_state_only"
+                    : allPaused
+                      ? "dashboard.paused"
+                      : "console.steam_cloud_state_both",
+                )}</span
               >
               <ChevronDown size="1.05em" class="cx-fold-chev" />
             </button>
@@ -1119,21 +1155,27 @@
                   {keptVersions > 1
                     ? $_("console.steam_cloud_why_n", { values: { n: keptVersions } })
                     : $_("console.steam_cloud_why")}
-                  {#if only}{$_("console.steam_cloud_only_desc")}{/if}
+                  {#if steamOnly}{$_("console.steam_cloud_only_desc")}{/if}
+                  {#if steamChoice === "default"}
+                    <p>
+                      {$_("console.steam_cloud_default_is", {
+                        values: {
+                          choice: $_(STEAM_KEY[$prefs?.steam_games ?? "both"]),
+                          where: `${$_("nav.settings")} › ${$_("console.sec_sync")}`,
+                        },
+                      })}
+                      {#if $prefs?.steam_games === "steam" && !otherCloud.steam_copied}{$_(
+                          "console.steam_cloud_not_yet",
+                        )}{/if}
+                    </p>
+                  {/if}
                 </div>
-                <div class="cx-seg" role="group" use:glide use:sw.follow={["steam-only", steamOnly]}>
-                  <button
-                    type="button"
-                    aria-pressed={!only}
-                    onclick={() => only && sw.press("steam-only", steamOnly, writeSteamOnly)}
-                    >{$_("console.steam_cloud_both")}</button
-                  >
-                  <button
-                    type="button"
-                    aria-pressed={only}
-                    onclick={() => !only && sw.press("steam-only", steamOnly, writeSteamOnly)}
-                    >{$_("console.steam_cloud_only")}</button
-                  >
+                <div class="cx-seg" role="group" aria-label={$_("console.game_cloud")} use:glide>
+                  {#each STEAM_CHOICES as c (c)}
+                    <button type="button" aria-pressed={steamChoice === c} onclick={() => pickSteam(c)}
+                      >{$_(STEAM_KEY[c])}</button
+                    >
+                  {/each}
                 </div>
               </div>
             {/if}
