@@ -30,6 +30,10 @@
 //! computed server-side for versions uploaded years ago by a client that never
 //! heard of any of this.
 
+use std::borrow::Cow;
+use std::cmp::Reverse;
+use std::ops::Range;
+
 use serde::{Deserialize, Serialize};
 
 use super::fileclass::{classify, FileClass};
@@ -44,7 +48,8 @@ use super::fileclass::{classify, FileClass};
 ///
 /// * 2, display names drop the game's own bookkeeping (`murray
 ///   heath_31852938(m)` → `murray heath`).
-pub const SCHEMA: u8 = 2;
+/// * 3, a UUID, a log or a crash report is nobody's name, and the options come last.
+pub const SCHEMA: u8 = 3;
 
 /// How many distinct save entries a folder may hold before we stop counting.
 /// The count only feeds a "and N more" suffix, so an exact answer past this is
@@ -290,38 +295,153 @@ pub fn insight_from_manifests(
 /// Pick the file the row leads with. `None` when the version holds no player
 /// data at all (an all-config, all-junk folder).
 pub fn pick_protagonist(files: &[FileFacts], shields: &[String]) -> Option<Protagonist> {
-    let saves: Vec<&FileFacts> = files
-        .iter()
-        .filter(|f| classify(&f.relative_path, shields) == FileClass::SaveData)
-        .collect();
-    if saves.is_empty() {
-        return None;
-    }
+    let saves = save_data(files, shields);
 
     // Only what moved, when anything did. A version where nothing changed
     // (the first one, or a re-upload) still deserves a title, so there the
     // whole folder is the pool.
-    let changed: Vec<&FileFacts> = saves.iter().copied().filter(|f| f.changed).collect();
-    let pool = if changed.is_empty() { &saves } else { &changed };
+    // With only a report changed there is nothing of the player's to name.
+    let mut pool = saves;
+    if pool.iter().any(|f| f.changed) {
+        pool.retain(|f| f.changed);
+    }
+    pool.retain(|f| !is_report(&f.relative_path));
 
-    let best = pool.iter().copied().max_by(|a, b| {
-        rank(a)
-            .cmp(&rank(b))
-            // Ties go to the path that sorts first, so the same manifest always
-            // produces the same row no matter what order it arrived in.
-            .then_with(|| b.relative_path.cmp(&a.relative_path))
-    })?;
-
-    Some(Protagonist {
-        relative_path: best.relative_path.clone(),
-        display_name: display_name(&best.relative_path),
+    let lead = |of: &mut dyn Iterator<Item = &'_ FileFacts>| {
+        // Ties go to the path that sorts first, so the same manifest always
+        // produces the same row no matter what order it arrived in.
+        let best = of.max_by_key(|&f| (rank(f), Reverse(&f.relative_path)))?;
+        Some(Protagonist {
+            relative_path: best.relative_path.clone(),
+            display_name: display_name(&best.relative_path)?,
+        })
+    };
+    // Led by an id, it may still be the save that is called so: only another save's
+    // name speaks for it, never whatever else changed (`LastModifiedTime`).
+    lead(&mut pool.iter().copied()).or_else(|| {
+        let mut others = pool.iter().copied().filter(|f| is_named_save(f));
+        lead(&mut others)
     })
 }
 
-/// Sort key, highest wins: a real name beats a rotating slot, then recency,
-/// then size.
-fn rank(f: &FileFacts) -> (bool, i64, i64) {
+/// The files of a version a player would call theirs, by what they are.
+fn save_data<'a>(files: &'a [FileFacts], shields: &[String]) -> Vec<&'a FileFacts> {
+    let theirs = |f: &&FileFacts| classify(&f.relative_path, shields) == FileClass::SaveData;
+    files.iter().filter(theirs).collect()
+}
+
+/// A log under a `.txt`, or what a crash reporter keeps. They are uploaded with the rest,
+/// and change in every version and last, but none is ever the save.
+fn is_report(rel_path: &str) -> bool {
+    let lower = rel_path.to_ascii_lowercase();
+    let reporter = |part: &str| {
+        let part = part.trim_start_matches(['_', '.']);
+        part.starts_with("sentry")
+            || part.starts_with("crash-report")
+            || part == "crs"
+            || part.ends_with("analytics")
+            || part.contains("telemetry")
+    };
+    let log = |stem: &str| {
+        let word = stem.trim_end_matches(|c: char| !c.is_ascii_alphabetic());
+        let other = ["catalog", "dialog", "prolog", "epilog"];
+        word.ends_with("log") && !other.iter().any(|w| word.ends_with(w))
+    };
+    lower.split('/').any(reporter) || file_name(&lower).strip_suffix(".txt").is_some_and(log)
+}
+
+/// Whether a file's name, in lower case, says it is a save.
+fn says_save(name: &str) -> bool {
+    let known = [".sav", ".sl2", ".ess"].iter().any(|e| name.ends_with(e));
+    known || name.contains("save") || name.contains("slot")
+}
+
+/// A file that says it is a save, and which: `Save0003`, not the index of them all. Nor
+/// the game's own copy of one, nor its picture.
+fn is_named_save(f: &FileFacts) -> bool {
+    let path = f.relative_path.to_ascii_lowercase();
+    let name = file_name(&path);
+    let which = without_id(stem_of(name)).is_some_and(|n| n.contains(|c: char| c.is_ascii_digit()));
+    let folders = &path[..path.len() - name.len()];
+    let copy = path.contains("backup") || folders.contains("temp");
+    let picture = [".png", ".jpg", ".bmp"].iter().any(|e| name.ends_with(e));
+    says_save(name) && which && !copy && !picture && display_name(&f.relative_path).is_some()
+}
+
+/// Where the first id in `name` is: a UUID, or as many digits or more with no dashes.
+/// Not in a name longer than a disk allows: the client writes it, and each id costs a pass.
+fn id_in(name: &str) -> Option<Range<usize>> {
+    if name.len() > 1024 {
+        return None;
+    }
+    let hex = |c: &u8| c.is_ascii_hexdigit();
+    let uuid = |w: &[u8]| {
+        let mut at = w.iter().enumerate();
+        at.all(|(i, c)| match i {
+            8 | 13 | 18 | 23 => *c == b'-',
+            _ => hex(c),
+        })
+    };
+    let bytes = name.as_bytes();
+    (0..bytes.len()).find_map(|at| {
+        let rest = &bytes[at..];
+        let run = rest.iter().take_while(|c| hex(c)).count();
+        match run {
+            32.. => Some(at..at + run),
+            _ => rest.get(..36).filter(|w| uuid(w)).map(|_| at..at + 36),
+        }
+    })
+}
+
+/// `name` without the id a game stapled onto it: `My World~5891f89b-...` is `My World`.
+/// `None` when nothing a player would know is left, as in `cmcc25891f89b-...`.
+fn without_id(name: &str) -> Option<Cow<'_, str>> {
+    const JOINTS: &[char] = &[' ', '_', '-', '~', '.', '(', ')', '[', ']', '{', '}'];
+    let Some(id) = id_in(name) else {
+        return Some(name.into());
+    };
+    let (before, after) = (&name[..id.start], &name[id.end..]);
+    let head = before.trim_matches(JOINTS);
+    let word = head.to_ascii_lowercase();
+    let known = ["character", "player", "profile", "save", "slot", "world"];
+    let apart = before.ends_with(JOINTS) || known.iter().any(|w| word.ends_with(w));
+    let label = ["", "id", "uid", "user", "usr"].contains(&word.as_str());
+    let left = format!("{head}{}", after.trim_end_matches(JOINTS));
+    // A name can carry more than one.
+    without_id(&left)
+        .filter(|_| apart && !label)
+        .map(|name| name.into_owned().into())
+}
+
+/// The name of what a game keeps beside the save: its options, its numbers, its caches.
+/// It is the name that is judged: `My World/cache.dat` is called `My World`.
+fn is_bookkeeping(name: &str) -> bool {
+    const KEPT: &[&str] = &[
+        "option",
+        "setting",
+        "preference",
+        "config",
+        "achievement",
+        "stats",
+        "metric",
+        "manifest",
+        "cache",
+        "analytic",
+        "history",
+        "report",
+        "crashinfo",
+        "crashlog",
+        "crashdump",
+    ];
+    let name = name.to_ascii_lowercase();
+    KEPT.iter().any(|word| name.contains(word))
+}
+
+/// Sort key, highest wins: a save beats the game's bookkeeping, a real name beats a
+/// rotating slot, then recency, then size.
+fn rank(f: &FileFacts) -> (bool, bool, i64, i64) {
     (
+        !display_name(&f.relative_path).is_some_and(|name| is_bookkeeping(&name)),
         !is_rotating_slot(file_name(&f.relative_path)),
         f.modified_at.unwrap_or(i64::MIN),
         f.size_bytes,
@@ -335,11 +455,18 @@ fn rank(f: &FileFacts) -> (bool, i64, i64) {
 /// Skyrim's `.ess`) each count as their own. Both are what a player would
 /// count.
 fn count_entries(files: &[FileFacts], shields: &[String]) -> u32 {
+    let mut saves = save_data(files, shields);
+    saves.retain(|f| !is_report(&f.relative_path));
+    // A loose file that is only an id may be a save too, unless one beside it says it is.
+    let only_id = |f: &FileFacts| {
+        let path = f.relative_path.to_ascii_lowercase();
+        !path.contains('/') && !says_save(&path) && display_name(&path).is_none()
+    };
+    if saves.iter().any(|f| is_named_save(f)) {
+        saves.retain(|f| !only_id(f));
+    }
     let mut seen: Vec<&str> = Vec::new();
-    for f in files {
-        if classify(&f.relative_path, shields) != FileClass::SaveData {
-            continue;
-        }
+    for f in saves {
         let head = f.relative_path.split('/').next().unwrap_or("");
         if head.is_empty() {
             continue;
@@ -371,20 +498,31 @@ fn stem_of(name: &str) -> &str {
 /// about which save this is (`sav.dat`, `level.dat`, `save1`), in which case the
 /// folder holding it is the name, which is where Cyberpunk, Stardew and
 /// Minecraft keep it.
-fn display_name(rel_path: &str) -> String {
-    let stem = stem_of(file_name(rel_path));
+///
+/// `None` when all it has is an id. Under a folder that is one, a file is only named when
+/// it says which save it is (`AutoSave_8`): `accountdata` is the same for every version.
+fn display_name(rel_path: &str) -> Option<String> {
+    let name = file_name(rel_path);
+    let stem = Some(stem_of(name)).filter(|s| id_in(name).is_none() || id_in(s).is_some());
+    let stem = without_id(stem.unwrap_or(name));
     let folder = rel_path
         .rsplit_once('/')
         .map(|(parent, _)| file_name(parent))
         .filter(|f| !f.is_empty());
-    let picked = match folder {
+    let picked = match (folder.map(without_id), stem) {
+        (None, stem) => stem?,
+        (Some(None), stem) => stem.filter(|s| {
+            let one_of_many = id_in(name).is_some() || s.contains(|c: char| c.is_ascii_digit());
+            s.to_ascii_lowercase().contains("save") && one_of_many
+        })?,
+        (Some(Some(folder)), None) => Some(folder).filter(|f| name_quality(f) > 0)?,
         // The folder wins ties because it is what groups the save: with
         // `SavedGame0/sav.dat` the player's answer to "which one" is the
         // folder, and `sav.dat` is the same in all of them.
-        Some(folder) if name_quality(folder) >= name_quality(stem) => folder,
-        _ => stem,
+        (Some(Some(folder)), Some(stem)) if name_quality(&folder) >= name_quality(&stem) => folder,
+        (Some(Some(_)), Some(stem)) => stem,
     };
-    tidy_name(picked)
+    Some(tidy_name(&picked))
 }
 
 /// Strip the bookkeeping a game staples onto the name the player chose.
@@ -549,6 +687,133 @@ mod tests {
         ];
         let p = pick_protagonist(&files, &[]).expect("a save is present");
         assert_eq!(p.display_name, "adwdaw");
+    }
+
+    #[test]
+    fn a_phone_games_trackers_name_nothing() {
+        let id = "5891f89b-00df-4627-8d80-c1db568d8f67";
+        let folder = |saved: bool| {
+            vec![
+                f("Vault4.sav", 100_332, 1_000, saved),
+                f("Swrve_JoinedDate", 13, 500, false),
+                f("DebugLog 2026-12-30 16-09-20.txt", 6_709, 3_000, true),
+                f(&format!("cmcc2{id}"), 5_776, 2_000, true),
+                f(&format!("swrve.q2{id}_SGT"), 24, 2_000, true),
+                f(&format!("swrve.q2{id}"), 44, 2_000, true),
+            ]
+        };
+        let named = pick_protagonist(&folder(true), &[]).expect("the vault moved");
+        assert_eq!(named.display_name, "Vault4");
+        assert_eq!(pick_protagonist(&folder(false), &[]), None);
+        assert_eq!(count_entries(&folder(true), &[]), 2);
+    }
+
+    #[test]
+    fn an_id_goes_and_the_rest_of_the_name_stays() {
+        let id = "5891f89b-00df-4627-8d80-c1db568d8f67";
+        let title = |paths: &[&str]| {
+            let files: Vec<_> = (0i64..)
+                .zip(paths)
+                .map(|(at, p)| f(&p.replace("ID", id), 10, -at, true))
+                .collect();
+            pick_protagonist(&files, &[]).map(|p| p.display_name)
+        };
+        let named = |paths: &[&str], name: &str| assert_eq!(title(paths).as_deref(), Some(name));
+        named(&["Worlds/My World~ID/WorldSetting.json"], "My World");
+        named(&["Worlds/Bob~ID/WorldSetting.json"], "Bob");
+        named(&["Character ID/LastModifiedTime"], "Character");
+        named(&["SaveGames/CharacterID/LastModifiedTime"], "Character");
+        named(&["autosave_ID.eu5"], "autosave");
+        named(&["SP_HOL_1346_08_01_ID.eu5"], "SP_HOL_1346_08_01");
+        named(&["Career/ID/manualsave_ID.save"], "manualsave");
+        named(
+            &["UECC-Windows-279556244DA5C2AE2C8EF69387CA0DE1_0000/x.dat"],
+            "UECC-Windows_0000",
+        );
+        named(
+            &["campaign_necron_ID_autosave_3.sav"],
+            "campaign_necron_autosave_3",
+        );
+        named(&["LoggedInfo_live_ID_ID.sav"], "LoggedInfo_live");
+        named(&["My Farm/ID.dat"], "My Farm");
+        named(&["v4/ID/AutoSave_8.save"], "AutoSave_8");
+        named(
+            &[
+                "accounts/ID/accountdata.a8s",
+                "accounts/ID/Marcus/Autosave 71.a8s",
+            ],
+            "Marcus",
+        );
+        assert_eq!(title(&["ID.chr", "Options.opt"]), None);
+        assert_eq!(title(&["ID/history.json", "ID/screenshot.jpg"]), None);
+        assert_eq!(
+            title(&["ID/Level.sav", "ID/backup/2026.11.02/Level.sav"]),
+            None
+        );
+        assert_eq!(title(&["Data/ID.sav", "SaveGameScreenshot.png"]), None);
+        assert_eq!(title(&["Data/ID.sav", "CampaignsSave.sav"]), None);
+        assert_eq!(title(&["usr_ID"]), None);
+        assert_eq!(title(&["279556244DA5C2AE2C8EF69387CA0DE1/registry"]), None);
+    }
+
+    #[test]
+    fn a_crash_report_names_nothing() {
+        let run = "sentry/5891f89b-00df-4627-8d80-c1db568d8f67.run";
+        let files = vec![
+            f("profile1/saves/Ironclad.save", 100, 1_000, true),
+            f(&format!("{run}/__sentry-event"), 10, 2_000, true),
+            f("crs/temp/crash-report.jpg", 10, 3_000, true),
+            f("GameLog.txt", 10, 4_000, true),
+        ];
+        let p = pick_protagonist(&files, &[]).expect("a save moved");
+        assert_eq!(p.relative_path, "profile1/saves/Ironclad.save");
+        assert_eq!(pick_protagonist(&files[1..], &[]), None);
+        // Nor does it lend the version the name of a save that did not move.
+        let mut still = files.clone();
+        still[0].changed = false;
+        assert_eq!(pick_protagonist(&still, &[]), None);
+        assert!(!is_report("catalog.txt"));
+    }
+
+    #[test]
+    fn bookkeeping_names_a_version_only_when_nothing_else_moved() {
+        let mut files = vec![
+            f("Game[Options].save", 10, 9_000, true),
+            f("Game[AutoSave0].save", 100, 1_000, true),
+        ];
+        let title = |files: &[FileFacts]| pick_protagonist(files, &[]).map(|p| p.display_name);
+        assert_eq!(title(&files).as_deref(), Some("Game[AutoSave0]"));
+        files[1].changed = false;
+        assert_eq!(title(&files).as_deref(), Some("Game[Options]"));
+        // A cache inside the player's world is still that world.
+        let world = [
+            f("worlds/Midgard/cacheMap", 10, 9_000, true),
+            f("bannedlist.txt", 10, 1_000, true),
+        ];
+        assert_eq!(title(&world).as_deref(), Some("Midgard"));
+    }
+
+    #[test]
+    fn a_name_no_disk_would_take_is_left_alone() {
+        let long = "save_5891f89b-00df-4627-8d80-c1db568d8f67_".repeat(50_000);
+        let p = pick_protagonist(&[f(&long, 10, 1, true)], &[]).expect("a save");
+        assert_eq!(p.relative_path, long);
+    }
+
+    #[test]
+    fn saves_that_are_all_ids_are_still_counted() {
+        let id = "5891f89b-00df-4627-8d80-c1db568d8f67";
+        let slots = [f(id, 10, 1, true), f(&id.replace('5', "6"), 10, 1, true)];
+        assert_eq!(pick_protagonist(&slots, &[]), None);
+        assert_eq!(count_entries(&slots, &[]), 2);
+        // Nor are they lost beside one with a name, as long as they say they are saves.
+        let beside = [
+            f(&format!("{id}.sav"), 10, 1, true),
+            f(&format!("{id}/world.dat"), 10, 1, true),
+            f("quicksave-2.sav", 10, 1, true),
+            f(&format!("cmcc2{id}"), 10, 1, true),
+        ];
+        assert_eq!(count_entries(&beside, &[]), 3);
     }
 
     #[test]
@@ -731,7 +996,7 @@ mod tests {
         i.title = Some("adwdaw".into());
         i.changed_files = 3;
         let json = serde_json::to_string(&i).unwrap();
-        assert_eq!(json, r#"{"v":2,"t":"adwdaw","c":3,"src":"generic"}"#);
+        assert_eq!(json, r#"{"v":3,"t":"adwdaw","c":3,"src":"generic"}"#);
         let back: VersionInsight = serde_json::from_str(&json).unwrap();
         assert_eq!(back, i);
     }
