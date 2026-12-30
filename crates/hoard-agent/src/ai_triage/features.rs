@@ -2655,6 +2655,21 @@ fn peek_file_priority(ext: &str) -> Option<u8> {
     Some(1)
 }
 
+/// A OneDrive file that is not on this disk. Opening it downloads it.
+fn is_only_in_the_cloud(meta: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_OFFLINE, RECALL_ON_OPEN and RECALL_ON_DATA_ACCESS.
+        meta.file_attributes() & (0x1000 | 0x4_0000 | 0x40_0000) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
 /// Selective multi-file 4 KB header peek choosing diverse diagnostic file types (up to 24 files,
 /// capped per extension so logs do not drown out saves). Writes the majority content signal into
 /// `disk.values[18]` (`1.0` a save-only format, `-1.0` config/code/license/log/exec, `0.0`
@@ -2679,7 +2694,7 @@ pub fn enrich_disk_with_peek(dir: &Path, disk: &mut DiskFeatures) -> usize {
             }
             let Ok(meta) = e.metadata() else { continue };
             let len = meta.len();
-            if len == 0 || len > 32 * 1024 * 1024 {
+            if len == 0 || len > 32 * 1024 * 1024 || is_only_in_the_cloud(&meta) {
                 continue;
             }
             let name_low = e.file_name().to_string_lossy().to_lowercase();

@@ -23,8 +23,9 @@ use serde::Serialize;
 use super::features::{
     canonicalize_path, ends_with_backup_suffix, enrich_disk_with_peek, is_cache_or_neg_dir,
     is_dangerous_root_canon, scan_disk_features, segment_is_save_named, CanonicalPath,
-    CatalogContext, DiskFeatures, PeekIdentity, OS_LINUX, OS_MACOS, OS_WINDOWS, ROOT_EMUCLOUD,
-    ROOT_GAMEDIR, ROOT_LOCALAPPDATA, ROOT_LOCALLOW, ROOT_MYGAMES, ROOT_SAVEDGAMES, ROOT_STEAMCLOUD,
+    CatalogContext, DiskFeatures, PeekIdentity, OS_LINUX, OS_MACOS, OS_WINDOWS, ROOT_APPDATA,
+    ROOT_EMUCLOUD, ROOT_GAMEDIR, ROOT_LOCALAPPDATA, ROOT_LOCALLOW, ROOT_MYGAMES, ROOT_NAMES,
+    ROOT_SAVEDGAMES, ROOT_STEAMCLOUD,
 };
 use super::model::{Decision, ExplorerAction, TriageModel, TriageOutput};
 use crate::retrobat::RetroBat;
@@ -39,6 +40,10 @@ const UNIT_PROB: f32 = 0.5;
 const MAX_CHILDREN_DEPTH1: usize = 350;
 const MAX_CHILDREN_DEEP: usize = 96;
 const MAX_TOTAL_VISITS: usize = 4_000;
+/// The folders the catalogue lists, and the ones on the way to them, have a budget of
+/// their own: on a PC full of games, everything past the limits above was lost, known
+/// saves included (Dec 2026).
+const MAX_LISTED_VISITS: usize = 4_000;
 
 // ---- catalog reference book
 
@@ -210,7 +215,8 @@ pub(crate) fn normalize_catalog_template(raw: &str) -> Option<(String, bool)> {
                 ("<localappdata>", 1)
             }
         }
-        "<winLocalAppDataLow>" => ("<locallow>", 1),
+        // `<winLocalAppData>Low` is how a few entries spell it.
+        "<winLocalAppDataLow>" | "<winLocalAppData>Low" => ("<locallow>", 1),
         "<winSavedGames>" => ("<savedgames>", 1),
         "<winPublic>" => {
             if parts
@@ -225,31 +231,15 @@ pub(crate) fn normalize_catalog_template(raw: &str) -> Option<(String, bool)> {
         "<winProgramData>" => ("<programdata>", 1),
         "<xdgData>" => ("<xdgdata>", 1),
         "<xdgConfig>" => ("<xdgconfig>", 1),
+        // Read the way a path on disk is. A quarter of the games with a Windows path are
+        // listed as `<home>/AppData/LocalLow/...`, and kept as `<home>` they never
+        // matched the folder on disk: the walk took them for strangers.
         "<home>" => {
-            if parts
-                .get(1)
-                .is_some_and(|p| p.eq_ignore_ascii_case("documents"))
-                && parts
-                    .get(2)
-                    .is_some_and(|p| p.eq_ignore_ascii_case("my games"))
-            {
-                ("<mygames>", 3)
-            } else if parts
-                .get(1)
-                .is_some_and(|p| p.eq_ignore_ascii_case("saved games"))
-            {
-                ("<savedgames>", 2)
-            } else if parts
-                .get(1)
-                .is_some_and(|p| p.eq_ignore_ascii_case("library"))
-                && parts
-                    .get(2)
-                    .is_some_and(|p| p.eq_ignore_ascii_case("application support"))
-            {
-                ("<macappsupport>", 3)
-            } else {
-                ("<home>", 1)
-            }
+            let cp = canonicalize_path(&parts.join("/"));
+            (
+                ROOT_NAMES[cp.root_kind],
+                parts.len().saturating_sub(cp.segments.len()),
+            )
         }
         "<base>" | "<game>" => ("<gamedir>", 1),
         "<root>"
@@ -258,6 +248,13 @@ pub(crate) fn normalize_catalog_template(raw: &str) -> Option<(String, bool)> {
                 .is_some_and(|p| p.eq_ignore_ascii_case("userdata")) =>
         {
             ("<steamcloud>", 2)
+        }
+        "<root>"
+            if parts
+                .get(1)
+                .is_some_and(|p| p.eq_ignore_ascii_case("savegames")) =>
+        {
+            (UBISOFT, 1)
         }
         _ => return None,
     };
@@ -268,6 +265,7 @@ pub(crate) fn normalize_catalog_template(raw: &str) -> Option<(String, bool)> {
         let low = seg.to_lowercase();
         let norm = match low.as_str() {
             "<storeuserid>" if root_tok == "<steamcloud>" && seg_idx == 0 => "<numid>".to_string(),
+            "<storeuserid>" if root_tok == UBISOFT => "<guid>".to_string(),
             "<storeuserid>" | "<osusername>" => "<uid>".to_string(),
             s if s.starts_with('<') && s.ends_with('>') => "<uid>".to_string(),
             s if s.len() >= 15 && s.chars().all(|c| c.is_ascii_digit()) => "<uid>".to_string(),
@@ -288,9 +286,31 @@ pub(crate) fn normalize_catalog_template(raw: &str) -> Option<(String, bool)> {
     Some((out.join("/"), stripped_concrete_file))
 }
 
+/// Where the Ubisoft launcher keeps every game's saves, wherever it is installed:
+/// `<ubisoft>/savegames/<guid>/<game id>`.
+const UBISOFT: &str = "<ubisoft>";
+
 fn canonical_lookup_key(cp: &CanonicalPath, install_rel: Option<&str>) -> String {
     if let Some(rel) = install_rel {
         return format!("<gamedir>/{rel}");
+    }
+    if let Some(i) = cp
+        .segments
+        .iter()
+        .position(|s| s == "ubisoft game launcher")
+    {
+        let mut key = UBISOFT.to_string();
+        for (n, seg) in cp.segments[i + 1..].iter().enumerate() {
+            key.push('/');
+            // The game's id is what tells one game from another, and `segments` hides
+            // a long one.
+            key.push_str(if n == 2 {
+                &cp.raw_segments[i + 1 + n]
+            } else {
+                seg
+            });
+        }
+        return key;
     }
     cp.canonical_str.clone()
 }
@@ -300,6 +320,8 @@ impl CatalogBook {
     /// built into the binary.
     pub(crate) fn from_catalog(os_kind: u8) -> Self {
         let mut book = CatalogBook::default();
+        // The games with a folder of their own inside each listed one, three at most.
+        let mut inside: HashMap<String, Vec<&'static str>> = HashMap::new();
 
         for e in hoard_manifest::ludusavi::catalog() {
             let meta = GameMeta { slug: e.slug };
@@ -399,7 +421,10 @@ impl CatalogBook {
 
                     // Register ancestor prefixes so the explorer knows a deeper catalog save exists.
                     for end in 2..segs.len() {
-                        book.ancestor_prefixes.insert(segs[..end].join("/"));
+                        let games = inside.entry(segs[..end].join("/")).or_default();
+                        if games.len() < 3 && !games.contains(&meta.slug) {
+                            games.push(meta.slug);
+                        }
                     }
                     // Also index non-generic segments under the root if unique.
                     for seg in segs.iter().skip(1) {
@@ -411,6 +436,14 @@ impl CatalogBook {
             }
         }
 
+        // `~/.config/unity3d` is listed for one game's `*.es3`, and a thousand others save
+        // in there. Where two more games do, the folder is nobody's save.
+        book.by_exact_canon.retain(|folder, game| {
+            inside
+                .get(folder)
+                .is_none_or(|games| games.iter().filter(|g| **g != game.slug).count() < 2)
+        });
+        book.ancestor_prefixes = inside.into_keys().collect();
         book
     }
 
@@ -422,6 +455,17 @@ impl CatalogBook {
             });
         }
         self.ancestor_prefixes.contains(lookup_key)
+    }
+
+    /// The catalogue lists this folder as a save.
+    fn is_listed(&self, lookup_key: &str, context_game: Option<&GameMeta>) -> bool {
+        if lookup_key.starts_with("<gamedir>/") {
+            return context_game.is_some_and(|m| {
+                self.by_gamedir_exact
+                    .contains(&(m.slug, lookup_key.to_string()))
+            });
+        }
+        self.by_exact_canon.contains_key(lookup_key)
     }
 
     fn title_match(&self, raw: &str, allow_spans: bool) -> Option<GameMeta> {
@@ -847,7 +891,7 @@ fn lift_out_of_profiles(findings: &mut Vec<ExploreFinding>) {
         let Some(root) = profiles_root(f) else {
             continue;
         };
-        let cp = canonicalize_path(&root.to_string_lossy());
+        let cp = canonicalize_path(&virtual_parent(&findings[i], &root));
         if is_dangerous_root_canon(&cp) || title_index(&cp).is_none() {
             continue;
         }
@@ -901,6 +945,17 @@ fn keeping_folder(findings: &[ExploreFinding], list: &[usize], dir: &Path) -> Op
     (common != dir && common.starts_with(dir)).then_some(common)
 }
 
+/// How the model reads `dir`, a folder `f` is in: the finding's own virtual path cut to it.
+/// The path on disk will not do, it may not say the folder is `Documents`.
+fn virtual_parent(f: &ExploreFinding, dir: &Path) -> String {
+    let up = f.path.components().count() - dir.components().count();
+    let mut path = f.virtual_path.as_str();
+    for _ in 0..up {
+        path = path.rsplit_once(['/', '\\']).map_or("", |(head, _)| head);
+    }
+    path.to_string()
+}
+
 /// One finding standing for the pieces, at `common`: the best piece's verdict, a
 /// TRACK if any piece was one, and the folder's own size.
 fn merge_pieces(findings: &[ExploreFinding], list: &[usize], common: PathBuf) -> ExploreFinding {
@@ -919,7 +974,7 @@ fn merge_pieces(findings: &[ExploreFinding], list: &[usize], common: PathBuf) ->
     let mut one = findings[best].clone();
     let popped = one.path.components().count() - common.components().count();
     one.depth = one.depth.saturating_sub(popped);
-    one.virtual_path = common.to_string_lossy().to_string();
+    one.virtual_path = virtual_parent(&one, &common);
     one.canonical_path = canonicalize_path(&one.virtual_path).canonical_str;
     one.path = common;
     if let Some(disk) = scan_disk_features(&one.path, 0) {
@@ -940,6 +995,51 @@ struct ExploreRoot {
     context_appid: Option<u64>,
     context_game: Option<GameMeta>,
     install_root: Option<PathBuf>,
+    /// The catalogue's name for this folder when its path does not say it: `Documents`
+    /// moved to `D:\Papers` is still `<documents>`.
+    alias: Option<&'static str>,
+    /// Somebody's whole home or a system folder: only what the catalogue lists there is
+    /// looked at.
+    listed_only: bool,
+}
+
+impl ExploreRoot {
+    fn at(path: PathBuf) -> Self {
+        Self {
+            path,
+            dangerous: false,
+            context_appid: None,
+            context_game: None,
+            install_root: None,
+            alias: None,
+            listed_only: false,
+        }
+    }
+
+    fn listed_only(path: PathBuf) -> Self {
+        Self {
+            dangerous: true,
+            listed_only: true,
+            ..Self::at(path)
+        }
+    }
+
+    /// A game's own folder.
+    fn install(path: PathBuf, game: Option<GameMeta>) -> Self {
+        Self {
+            dangerous: true,
+            context_game: game,
+            install_root: Some(path.clone()),
+            ..Self::at(path)
+        }
+    }
+
+    fn called(self, alias: &'static str) -> Self {
+        Self {
+            alias: Some(alias),
+            ..self
+        }
+    }
 }
 
 fn parse_steam_library_paths(vdf_path: &Path) -> Vec<PathBuf> {
@@ -970,116 +1070,120 @@ fn push_if_dir(roots: &mut Vec<ExploreRoot>, seen: &mut HashSet<PathBuf>, r: Exp
     }
 }
 
+/// Where Windows and its stores keep things on this PC. Asked of the same code the
+/// detector uses: the walk used to guess them, and never saw a `Documents` moved to
+/// OneDrive or to another disk, nor a Steam outside `Program Files` (Dec 2026).
+#[derive(Debug, Default)]
+struct WindowsPlaces {
+    home: Option<PathBuf>,
+    roaming: Option<PathBuf>,
+    local: Option<PathBuf>,
+    documents: Vec<PathBuf>,
+    saved_games: Vec<PathBuf>,
+    /// `ProgramData` and the public profile.
+    shared: Vec<PathBuf>,
+    steam: Vec<PathBuf>,
+    ubisoft: Vec<PathBuf>,
+    /// This PC's own fixed disks.
+    disks: Vec<PathBuf>,
+}
+
+impl WindowsPlaces {
+    fn of_this_pc() -> Self {
+        let os = crate::manifest::Os::Windows;
+        let known = |template| crate::pathexpand::expand_path(template, os);
+        let var = |name| env::var_os(name).map(PathBuf::from);
+        Self {
+            home: var("USERPROFILE"),
+            roaming: var("APPDATA"),
+            local: var("LOCALAPPDATA"),
+            documents: known("<winDocuments>"),
+            saved_games: known("<winSavedGames>"),
+            shared: [known("<winProgramData>"), known("<winPublic>/Documents")].concat(),
+            steam: crate::steam::detect_steam_libraries(os),
+            ubisoft: crate::roots::other_store_roots(os),
+            disks: crate::roots::internal_drive_roots(os),
+        }
+    }
+
+    /// `Documents` can be anywhere, a whole disk, the home or an office server included.
+    /// Those are not for wandering through.
+    fn is_plain_folder(&self, dir: &Path) -> bool {
+        let low = |p: &Path| p.to_string_lossy().to_lowercase();
+        let on_our_disks = self.disks.iter().any(|d| low(dir).starts_with(&low(d)));
+        let holds_the_home = self.home.as_ref().is_some_and(|h| h.starts_with(dir));
+        on_our_disks && !holds_the_home && !self.disks.iter().any(|d| d == dir)
+    }
+}
+
+fn add_windows_roots(
+    at: &WindowsPlaces,
+    book: &CatalogBook,
+    roots: &mut Vec<ExploreRoot>,
+    seen: &mut HashSet<PathBuf>,
+) {
+    for dir in &at.saved_games {
+        push_if_dir(
+            roots,
+            seen,
+            ExploreRoot::at(dir.clone()).called("<savedgames>"),
+        );
+    }
+    for dir in &at.documents {
+        push_if_dir(
+            roots,
+            seen,
+            ExploreRoot::at(dir.join("My Games")).called("<mygames>"),
+        );
+        push_if_dir(
+            roots,
+            seen,
+            ExploreRoot {
+                dangerous: true,
+                listed_only: !at.is_plain_folder(dir),
+                ..ExploreRoot::at(dir.clone()).called("<documents>")
+            },
+        );
+    }
+    if let Some(home) = &at.home {
+        add_windows_profile_roots(home, roots, seen);
+    }
+    for dir in at.roaming.iter().chain(&at.local) {
+        push_if_dir(roots, seen, ExploreRoot::at(dir.clone()));
+    }
+    for account in crate::steam::steam_user_dirs(&at.steam).unwrap_or_default() {
+        push_if_dir(roots, seen, ExploreRoot::at(account));
+    }
+    for launcher in &at.ubisoft {
+        push_if_dir(roots, seen, ExploreRoot::at(launcher.join("savegames")));
+    }
+    for library in &at.steam {
+        let Ok(rd) = fs::read_dir(library.join("steamapps").join("common")) else {
+            continue;
+        };
+        for e in rd.flatten().take(200) {
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                let meta = book.by_install_dir.get(&name).cloned();
+                push_if_dir(roots, seen, ExploreRoot::install(e.path(), meta));
+            }
+        }
+    }
+    // Copies without Steam keep its layout here, one folder per appid.
+    for dir in &at.shared {
+        push_if_dir(roots, seen, ExploreRoot::at(dir.join("Steam")));
+    }
+    for dir in at.shared.iter().chain(&at.home) {
+        push_if_dir(roots, seen, ExploreRoot::listed_only(dir.clone()));
+    }
+}
+
 fn discover_roots(os_kind: u8, book: &CatalogBook) -> Vec<ExploreRoot> {
     let mut roots = Vec::new();
     let mut seen = HashSet::new();
 
     if os_kind == OS_WINDOWS {
-        let profile = env::var("USERPROFILE").ok().map(PathBuf::from);
-        let appdata = env::var("APPDATA").ok().map(PathBuf::from);
-        let local = env::var("LOCALAPPDATA").ok().map(PathBuf::from);
-
-        if let Some(ref home) = profile {
-            add_windows_profile_roots(home, &mut roots, &mut seen);
-        }
-        if let Some(ref ad) = appdata {
-            push_if_dir(
-                &mut roots,
-                &mut seen,
-                ExploreRoot {
-                    path: ad.clone(),
-                    dangerous: false,
-                    context_appid: None,
-                    context_game: None,
-                    install_root: None,
-                },
-            );
-        }
-        if let Some(ref ld) = local {
-            push_if_dir(
-                &mut roots,
-                &mut seen,
-                ExploreRoot {
-                    path: ld.clone(),
-                    dangerous: false,
-                    context_appid: None,
-                    context_game: None,
-                    install_root: None,
-                },
-            );
-        }
-        push_if_dir(
-            &mut roots,
-            &mut seen,
-            ExploreRoot {
-                path: PathBuf::from(r"C:\Users\Public\Documents\Steam"),
-                dangerous: false,
-                context_appid: None,
-                context_game: None,
-                install_root: None,
-            },
-        );
-
-        let steam_bases = [
-            PathBuf::from(r"C:\Program Files (x86)\Steam"),
-            PathBuf::from(r"C:\Program Files\Steam"),
-        ];
-        let mut steam_libs = Vec::new();
-        for sb in &steam_bases {
-            if sb.is_dir() {
-                let ud = sb.join("userdata");
-                if let Ok(rd) = fs::read_dir(&ud) {
-                    for e in rd.flatten() {
-                        if e.file_type().is_ok_and(|t| t.is_dir()) {
-                            push_if_dir(
-                                &mut roots,
-                                &mut seen,
-                                ExploreRoot {
-                                    path: e.path(),
-                                    dangerous: false,
-                                    context_appid: None,
-                                    context_game: None,
-                                    install_root: None,
-                                },
-                            );
-                        }
-                    }
-                }
-                for lib in
-                    parse_steam_library_paths(&sb.join("steamapps").join("libraryfolders.vdf"))
-                {
-                    if !steam_libs.contains(&lib) {
-                        steam_libs.push(lib);
-                    }
-                }
-                if !steam_libs.contains(sb) {
-                    steam_libs.push(sb.clone());
-                }
-            }
-        }
-        for lib in steam_libs {
-            let common = lib.join("steamapps").join("common");
-            if let Ok(rd) = fs::read_dir(&common) {
-                for e in rd.flatten().take(200) {
-                    if e.file_type().is_ok_and(|t| t.is_dir()) {
-                        let p = e.path();
-                        let name = e.file_name().to_string_lossy().to_string();
-                        let meta = book.by_install_dir.get(&name.to_lowercase()).cloned();
-                        push_if_dir(
-                            &mut roots,
-                            &mut seen,
-                            ExploreRoot {
-                                path: p.clone(),
-                                dangerous: true,
-                                context_appid: None,
-                                context_game: meta,
-                                install_root: Some(p),
-                            },
-                        );
-                    }
-                }
-            }
-        }
+        add_windows_roots(&WindowsPlaces::of_this_pc(), book, &mut roots, &mut seen);
     } else if os_kind == OS_LINUX {
         let home = env::var("HOME").ok().map(PathBuf::from);
         if let Some(ref h) = home {
@@ -1090,10 +1194,13 @@ fn discover_roots(os_kind: u8, book: &CatalogBook) -> Vec<ExploreRoot> {
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| h.join(".config"));
             add_linux_home_roots(h, xdg_data, xdg_cfg, book, &mut roots, &mut seen);
+            push_if_dir(&mut roots, &mut seen, ExploreRoot::listed_only(h.clone()));
         }
     } else if os_kind == OS_MACOS {
         if let Ok(home) = env::var("HOME") {
-            add_macos_home_roots(&PathBuf::from(home), book, &mut roots, &mut seen);
+            let home = PathBuf::from(home);
+            add_macos_home_roots(&home, book, &mut roots, &mut seen);
+            push_if_dir(&mut roots, &mut seen, ExploreRoot::listed_only(home));
         }
     }
 
@@ -1156,17 +1263,36 @@ fn add_drive_game_roots(
                     e.path()
                 };
                 let meta = book.by_install_dir.get(&name.to_lowercase()).cloned();
-                push_if_dir(
-                    roots,
-                    seen,
-                    ExploreRoot {
-                        path: path.clone(),
-                        dangerous: true,
-                        context_appid: None,
-                        context_game: meta,
-                        install_root: Some(path),
-                    },
-                );
+                push_if_dir(roots, seen, ExploreRoot::install(path, meta));
+            }
+        }
+        add_named_installs(&drive, book, roots, seen);
+    }
+    if os_kind == OS_WINDOWS {
+        for programs in ["ProgramFiles", "ProgramFiles(x86)"] {
+            if let Some(dir) = env::var_os(programs) {
+                add_named_installs(Path::new(&dir), book, roots, seen);
+            }
+        }
+    }
+}
+
+/// The games installed straight in `dir`, a disk or Program Files. Anything else can be
+/// there too, so only the folders the catalogue knows as a game's: `D:\Celeste`.
+fn add_named_installs(
+    dir: &Path,
+    book: &CatalogBook,
+    roots: &mut Vec<ExploreRoot>,
+    seen: &mut HashSet<PathBuf>,
+) {
+    for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if !e.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().to_lowercase();
+        if let Some(game) = book.by_install_dir.get(&name) {
+            if !is_generic_name_key(&norm_key(&name)) {
+                push_if_dir(roots, seen, ExploreRoot::install(e.path(), Some(*game)));
             }
         }
     }
@@ -1221,8 +1347,9 @@ pub(crate) struct SeenFolder {
     pub(crate) guard: Option<&'static str>,
 }
 
-/// Walks this machine's save roots with `model`. Blocking: tens of milliseconds on
-/// Linux, about half a second on a Windows profile with dozens of games.
+/// Walks this machine's save roots with `model`. Blocking, and not for a moment: half a
+/// second on a typical Linux and 4 s on a typical Windows, where one in ten takes over
+/// 20 s (182 PCs, Dec 2026).
 /// Nothing inside `excluded`, the folders the user told Hoard not to look into, is
 /// read or judged.
 pub(crate) fn explore_machine(model: &TriageModel, excluded: &[PathBuf]) -> ExploreOutcome {
@@ -1284,17 +1411,7 @@ fn add_windows_profile_roots(
     seen: &mut HashSet<PathBuf>,
 ) {
     for sg in ["Saved Games", "Juegos guardados", "Gespeicherte Spiele"] {
-        push_if_dir(
-            roots,
-            seen,
-            ExploreRoot {
-                path: home.join(sg),
-                dangerous: false,
-                context_appid: None,
-                context_game: None,
-                install_root: None,
-            },
-        );
+        push_if_dir(roots, seen, ExploreRoot::at(home.join(sg)));
     }
     for doc in [
         "Documents",
@@ -1306,47 +1423,22 @@ fn add_windows_profile_roots(
         push_if_dir(
             roots,
             seen,
-            ExploreRoot {
-                path: home.join(doc).join("My Games"),
-                dangerous: false,
-                context_appid: None,
-                context_game: None,
-                install_root: None,
-            },
+            ExploreRoot::at(home.join(doc).join("My Games")),
         );
         push_if_dir(
             roots,
             seen,
             ExploreRoot {
-                path: home.join(doc),
                 dangerous: true,
-                context_appid: None,
-                context_game: None,
-                install_root: None,
+                ..ExploreRoot::at(home.join(doc))
             },
         );
     }
+    push_if_dir(roots, seen, ExploreRoot::at(home.join("Games")));
     push_if_dir(
         roots,
         seen,
-        ExploreRoot {
-            path: home.join("Games"),
-            dangerous: false,
-            context_appid: None,
-            context_game: None,
-            install_root: None,
-        },
-    );
-    push_if_dir(
-        roots,
-        seen,
-        ExploreRoot {
-            path: home.join("AppData").join("LocalLow"),
-            dangerous: false,
-            context_appid: None,
-            context_game: None,
-            install_root: None,
-        },
+        ExploreRoot::at(home.join("AppData").join("LocalLow")),
     );
 }
 
@@ -1379,40 +1471,10 @@ fn add_linux_home_roots(
     seen: &mut HashSet<PathBuf>,
 ) {
     for sub in ["Saved Games", "Documents/My Games", ".renpy"] {
-        push_if_dir(
-            roots,
-            seen,
-            ExploreRoot {
-                path: h.join(sub),
-                dangerous: false,
-                context_appid: None,
-                context_game: None,
-                install_root: None,
-            },
-        );
+        push_if_dir(roots, seen, ExploreRoot::at(h.join(sub)));
     }
-    push_if_dir(
-        roots,
-        seen,
-        ExploreRoot {
-            path: xdg_data.clone(),
-            dangerous: false,
-            context_appid: None,
-            context_game: None,
-            install_root: None,
-        },
-    );
-    push_if_dir(
-        roots,
-        seen,
-        ExploreRoot {
-            path: xdg_cfg,
-            dangerous: false,
-            context_appid: None,
-            context_game: None,
-            install_root: None,
-        },
-    );
+    push_if_dir(roots, seen, ExploreRoot::at(xdg_data.clone()));
+    push_if_dir(roots, seen, ExploreRoot::at(xdg_cfg));
 
     // Generic Wine prefixes (~/.wine, ~/.wine64), Heroic, Lutris, and Bottles (native + Flatpak).
     for wp in [h.join(".wine"), h.join(".wine64")] {
@@ -1452,17 +1514,7 @@ fn add_linux_home_roots(
                 continue;
             }
             for sub in ["data", "config"] {
-                push_if_dir(
-                    roots,
-                    seen,
-                    ExploreRoot {
-                        path: e.path().join(sub),
-                        dangerous: false,
-                        context_appid: None,
-                        context_game: None,
-                        install_root: None,
-                    },
-                );
+                push_if_dir(roots, seen, ExploreRoot::at(e.path().join(sub)));
             }
         }
     }
@@ -1484,17 +1536,7 @@ fn add_linux_home_roots(
         if let Ok(rd) = fs::read_dir(&ud) {
             for e in rd.flatten() {
                 if e.file_type().is_ok_and(|t| t.is_dir()) {
-                    push_if_dir(
-                        roots,
-                        seen,
-                        ExploreRoot {
-                            path: e.path(),
-                            dangerous: false,
-                            context_appid: None,
-                            context_game: None,
-                            install_root: None,
-                        },
-                    );
+                    push_if_dir(roots, seen, ExploreRoot::at(e.path()));
                 }
             }
         }
@@ -1536,17 +1578,7 @@ fn add_linux_home_roots(
                 }
                 let p = e.path();
                 let meta = book.by_install_dir.get(&low).cloned();
-                push_if_dir(
-                    roots,
-                    seen,
-                    ExploreRoot {
-                        path: p.clone(),
-                        dangerous: true,
-                        context_appid: None,
-                        context_game: meta,
-                        install_root: Some(p),
-                    },
-                );
+                push_if_dir(roots, seen, ExploreRoot::install(p, meta));
             }
         }
     }
@@ -1570,11 +1602,8 @@ fn add_macos_home_roots(
             roots,
             seen,
             ExploreRoot {
-                path: h.join(sub),
                 dangerous,
-                context_appid: None,
-                context_game: None,
-                install_root: None,
+                ..ExploreRoot::at(h.join(sub))
             },
         );
     }
@@ -1593,13 +1622,7 @@ fn add_macos_home_roots(
             push_if_dir(
                 roots,
                 seen,
-                ExploreRoot {
-                    path: e.path().join("Data/Library/Application Support"),
-                    dangerous: false,
-                    context_appid: None,
-                    context_game: None,
-                    install_root: None,
-                },
+                ExploreRoot::at(e.path().join("Data/Library/Application Support")),
             );
         }
     }
@@ -1611,17 +1634,7 @@ fn add_macos_home_roots(
         if let Ok(rd) = fs::read_dir(&ud) {
             for e in rd.flatten() {
                 if e.file_type().is_ok_and(|t| t.is_dir()) {
-                    push_if_dir(
-                        roots,
-                        seen,
-                        ExploreRoot {
-                            path: e.path(),
-                            dangerous: false,
-                            context_appid: None,
-                            context_game: None,
-                            install_root: None,
-                        },
-                    );
+                    push_if_dir(roots, seen, ExploreRoot::at(e.path()));
                 }
             }
         }
@@ -1638,17 +1651,7 @@ fn add_macos_home_roots(
                 }
                 let p = e.path();
                 let meta = book.by_install_dir.get(&low).cloned();
-                push_if_dir(
-                    roots,
-                    seen,
-                    ExploreRoot {
-                        path: p.clone(),
-                        dangerous: true,
-                        context_appid: None,
-                        context_game: meta,
-                        install_root: Some(p),
-                    },
-                );
+                push_if_dir(roots, seen, ExploreRoot::install(p, meta));
             }
         }
     }
@@ -1666,6 +1669,22 @@ fn add_wine_prefix_roots(
         return;
     };
     let meta = appid.and_then(|id| book.by_appid.get(&id).cloned());
+    for programs in ["Program Files (x86)", "Program Files"] {
+        push_if_dir(
+            roots,
+            seen,
+            ExploreRoot {
+                context_appid: appid,
+                context_game: meta,
+                ..ExploreRoot::at(
+                    prefix
+                        .join("drive_c")
+                        .join(programs)
+                        .join("Ubisoft/Ubisoft Game Launcher/savegames"),
+                )
+            },
+        );
+    }
     for ue in rd.flatten() {
         if !ue.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
@@ -1678,11 +1697,9 @@ fn add_wine_prefix_roots(
                 roots,
                 seen,
                 ExploreRoot {
-                    path: upath.join("Documents/Steam"),
-                    dangerous: false,
                     context_appid: appid,
                     context_game: meta,
-                    install_root: None,
+                    ..ExploreRoot::at(upath.join("Documents/Steam"))
                 },
             );
             continue;
@@ -1698,14 +1715,27 @@ fn add_wine_prefix_roots(
                 roots,
                 seen,
                 ExploreRoot {
-                    path: upath.join(sub),
-                    dangerous: false,
                     context_appid: appid,
                     context_game: meta,
-                    install_root: None,
+                    ..ExploreRoot::at(upath.join(sub))
                 },
             );
         }
+        // Proton makes this folder for the game alone, but plain Wine links it to the
+        // person's own Documents.
+        let documents = upath.join("Documents");
+        let own = !documents.is_symlink();
+        push_if_dir(
+            roots,
+            seen,
+            ExploreRoot {
+                dangerous: true,
+                context_appid: appid,
+                context_game: meta,
+                listed_only: !own,
+                ..ExploreRoot::at(documents)
+            },
+        );
     }
 }
 
@@ -1743,6 +1773,9 @@ pub(crate) struct ExploreFinding {
 #[derive(Debug, Default)]
 struct ExploreStats {
     visited_total: usize,
+    /// Folders the catalogue knows, and the rest: each has its own budget.
+    listed: usize,
+    strangers: usize,
     visited_by_depth: [usize; 10],
     max_depth_reached: usize,
     depth1_pruned: usize,
@@ -2003,7 +2036,12 @@ struct Explorer<'a> {
 }
 
 impl<'a> Explorer<'a> {
-    fn virtual_path(&self, path: &Path) -> String {
+    fn virtual_path(&self, path: &Path, root: &ExploreRoot) -> String {
+        if let Some(alias) = root.alias {
+            if let Ok(rel) = path.strip_prefix(&root.path) {
+                return format!("{alias}/{}", rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
         if let Some(ref sb) = self.sandbox_root {
             if let Ok(rel) = path.strip_prefix(sb) {
                 let rel_s = rel.to_string_lossy();
@@ -2022,7 +2060,7 @@ impl<'a> Explorer<'a> {
             return;
         };
         self.skip = skip;
-        self.walk_children(&root.path, root, 1);
+        self.walk_children(&root.path, root, 1, root.listed_only);
     }
 
     /// The game Steam's appid gives a folder: the one the log of its Unreal project
@@ -2039,10 +2077,7 @@ impl<'a> Explorer<'a> {
             .or_else(|| root.context_appid.and_then(steam_owner::by_prefix))
     }
 
-    fn walk_children(&mut self, dir: &Path, root: &ExploreRoot, depth: usize) {
-        if self.stats.visited_total >= MAX_TOTAL_VISITS {
-            return;
-        }
+    fn walk_children(&mut self, dir: &Path, root: &ExploreRoot, depth: usize, listed_only: bool) {
         let Ok(rd) = fs::read_dir(dir) else {
             return;
         };
@@ -2052,10 +2087,8 @@ impl<'a> Explorer<'a> {
             MAX_CHILDREN_DEEP
         };
 
-        for entry in rd.flatten().take(cap) {
-            if self.stats.visited_total >= MAX_TOTAL_VISITS {
-                break;
-            }
+        let mut strangers = 0;
+        for entry in rd.flatten() {
             let Ok(ft) = entry.file_type() else { continue };
             if ft.is_symlink() || !ft.is_dir() {
                 continue;
@@ -2091,9 +2124,6 @@ impl<'a> Explorer<'a> {
             {
                 continue;
             }
-            if root.install_root.is_some() && !is_install_child_plausible(&name_low) {
-                continue;
-            }
 
             let path = entry.path();
             if self.retrobats.iter().any(|r| r.owns(&path))
@@ -2101,7 +2131,7 @@ impl<'a> Explorer<'a> {
             {
                 continue;
             }
-            if self.skip.contains(&path) || !self.visited_paths.insert(path.clone()) {
+            if self.skip.contains(&path) || self.visited_paths.contains(&path) {
                 continue;
             }
 
@@ -2110,6 +2140,45 @@ impl<'a> Explorer<'a> {
                     .ok()
                     .map(|rel| rel.to_string_lossy().replace('\\', "/").to_lowercase())
             });
+            let vpath = self.virtual_path(&path, root);
+            let cp = canonicalize_path(&vpath);
+            let lookup_key = canonical_lookup_key(&cp, install_rel.as_deref());
+            let game = root.context_game.as_ref();
+            let is_anc = self.book.is_ancestor(&lookup_key, game);
+
+            // A game's bulky folders are not looked into, but some games save there:
+            // `Besiege_Data\SavedMachines`. Then only what the catalogue lists is.
+            let bulky = root.install_root.is_some() && !is_install_child_plausible(&name_low);
+            // Windows keeps dozens of its own folders here, one set per Proton prefix, and
+            // a fifth of a Linux walk went to them.
+            let system = matches!(cp.root_kind, ROOT_APPDATA | ROOT_LOCALAPPDATA)
+                && cp.segments.first().is_some_and(|s| s == "microsoft");
+            let listed = is_anc || !bulky && self.book.is_listed(&lookup_key, game);
+            // Of the Store's packages, only the ones that hold a save container
+            // (`SystemAppData\wgs`) or that the catalogue knows.
+            let no_save_package = cp.root_kind == ROOT_LOCALAPPDATA
+                && cp.segments.len() == 2
+                && cp.segments[0] == "packages"
+                && !path.join("SystemAppData").join("wgs").is_dir();
+            if listed {
+                if self.stats.listed >= MAX_LISTED_VISITS {
+                    continue;
+                }
+                self.stats.listed += 1;
+            } else {
+                if listed_only
+                    || bulky
+                    || system
+                    || no_save_package
+                    || strangers >= cap
+                    || self.stats.strangers >= MAX_TOTAL_VISITS
+                {
+                    continue;
+                }
+                strangers += 1;
+                self.stats.strangers += 1;
+            }
+            self.visited_paths.insert(path.clone());
 
             // Minimum effort (never zero): inspect disk features + evaluate model.
             let td0 = Instant::now();
@@ -2119,23 +2188,6 @@ impl<'a> Explorer<'a> {
             self.stats.disk_us += td0.elapsed().as_secs_f64() * 1e6;
 
             let tc0 = Instant::now();
-            let vpath = self.virtual_path(&path);
-            let cp = canonicalize_path(&vpath);
-            let lookup_key = canonical_lookup_key(&cp, install_rel.as_deref());
-            let is_anc = self
-                .book
-                .is_ancestor(&lookup_key, root.context_game.as_ref());
-
-            // Inside Windows `AppData\Local\Packages`, only inspect UWP packages that either hold
-            // an Xbox/Store save container (`SystemAppData\wgs`) or match a catalog game.
-            if cp.root_kind == ROOT_LOCALAPPDATA
-                && cp.segments.len() == 2
-                && cp.segments[0] == "packages"
-                && !is_anc
-                && !path.join("SystemAppData").join("wgs").is_dir()
-            {
-                continue;
-            }
             // Outside game install dirs, never treat source-code repositories as game save containers.
             if root.install_root.is_none() && disk.has_code_repo_marker {
                 continue;
@@ -2378,6 +2430,14 @@ impl<'a> Explorer<'a> {
                     unbacked = true;
                 }
             }
+            // In Documents the caution turns a sure yes into a question first, and with
+            // nothing to back the question it was dropped too: Tomb Raider's saves at 0.99.
+            if out.used_hard_guard == Some("dangerous_zone_tends_review")
+                && !proved
+                && p_now >= SURE_PROB
+            {
+                unbacked = true;
+            }
             let proved_for_review = proved || words_only || unbacked;
             // If selective multi-file peek confirmed negative file content (logs/code/license/exec)
             // on an uncataloged non-save-named folder, do not spam REVIEW.
@@ -2508,7 +2568,7 @@ impl<'a> Explorer<'a> {
 
             if descend {
                 let before = self.findings.len();
-                self.walk_children(&path, root, depth + 1);
+                self.walk_children(&path, root, depth + 1, listed_only || bulky);
                 if self.findings.len() == before {
                     self.findings.extend(unit);
                 }
@@ -2821,12 +2881,10 @@ mod tests {
             stats: ExploreStats::default(),
         };
         let path = disk.join(root);
-        explorer.walk_root(&ExploreRoot {
-            dangerous: installed,
-            context_appid: None,
-            context_game: None,
-            install_root: installed.then(|| path.clone()),
-            path: path.clone(),
+        explorer.walk_root(&if installed {
+            ExploreRoot::install(path.clone(), None)
+        } else {
+            ExploreRoot::at(path.clone())
         });
         settle_unlisted(&mut explorer.findings);
         lift_out_of_profiles(&mut explorer.findings);
@@ -2966,6 +3024,39 @@ mod tests {
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert!(asked[0].0.starts_with(profiles));
         assert_eq!(asked[0].1, Decision::Review);
+    }
+
+    /// A sure yes in Documents is asked about first, and with nothing to back the question
+    /// nobody was asked: Call of Duty at 0.98, Tomb Raider at 0.96 (Windows PCs, Dec 2026).
+    #[test]
+    fn a_sure_save_in_documents_is_asked_about() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let save = "Users/u/Documents/Call of Duty/players/76561197960271872";
+        for (file, len) in [
+            ("favoritesettings.2.cdb", 519),
+            ("g.1.0.b0", 10_462),
+            ("g.1.0.b1", 10_457),
+            ("g.1.0.l.m", 2),
+            ("g.1.0.l.txt", 7_723),
+            ("g.1.0.l.txt0", 7_723),
+            ("g.1.0.m", 2),
+            ("g.cod24.1.0.b0", 231),
+        ] {
+            write(
+                disk,
+                &format!("{save}/{file}"),
+                b"\x00\x01\x00\xff\xff",
+                len,
+            );
+        }
+        let at = WindowsPlaces {
+            home: Some(disk.join("Users/u")),
+            ..WindowsPlaces::default()
+        };
+        let (asked, _) = windows_tour(disk, &at);
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].ends_with(save), "{asked:?}");
     }
 
     #[test]
@@ -3153,11 +3244,8 @@ mod tests {
             stats: ExploreStats::default(),
         };
         explorer.walk_root(&ExploreRoot {
-            path: root.to_path_buf(),
-            dangerous: false,
             context_appid: appid,
-            context_game: None,
-            install_root: None,
+            ..ExploreRoot::at(root.to_path_buf())
         });
         prune_redundant_reviews(&mut explorer.findings);
         explorer
@@ -3333,13 +3421,7 @@ mod tests {
             visited_log: Some(Vec::new()),
             stats: ExploreStats::default(),
         };
-        explorer.walk_root(&ExploreRoot {
-            path: root.to_path_buf(),
-            dangerous: false,
-            context_appid: None,
-            context_game: None,
-            install_root: None,
-        });
+        explorer.walk_root(&ExploreRoot::at(root.to_path_buf()));
         let found = explorer.findings.into_iter().map(|f| f.path);
         let log = explorer.visited_log.unwrap_or_default();
         log.into_iter().map(|v| v.path).chain(found).collect()
@@ -3382,5 +3464,239 @@ mod tests {
             Some(vec![link.join("Old")])
         );
         assert_eq!(excluded_under(&link.join("Old/Saves"), &excluded), None);
+    }
+
+    // ---- where the walk looks
+
+    /// Walks `roots` with the PC's disk at `disk`. Returns what it tracks or asks
+    /// about, as `game folder`, and every folder it looked at.
+    fn tour(disk: &Path, os_kind: u8, roots: &[ExploreRoot]) -> (Vec<String>, Vec<String>) {
+        let model = super::super::store::embedded_model();
+        let book = CatalogBook::from_catalog(os_kind);
+        let mut explorer = Explorer {
+            model: &model,
+            book: &book,
+            os_kind,
+            sandbox_root: Some(disk.to_path_buf()),
+            excluded: Vec::new(),
+            skip: Vec::new(),
+            visited_paths: HashSet::new(),
+            unreal_appids: HashMap::new(),
+            retrobats: Vec::new(),
+            findings: Vec::new(),
+            discarded: Vec::new(),
+            visited_log: Some(Vec::new()),
+            stats: ExploreStats::default(),
+        };
+        for r in roots {
+            explorer.walk_root(r);
+        }
+        let rel = |p: &Path| {
+            let rel = p.strip_prefix(disk).unwrap().to_string_lossy();
+            rel.replace('\\', "/")
+        };
+        let found = explorer
+            .findings
+            .iter()
+            .map(|f| format!("{} {}", f.slug, rel(&f.path)))
+            .collect();
+        let log = explorer.visited_log.unwrap_or_default();
+        (found, log.iter().map(|v| rel(&v.path)).collect())
+    }
+
+    fn windows_tour(disk: &Path, at: &WindowsPlaces) -> (Vec<String>, Vec<String>) {
+        let book = CatalogBook::from_catalog(OS_WINDOWS);
+        let (mut roots, mut seen) = (Vec::new(), HashSet::new());
+        add_windows_roots(at, &book, &mut roots, &mut seen);
+        tour(disk, OS_WINDOWS, &roots)
+    }
+
+    fn save_in(disk: &Path, folder: &str) {
+        write(disk, &format!("{folder}/slot1.sav"), b"SAVE", 40_000);
+    }
+
+    /// On 90 Windows PCs, two thirds of the games Hoard had and the walk did not were in
+    /// folders it never opened: `Documents` in OneDrive or on another disk, Steam outside
+    /// `Program Files`, the Ubisoft launcher, a game's own folder in the home (Dec 2026).
+    #[test]
+    fn the_walk_looks_where_this_pc_really_keeps_things() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        for folder in [
+            "Papers/My Games/Skyrim/Saves",
+            "Papers/Klei/DoNotStarve/save",
+            "Play/Steam/userdata/1234567/367520/remote",
+            "Play/Steam/steamapps/common/Besiege/Besiege_Data/SavedMachines",
+            "Shops/Ubisoft Game Launcher/savegames/6f8fb7ee-8a5e-4f1f-9f61-3f5d3b7ad8a1/2052",
+            "Shops/Ubisoft Game Launcher/savegames/6f8fb7ee-8a5e-4f1f-9f61-3f5d3b7ad8a1/66088",
+            "Users/ana/Zomboid/Saves",
+            "Users/Public/Documents/Steam/RUNE/427520/remote",
+        ] {
+            save_in(disk, folder);
+        }
+        save_in(disk, "Users/ana/Taxes/Saves");
+        let (found, visited) = windows_tour(
+            disk,
+            &WindowsPlaces {
+                home: Some(disk.join("Users/ana")),
+                documents: vec![disk.join("Papers")],
+                steam: vec![disk.join("Play/Steam")],
+                ubisoft: vec![disk.join("Shops/Ubisoft Game Launcher")],
+                shared: vec![disk.join("Users/Public/Documents")],
+                disks: vec![disk.to_path_buf()],
+                ..WindowsPlaces::default()
+            },
+        );
+        for game in [
+            "the-elder-scrolls-v-skyrim Papers/My Games/Skyrim/Saves",
+            "don-t-starve Papers/Klei/DoNotStarve/save",
+            "besiege Play/Steam/steamapps/common/Besiege/Besiege_Data/SavedMachines",
+            "anno-2205 Shops/Ubisoft Game Launcher/savegames/6f8fb7ee-8a5e-4f1f-9f61-3f5d3b7ad8a1/2052",
+            "assassin-s-creed-black-flag-resynced Shops/Ubisoft Game Launcher/savegames/6f8fb7ee-8a5e-4f1f-9f61-3f5d3b7ad8a1/66088",
+            "project-zomboid Users/ana/Zomboid/Saves",
+            "factorio Users/Public/Documents/Steam/RUNE/427520/remote",
+        ] {
+            assert!(found.iter().any(|f| f == game), "{game}: {found:#?}");
+        }
+        let cloud = "hollow-knight Play/Steam/userdata/1234567/367520";
+        assert!(found.iter().any(|f| f.starts_with(cloud)), "{found:#?}");
+        // The rest of a home is nobody's business.
+        assert!(!visited.iter().any(|v| v.contains("Taxes")), "{visited:#?}");
+    }
+
+    /// A whole disk or an office server as `Documents`: the games the catalogue knows are
+    /// still found, the rest is left alone.
+    #[test]
+    fn documents_that_are_a_whole_disk_are_not_wandered_through() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        save_in(disk, "Klei/DoNotStarve/save");
+        save_in(disk, "Invoices/Saves");
+        for disks in [vec![disk.to_path_buf()], Vec::new()] {
+            let at = WindowsPlaces {
+                documents: vec![disk.to_path_buf()],
+                disks,
+                ..WindowsPlaces::default()
+            };
+            let (found, visited) = windows_tour(disk, &at);
+            assert_eq!(found, ["don-t-starve Klei/DoNotStarve/save"]);
+            assert!(!visited.iter().any(|v| v.contains("Invoices")));
+        }
+    }
+
+    /// The catalogue spells it `<home>/AppData/LocalLow/...` for five thousand games.
+    #[test]
+    fn a_folder_listed_from_the_home_is_the_one_in_app_data() {
+        for (listed, read) in [
+            (
+                "<home>/AppData/LocalLow/Team Cherry/Hollow Knight Silksong",
+                "<locallow>/team cherry/hollow knight silksong",
+            ),
+            (
+                "<home>/AppData/Local/Studio/Game",
+                "<localappdata>/studio/game",
+            ),
+            ("<home>/.local/share/Game/saves", "<xdgdata>/game/saves"),
+            ("<home>/Documents/My Games/Game", "<mygames>/game"),
+            ("<home>/Saved Games/Game", "<savedgames>/game"),
+            ("<home>/Zomboid/Saves", "<home>/zomboid/saves"),
+            (
+                "<root>/savegames/<storeUserId>/66088",
+                "<ubisoft>/savegames/<guid>/66088",
+            ),
+        ] {
+            let (canon, _) = normalize_catalog_template(listed).unwrap();
+            assert_eq!(canon, read, "{listed}");
+        }
+    }
+
+    /// `D:\Celeste`: no store and no games folder says it is one.
+    #[test]
+    fn a_game_right_at_the_root_of_a_disk_is_told_by_its_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        save_in(disk, "Celeste/Saves");
+        save_in(disk, "Invoices/Saves");
+        let book = CatalogBook::from_catalog(OS_WINDOWS);
+        let (mut roots, mut seen) = (Vec::new(), HashSet::new());
+        add_named_installs(disk, &book, &mut roots, &mut seen);
+        let (found, visited) = tour(disk, OS_WINDOWS, &roots);
+        assert_eq!(found, ["celeste Celeste/Saves"]);
+        assert_eq!(visited, ["Celeste/Saves"]);
+    }
+
+    #[test]
+    fn a_folder_many_games_save_in_is_nobodys_save() {
+        let book = CatalogBook::from_catalog(OS_LINUX);
+        for shared in ["<xdgconfig>/unity3d", "<appdata>/godot", "<appdata>/renpy"] {
+            assert!(!book.is_listed(shared, None), "{shared}");
+            assert!(book.is_ancestor(shared, None), "{shared}");
+        }
+        assert!(book.is_listed("<locallow>/team cherry/hollow knight silksong", None));
+    }
+
+    /// Past 350 folders in one place the rest was never read, and disks list by name: a
+    /// PC with a big library lost every game from S on (Dec 2026).
+    #[test]
+    fn a_crowded_folder_never_hides_a_save_the_catalogue_knows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let low = disk.join("Users/ana/AppData/LocalLow");
+        for i in 0..MAX_CHILDREN_DEPTH1 + 50 {
+            fs::create_dir_all(low.join(format!("Studio {i:03}"))).unwrap();
+        }
+        save_in(
+            disk,
+            "Users/ana/AppData/LocalLow/Team Cherry/Hollow Knight Silksong",
+        );
+        let (found, visited) = tour(disk, OS_WINDOWS, &[ExploreRoot::at(low)]);
+        assert!(
+            found
+                .iter()
+                .any(|f| f.starts_with("hollow-knight-silksong ")),
+            "{found:#?}"
+        );
+        assert!(
+            visited.len() <= MAX_CHILDREN_DEPTH1 + 2,
+            "{}",
+            visited.len()
+        );
+    }
+
+    /// `Microsoft` in AppData is Windows' own, except for the games it publishes.
+    #[test]
+    fn windows_own_folders_cost_no_visits() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let local = "Users/ana/AppData/Local/Microsoft";
+        save_in(disk, &format!("{local}/Halo 2/Saved Games"));
+        for own in ["Windows/Themes", "Edge/User Data", "Vault/4BF4"] {
+            write(disk, &format!("{local}/{own}/data.bin"), b"\0\x01", 9_000);
+        }
+        let root = ExploreRoot::at(disk.join("Users/ana/AppData/Local"));
+        let (found, visited) = tour(disk, OS_WINDOWS, &[root]);
+        assert!(found.iter().any(|f| f.starts_with("halo-2")), "{found:#?}");
+        assert_eq!(
+            visited.iter().filter(|v| !v.contains("Halo")).count(),
+            1,
+            "{visited:#?}"
+        );
+    }
+
+    /// Proton gives each game a `Documents`, and the walk only looked in its `My Games`:
+    /// 122 saves on 18 Linux machines (Dec 2026).
+    #[test]
+    fn a_proton_prefix_is_searched_in_its_documents_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let user = "compatdata/219740/pfx/drive_c/users/steamuser";
+        save_in(disk, &format!("{user}/Documents/Klei/DoNotStarve/save"));
+        let book = CatalogBook::from_catalog(OS_LINUX);
+        let (mut roots, mut seen) = (Vec::new(), HashSet::new());
+        let prefix = disk.join("compatdata/219740/pfx");
+        add_wine_prefix_roots(&prefix, Some(219740), &book, &mut roots, &mut seen);
+        let (found, _) = tour(disk, OS_LINUX, &roots);
+        let save = format!("don-t-starve {user}/Documents/Klei/DoNotStarve/save");
+        assert!(found.contains(&save), "{found:#?}");
     }
 }
