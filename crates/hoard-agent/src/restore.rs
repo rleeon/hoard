@@ -18,7 +18,7 @@ use std::time::SystemTime;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio_util::io::StreamReader;
 
-use crate::api::{ApiClient, SnapshotDetail, SnapshotFile};
+use crate::api::{ApiClient, ApiError, SnapshotDetail, SnapshotFile};
 use crate::filegroup::FileGroup;
 use hoard_core::ids::Sha256 as Sha256Hex;
 use hoard_core::kernel::fileclass::RestoreGate;
@@ -154,6 +154,9 @@ pub struct RestoreOutcome {
     /// With [`RestoreOptions::leave_in_place`], the files that never went through
     /// staging. They count as reused above.
     pub(crate) in_place: Vec<InPlace>,
+    /// Every file of the version and its size, the ones the gate kept off this
+    /// machine included.
+    pub(crate) version_files: Vec<(String, u64)>,
 }
 
 /// A file of the version that the destination already holds, read and verified
@@ -349,6 +352,62 @@ pub async fn resolve_version(
         .ok_or_else(|| anyhow!("save has no snapshots yet"))
 }
 
+/// The files of the newest version of a save and their sizes, without downloading
+/// it. `None` when it has no versions, or the server doesn't know it.
+pub(crate) async fn newest_files(
+    client: &ApiClient,
+    save_id: &str,
+) -> Result<Option<Vec<(String, u64)>>> {
+    match newest_listing(client, save_id).await {
+        Err(e) if matches!(e.downcast_ref(), Some(ApiError::NotFound)) => Ok(None),
+        other => other,
+    }
+}
+
+async fn newest_listing(client: &ApiClient, save_id: &str) -> Result<Option<Vec<(String, u64)>>> {
+    if client.is_cloud().await {
+        let manifest = client.cloud_sync().await?;
+        let newest = match manifest.saves.iter().find(|e| e.save_id == save_id) {
+            Some(e) => Some(e.latest_version_num),
+            // As in `resolve_version`: archived and backup-only saves are not listed.
+            None => client
+                .cloud_list_versions(save_id, false)
+                .await?
+                .iter()
+                .map(|v| v.version_num)
+                .max(),
+        };
+        let Some(version) = newest else {
+            return Ok(None);
+        };
+        let listing = client
+            .cloud_version_manifest(save_id, version, false)
+            .await?;
+        return Ok(Some(listed_files(
+            listing
+                .files
+                .iter()
+                .map(|f| (f.relative_path.as_str(), f.size_bytes)),
+        )));
+    }
+    let Some(version) = client.get_save(save_id).await?.latest_version_num else {
+        return Ok(None);
+    };
+    let listing = client.snapshot_detail(save_id, version).await?;
+    Ok(Some(listed_files(
+        listing
+            .files
+            .iter()
+            .map(|f| (f.relative_path.as_str(), f.size_bytes)),
+    )))
+}
+
+fn listed_files<'a>(files: impl Iterator<Item = (&'a str, i64)>) -> Vec<(String, u64)> {
+    files
+        .map(|(rel, size)| (rel.replace('\\', "/"), size.max(0) as u64))
+        .collect()
+}
+
 /// The copy of the folder a restore takes before it overwrites anything, as the
 /// next version on top of the server's head. Returns that version's number.
 ///
@@ -504,8 +563,11 @@ where
             tokio::task::spawn_blocking(move || misrooted_snapshot(&target, &staged, &[]))
                 .await
                 .context("comparing the version with the folder")?;
-        if let Some(why) = misrooted {
-            bail!("{why}");
+        if let Some(wrong) = misrooted {
+            return Err(wrong.into());
+        }
+        if let Some(filter) = &narrow {
+            crate::backup::learn_version(dest, filter, &fetched.outcome.version_files)?;
         }
     }
 
@@ -924,6 +986,12 @@ where
             bytes_reused: in_place.iter().map(|f| f.size).sum(),
             kept_in: None,
             in_place,
+            version_files: listed_files(
+                detail
+                    .files
+                    .iter()
+                    .map(|f| (f.relative_path.as_str(), f.size_bytes)),
+            ),
         },
         single_file,
     })
@@ -1783,6 +1851,12 @@ where
             },
             kept_in: None,
             in_place,
+            version_files: listed_files(
+                manifest
+                    .files
+                    .iter()
+                    .map(|f| (f.relative_path.as_str(), f.size_bytes)),
+            ),
         },
         single_file,
     })
@@ -2130,6 +2204,7 @@ where
     let mut bytes_extracted = 0u64;
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut withheld: Vec<String> = Vec::new();
+    let mut version_files: Vec<(String, u64)> = Vec::new();
     let mut clash = CaseClash::new(dest);
 
     while let Some(entry) = entries.next().await {
@@ -2152,6 +2227,10 @@ where
         if !seen.insert(safe_rel.clone()) {
             bail!("archive carries {} twice", safe_rel.display());
         }
+        version_files.push((
+            slashed(&safe_rel),
+            entry.header().raw_entry_size().unwrap_or(0),
+        ));
         let dest_path = out.join(&safe_rel);
 
         if let Some(parent) = dest_path.parent() {
@@ -2210,6 +2289,7 @@ where
         timings: RestoreTimings::default(),
         kept_in: None,
         in_place: Vec::new(),
+        version_files,
     })
 }
 
@@ -2325,90 +2405,19 @@ where
 /// nested `SaveGames` for the save folder, and the game's own saves stopped
 /// reaching the backup.
 ///
-/// Told apart by path, not by bytes: the same files of the same game are named
-/// the same on both machines even when their contents differ.
-///
 /// `in_place` is what the version holds and staging doesn't.
 pub(crate) fn misrooted_snapshot(
     target: &Path,
     staged: &Path,
     in_place: &[InPlace],
-) -> Option<String> {
-    const BUDGET: usize = 20_000;
-    let local = relative_files(target, BUDGET);
-    if local.is_empty() {
-        return None;
-    }
-    let mut snap = relative_files(staged, BUDGET);
-    snap.extend(in_place.iter().map(|f| slashed(&f.rel).to_lowercase()));
-    let aligned = snap.iter().filter(|p| local.contains(*p)).count();
-
-    // Taken one level up: the snapshot holds a folder named like `target`.
-    let name = target.file_name()?.to_string_lossy().to_lowercase();
-    let prefix = format!("{name}/");
-    let above = snap
-        .iter()
-        .filter_map(|p| p.strip_prefix(&prefix))
-        .filter(|p| local.contains(*p))
-        .count();
-    let names_target = snap.iter().any(|p| p.starts_with(&prefix))
-        && !local.iter().any(|p| p.starts_with(&prefix));
-    if above > 2 * aligned || (aligned == 0 && names_target) {
-        return Some(format!(
-            "this version was taken from the folder that holds {}, not from that folder itself; \
-             restoring it here would put a second copy of the save inside the save. Nothing was written",
-            target.display()
-        ));
-    }
-
-    // Taken one level down: its files are what one subfolder of `target` holds.
-    let mut by_subdir: HashMap<&str, usize> = HashMap::new();
-    for (d, rest) in local.iter().filter_map(|p| p.split_once('/')) {
-        if snap.contains(rest) {
-            *by_subdir.entry(d).or_default() += 1;
-        }
-    }
-    let below = by_subdir.into_iter().map(|(d, n)| (n, d)).max();
-    if let Some((n, d)) = below {
-        if n > 2 * aligned {
-            return Some(format!(
-                "this version was taken from {}, a folder inside {}; restoring it here would put \
-                 that folder's files one level too high. Nothing was written",
-                target.join(d).display(),
-                target.display()
-            ));
-        }
-    }
-    None
-}
-
-/// Every file under `root`, relative, lowercased and `/`-separated, up to
-/// `budget` entries.
-fn relative_files(root: &Path, budget: usize) -> HashSet<String> {
-    let mut out = HashSet::new();
-    let mut seen = 0usize;
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(read) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in read.flatten() {
-            seen += 1;
-            if seen > budget {
-                return out;
-            }
-            let Ok(ft) = entry.file_type() else { continue };
-            let path = entry.path();
-            if ft.is_dir() && !ft.is_symlink() {
-                stack.push(path);
-            } else if ft.is_file() {
-                if let Ok(rel) = path.strip_prefix(root) {
-                    out.insert(rel.to_string_lossy().replace('\\', "/").to_lowercase());
-                }
-            }
-        }
-    }
-    out
+) -> Option<crate::level::WrongLevel> {
+    let mut version = crate::level::files_under(staged);
+    version.extend(
+        in_place
+            .iter()
+            .map(|f| crate::level::key(&f.rel.to_string_lossy())),
+    );
+    crate::level::mismatch(target, &version)
 }
 
 // ---- staging and placement

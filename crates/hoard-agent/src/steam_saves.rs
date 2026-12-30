@@ -69,6 +69,7 @@ pub(crate) fn pressed_by_hand(state: &mut CliState, save_id: &str, paused: bool)
 /// preference or an older choice says. A game Hoard would copy anyway is left
 /// without a choice, so it keeps following the preference.
 pub fn linked_by_hand(slug: &str) -> Result<()> {
+    let _writing = CliState::writing();
     let (mut state, path) = CliState::load_default()?;
     if link(&mut state, slug, preference()) {
         state.save(&path)?;
@@ -116,6 +117,7 @@ pub fn settle_on_disk() -> Result<bool> {
 
     // Read again: asking Steam can take seconds, and the engine writes its
     // cursors in this file meanwhile.
+    let _writing = CliState::writing();
     let (mut state, path) = CliState::load_default()?;
     adopt_from_2_0(&mut state, from_2_0);
     let changed = settle(&mut state, preference, &copied);

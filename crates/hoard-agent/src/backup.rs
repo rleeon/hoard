@@ -1184,6 +1184,19 @@ impl<'a> Narrowing<'a> {
         }
     }
 
+    /// The same, once `files`, a version about to be restored, are learned.
+    pub(crate) fn knowing(
+        mut self,
+        root: &Path,
+        filter: &SourceFilter,
+        files: &[(String, u64)],
+    ) -> Self {
+        if let Some(learned) = &mut self.learned {
+            learned.files.extend(saves_of_version(root, filter, files));
+        }
+        self
+    }
+
     /// What the automatic rules alone keep, for the panel that shows them.
     pub(crate) fn automatic(root: &Path, filter: &'a SourceFilter) -> Self {
         Self {
@@ -1263,6 +1276,58 @@ impl<'a> Narrowing<'a> {
     pub(crate) fn prunes(&self, rel: &str) -> bool {
         self.kind == Some(junkdirs::FolderKind::WinePrefix) && junkdirs::is_prefix_system_dir(rel)
     }
+}
+
+/// The saves among a version's files (path and size), by the rules that seed learn
+/// mode: heads from before it carry the whole game.
+fn saves_of_version(root: &Path, filter: &SourceFilter, files: &[(String, u64)]) -> Vec<String> {
+    let filter = SourceFilter {
+        learn: false,
+        ..filter.clone()
+    };
+    let narrowing = Narrowing::of(root, &filter);
+    files
+        .iter()
+        .filter(|(rel, size)| {
+            narrowing.backs_up(rel)
+                && narrowing.keeps(rel, *size)
+                && !fileclass::is_shared_mark(rel)
+                && !crate::learned::in_foreign_dir(rel)
+        })
+        .map(|(rel, _)| rel.clone())
+        .collect()
+}
+
+/// What `files`, a version of the save in `root`, says about which files there are
+/// saves ([`crate::learned::from_copy`]).
+pub(crate) fn learn_version(
+    root: &Path,
+    filter: &SourceFilter,
+    files: &[(String, u64)],
+) -> Result<()> {
+    if crate::learned::folder_for(root).is_none() {
+        return Ok(());
+    }
+    crate::learned::from_copy(root, saves_of_version(root, filter, files))
+        .context("noting which files of the version are saves")
+}
+
+/// Reads the newest version's file list before the first upload from a folder in
+/// learn mode. If it can't be read nothing goes up: the version would hold only
+/// what this machine saw the game write, on top of one that held everything.
+async fn learn_newest(
+    client: &ApiClient,
+    save_id: &str,
+    root: &Path,
+    filter: &SourceFilter,
+) -> Result<()> {
+    if !crate::learned::needs_copies(root) {
+        return Ok(());
+    }
+    let files = crate::restore::newest_files(client, save_id)
+        .await
+        .context("reading what the newest version holds")?;
+    learn_version(root, filter, &files.unwrap_or_default())
 }
 
 /// Says once per folder and process that a tracked folder was narrowed, and how
@@ -1509,7 +1574,9 @@ where
     if FileGroup::of(&source).is_none() && !source.is_dir() && !source.is_file() {
         bail!("source must be a folder or a file: {}", source.display());
     }
-    let mut steady = Steady::new(walk_source(&source, &SourceFilter::for_slug(game_slug))?);
+    let filter = SourceFilter::for_slug(game_slug);
+    learn_newest(client, save_id, &source, &filter).await?;
+    let mut steady = Steady::new(walk_source(&source, &filter)?);
     let cache = std::sync::Mutex::new(crate::hashcache::HashCache::open(&source));
     let outcome = loop {
         let tried = upload_directory_with(
@@ -4702,7 +4769,9 @@ where
         }
         .into());
     }
-    let files = walk_source(&canonical, &SourceFilter::for_slug(game_slug))?;
+    let filter = SourceFilter::for_slug(game_slug);
+    learn_newest(client, save_id, &canonical, &filter).await?;
+    let files = walk_source(&canonical, &filter)?;
     if files.is_empty() {
         return Err(EmptySource { path: canonical }.into());
     }
@@ -6033,6 +6102,49 @@ mod compress_upload_tests {
             ]
         );
         assert_eq!((files[0].size_bytes, files[0].modified), (0, None));
+    }
+
+    /// A version's saves are saves on a machine that never saw the game write them.
+    /// Not the game that heads from before learn mode carry, nor what the user took
+    /// out here.
+    #[test]
+    fn a_version_says_which_files_are_saves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for f in ["Game.exe", "Engine.dll", "mods/m.pak", "saves/1.sav"] {
+            let path = root.join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, f).unwrap();
+        }
+        let version: Vec<(String, u64)> = [
+            "Game.exe",
+            "Engine.dll",
+            "mods/m.pak",
+            "saves/1.sav",
+            "saves/2.sav",
+            "saves/old.sav",
+        ]
+        .map(|f| (f.to_string(), 9))
+        .into();
+
+        let filter = SourceFilter {
+            narrow_non_saves: true,
+            learn: true,
+            ..SourceFilter::default()
+        };
+        let mut narrowing = Narrowing::of(root, &filter);
+        narrowing.learned = Some(crate::learned::Folder {
+            removed: ["saves/old.sav".to_string()].into(),
+            ..Default::default()
+        });
+        assert!(!narrowing.keeps("saves/1.sav", 9));
+        let narrowing = narrowing.knowing(root, &filter, &version);
+        let kept: Vec<&str> = version
+            .iter()
+            .map(|(rel, _)| rel.as_str())
+            .filter(|rel| narrowing.keeps(rel, 9))
+            .collect();
+        assert_eq!(kept, ["saves/1.sav", "saves/2.sav"]);
     }
 
     /// An empty folder stays empty: marks alone never make a version.

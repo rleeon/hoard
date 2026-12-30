@@ -3660,6 +3660,10 @@ fn spawn_auto_restore(
                         save_id = %save.save_id,
                         "agent: auto-restore deferred, session unauthorized (token refresh pending)"
                     );
+                } else if let Some(moved) = follow_the_copies(&save, &e).await {
+                    // The new slot has no restore in flight to finish.
+                    let _ = cmd_tx.send(AgentCommand::AddSave(moved)).await;
+                    return;
                 } else {
                     let chain = format!("{e:#}");
                     tracing::warn!(
@@ -3693,6 +3697,46 @@ fn spawn_auto_restore(
             })
             .await;
     });
+}
+
+/// The save on the folder its copies were taken from, when `failed` is the refusal
+/// to write them one level off ([`crate::level`]) and it can be moved there. Until
+/// Dec 2026 the refusal was the end of it: the folder never synced again.
+///
+/// The caller hands it back with `AddSave`, which replaces the slot along with
+/// whatever it had in flight. No `RemoveSave` first: it aborts the task sending it.
+async fn follow_the_copies(save: &WatchedSave, failed: &anyhow::Error) -> Option<Box<WatchedSave>> {
+    let wrong = failed.downcast_ref::<crate::level::WrongLevel>()?;
+    let crate::level::Home::There(home) = wrong.home.clone() else {
+        return None;
+    };
+    let (row, to) = (save.clone(), home.clone());
+    let moved = tokio::task::spawn_blocking(move || crate::library::follow_the_copies(&row, &to))
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|r| r);
+    match moved {
+        Ok(moved) => {
+            let moved = moved?;
+            tracing::info!(
+                save_id = %save.save_id,
+                game_slug = %save.game_slug,
+                from = %save.local_path.display(),
+                to = %home.display(),
+                "agent: this save's copies are from another folder; following them"
+            );
+            Some(Box::new(moved))
+        }
+        Err(e) => {
+            tracing::warn!(
+                save_id = %save.save_id,
+                to = %home.display(),
+                error = %format!("{e:#}"),
+                "agent: this save's copies are from another folder, and it can't be moved there"
+            );
+            None
+        }
+    }
 }
 
 /// The save folder's own mtime (its inode, not recursive), as an
@@ -4068,8 +4112,8 @@ async fn run_auto_restore(
     )
     .await;
 
-    let in_place = match download_result {
-        Ok(o) => o.in_place,
+    let (in_place, version_files) = match download_result {
+        Ok(o) => (o.in_place, o.version_files),
         Err(e) => {
             cleanup_staging(&staging).await;
             return Err(e);
@@ -4082,10 +4126,13 @@ async fn run_auto_restore(
     })
     .await
     .unwrap_or(None);
-    if let Some(why) = misrooted {
+    if let Some(wrong) = misrooted {
         cleanup_staging(&staging).await;
-        anyhow::bail!("{why}");
+        return Err(wrong.into());
     }
+    // Before the merge: it leaves out what is not known to be a save.
+    let filter = crate::backup::SourceFilter::for_slug(&save.game_slug);
+    crate::backup::learn_version(&save.local_path, &filter, &version_files)?;
 
     // Per-attempt timestamped subdir so concurrent restores never collide
     // and the TTL sweep can drop the whole subtree in one shot. We compute
@@ -5670,6 +5717,16 @@ async fn run_backup_with_retry(
                             return;
                         }
                         Err(re) => {
+                            if let Some(moved) = follow_the_copies(&save, &re).await {
+                                // Closes the "uploading" pill this attempt opened.
+                                let _ = events_tx
+                                    .send(AgentEvent::BackupUnchanged {
+                                        save_id: save.save_id.clone(),
+                                    })
+                                    .await;
+                                let _ = cmd_tx.send(AgentCommand::AddSave(moved)).await;
+                                return;
+                            }
                             let chain = format!("{re:#}");
                             let why = merge_failure(&re);
                             tracing::warn!(

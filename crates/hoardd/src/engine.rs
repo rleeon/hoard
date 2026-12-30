@@ -990,6 +990,7 @@ fn persist(event: &AgentEvent) {
     ) {
         return;
     }
+    let _writing = CliState::writing();
     let (mut state, path) = match CliState::load_default() {
         Ok(v) => v,
         Err(err) => {

@@ -210,7 +210,12 @@ pub async fn against_disk(
     let remote = if crate::restore::is_single_file_snapshot(dest, &names) {
         remote
     } else {
-        let narrowing = narrow.map(|f| crate::backup::Narrowing::of(dest, f));
+        let files: Vec<(String, u64)> = remote
+            .iter()
+            .map(|f| (f.relative_path.clone(), f.size_bytes))
+            .collect();
+        let narrowing =
+            narrow.map(|f| crate::backup::Narrowing::of(dest, f).knowing(dest, f, &files));
         filtered = remote
             .iter()
             .filter(|f| gate.allows(&f.relative_path))

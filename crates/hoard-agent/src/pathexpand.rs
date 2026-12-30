@@ -219,7 +219,7 @@ fn store_user_id_glob(template: &str) -> String {
 /// or Ubisoft id, a GUID. Never a plain word: 98 Windows templates read
 /// `<base>/…/<storeUserId>`, and the folder glob must not offer an installation's
 /// `Binaries` or `Data` as somebody's account.
-fn looks_like_account_id(name: &str) -> bool {
+pub(crate) fn looks_like_account_id(name: &str) -> bool {
     (6..=64).contains(&name.len())
         && name.bytes().any(|b| b.is_ascii_digit())
         && name

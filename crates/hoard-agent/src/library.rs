@@ -20,6 +20,7 @@ use crate::config::CliConfig;
 use crate::detection::{verdict, Confidence, DetectedGame, DetectionReport};
 use crate::filegroup::{self, FileGroup};
 use crate::junkdirs;
+use crate::level::{self, Home, WrongLevel};
 use crate::manifest::Os;
 use crate::presets::{self, SavePolicy};
 use crate::state::{CliState, SaveState};
@@ -1905,13 +1906,20 @@ pub async fn add_to_tracking_detected(
 /// THIS machine with the existing `save_id` rather than minting a new one. It leaves
 /// the version cursor open so the on-add auto-restore pulls the latest snapshot. The
 /// core of cross-device sync.
+///
+/// The folder linked can be another than the one asked for: once a save has copies,
+/// they say at which level it lives ([`crate::level`]).
 pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> {
+    let home = folder_of_the_copies(client, &args).await?;
+    adopt_at(args, home)
+}
+
+/// [`adopt`] on a folder that is already the right one: a restore just wrote the
+/// copies there, or [`folder_of_the_copies`] settled it.
+fn adopt_at(args: AdoptArgs, local_path: PathBuf) -> Result<TrackOutcome> {
     // Same door, same guard: adopting a cloud row is still how a bad slug
     // enters this machine's state.
     reject_degenerate_slug(&args.game_slug)?;
-    let local_path = home_of_group(client, &args.save_id, Path::new(&args.local_path))
-        .await
-        .map_or_else(|| PathBuf::from(&args.local_path), |home| home.path.into());
     let players = filegroup::players(&local_path);
     let allow_config = anyps5::slot_of(&local_path).map(|_| true);
     // Adopting is repointing a save that already exists in the cloud: overlapping
@@ -1943,6 +1951,7 @@ pub async fn adopt(client: &ApiClient, args: AdoptArgs) -> Result<TrackOutcome> 
         .collect();
     validate_folder(&local_path, &except)?;
 
+    let _writing = CliState::writing();
     let (mut cli_state, path) = CliState::load_default()?;
     // The relief is a replacement, not an addition: leaving the local entry alive
     // would leave two watchers and two histories over the same bytes, exactly what
@@ -2023,28 +2032,17 @@ pub async fn home_of_group(
     if FileGroup::of(dir).is_some() || dir.is_file() {
         return None;
     }
-    let version = crate::restore::resolve_version(client, save_id, None)
-        .await
-        .ok()?;
-    let files = if client.is_cloud().await {
-        client
-            .cloud_version_manifest(save_id, version, false)
-            .await
-            .ok()?
-            .files
-            .into_iter()
-            .map(|f| f.relative_path)
-            .collect::<Vec<_>>()
-    } else {
-        client
-            .snapshot_detail(save_id, version)
-            .await
-            .ok()?
-            .files
-            .into_iter()
-            .map(|f| f.relative_path)
-            .collect()
-    };
+    group_home(&newest_version_files(client, save_id).await?, dir).await
+}
+
+/// The file names in the newest version of a save. `None` when it has no versions,
+/// or when the server cannot be asked.
+async fn newest_version_files(client: &ApiClient, save_id: &str) -> Option<Vec<String>> {
+    let files = crate::restore::newest_files(client, save_id).await.ok()??;
+    Some(files.into_iter().map(|(rel, _)| rel).collect())
+}
+
+async fn group_home(files: &[String], dir: &Path) -> Option<filegroup::GroupHome> {
     let stem = filegroup::version_stem(files.iter().map(String::as_str))?;
     let only_states = files
         .iter()
@@ -2057,6 +2055,56 @@ pub async fn home_of_group(
     })
     .await
     .ok()
+}
+
+/// The folder a cloud save is linked to when `args.local_path` is the one that was
+/// found for it: that one, the game's own files in it when it is shared, or the one
+/// the copies were taken from. An error when those are from another folder and it
+/// is not clear that this machine should use it.
+async fn folder_of_the_copies(client: &ApiClient, args: &AdoptArgs) -> Result<PathBuf> {
+    let found = PathBuf::from(&args.local_path);
+    if FileGroup::of(&found).is_some() || found.is_file() {
+        return Ok(found);
+    }
+    let Some(files) = newest_version_files(client, &args.save_id).await else {
+        return Ok(found);
+    };
+    if let Some(home) = group_home(&files, &found).await {
+        return Ok(home.path.into());
+    }
+    if anyps5::slot_of(&found).is_some() {
+        return Ok(found);
+    }
+    let args = args.clone();
+    tokio::task::spawn_blocking(move || {
+        let to = match level::home_for(&found, &files) {
+            Home::Here => return Ok(found),
+            Home::Unclear(to) => return Err(WrongLevel::to_link(&found, to).into()),
+            Home::There(to) => to,
+        };
+        // The folder was found, this one was worked out: a row already on it is
+        // another game, not this one under another name.
+        let (state, _) = CliState::load_default()?;
+        let free = restore_twin(&state, &args.save_id, &args.game_slug, &args.label, &to).and_then(
+            |twin| {
+                let except: Vec<&str> = std::iter::once(args.save_id.as_str())
+                    .chain(twin.as_deref())
+                    .collect();
+                validate_folder(&to, &except)
+            },
+        );
+        if let Err(e) = free {
+            tracing::info!(
+                slug = %args.game_slug,
+                error = %format!("{e:#}"),
+                "the copies of this save are from a folder it can't be linked to"
+            );
+            return Err(WrongLevel::to_link(&found, to).into());
+        }
+        crate::telemetry::level_settled(&args.game_slug, &found, &to);
+        Ok(to)
+    })
+    .await?
 }
 
 /// The games of a shared folder worth offering: the ones with a save in it, plus
@@ -2264,7 +2312,7 @@ impl HomeForRestore {
         match self.adopt {
             None => set_local_path(&self.save_id, &self.local_path.to_string_lossy()),
             Some(args) => {
-                let mut watched = adopt(client, args).await?.watched;
+                let mut watched = adopt_at(args, self.local_path.clone())?.watched;
                 let head = crate::restore::resolve_version(client, &self.save_id, None)
                     .await
                     .ok();
@@ -2285,6 +2333,7 @@ impl HomeForRestore {
 /// `save_id`'s row says it holds `version`, with `set_hash` as the folder's
 /// signature, as an upload or an automatic restore would have left it.
 fn record_synced(save_id: &str, version: i64, set_hash: &str) -> Result<()> {
+    let _writing = CliState::writing();
     let (mut state, path) = CliState::load_default()?;
     if let Some(row) = state.saves.get_mut(save_id) {
         row.last_version_num = Some(version);
@@ -2903,6 +2952,9 @@ pub async fn run_auto_track(
     for (orphan, path) in plan.adopt {
         phase(done, total);
         done += 1;
+        if level::is_left_to_user(&orphan.save_id, orphan.cloud_version_num, &path) {
+            continue;
+        }
         let found = ai_found.contains(&path).then(|| path.clone());
         let args = AdoptArgs {
             save_id: orphan.save_id.clone(),
@@ -2910,11 +2962,32 @@ pub async fn run_auto_track(
             label: orphan.label.clone(),
             local_path: path.to_string_lossy().into_owned(),
         };
-        match adopt(client, args).await {
+        let linked = match folder_of_the_copies(client, &args).await {
+            // Removed or discarded by the user, and only the folder beside or
+            // inside it was found now.
+            Ok(home)
+                if home != path
+                    && FileGroup::of(&home).is_none()
+                    && (state.is_path_excluded(&home) || state.is_auto_declined(&home)) =>
+            {
+                Err(WrongLevel::to_link(&path, home).into())
+            }
+            Ok(home) => adopt_at(args, home),
+            Err(e) => Err(e),
+        };
+        match linked {
             Ok(outcome) => {
                 run.tracked += 1;
                 run.ai_tracked
                     .extend(found.map(|p| AiFolder::tracked(outcome.tracked, p)));
+            }
+            Err(e) if e.is::<WrongLevel>() => {
+                crate::detection::verdict::auto_track(
+                    &orphan.game_slug,
+                    &path,
+                    &format!("not linked on its own: {e}"),
+                );
+                level::leave_to_user(&orphan.save_id, orphan.cloud_version_num, &path);
             }
             // "server save", not "cloud": an orphan is a save the server knows
             // and this machine has not mapped, and that happens on self-hosted
@@ -2972,7 +3045,14 @@ async fn ai_after_auto_track(run: &mut AutoTrackRun) {
     if !run.ai_tracked.is_empty() {
         let marked = CliState::load_default().and_then(|(mut state, path)| {
             for save in &run.ai_tracked {
-                state.mark_ai_tracked(save.path.clone());
+                // Where the copies say, the folder is not the AI's to take back.
+                let as_found = state
+                    .saves
+                    .get(&save.save_id)
+                    .is_none_or(|s| s.local_path == save.path);
+                if as_found {
+                    state.mark_ai_tracked(save.path.clone());
+                }
             }
             state.save(&path)
         });
@@ -4285,11 +4365,60 @@ pub fn set_local_path(save_id: &str, new_path: &str) -> Result<LiveReseat> {
     })
 }
 
+/// Whether `save` can leave its folder for `home` with nobody asked.
+fn can_follow(state: &CliState, save: &WatchedSave, home: &Path) -> bool {
+    let from = &save.local_path;
+    // The user may have pointed it elsewhere while the version was downloading.
+    let Some(row) = state
+        .saves
+        .get(&save.save_id)
+        .filter(|r| r.local_path == *from)
+    else {
+        return false;
+    };
+    // Widening the save keeps all it covered. Narrowing it does not, and what this
+    // machine uploaded from the wider one would leave the history.
+    let narrower = crate::detection::path_is_inside(home, from);
+    let synced = row.last_version_num.is_some() || row.last_backup_at.is_some();
+    !(narrower && synced)
+        && FileGroup::of(from).is_none()
+        && !from.is_file()
+        && anyps5::slot_of(from).is_none()
+        && !state.is_path_excluded(home)
+        && !state.is_auto_declined(home)
+}
+
+/// Points a save at the folder its copies were taken from, when it was linked to
+/// one above or below and has been refusing them since. `None` when it is to stay
+/// where it is.
+///
+/// Nobody corrected anything here, so unlike [`set_local_path`] it does not tell the
+/// AI that the folder it was at is no save: `Anno 1800/accounts` is one.
+pub(crate) fn follow_the_copies(save: &WatchedSave, home: &Path) -> Result<Option<WatchedSave>> {
+    let _writing = CliState::writing();
+    let (mut state, path) = CliState::load_default()?;
+    let save_id = save.save_id.as_str();
+    let from = &save.local_path;
+    if !can_follow(&state, save, home) {
+        return Ok(None);
+    }
+    validate_folder(home, &[save_id])?;
+    let Some(row) = state.saves.get_mut(save_id) else {
+        return Ok(None);
+    };
+    row.local_path = home.to_path_buf();
+    let snapshot = row.clone();
+    state.save(&path)?;
+    crate::telemetry::level_settled(&snapshot.game_slug, from, home);
+    crate::mirror::forget_signatures(save_id);
+    Ok(Some(watched_from_snapshot(save_id.to_string(), &snapshot)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_excluded_paths, auto_track_decision, conflicting_save, detected_paths_in, folder_key,
-        local_detection, manual_override_conflict, occupied_slot, prune_poisoned_rows,
+        apply_excluded_paths, auto_track_decision, can_follow, conflicting_save, detected_paths_in,
+        folder_key, local_detection, manual_override_conflict, occupied_slot, prune_poisoned_rows,
         reconcile_plan, resolve_processes, restore_twin, row_for_same_folder, rows_one_per_folder,
         rows_unknown_to_server, spread_allow_device_local, superseded_rows,
         watched_saves_from_state, AutoTrack, CachedDetection, ServerRow, ERR_SLOT_OCCUPIED,
@@ -4317,6 +4446,39 @@ mod tests {
             processes: Vec::new(),
             shared_processes: false,
         }
+    }
+
+    /// Up, a save linked one level off is moved to where its copies are from. Down,
+    /// only when this machine never uploaded from the wider folder.
+    #[test]
+    fn a_save_follows_its_copies_without_losing_any() {
+        let mut state = CliState::default();
+        let (game, accounts) = (
+            Path::new("/d/Anno 1800"),
+            Path::new("/d/Anno 1800/accounts"),
+        );
+        let row = |at: &Path, version: Option<i64>| SaveState {
+            last_version_num: version,
+            ..save_state("anno-1800", &at.to_string_lossy())
+        };
+        let mut can = |at: &Path, version: Option<i64>, to: &Path| {
+            let row = row(at, version);
+            let save = super::watched_from_snapshot("a".into(), &row);
+            state.saves.insert("a".into(), row);
+            can_follow(&state, &save, to)
+        };
+        assert!(can(accounts, None, game));
+        assert!(can(accounts, Some(4), game));
+        assert!(can(game, None, accounts));
+        assert!(!can(game, Some(4), accounts));
+
+        // Pointed elsewhere by the user meanwhile, or a folder they said no to.
+        let save = super::watched_from_snapshot("a".into(), &row(accounts, None));
+        assert!(!can_follow(&state, &save, game));
+        state.saves.insert("a".into(), row(accounts, None));
+        assert!(can_follow(&state, &save, game));
+        state.add_excluded_path(game.to_path_buf());
+        assert!(!can_follow(&state, &save, game));
     }
 
     /// Two games of one shared folder are two saves; the folder whole, with one

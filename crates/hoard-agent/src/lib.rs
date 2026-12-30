@@ -38,6 +38,7 @@ pub mod known_dirs;
 pub mod launch;
 pub mod launchers;
 pub mod learned;
+pub(crate) mod level;
 pub mod library;
 pub mod locks;
 pub mod logship;

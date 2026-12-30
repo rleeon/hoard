@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
+use std::sync::{Mutex, MutexGuard, RwLock};
 use time::OffsetDateTime;
 
 /// Process-wide identifier of the sync context whose `saves` map is live.
@@ -611,6 +611,15 @@ impl CliState {
         let context_path = Self::context_path_for(&current_context_id())?;
         migrate_legacy_state(&device_path, &context_path)?;
         Ok((Self::load_split(&device_path, &context_path)?, context_path))
+    }
+
+    /// Hold it from the load to the save when the engine can be writing too. Two
+    /// writers at once each save what they loaded, and the last one drops the
+    /// other's change: a game linked while the one before it finished syncing was
+    /// gone from the list a moment later. Never across an `await`.
+    pub fn writing() -> MutexGuard<'static, ()> {
+        static WRITING: Mutex<()> = Mutex::new(());
+        WRITING.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Persist the state. `context_path` is the per-context saves file returned

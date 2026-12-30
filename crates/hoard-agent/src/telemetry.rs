@@ -70,6 +70,19 @@ pub fn repointed(slug: &str, from: &Path, to: &Path) {
     crate::ai_triage::observe_feedback("fb_repointed_to", slug, to);
 }
 
+/// A save went to the folder its copies were taken from, one above or below the one
+/// found for it. Not a correction by the user, so the AI is not taught from it.
+pub(crate) fn level_settled(slug: &str, from: &Path, to: &Path) {
+    tracing::info!(
+        target: TELEMETRY_TARGET,
+        verdict = "level_settled",
+        slug = %slug,
+        path = %from.display(),
+        to = %to.display(),
+        "telemetry: the copies of this save say it lives in another folder"
+    );
+}
+
 /// The user pinned a game's folder by hand (`manual_paths`). It is the direct
 /// contradiction of the heuristic: what it proposed was no good and there is a
 /// right answer.

@@ -25,6 +25,12 @@
 //! seen only the catalogue's files go up; with none, nothing does, and the user is
 //! told to play once.
 //!
+//! And whatever a copy in the cloud holds is a save, whichever machine saw the
+//! game write it: a version's files are learned before it is restored, and the
+//! newest one's before the first upload from here ([`needs_copies`]). Without that,
+//! a new machine left out of the folder every file it had just downloaded, and its
+//! next version held only what the game had written there since.
+//!
 //! The record lives in `<state_dir>/learned.json`, keyed by folder. The service
 //! learns and the app edits by hand, so every change re-reads the file first.
 
@@ -73,6 +79,9 @@ pub struct Folder {
     /// When that happened, in Unix seconds: the panel says so for a week.
     #[serde(default)]
     pub seeded_at: Option<u64>,
+    /// The newest copy in the cloud was read, and its files are in `files`.
+    #[serde(default)]
+    pub copies_read: bool,
 }
 
 /// How long the panel says a folder that was backed up whole now uploads only
@@ -244,6 +253,38 @@ pub fn ensure(root: &Path, had_backups: bool, seed: impl FnOnce() -> Vec<String>
             seeded_at: if had_backups { now } else { None },
             ..Folder::default()
         });
+    })
+}
+
+/// Whether nothing may go up from this folder until the newest copy is read: it
+/// is in learn mode and what is in the cloud may be more than what it knows.
+pub fn needs_copies(root: &Path) -> bool {
+    folder_for(root).is_some_and(|f| !f.copies_read)
+}
+
+/// Learns the saves of a copy in the cloud. A folder without a record gets none
+/// here: [`ensure`] starts it, and starts it better if it was backed up before.
+pub fn from_copy(root: &Path, saves: Vec<String>) -> Result<()> {
+    let Some(known) = folder_for(root) else {
+        return Ok(());
+    };
+    let new: Vec<String> = saves
+        .into_iter()
+        .filter(|f| !known.files.contains(f) && !known.removed.contains(f))
+        .collect();
+    if known.copies_read && new.is_empty() {
+        return Ok(());
+    }
+    tracing::info!(
+        path = %root.display(),
+        learned = new.len(),
+        "learned: the copies in the cloud hold these files, they are its saves"
+    );
+    let k = key(root);
+    update(&record_path()?, |r| {
+        let f = r.folders.entry(k).or_default();
+        f.files.extend(new);
+        f.copies_read = true;
     })
 }
 
