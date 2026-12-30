@@ -11,8 +11,9 @@ use super::features::{
     is_emulator_root_canon, is_engine_editor_dir, is_engine_userdata_root, is_nongame_app_dir,
     is_os_internal_dir, is_wrapper_root_canon, segment_is_save_named, CanonicalPath,
     CatalogContext, DiskFeatures, DISK_FEATURE_COUNT, FEATURE_SCHEMA_VERSION, FULL_FEATURE_COUNT,
-    ROOT_GAMEDIR, ROOT_STEAMCLOUD, ROUTE_FEATURE_COUNT,
+    NAMES_SCHEMA_VERSION, ROOT_GAMEDIR, ROOT_STEAMCLOUD, ROUTE_FEATURE_COUNT,
 };
+use super::names::NamesLayer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -124,6 +125,8 @@ pub struct TriageModel {
     pub route_ensemble: FlatEnsemble,
     pub full_ensemble: FlatEnsemble,
     pub descend_ensemble: FlatEnsemble,
+    /// Format 3 only.
+    pub names: Option<NamesLayer>,
 }
 
 #[derive(Debug, Clone)]
@@ -149,7 +152,7 @@ pub(crate) fn sigmoid_f64(x: f64) -> f64 {
     }
 }
 
-fn read_u32(bytes: &[u8], off: &mut usize) -> Result<u32, String> {
+pub(crate) fn read_u32(bytes: &[u8], off: &mut usize) -> Result<u32, String> {
     if *off + 4 > bytes.len() {
         return Err("unexpected EOF reading u32".into());
     }
@@ -167,7 +170,7 @@ fn read_u16(bytes: &[u8], off: &mut usize) -> Result<u16, String> {
     Ok(v)
 }
 
-fn read_f32(bytes: &[u8], off: &mut usize) -> Result<f32, String> {
+pub(crate) fn read_f32(bytes: &[u8], off: &mut usize) -> Result<f32, String> {
     if *off + 4 > bytes.len() {
         return Err("unexpected EOF reading f32".into());
     }
@@ -220,23 +223,29 @@ impl TriageModel {
         }
         let mut off = 4usize;
         let format_version = read_u32(bytes, &mut off)?;
-        if format_version != 2 {
-            return Err(format!(
-                "unsupported container format_version {format_version} (expected 2)"
-            ));
-        }
+        // Format 3 is format 2 with the file-name layer at the end and its mark as one
+        // more input of the last head.
+        let (wanted_schema, full_features) = match format_version {
+            2 => (FEATURE_SCHEMA_VERSION, FULL_FEATURE_COUNT),
+            3 => (NAMES_SCHEMA_VERSION, FULL_FEATURE_COUNT + 1),
+            _ => {
+                return Err(format!(
+                    "unsupported container format_version {format_version} (expected 2 or 3)"
+                ))
+            }
+        };
         let schema_version = read_u32(bytes, &mut off)?;
-        if schema_version != FEATURE_SCHEMA_VERSION {
+        if schema_version != wanted_schema {
             return Err(format!(
-                "incompatible feature_schema_version {schema_version} (binary supports {FEATURE_SCHEMA_VERSION})"
+                "incompatible feature_schema_version {schema_version} (format {format_version} goes with {wanted_schema})"
             ));
         }
         let build_id = read_u32(bytes, &mut off)?;
         let route_feat_cnt = read_u16(bytes, &mut off)? as usize;
         let full_feat_cnt = read_u16(bytes, &mut off)? as usize;
-        if route_feat_cnt != ROUTE_FEATURE_COUNT || full_feat_cnt != FULL_FEATURE_COUNT {
+        if route_feat_cnt != ROUTE_FEATURE_COUNT || full_feat_cnt != full_features {
             return Err(format!(
-                "feature count mismatch: model has ({route_feat_cnt}, {full_feat_cnt}), binary expects ({ROUTE_FEATURE_COUNT}, {FULL_FEATURE_COUNT})"
+                "feature count mismatch: model has ({route_feat_cnt}, {full_feat_cnt}), binary expects ({ROUTE_FEATURE_COUNT}, {full_features})"
             ));
         }
         let num_buckets = read_u32(bytes, &mut off)? as usize;
@@ -279,11 +288,19 @@ impl TriageModel {
         let full_ensemble = read_ensemble(bytes, &mut off, full_num_trees, full_num_nodes)?;
         let descend_ensemble =
             read_ensemble(bytes, &mut off, descend_num_trees, descend_num_nodes)?;
+        let names = if format_version == 3 {
+            Some(NamesLayer::read(bytes, &mut off)?)
+        } else {
+            None
+        };
+        if off != bytes.len() {
+            return Err("unexpected bytes at the end of the model".into());
+        }
 
         // Validate every tree node feature index and child offset so a corrupt/tampered model can never panic.
         for (ens, max_f) in [
             (&route_ensemble, ROUTE_FEATURE_COUNT),
-            (&full_ensemble, FULL_FEATURE_COUNT),
+            (&full_ensemble, full_features),
             (&descend_ensemble, FULL_FEATURE_COUNT),
         ] {
             for (ti, &base_u32) in ens.tree_offsets.iter().enumerate() {
@@ -329,6 +346,7 @@ impl TriageModel {
             route_ensemble,
             full_ensemble,
             descend_ensemble,
+            names,
         })
     }
 
@@ -338,6 +356,7 @@ impl TriageModel {
             + self.route_ensemble.memory_bytes()
             + self.full_ensemble.memory_bytes()
             + self.descend_ensemble.memory_bytes()
+            + self.names.as_ref().map_or(0, |n| n.weights.len())
     }
 
     pub fn predict_text(&self, cp: &CanonicalPath) -> f32 {
@@ -357,6 +376,7 @@ impl TriageModel {
         cp: &CanonicalPath,
         ctx: &CatalogContext,
         disk_values: Option<&[f32; DISK_FEATURE_COUNT]>,
+        names_mark: f32,
     ) -> (f32, f32, Option<f32>, Option<f32>) {
         let p_text = self.predict_text(cp);
         let route_feats_with_cat = extract_route_tabular_features(cp, p_text, ctx);
@@ -370,7 +390,8 @@ impl TriageModel {
 
         let (p_full, p_descend) = match disk_values {
             Some(dv) => {
-                let mut full_feats = [0.0f32; FULL_FEATURE_COUNT];
+                let mut full_feats = [0.0f32; FULL_FEATURE_COUNT + 1];
+                full_feats[FULL_FEATURE_COUNT] = names_mark;
                 full_feats[0] = p_route;
                 full_feats[1..ROUTE_FEATURE_COUNT]
                     .copy_from_slice(&route_feats_with_cat[1..ROUTE_FEATURE_COUNT]);
@@ -455,7 +476,12 @@ impl TriageModel {
         disk: Option<&DiskFeatures>,
     ) -> TriageOutput {
         let disk_vals = disk.map(|d| &d.values);
-        let (p_text, p_route, p_full, p_descend) = self.evaluate_raw_vectors(cp, ctx, disk_vals);
+        let names_mark = match (&self.names, disk) {
+            (Some(layer), Some(d)) => layer.mark(&d.names),
+            _ => f32::NAN,
+        };
+        let (p_text, p_route, p_full, p_descend) =
+            self.evaluate_raw_vectors(cp, ctx, disk_vals, names_mark);
 
         let mut notes = Vec::new();
         if let Some(d) = disk {
@@ -659,5 +685,110 @@ impl TriageModel {
         }
 
         finish(decision, guard_out, notes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::features::{canonicalize_path, scan_disk_features, OS_WINDOWS};
+    use super::*;
+
+    const HEADER: usize = 100;
+    const PLAIN: &[u8] = include_bytes!("../../data/hoard_triage.bin");
+
+    fn u32_at(b: &[u8], at: usize) -> usize {
+        u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as usize
+    }
+
+    fn node(feature: u8, left: u16, right: u16, value: f32) -> Vec<u8> {
+        let mut n = vec![feature, 1];
+        for v in [left, right, 0] {
+            n.extend(v.to_le_bytes());
+        }
+        n.extend(value.to_le_bytes());
+        n
+    }
+
+    /// A format 3 model with the built-in one's first and third heads. The last head is a
+    /// single tree that says yes when `feature` is over zero, so its answer is all about
+    /// that one number. Every weight of the names layer is `weight`.
+    fn with_names(weight: i8, feature: usize) -> Vec<u8> {
+        let sizes: Vec<usize> = (0..6).map(|i| u32_at(PLAIN, HEADER - 24 + i * 4)).collect();
+        let head = |i: usize| sizes[i * 2] * 4 + sizes[i * 2 + 1] * 12;
+        let full = HEADER + u32_at(PLAIN, 20) + head(0);
+        let mut b = PLAIN[..full].to_vec();
+        b[4..8].copy_from_slice(&3u32.to_le_bytes());
+        b[8..12].copy_from_slice(&NAMES_SCHEMA_VERSION.to_le_bytes());
+        b[18..20].copy_from_slice(&(FULL_FEATURE_COUNT as u16 + 1).to_le_bytes());
+        b[HEADER - 16..HEADER - 12].copy_from_slice(&1u32.to_le_bytes());
+        b[HEADER - 12..HEADER - 8].copy_from_slice(&3u32.to_le_bytes());
+        b.extend(0u32.to_le_bytes());
+        b.extend(node(feature as u8, 1, 2, 0.0));
+        b.extend(node(255, 0, 0, -1.0));
+        b.extend(node(255, 0, 0, 1.0));
+        b.extend(&PLAIN[full + head(1)..full + head(1) + head(2)]);
+        b.extend(16u32.to_le_bytes());
+        b.extend(0.1f32.to_le_bytes());
+        b.extend(0f32.to_le_bytes());
+        b.extend([weight as u8; 16]);
+        b
+    }
+
+    fn answer(model: &TriageModel) -> TriageOutput {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("slot1")).unwrap();
+        for f in ["save1.sav", "slot1/world.dat"] {
+            std::fs::write(tmp.path().join(f), [7u8; 900]).unwrap();
+        }
+        let disk = scan_disk_features(tmp.path(), 0);
+        let mut names = disk.as_ref().unwrap().names.clone();
+        names.sort();
+        assert_eq!(
+            names,
+            [("save1.sav".into(), 900), ("slot1/world.dat".into(), 900)]
+        );
+        let cp = canonicalize_path(r"C:\Users\Alice\AppData\LocalLow\Studio\Some Game");
+        model.triage(&cp, &CatalogContext::empty(OS_WINDOWS), disk.as_ref())
+    }
+
+    #[test]
+    fn the_names_mark_reaches_the_last_head_and_only_it() {
+        let ask = |weight, feature| {
+            answer(&TriageModel::from_bytes(&with_names(weight, feature)).unwrap())
+        };
+        let (low, high) = (ask(-9, FULL_FEATURE_COUNT), ask(9, FULL_FEATURE_COUNT));
+        assert!(
+            low.p_full < high.p_full,
+            "{:?} {:?}",
+            low.p_full,
+            high.p_full
+        );
+        assert_eq!(low.p_route, high.p_route);
+        assert_eq!(low.p_descend, high.p_descend);
+        // A tree that looks at another number does not notice.
+        assert_eq!(ask(-9, 0).p_full, ask(9, 0).p_full);
+    }
+
+    #[test]
+    fn each_format_goes_with_its_own_schema() {
+        let good = with_names(1, FULL_FEATURE_COUNT);
+        assert_eq!(
+            TriageModel::from_bytes(&good).unwrap().schema_version,
+            NAMES_SCHEMA_VERSION
+        );
+        let mut old_schema = good.clone();
+        old_schema[8..12].copy_from_slice(&FEATURE_SCHEMA_VERSION.to_le_bytes());
+        let mut old_format = good.clone();
+        old_format[4..8].copy_from_slice(&2u32.to_le_bytes());
+        let mut longer = good.clone();
+        longer.push(0);
+        for bad in [
+            &old_schema[..],
+            &old_format,
+            &longer,
+            &good[..good.len() - 1],
+        ] {
+            assert!(TriageModel::from_bytes(bad).is_err());
+        }
     }
 }

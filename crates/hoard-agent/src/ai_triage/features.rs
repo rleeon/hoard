@@ -9,6 +9,9 @@ use std::time::{Duration, SystemTime};
 
 pub const NUM_HASH_BUCKETS: usize = 16384;
 pub const FEATURE_SCHEMA_VERSION: u32 = 4;
+/// The same features plus the mark of the file names (`names`), last in the full vector.
+/// Its own number, so the channel never hands such a model to a Hoard that cannot open it.
+pub const NAMES_SCHEMA_VERSION: u32 = FEATURE_SCHEMA_VERSION + 1;
 pub const ROUTE_FEATURE_COUNT: usize = 32;
 pub const DISK_FEATURE_COUNT: usize = 20;
 pub const FULL_FEATURE_COUNT: usize = ROUTE_FEATURE_COUNT + DISK_FEATURE_COUNT;
@@ -1786,6 +1789,9 @@ pub struct DiskFeatures {
     pub has_code_repo_marker: bool,
     pub summary_tags: Vec<String>,
     pub identity: PeekIdentity,
+    /// The files the counts were made from, up to two levels down: path below the folder,
+    /// and size. Only the model reads them, here in this process.
+    pub names: Vec<(String, u64)>,
 }
 
 /// Names and ids read out of small text files by the peek, resolved against the catalog by
@@ -1819,6 +1825,7 @@ pub fn scan_disk_features(dir: &Path, correlation_hits: u32) -> Option<DiskFeatu
     let mut images = 0usize;
     let mut payload = 0usize;
     let mut sizes: Vec<u64> = Vec::new();
+    let mut names: Vec<(String, u64)> = Vec::new();
     let mut newest: Option<SystemTime> = None;
     let mut unknown_recent: HashMap<String, usize> = HashMap::new();
     let mut child_dirs: HashSet<String> = HashSet::new();
@@ -1838,7 +1845,7 @@ pub fn scan_disk_features(dir: &Path, correlation_hits: u32) -> Option<DiskFeatu
         let name_low = name_os.to_string_lossy().to_lowercase();
         if ft.is_dir() {
             subdirs += 1;
-            child_dirs.insert(name_low);
+            child_dirs.insert(name_low.clone());
             let sub_path = entry.path();
             if child_dir_paths.len() < 16 {
                 child_dir_paths.push(sub_path.clone());
@@ -1869,6 +1876,12 @@ pub fn scan_disk_features(dir: &Path, correlation_hits: u32) -> Option<DiskFeatu
                                     let s2_low = s2.file_name().to_string_lossy().to_lowercase();
                                     if let Ok(meta) = s2.metadata() {
                                         sizes.push(meta.len());
+                                        let mid = se.file_name();
+                                        let mid = mid.to_string_lossy();
+                                        names.push((
+                                            format!("{name_low}/{mid}/{s2_low}"),
+                                            meta.len(),
+                                        ));
                                         if let Ok(mt) = meta.modified() {
                                             if newest.is_none_or(|cur| mt > cur) {
                                                 newest = Some(mt);
@@ -1912,6 +1925,7 @@ pub fn scan_disk_features(dir: &Path, correlation_hits: u32) -> Option<DiskFeatu
                             let sname_low = se.file_name().to_string_lossy().to_lowercase();
                             if let Ok(meta) = se.metadata() {
                                 sizes.push(meta.len());
+                                names.push((format!("{name_low}/{sname_low}"), meta.len()));
                                 if let Ok(mt) = meta.modified() {
                                     if newest.is_none_or(|cur| mt > cur) {
                                         newest = Some(mt);
@@ -1958,6 +1972,7 @@ pub fn scan_disk_features(dir: &Path, correlation_hits: u32) -> Option<DiskFeatu
             child_files.insert(name_low.clone());
             if let Ok(meta) = entry.metadata() {
                 sizes.push(meta.len());
+                names.push((name_low.clone(), meta.len()));
                 if let Ok(mt) = meta.modified() {
                     if newest.is_none_or(|cur| mt > cur) {
                         newest = Some(mt);
@@ -2274,6 +2289,7 @@ pub fn scan_disk_features(dir: &Path, correlation_hits: u32) -> Option<DiskFeatu
         has_code_repo_marker,
         summary_tags: tags,
         identity: PeekIdentity::default(),
+        names,
     })
 }
 

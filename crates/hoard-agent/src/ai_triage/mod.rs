@@ -10,6 +10,7 @@ pub mod explore;
 pub mod features;
 pub mod judge;
 pub mod model;
+pub mod names;
 pub mod store;
 
 use std::collections::HashSet;
@@ -25,7 +26,11 @@ use self::model::TriageModel;
 
 pub use self::store::{active_build_id, active_model, reload_from_bytes};
 
-pub const SCHEMA_VERSION: u32 = features::FEATURE_SCHEMA_VERSION;
+/// Feature schemas this binary can run, best first.
+pub const SCHEMAS: [u32; 2] = [
+    features::NAMES_SCHEMA_VERSION,
+    features::FEATURE_SCHEMA_VERSION,
+];
 
 static MODE: AtomicU8 = AtomicU8::new(1);
 
@@ -199,7 +204,8 @@ mod tests {
     #[test]
     fn embedded_model_loads_and_stays_under_budget() {
         let model = store::embedded_model();
-        assert_eq!(model.schema_version, features::FEATURE_SCHEMA_VERSION);
+        assert!(SCHEMAS.contains(&model.schema_version));
+        assert_eq!(model.schema_version, store::built_in_schema());
         assert!(model.memory_bytes() < 200 * 1024);
     }
 

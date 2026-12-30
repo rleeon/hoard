@@ -19,6 +19,12 @@ pub(crate) fn embedded_model() -> TriageModel {
         .expect("embedded hoard_triage.bin must parse cleanly")
 }
 
+/// The schema of the built-in model, read from its header.
+pub(crate) fn built_in_schema() -> u32 {
+    let b = EMBEDDED_MODEL_BYTES;
+    u32::from_le_bytes([b[8], b[9], b[10], b[11]])
+}
+
 pub fn active_model() -> Arc<TriageModel> {
     let lock = ACTIVE_MODEL.get_or_init(|| RwLock::new(Arc::new(embedded_model())));
     lock.read()

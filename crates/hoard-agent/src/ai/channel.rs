@@ -134,17 +134,25 @@ impl Channel {
             .unwrap_or(DEFAULT_EVERY_SECS)
     }
 
-    /// The model this binary can run for `kind`: the one built for its feature schema.
-    /// A channel can list one per schema, so a newer Hoard with new features does not
-    /// leave older ones without a model.
+    /// The model this binary can run for `kind`: the one built for the best feature
+    /// schema it knows. A channel can list one per schema, so a newer Hoard with new
+    /// features does not leave older ones without a model.
     pub fn model_for(&self, kind: Kind) -> Option<&ModelRef> {
         let list = match kind {
             Kind::Saves => &self.saves.models,
             Kind::Process => &self.process.models,
             Kind::Compress => &self.compress.models,
         };
-        list.iter().find(|m| m.schema == kind.schema())
+        kind.schemas()
+            .iter()
+            .find_map(|s| list.iter().find(|m| m.schema == *s))
     }
+}
+
+fn saves_schemas(built_in: u32) -> Vec<u32> {
+    let mut all = crate::ai_triage::SCHEMAS.to_vec();
+    all.retain(|s| *s >= built_in);
+    all
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,11 +173,13 @@ impl Kind {
         }
     }
 
-    pub fn schema(self) -> u32 {
+    /// Feature schemas this binary takes from the channel, best first. Never one below
+    /// the built-in model's: that would swap it for one that sees less.
+    pub fn schemas(self) -> Vec<u32> {
         match self {
-            Kind::Saves => crate::ai_triage::SCHEMA_VERSION,
-            Kind::Process => super::process::SCHEMA_VERSION,
-            Kind::Compress => super::compress::SCHEMA_VERSION,
+            Kind::Saves => saves_schemas(crate::ai_triage::store::built_in_schema()),
+            Kind::Process => vec![super::process::SCHEMA_VERSION],
+            Kind::Compress => vec![super::compress::SCHEMA_VERSION],
         }
     }
 
@@ -741,7 +751,7 @@ mod tests {
             r#"{{"format":1,"saves":{{"mode":"detector","models":[
                 {{"schema":1,"build":1,"tag":"v1","file":"old.bin","sha256":"{sha}"}},
                 {{"schema":{s},"build":7,"tag":"v2","file":"saves.bin","sha256":"{sha}"}}]}}}}"#,
-            s = Kind::Saves.schema()
+            s = Kind::Saves.schemas()[0]
         );
         let ch = parse_verified(body.as_bytes(), b"", &accept).unwrap();
         assert_eq!(ch.model_for(Kind::Saves).map(|m| m.build), Some(7));
@@ -751,6 +761,36 @@ mod tests {
         assert!(parse_verified(evil.as_bytes(), b"", &accept).is_err());
         let short = body.replace(&sha, "abc");
         assert!(parse_verified(short.as_bytes(), b"", &accept).is_err());
+    }
+
+    /// The channel serves two generations at once: a Hoard that reads file names takes
+    /// the model that needs them, and the plain one only while there is no other.
+    #[test]
+    fn a_newer_schema_wins_and_the_built_in_model_is_never_downgraded() {
+        use crate::ai_triage::features::{FEATURE_SCHEMA_VERSION, NAMES_SCHEMA_VERSION};
+        let entry = |schema: u32, build: u32| ModelRef {
+            schema,
+            build,
+            tag: "t".into(),
+            file: "f.bin".into(),
+            sha256: "a".repeat(64),
+        };
+        let mut ch = Channel::default();
+        ch.saves.models = vec![entry(FEATURE_SCHEMA_VERSION, 4), entry(99, 99)];
+        let plain = ch.model_for(Kind::Saves).map(|m| m.build);
+        if crate::ai_triage::store::built_in_schema() == FEATURE_SCHEMA_VERSION {
+            assert_eq!(plain, Some(4));
+        } else {
+            assert_eq!(plain, None);
+        }
+        ch.saves.models.push(entry(NAMES_SCHEMA_VERSION, 5));
+        assert_eq!(ch.model_for(Kind::Saves).map(|m| m.build), Some(5));
+
+        assert_eq!(
+            saves_schemas(FEATURE_SCHEMA_VERSION),
+            [NAMES_SCHEMA_VERSION, FEATURE_SCHEMA_VERSION]
+        );
+        assert_eq!(saves_schemas(NAMES_SCHEMA_VERSION), [NAMES_SCHEMA_VERSION]);
     }
 
     #[test]
@@ -824,10 +864,11 @@ mod tests {
         ] {
             let bytes = data(file);
             let build = kind.validate(&bytes).unwrap();
-            let name = format!("{}-s{}-b{build}.bin", kind.name(), kind.schema());
+            let schema = *kind.schemas().last().unwrap();
+            let name = format!("{}-s{schema}-b{build}.bin", kind.name());
             std::fs::write(tag_dir.join(&name), &bytes).unwrap();
             refs.push(ModelRef {
-                schema: kind.schema(),
+                schema,
                 build,
                 tag: "t1".into(),
                 file: name,
