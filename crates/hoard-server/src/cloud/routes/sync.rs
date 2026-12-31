@@ -30,6 +30,9 @@ pub struct ManifestEntry {
     /// "N archivos" for cloud saves.
     pub latest_file_count: i64,
     pub latest_sha256: String,
+    /// When the latest version was made: every app shows it as the last copy and sorts
+    /// by it. Not the row's own `updated_at`, which moves with a rename, or when a
+    /// device asks about files that are already here.
     pub updated_at: String,
 }
 
@@ -212,10 +215,11 @@ pub fn cached_fingerprint(user_id: Uuid) -> Option<String> {
 
 async fn load(pool: &PgPool, user_id: Uuid) -> Result<Vec<ManifestEntry>, CloudError> {
     let sql = format!(
-        "SELECT s.id, s.game_slug, s.label, s.latest_version_num, s.updated_at,
+        "SELECT s.id, s.game_slug, s.label, s.latest_version_num,
+                COALESCE(sv.created_at, s.updated_at) AS saved_at,
                 sv.size_bytes, sv.sha256, sv.parent_version, sv.file_count
          {SCOPE}
-         ORDER BY s.updated_at DESC"
+         ORDER BY saved_at DESC"
     );
     let rows: Vec<(
         String,
@@ -232,7 +236,7 @@ async fn load(pool: &PgPool, user_id: Uuid) -> Result<Vec<ManifestEntry>, CloudE
     Ok(rows
         .into_iter()
         .map(
-            |(id, slug, label, ver, updated, size, sha, parent, file_count)| ManifestEntry {
+            |(id, slug, label, ver, saved_at, size, sha, parent, file_count)| ManifestEntry {
                 save_id: id,
                 game_slug: slug,
                 label,
@@ -241,7 +245,7 @@ async fn load(pool: &PgPool, user_id: Uuid) -> Result<Vec<ManifestEntry>, CloudE
                 latest_size_bytes: size.unwrap_or(0),
                 latest_file_count: file_count.unwrap_or(0),
                 latest_sha256: sha.unwrap_or_default(),
-                updated_at: updated
+                updated_at: saved_at
                     .format(&time::format_description::well_known::Rfc3339)
                     .unwrap_or_default(),
             },

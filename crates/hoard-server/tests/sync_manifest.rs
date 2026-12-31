@@ -223,6 +223,52 @@ async fn the_poll_answers_fresh_after_a_change() {
     cleanup(&pool, user).await;
 }
 
+/// Fifteen saves nobody had played in months went to the top of "Recent", after a
+/// device asked about files that were already here.
+#[tokio::test]
+async fn the_date_is_the_latest_versions() {
+    let Some(pool) = pool().await else { return };
+    let (user, save) = seed(&pool).await;
+    run(
+        &pool,
+        "UPDATE save_versions SET created_at = '2026-08-20T06:56:00Z' WHERE save_id = $1",
+        &save,
+    )
+    .await;
+    let date = || async {
+        let list = saves_for(&pool, user).await.expect("poll");
+        list[0].updated_at.clone()
+    };
+    assert_eq!(date().await, "2026-08-20T06:56:00Z");
+
+    run(
+        &pool,
+        "UPDATE saves SET label = 'main' WHERE id = $1",
+        &save,
+    )
+    .await;
+    assert_eq!(date().await, "2026-08-20T06:56:00Z", "a rename is no copy");
+
+    run(
+        &pool,
+        "INSERT INTO save_versions
+           (save_id, version_num, size_bytes, sha256, r2_key, file_count, content_addressed,
+            created_at)
+         VALUES ($1, 2, 1000, 'c', '', 1, TRUE, '2026-12-31T17:00:00Z')",
+        &save,
+    )
+    .await;
+    run(
+        &pool,
+        "UPDATE saves SET latest_version_num = 2 WHERE id = $1",
+        &save,
+    )
+    .await;
+    assert_eq!(date().await, "2026-12-31T17:00:00Z");
+
+    cleanup(&pool, user).await;
+}
+
 /// A `CloudState` whose R2 is a dead endpoint: the poll never touches it.
 async fn state_for(pool: PgPool) -> CloudState {
     let example = concat!(
