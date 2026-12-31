@@ -160,7 +160,8 @@
     !query ||
     fold(nameOf(g)).includes(query) ||
     (g.catalogName != null && fold(g.catalogName).includes(query)) ||
-    g.slug.includes(query);
+    // A phone game's is its package: "com" brought them all.
+    (!g.slug.startsWith("android-") && g.slug.includes(query));
   const inOrder = (list: ConsoleGame[]) =>
     sortGames(list, $listOrder, nameOf, comparePinned, (g) => isGameRunning(g, $activity));
   // Every game there is to show, and the grid: the games of a console in one
