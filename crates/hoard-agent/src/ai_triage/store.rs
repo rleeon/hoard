@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use super::model::TriageModel;
 
-const EMBEDDED_MODEL_BYTES: &[u8] = include_bytes!("../../data/hoard_triage.bin");
+pub(crate) const EMBEDDED_MODEL_BYTES: &[u8] = include_bytes!("../../data/hoard_triage.bin");
 
 static ACTIVE_MODEL: OnceLock<RwLock<Arc<TriageModel>>> = OnceLock::new();
 
@@ -57,6 +57,7 @@ mod tests {
 
     #[test]
     fn the_embedded_model_parses_and_reloads() {
+        let _switches = crate::ai::channel::switches_lock();
         let build = reload_from_bytes(EMBEDDED_MODEL_BYTES).expect("embedded model parses");
         assert_eq!(active_build_id(), build);
         assert!(reload_from_bytes(b"not a model").is_err());

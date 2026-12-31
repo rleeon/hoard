@@ -17,7 +17,7 @@ pub const HCMP_NUM_CLASSES: usize = 7;
 pub const MODEL_FILENAME: &str = "hoard_compress.bin";
 pub const MAX_MODEL_BYTES: usize = 2 * 1024 * 1024;
 
-const EMBEDDED_MODEL_BYTES: &[u8] = include_bytes!("../../../data/hoard_compress.bin");
+pub(crate) const EMBEDDED_MODEL_BYTES: &[u8] = include_bytes!("../../../data/hoard_compress.bin");
 
 static ACTIVE_MODEL: OnceLock<RwLock<Arc<CompressModel>>> = OnceLock::new();
 

@@ -21,7 +21,7 @@ pub use self::model::{ProcDecision, ProcModel, Verdict};
 
 pub const SCHEMA_VERSION: u32 = features::PROC_SCHEMA_VERSION;
 
-const EMBEDDED_MODEL_BYTES: &[u8] = include_bytes!("../../../data/hoard_proc.bin");
+pub(crate) const EMBEDDED_MODEL_BYTES: &[u8] = include_bytes!("../../../data/hoard_proc.bin");
 
 static ENABLED: AtomicBool = AtomicBool::new(true);
 static ACTIVE: OnceLock<RwLock<Arc<ProcModel>>> = OnceLock::new();
@@ -366,9 +366,9 @@ mod tests {
 
     #[test]
     fn a_bad_model_is_refused_and_the_switch_turns_it_off() {
+        let _switches = crate::ai::channel::switches_lock();
         assert!(reload_from_bytes(b"HPRC nonsense").is_err());
         assert_eq!(active_build_id(), embedded_model().build_id);
-        let _switches = crate::ai::channel::switches_lock();
         set_enabled(false);
         let p = LiveProcess {
             name: "game.exe",

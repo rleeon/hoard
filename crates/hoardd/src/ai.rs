@@ -23,6 +23,7 @@ pub async fn keeper() -> Finished {
             match channel::refresh().await {
                 Ok(r) => tracing::info!(
                     installed = ?r.installed,
+                    failed = ?r.failed,
                     every_minutes = r.every_minutes,
                     saves_mode = r.saves_mode,
                     "ai channel checked"

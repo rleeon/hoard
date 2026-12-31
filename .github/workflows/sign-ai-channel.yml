@@ -43,6 +43,11 @@ on:
         required: false
         default: ""
         type: string
+      back:
+        description: "That release is older than what the channel holds, on purpose"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -77,6 +82,7 @@ jobs:
           PROCESS: ${{ inputs.process }}
           COMPRESS: ${{ inputs.compress }}
           MODELS_TAG: ${{ inputs.models_tag }}
+          BACK: ${{ inputs.back }}
         run: |
           set -euo pipefail
           args=()
@@ -86,6 +92,7 @@ jobs:
           [ -z "$PROCESS" ] || args+=(--process "$PROCESS")
           [ -z "$COMPRESS" ] || args+=(--compress "$COMPRESS")
           [ -z "$MODELS_TAG" ] || args+=(--models /tmp/models/channel-models.json)
+          [ "$BACK" != "true" ] || args+=(--back)
           python3 -I scripts/channel.py set channel/channel.json "${args[@]}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
