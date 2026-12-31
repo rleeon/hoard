@@ -42,7 +42,8 @@ export function learnNames(names: Record<string, string>): void {
 }
 
 /** The names of the games of a phone that is not this device, by slug: only
- *  their page on Google Play has them (`covers.rs`, `phone_game_names`). */
+ *  their page on Google Play has them (`covers.rs`, `phone_game_names`). And of
+ *  any game this device has nothing of but its hours. */
 export const phoneNames = writable<Record<string, string>>({});
 
 export async function askPhoneNames(slugs: string[]): Promise<void> {

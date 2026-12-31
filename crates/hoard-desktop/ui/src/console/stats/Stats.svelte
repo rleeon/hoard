@@ -82,7 +82,7 @@
     const detected = d.status === "fulfilled" ? (d.value?.games ?? []) : [];
     const played = p.status === "fulfilled" ? p.value : [];
     const place = (playtime: PlaytimeSummary | null) => {
-      const games = buildGames({ tracked, detected, played, playtime });
+      const games = buildGames({ tracked, detected, played, playtime: mine, allHours: playtime });
       const ids: Record<string, number> = {};
       const named: Record<string, string> = {};
       for (const g of games) {

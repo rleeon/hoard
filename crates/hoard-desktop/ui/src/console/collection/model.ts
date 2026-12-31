@@ -35,6 +35,8 @@ export type ConsoleGame = {
    *  the folder it would link to on this machine. */
   detected: DetectedGame | null;
   played: PlaytimeGameInfo | null;
+  /** Nothing on this device knows it: only the hours another one counted. */
+  hoursOnly?: boolean;
   steamAppId: number | null;
   /** Seconds played on every device. A server that knows less than this device
    *  counted alone is behind, so the larger of the two. */
@@ -59,8 +61,8 @@ export type Sources = {
   played: PlaytimeGameInfo[];
   /** This device's hours. */
   playtime: PlaytimeSummary | null;
-  /** Every device's (`allHours.ts`). They only add to a game's hours: a game
-   *  known by them alone is not on this list. */
+  /** Every device's (`allHours.ts`). They add to a game's hours, and bring the
+   *  games played on another device that keep no saves, as most of a phone's. */
   allHours?: PlaytimeSummary | null;
   /** Ignored games. Their hours stay in the statistics, and would bring them
    *  back here on their own. */
@@ -68,6 +70,9 @@ export type Sources = {
   /** The names of a phone's games (`gameNames.ts`). */
   phoneNames?: Record<string, string>;
 };
+
+/** Less than this on another device is a game opened by mistake. */
+const PLAYED_ELSEWHERE_MIN_SECS = 60;
 
 const bySlot = (a: TrackedSave, b: TrackedSave) => (a.slot ?? 99) - (b.slot ?? 99);
 
@@ -175,6 +180,14 @@ export function buildGames(src: Sources): ConsoleGame[] {
     if (secs <= 0 || out.has(slug) || ignored.has(slug)) continue;
     const g = base(slug, "played");
     g.played = { slug, display_name: slug, excluded: false };
+    out.set(slug, g);
+  }
+  for (const [slug, secs] of Object.entries(src.allHours?.by_game ?? {})) {
+    if (secs < PLAYED_ELSEWHERE_MIN_SECS || out.has(slug) || ignored.has(slug)) continue;
+    const g = base(slug, "played");
+    g.played = { slug, display_name: slug, excluded: false };
+    g.hoursOnly = true;
+    g.lastPlayed = lastDayOf(slug, src.allHours ?? null);
     out.set(slug, g);
   }
   for (const g of out.values()) {

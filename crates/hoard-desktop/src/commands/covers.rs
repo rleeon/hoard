@@ -391,6 +391,10 @@ async fn app_icon(cover: &CoverKey) -> Option<Vec<u8>> {
 /// What the phone games in `slugs` are called, from their pages on Google Play. Only the
 /// phone they are on has their names: a computer they are synced to showed `Android Com
 /// Supercell Clashroyale`. Kept beside the covers, so that one start asks for each.
+///
+/// A slug that is no package's is of a game this device has only the hours of. Those the
+/// catalogue knows are a computer's; the others are looked for by that name, and what
+/// was found for them before is found again.
 #[tauri::command]
 pub async fn phone_game_names(
     app: AppHandle,
@@ -401,12 +405,40 @@ pub async fn phone_game_names(
     let kept = tokio::fs::read(&file).await.unwrap_or_default();
     let mut names: HashMap<String, String> = serde_json::from_slice(&kept).unwrap_or_default();
     let known = names.len();
+    let mut catalogued = HashMap::new();
+    let mut unnamed = Vec::new();
     for slug in slugs {
-        if names.contains_key(&slug) {
-            continue;
+        if !slug.starts_with("android-") {
+            if let (_, Some(name)) = catalog_facts(&app, &slug).await {
+                catalogued.insert(slug, name);
+                continue;
+            }
+            // An emulator's title has its own places to look, and `game` is what a name
+            // in no Latin letters comes to: any of them.
+            if slug.starts_with("emu-") || slug == "game" {
+                continue;
+            }
+            // Before any of them is asked for: its cover may be on its way already.
+            play::look_by_name(&slug);
         }
-        if let Fetch::Bytes(page) = play::page(&slug).await {
-            names.insert(slug, page.name);
+        if !names.contains_key(&slug) {
+            unnamed.push(slug);
+        }
+    }
+    for slug in unnamed {
+        let Fetch::Bytes(page) = play::page(&slug).await else {
+            continue;
+        };
+        names.insert(slug.clone(), page.name);
+        if !slug.starts_with("android-") {
+            let cover = CoverKey::Slug(slug);
+            for (own, base) in [
+                (Own::Cover, format!("{}{PORTRAIT_SUFFIX}", cover.stem())),
+                (Own::Background, format!("{}{HERO_SUFFIX}", cover.stem())),
+            ] {
+                drop_found(&dir, &base);
+                worn::announce(&app, &cover, own);
+            }
         }
     }
     if names.len() > known {
@@ -414,7 +446,16 @@ pub async fn phone_game_names(
         let kept = serde_json::to_vec(&names).map_err(|e| e.to_string())?;
         let _ = tokio::fs::write(&file, kept).await;
     }
+    names.extend(catalogued);
     Ok(names)
+}
+
+/// Forgets the picture stored as `base`, or that there was none, to have it looked for
+/// again.
+fn drop_found(dir: &Path, base: &str) {
+    for ext in ["jpg", "gen", "own", "none", ADULT_STAMP] {
+        let _ = std::fs::remove_file(dir.join(format!("{base}.{ext}")));
+    }
 }
 
 /// Bumped to have every portrait on disk asked for once more, in the
@@ -2011,7 +2052,7 @@ const SEASON: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600
 
 fn ttl_of(file: &Path) -> std::time::Duration {
     let name = file.file_name().and_then(|n| n.to_str());
-    match name.is_some_and(|n| n.starts_with("slug-android-")) {
+    match name.is_some_and(play::is_of_a_phone_game) {
         true => SEASON,
         false => MARKER_TTL,
     }

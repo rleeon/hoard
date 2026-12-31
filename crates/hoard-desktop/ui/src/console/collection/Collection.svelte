@@ -105,7 +105,8 @@
   // Padded with doubles only when the debug panel's test library asks.
   const sources = $derived({ tracked, detected, played, playtime, allHours: $allHours, ignored, phoneNames: $phoneNames });
   const games = $derived(padLibrary(buildGames(sources), $fakeLibrary));
-  const isNameless = (g: ConsoleGame) => !g.catalogName && !g.doubleOf && g.slug.startsWith("android-");
+  const isNameless = (g: ConsoleGame) =>
+    !g.catalogName && !g.doubleOf && (g.hoursOnly || g.slug.startsWith("android-"));
   const nameless = $derived(games.filter(isNameless).map((g) => g.slug).sort().join("\n"));
   $effect(() => {
     if (nameless) void askPhoneNames(nameless.split("\n"));

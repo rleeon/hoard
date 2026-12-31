@@ -57,13 +57,30 @@ describe("buildGames", () => {
       ...none,
       tracked: [save("hades"), save("celeste"), save("stray")],
       playtime: hours({ hades: 100, celeste: 50 }),
-      allHours: hours({ hades: 300, celeste: 20, stray: 40, tunic: 90 }),
+      allHours: hours({ hades: 300, celeste: 20, stray: 40 }),
     });
     const of = (slug: string) => games.find((g) => g.slug === slug);
     expect([of("hades")?.seconds, of("hades")?.secondsHere]).toEqual([300, 100]);
     expect(of("celeste")?.seconds).toBe(50);
     expect([of("stray")?.seconds, of("stray")?.secondsHere]).toEqual([40, 0]);
-    expect(of("tunic")).toBeUndefined();
+  });
+
+  it("brings a game without saves played on another device, unless it was hidden or barely opened", () => {
+    const allHours = {
+      days: {},
+      by_game: { "supremacy-1914": 119, "resources-game": 59, rust: 7200, hades: 300 },
+      daily_by_game: { "2026-12-30": { "supremacy-1914": 60 }, "2026-12-31": { "supremacy-1914": 59, rust: 7200 } },
+      total_secs: 7678,
+    };
+    const games = buildGames({ ...none, tracked: [save("hades")], allHours, ignored: ["rust"] });
+    expect(games.map((g) => [g.slug, g.kind])).toEqual([
+      ["hades", "tracked"],
+      ["supremacy-1914", "played"],
+    ]);
+    const phone = games[1];
+    expect([games[0].hoursOnly, phone.hoursOnly]).toEqual([undefined, true]);
+    expect([phone.seconds, phone.secondsHere, phone.lastPlayed]).toEqual([119, 0, "2026-12-31"]);
+    expect(stateOf(phone, {})).toEqual({ kind: "played", seconds: 119, at: "2026-12-31", dayOnly: true });
   });
 
   it("names a phone's game by its store page, and only for want of a name", () => {
