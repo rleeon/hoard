@@ -392,9 +392,9 @@ async fn app_icon(cover: &CoverKey) -> Option<Vec<u8>> {
 /// phone they are on has their names: a computer they are synced to showed `Android Com
 /// Supercell Clashroyale`. Kept beside the covers, so that one start asks for each.
 ///
-/// A slug that is no package's is of a game this device has only the hours of. Those the
-/// catalogue knows are a computer's; the others are looked for by that name, and what
-/// was found for them before is found again.
+/// `slugs` has too the games this device has only the hours of, a phone's or a
+/// computer's. The account says which ([`play::on_phone`]), and a computer's go by the
+/// catalogue.
 #[tauri::command]
 pub async fn phone_game_names(
     app: AppHandle,
@@ -404,24 +404,22 @@ pub async fn phone_game_names(
     let file = dir.join("phone_names.json");
     let kept = tokio::fs::read(&file).await.unwrap_or_default();
     let mut names: HashMap<String, String> = serde_json::from_slice(&kept).unwrap_or_default();
-    let known = names.len();
-    let mut catalogued = HashMap::new();
+    let before = names.clone();
+    let heard = worn::looks(&app).await.is_some();
+    let mut computers = HashMap::new();
     let mut unnamed = Vec::new();
     for slug in slugs {
-        if !slug.starts_with("android-") {
-            if let (_, Some(name)) = catalog_facts(&app, &slug).await {
-                catalogued.insert(slug, name);
-                continue;
+        if play::on_phone(&slug).is_none() {
+            // It was taken for a phone's.
+            if heard && names.remove(&slug).is_some() {
+                find_again(&app, &dir, &slug);
             }
-            // An emulator's title has its own places to look, and `game` is what a name
-            // in no Latin letters comes to: any of them.
-            if slug.starts_with("emu-") || slug == "game" {
-                continue;
+            let online = hoard_agent::playtime_catalog::by_slug(&slug);
+            let known = catalog_facts(&app, &slug).await.1;
+            if let Some(name) = known.or(online.map(|g| g.display_name.to_string())) {
+                computers.insert(slug, name);
             }
-            // Before any of them is asked for: its cover may be on its way already.
-            play::look_by_name(&slug);
-        }
-        if !names.contains_key(&slug) {
+        } else if !names.contains_key(&slug) {
             unnamed.push(slug);
         }
     }
@@ -431,31 +429,30 @@ pub async fn phone_game_names(
         };
         names.insert(slug.clone(), page.name);
         if !slug.starts_with("android-") {
-            let cover = CoverKey::Slug(slug);
-            for (own, base) in [
-                (Own::Cover, format!("{}{PORTRAIT_SUFFIX}", cover.stem())),
-                (Own::Background, format!("{}{HERO_SUFFIX}", cover.stem())),
-            ] {
-                drop_found(&dir, &base);
-                worn::announce(&app, &cover, own);
-            }
+            find_again(&app, &dir, &slug);
         }
     }
-    if names.len() > known {
+    if names != before {
         let _ = tokio::fs::create_dir_all(&dir).await;
         let kept = serde_json::to_vec(&names).map_err(|e| e.to_string())?;
         let _ = tokio::fs::write(&file, kept).await;
     }
-    names.extend(catalogued);
+    names.extend(computers);
     Ok(names)
 }
 
-/// Forgets the picture stored as `base`, or that there was none, to have it looked for
-/// again.
-fn drop_found(dir: &Path, base: &str) {
-    for ext in ["jpg", "gen", "own", "none", ADULT_STAMP] {
-        let _ = std::fs::remove_file(dir.join(format!("{base}.{ext}")));
+/// Forgets the art found for `slug`, or that there was none, and has it looked for again:
+/// it is not the game it was taken for.
+fn find_again(app: &AppHandle, dir: &Path, slug: &str) {
+    let cover = CoverKey::Slug(slug.to_string());
+    let stem = cover.stem();
+    for suffix in [PORTRAIT_SUFFIX, PLAY_SUFFIX, HERO_SUFFIX] {
+        for ext in ["jpg", "gen", "own", "none", ADULT_STAMP] {
+            let _ = std::fs::remove_file(dir.join(format!("{stem}{suffix}.{ext}")));
+        }
     }
+    worn::announce(app, &cover, Own::Cover);
+    worn::announce(app, &cover, Own::Background);
 }
 
 /// Bumped to have every portrait on disk asked for once more, in the

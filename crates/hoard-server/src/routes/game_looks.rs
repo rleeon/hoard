@@ -22,8 +22,8 @@ use crate::routes::snapshots::internal_logged;
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
 
-/// Things one user may have picked. Three for each of 3,000 games.
-pub const LOOKS_PER_USER: i64 = 9_000;
+/// Things one user may have picked. Four for each of 3,000 games.
+pub const LOOKS_PER_USER: i64 = 12_000;
 
 /// Taken off the cursor when asked: a change stamped just before the last answer can
 /// be written just after it.
@@ -179,6 +179,8 @@ mod tests {
             look("", LookField::Name, Some("nobody")),
             look("hades", LookField::Name, Some("   ")),
             look("hades", LookField::Cover, None),
+            look("rust", LookField::App, Some("com.facepunch")),
+            look("clash-royale", LookField::App, Some("android-com-clash")),
         ]);
         assert_eq!(
             kept,
@@ -186,6 +188,7 @@ mod tests {
                 look("larp", LookField::Name, Some("GTA VI")),
                 look("larp", LookField::Cover, Some(cover)),
                 look("hades", LookField::Cover, None),
+                look("clash-royale", LookField::App, Some("android-com-clash")),
             ]
         );
     }

@@ -56,6 +56,8 @@ struct Row {
     name: Option<String>,
     cover: Option<String>,
     background: Option<String>,
+    /// What the phone that plays it calls it.
+    phone_app: Option<String>,
     /// This machine shows a picture of the user's own instead of that link.
     cover_is_a_file: bool,
     background_is_a_file: bool,
@@ -75,6 +77,7 @@ fn rows(looks: Vec<GameLookState>) -> Vec<Row> {
             LookField::Background => {
                 (row.background, row.background_is_a_file) = (look.value, file)
             }
+            LookField::App => row.phone_app = look.value,
         }
     }
     games.into_values().collect()
@@ -125,6 +128,7 @@ fn print(rows: &[Row]) {
                 "background",
                 picture(&row.background, row.background_is_a_file),
             ),
+            ("phone app", row.phone_app.clone()),
         ];
         for (what, value) in lines {
             if let Some(value) = value {

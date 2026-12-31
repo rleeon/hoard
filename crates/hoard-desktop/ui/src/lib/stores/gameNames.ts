@@ -46,7 +46,10 @@ export function learnNames(names: Record<string, string>): void {
  *  any game this device has nothing of but its hours. */
 export const phoneNames = writable<Record<string, string>>({});
 
+let asked: string[] = [];
+
 export async function askPhoneNames(slugs: string[]): Promise<void> {
+  asked = slugs;
   const names = await invoke<Record<string, string>>("phone_game_names", { slugs }).catch(() => null);
   if (names) phoneNames.set(names);
 }
@@ -105,7 +108,11 @@ let following = false;
 async function followAccountNames(): Promise<void> {
   if (following) return;
   following = true;
-  await listen("agent://game-looks", () => void readAccountNames(false)).catch(() => {});
+  await listen("agent://game-looks", () => {
+    void readAccountNames(false);
+    // A phone may have said that one of them is its own.
+    if (asked.length) void askPhoneNames(asked);
+  }).catch(() => {});
   await readAccountNames(true);
 }
 

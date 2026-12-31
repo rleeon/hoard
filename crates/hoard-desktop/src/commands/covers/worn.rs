@@ -14,7 +14,7 @@ use hoard_core::ipc::{GameLookState, LookPick, Payload, Request};
 use hoard_core::wire::LookField;
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::{drop_custom, fresh_custom_slot, largest_picture, own_dir, CoverKey, Own};
+use super::{drop_custom, fresh_custom_slot, largest_picture, own_dir, play, CoverKey, Own};
 
 /// Waits before trying again the pictures a store did not give.
 const TRIES: [u64; 5] = [0, 15, 60, 300, 1800];
@@ -104,10 +104,22 @@ pub(crate) async fn wear_looks(app: AppHandle) {
     }
 }
 
-/// True when nothing is left to do.
-async fn wear_all(app: &AppHandle) -> bool {
+/// The account's list, and from it which games are a phone's ([`play::learn`]). `None`
+/// from a service that has none or is not there.
+pub(super) async fn looks(app: &AppHandle) -> Option<Vec<GameLookState>> {
     let state = app.state::<crate::state::AppState>();
     let Ok(Payload::GameLooks { looks }) = state.daemon.request(Request::GameLooks).await else {
+        return None;
+    };
+    let apps = looks.iter().filter(|l| l.look.field == LookField::App);
+    let apps = apps.filter_map(|l| Some((l.look.game_slug.clone(), l.look.value.clone()?)));
+    play::learn(apps.collect());
+    Some(looks)
+}
+
+/// True when nothing is left to do.
+async fn wear_all(app: &AppHandle) -> bool {
+    let Some(looks) = looks(app).await else {
         return true;
     };
     let Ok(dir) = own_dir(app).await else {
@@ -118,7 +130,7 @@ async fn wear_all(app: &AppHandle) -> bool {
         let own = match look.look.field {
             LookField::Cover => Own::Cover,
             LookField::Background => Own::Background,
-            LookField::Name => continue,
+            LookField::Name | LookField::App => continue,
         };
         let cover = CoverKey::Slug(look.look.game_slug.clone());
         let stem = cover.stem();

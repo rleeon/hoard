@@ -683,6 +683,10 @@ pub enum LookField {
     Name,
     Cover,
     Background,
+    /// Not picked: the slug a phone has for a game of its own, `android-com-some-game`,
+    /// where the account has it by its name. Said by the phone, and what tells the
+    /// others it is no computer's.
+    App,
 }
 
 impl LookField {
@@ -691,6 +695,7 @@ impl LookField {
             Self::Name => "name",
             Self::Cover => "cover",
             Self::Background => "background",
+            Self::App => "app",
         }
     }
 
@@ -701,6 +706,7 @@ impl LookField {
         let ok = match self {
             Self::Name => (1..=120).contains(&long),
             Self::Cover | Self::Background => value.starts_with("https://") && long <= 1024,
+            Self::App => value.starts_with("android-") && long <= LOOK_SLUG_MAX,
         };
         (ok && !value.contains(char::is_control)).then(|| value.to_string())
     }
@@ -715,10 +721,19 @@ pub struct GameLook {
     pub value: Option<String>,
 }
 
+/// The ones whose field this build knows. One from a newer build used to take the whole
+/// list with it.
+fn known_looks<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<GameLook>, D::Error> {
+    let looks = Vec::<serde_json::Value>::deserialize(from)?;
+    let known = |look| serde_json::from_value(look).ok();
+    Ok(looks.into_iter().filter_map(known).collect())
+}
+
 /// Body of `PUT /v1/game-looks`. Each change stands alone, so two machines that
 /// pick different things for one game keep both.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GameLooksIn {
+    #[serde(deserialize_with = "known_looks")]
     pub looks: Vec<GameLook>,
 }
 
@@ -733,6 +748,7 @@ pub struct GameLooksQuery {
 /// What changed since then. Some of it may be known already.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GameLooksOut {
+    #[serde(deserialize_with = "known_looks")]
     pub looks: Vec<GameLook>,
     pub cursor: i64,
 }
@@ -1229,5 +1245,21 @@ mod tests {
             clean_version_name(&long).unwrap().chars().count(),
             VERSION_NAME_MAX
         );
+    }
+
+    #[test]
+    fn a_field_from_a_newer_build_does_not_take_the_list_with_it() {
+        let looks = r#"[{"game_slug":"larp","field":"music","value":"x"},
+            {"game_slug":"larp","field":"name","value":"GTA VI"}]"#;
+        let known = [GameLook {
+            game_slug: "larp".into(),
+            field: LookField::Name,
+            value: Some("GTA VI".into()),
+        }];
+        let sent: GameLooksIn = serde_json::from_str(&format!(r#"{{"looks":{looks}}}"#)).unwrap();
+        assert_eq!(sent.looks, known);
+        let told = format!(r#"{{"looks":{looks},"cursor":7}}"#);
+        let told: GameLooksOut = serde_json::from_str(&told).unwrap();
+        assert_eq!((told.looks.as_slice(), told.cursor), (&known[..], 7));
     }
 }

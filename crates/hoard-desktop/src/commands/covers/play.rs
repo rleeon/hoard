@@ -1,15 +1,13 @@
 //! Google Play, for a phone's games: the name, the icon and the wide picture of the
 //! game's own page there. Asked for by the game's package, so never another game's.
-//! Of one played on a phone that keeps no saves there is only the name, the one the
-//! phone counts its hours under: then its page is the one called that ([`the_one`]).
+//! A game that goes by its name in the account has here the package the phone said it is.
 //!
 //! The name is what finds the poster in the other stores. Before it they were asked for
 //! the slug, `android com studio game`, and every phone game was left with its icon.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use hoard_core::ids::slugify;
 use image::imageops::FilterType;
 use serde_json::Value;
 
@@ -25,41 +23,58 @@ pub(super) struct Page {
     pub(super) wide: Option<String>,
 }
 
-/// The games to look for by their name. The window says which: nothing else knows that
-/// all there is of one is the hours another device counted.
-static BY_NAME: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
+/// The games of a phone that go by their name in the account, with the slug the phone
+/// has them by (`LookField::App`). It is what tells a phone's game from a computer's:
+/// their names do not. Rust, looked for here, was its companion app, Rust+.
+static PHONES: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Default::default);
 
-pub(super) fn look_by_name(slug: &str) {
-    BY_NAME.lock().unwrap().insert(slug.to_string());
+pub(super) fn learn(games: HashMap<String, String>) {
+    *PHONES.lock().unwrap() = games;
 }
 
-/// Whether the file `name` of the covers folder is of a game that may have its art from
-/// here.
+/// `slug` as the phone that plays it has it. `None` for a computer's game.
+pub(super) fn on_phone(slug: &str) -> Option<String> {
+    if slug.starts_with("android-") {
+        return Some(slug.to_string());
+    }
+    PHONES.lock().unwrap().get(slug).cloned()
+}
+
+/// Whether the file `name` of the covers folder is of a phone's game.
 pub(super) fn is_of_a_phone_game(name: &str) -> bool {
-    let Some(game) = name.strip_prefix("slug-") else {
-        return false;
-    };
-    let by_name = BY_NAME.lock().unwrap();
-    let mut named = by_name.iter().filter_map(|slug| game.strip_prefix(slug));
-    game.starts_with("android-") || named.any(|rest| rest.starts_with('_'))
+    let slug = name.strip_prefix("slug-").and_then(|n| n.split('_').next());
+    slug.and_then(on_phone).is_some()
 }
 
 /// The page of the phone game `slug`. [`Fetch::Missing`] for any other game's.
 pub(super) async fn page(slug: &str) -> Fetch<Page> {
     static KNOWN: LazyLock<Mutex<HashMap<String, Option<Page>>>> = LazyLock::new(Default::default);
-    let package = slug.strip_prefix("android-");
-    if package.is_none() && !BY_NAME.lock().unwrap().contains(slug) {
+    let Some(slug) = on_phone(slug) else {
         return Fetch::Missing;
-    }
+    };
+    let slug = slug.as_str();
+    let rest = slug.trim_start_matches("android-");
     // The cover and the background both ask, and the page is big.
     let known = KNOWN.lock().unwrap().get(slug).cloned();
     let page = match known {
         Some(page) => page,
         None => {
-            let html = match package {
-                Some(package) => by_package(slug, package).await,
-                None => by_name(slug).await,
+            // A slug has lost the capitals and the `_` a package may have. The phone knows
+            // them, and a computer asks.
+            let (app, guess) = match app_here(slug).await {
+                Some(app) => (app, false),
+                None => (rest.replace('-', "."), true),
             };
+            let mut html = ask("details", &[("id", &app)]).await;
+            if let (Fetch::Missing, true) = (&html, guess) {
+                html = match ask("search", &[("q", &app), ("c", "apps")]).await {
+                    Fetch::Bytes(found) => match spelled(&found, rest) {
+                        Some(app) => ask("details", &[("id", app)]).await,
+                        None => Fetch::Missing,
+                    },
+                    other => other,
+                };
+            }
             let page = match html {
                 Fetch::Bytes(html) => read(&html),
                 Fetch::Missing => None,
@@ -70,62 +85,6 @@ pub(super) async fn page(slug: &str) -> Fetch<Page> {
         }
     };
     page.map_or(Fetch::Missing, Fetch::Bytes)
-}
-
-async fn by_package(slug: &str, package: &str) -> Fetch<String> {
-    // A slug has lost the capitals and the `_` a package may have. The phone knows
-    // them, and a computer asks.
-    let (app, guess) = match app_here(slug).await {
-        Some(app) => (app, false),
-        None => (package.replace('-', "."), true),
-    };
-    match ask("details", &[("id", &app)]).await {
-        Fetch::Missing if guess => {}
-        html => return html,
-    }
-    match ask("search", &[("q", &app), ("c", "apps")]).await {
-        Fetch::Bytes(found) => match spelled(&found, package) {
-            Some(app) => ask("details", &[("id", app)]).await,
-            None => Fetch::Missing,
-        },
-        other => other,
-    }
-}
-
-async fn by_name(slug: &str) -> Fetch<String> {
-    let query = slug.replace('-', " ");
-    let found = match ask("search", &[("q", &query), ("c", "apps")]).await {
-        Fetch::Bytes(found) => found,
-        other => return other,
-    };
-    let games = listed(&found);
-    // The one it is surest of goes on a card, out of the list, and only its page says
-    // what it is called.
-    let card = ids(&found)
-        .next()
-        .filter(|id| !games.iter().any(|(listed, _)| listed == id));
-    let card = match card {
-        Some(app) => match ask("details", &[("id", app)]).await {
-            Fetch::Bytes(html) => read(&html).map(|page| (html, page.name)),
-            Fetch::Missing => None,
-            Fetch::Unavailable => return Fetch::Unavailable,
-        },
-        None => None,
-    };
-    let titles = card.iter().map(|(_, title)| title.as_str());
-    let titles: Vec<&str> = titles
-        .chain(games.iter().map(|(_, t)| t.as_str()))
-        .collect();
-    let Some(at) = the_one(&titles, slug) else {
-        return Fetch::Missing;
-    };
-    match card {
-        Some((html, _)) if at == 0 => Fetch::Bytes(html),
-        card => {
-            let at = at - usize::from(card.is_some());
-            ask("details", &[("id", &games[at].0)]).await
-        }
-    }
 }
 
 /// The package of the phone game `slug`, when this is the phone it is on.
@@ -165,78 +124,21 @@ async fn ask(what: &str, query: &[(&str, &str)]) -> Fetch<String> {
     resp.text().await.map_or(Fetch::Unavailable, Fetch::Bytes)
 }
 
-/// The packages a page of results links to, in its order.
-fn ids(results: &str) -> impl Iterator<Item = &str> {
-    let package = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '_';
-    let links = results.split("details?id=").skip(1);
-    links.map(move |rest| rest.split(|c| !package(c)).next().unwrap_or_default())
-}
-
 /// The package in a page of results that `slug` was made from.
 fn spelled<'a>(results: &'a str, slug: &str) -> Option<&'a str> {
-    ids(results).find(|id| slugify(id) == slug)
+    let package = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '_';
+    let ids = results.split("details?id=").skip(1);
+    let mut ids = ids.map(|rest| rest.split(|c| !package(c)).next().unwrap_or_default());
+    ids.find(|id| hoard_core::ids::slugify(id) == slug)
 }
 
-/// A page carries what it shows as JSON lists with no names in them, only places.
-fn data(html: &str, key: &str) -> Option<Value> {
-    let data = html.split_once(key)?.1.split_once("data:")?.1;
-    let mut data = serde_json::Deserializer::from_str(data).into_iter::<Value>();
-    data.next()?.ok()
-}
-
-/// The package and the title of each game in a page of results: `[["com.some.game",7],
-/// …, …, "Some Game", …]`, as deep as the page has them that day.
-fn listed(results: &str) -> Vec<(String, String)> {
-    fn gather(at: &Value, into: &mut Vec<(String, String)>) {
-        let Some(list) = at.as_array() else {
-            return;
-        };
-        let app = list
-            .first()
-            .filter(|app| app.get(1) == Some(&Value::from(7)));
-        let app = app.and_then(|app| app.get(0)?.as_str());
-        match (app, list.get(3).and_then(Value::as_str)) {
-            (Some(app), Some(title)) => into.push((app.to_string(), title.to_string())),
-            _ => list.iter().for_each(|within| gather(within, into)),
-        }
-    }
-    let mut games = Vec::new();
-    if let Some(data) = data(results, "key: 'ds:4'") {
-        gather(&data, &mut games);
-    }
-    games
-}
-
-/// What a title may call the game, the whole of it first. A phone writes `Supremacy 1914`
-/// under the icon of `Supremacy 1914 - World War 1`.
-fn callings(title: &str) -> [&str; 2] {
-    let at = [": ", " - ", " – ", " — ", " | "].map(|mark| title.find(mark));
-    let mut short = &title[..at.into_iter().flatten().min().unwrap_or(title.len())];
-    while let Some((rest, last)) = short.rsplit_once(' ') {
-        if !PITCH.contains(&last.to_lowercase().as_str()) {
-            break;
-        }
-        short = rest;
-    }
-    [title, short]
-}
-
-/// Which of `titles` is the game `slug`: the one that is called just that, or the only
-/// one that is without what it says of itself. `Supremacy: World War 3` and `Supremacy:
-/// Call of War 1942` are both `supremacy`, so neither is.
-fn the_one(titles: &[&str], slug: &str) -> Option<usize> {
-    for calling in 0..2 {
-        let is = |title: &&str| slugify(callings(title)[calling]) == slug;
-        let first = titles.iter().position(is);
-        if first.is_some() && (calling == 0 || titles.iter().filter(|t| is(t)).count() == 1) {
-            return first;
-        }
-    }
-    None
-}
-
+/// The page carries what it shows as one JSON list with no names in it, only places.
 fn read(html: &str) -> Option<Page> {
-    let data = data(html, "key: 'ds:5'")?;
+    let data = html.split_once("key: 'ds:5'")?.1.split_once("data:")?.1;
+    let data = serde_json::Deserializer::from_str(data)
+        .into_iter::<Value>()
+        .next()?
+        .ok()?;
     let at = |path: &str| {
         let found = data.pointer(path)?.as_str()?;
         Some(found.to_string()).filter(|s| !s.is_empty())
@@ -473,6 +375,20 @@ impl Page {
 mod tests {
     use super::*;
 
+    #[test]
+    fn only_a_phone_says_that_a_game_is_a_phones() {
+        let own = "android-com-bytro-supremacy1914";
+        learn(HashMap::from([("supremacy-1914".into(), own.into())]));
+        assert_eq!(on_phone("supremacy-1914").as_deref(), Some(own));
+        assert_eq!(on_phone(own).as_deref(), Some(own));
+        assert_eq!(on_phone("rust"), None);
+        assert!(is_of_a_phone_game("slug-supremacy-1914_hero.jpg"));
+        assert!(is_of_a_phone_game("slug-android-com-a-b_600x900.none"));
+        assert!(!is_of_a_phone_game("slug-supremacy-1914-2_hero.jpg"));
+        assert!(!is_of_a_phone_game("slug-rust_hero.jpg"));
+        assert!(!is_of_a_phone_game("1145360_hero.jpg"));
+    }
+
     fn named(name: &str, maker: &str) -> Page {
         Page {
             name: name.into(),
@@ -506,47 +422,6 @@ mod tests {
         assert!(!pool.may_be("8 Ball Pool: Play Together"));
         assert!(!pool.by(&["Red Suns Tech".into()]));
         assert!(!named("Anything", "").by(&[String::new()]));
-    }
-
-    #[test]
-    fn a_name_finds_its_game_and_no_other() {
-        let titles = [
-            "Supremacy 1914 - World War 1",
-            "Supremacy: Call of War 1942",
-            "Supremacy: World War 3",
-            "Kingdom Rush Tower Defense TD",
-            "Brawl Stars",
-            "Brawl Stars: Fan Guide",
-        ];
-        let one = |slug| the_one(&titles, slug).map(|at| titles[at]);
-        assert_eq!(one("supremacy-1914"), Some(titles[0]));
-        assert_eq!(one("kingdom-rush"), Some(titles[3]));
-        assert_eq!(one("brawl-stars"), Some(titles[4]));
-        assert_eq!(one("supremacy"), None);
-        assert_eq!(one("brawl"), None);
-    }
-
-    #[test]
-    fn a_page_of_results_says_what_each_is_called() {
-        let results = r#"<a href="/store/apps/details?id=com.on.card"></a><script>
-            AF_initDataCallback({key: 'ds:4', hash: '6', data:[null,[[[[["com.a.one",7],
-            [null,2],null,"One: The Game",null,"Strategy"]],[[["com.b.two",7],[null,2],null,
-            "Two",null,"Board"]]],["com.c.three",7]]], sideChannel: {}});</script>"#;
-        let two = |a: &str, b: &str| (a.to_string(), b.to_string());
-        let games = [two("com.a.one", "One: The Game"), two("com.b.two", "Two")];
-        assert_eq!(listed(results), games);
-        assert_eq!(ids(results).next(), Some("com.on.card"));
-        assert!(listed("<html></html>").is_empty());
-    }
-
-    #[test]
-    fn only_a_game_known_by_its_hours_is_looked_for_by_name() {
-        look_by_name("some-phone-game");
-        assert!(is_of_a_phone_game("slug-some-phone-game_hero.jpg"));
-        assert!(is_of_a_phone_game("slug-android-com-a-b_600x900.none"));
-        assert!(!is_of_a_phone_game("slug-some-phone-game-2_hero.jpg"));
-        assert!(!is_of_a_phone_game("slug-hades_hero.jpg"));
-        assert!(!is_of_a_phone_game("1145360_hero.jpg"));
     }
 
     #[test]
@@ -671,26 +546,6 @@ mod tests {
             };
             assert_eq!(super::super::phone_on_steam(&page).await, Ok(id), "{slug}");
         }
-    }
-
-    #[tokio::test]
-    #[ignore = "asks Google Play"]
-    async fn a_name_finds_the_page_the_package_does() {
-        for (slug, package) in [
-            ("supremacy-1914", "android-com-bytro-supremacy1914"),
-            ("cell-to-singularity", "android-com-computerlunch-evolution"),
-            ("clash-royale", "android-com-supercell-clashroyale"),
-        ] {
-            look_by_name(slug);
-            let (Fetch::Bytes(found), Fetch::Bytes(own)) = (page(slug).await, page(package).await)
-            else {
-                panic!("no page for {slug}");
-            };
-            assert_eq!(found, own);
-        }
-        look_by_name("no-game-is-called-this-9471");
-        let none = page("no-game-is-called-this-9471").await;
-        assert!(matches!(none, Fetch::Missing));
     }
 
     #[tokio::test]

@@ -85,7 +85,9 @@
       <p>
         También guardamos <strong>el nombre, la carátula y el fondo que eliges para cada
         juego</strong>, para enseñártelos en tus demás dispositivos. De las imágenes guardamos
-        sólo su enlace en la tienda o el catálogo de donde salen, nunca la imagen.
+        sólo su enlace en la tienda o el catálogo de donde salen, nunca la imagen. De un
+        juego de móvil guardamos también qué aplicación es, para que los demás sepan cuál
+        buscar.
       </p>
 
       <h3>1.3. Tiempo de juego</h3>
@@ -402,7 +404,9 @@
       <p>
         We also keep <strong>the name, the cover and the background you pick for each
         game</strong>, to show them on your other devices. Of the pictures we only keep their
-        link in the store or catalogue they come from, never the picture itself.
+        link in the store or catalogue they come from, never the picture itself. Of a
+        phone&rsquo;s game we also keep which app it is, so that the others know which one to
+        look for.
       </p>
 
       <h3>1.3. Playtime</h3>
