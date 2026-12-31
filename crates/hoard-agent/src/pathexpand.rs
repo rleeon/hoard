@@ -898,18 +898,16 @@ fn windows_known_folder(token: &str) -> Option<PathBuf> {
             r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
             "Local AppData",
         ),
-        "winPublic" => (
-            HKEY_LOCAL_MACHINE,
-            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders",
-            "Common Documents",
-        ),
         "winProgramData" => (
             HKEY_LOCAL_MACHINE,
             r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders",
             "Common AppData",
         ),
         // No registry mapping for LocalLow or SavedGames: both are
-        // synthesised from %USERPROFILE% in `expand_placeholder`.
+        // synthesised from %USERPROFILE% in `expand_placeholder`. Nor for the
+        // public profile, which comes from %PUBLIC%: the registry only names the
+        // folders inside it, and `Common Documents` is one level too deep for
+        // templates that spell out `<winPublic>/Documents`.
         _ => return None,
     };
 
@@ -1473,6 +1471,21 @@ mod tests {
         ];
         want.sort();
         assert_eq!(out, want);
+    }
+
+    /// Only Windows can fail this: `<winPublic>` used to come from the registry's
+    /// `Common Documents`, so every `<winPublic>/Documents/...` template of the
+    /// catalogue and of `wrappers` pointed at `Public\Documents\Documents`.
+    #[test]
+    fn public_profile_is_the_folder_above_its_documents() {
+        with_env(&[("PUBLIC", Some(r"C:\Users\Public"))], || {
+            let public = PathBuf::from(r"C:\Users\Public");
+            assert_eq!(
+                expand_path("<winPublic>/Documents/Steam/RUNE", Os::Windows),
+                vec![public.join("Documents/Steam/RUNE")]
+            );
+            assert_eq!(expand_path("<winPublic>", Os::Windows), vec![public]);
+        });
     }
 
     #[test]
