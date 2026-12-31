@@ -29,7 +29,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{interval, sleep, Instant, MissedTickBehavior};
 
-use crate::agent::AgentHandle;
+use crate::agent::{AgentHandle, ManifestHeads};
 use crate::api::ApiClient;
 use crate::cloud_auth;
 use crate::sse;
@@ -124,39 +124,15 @@ async fn poll_loop(
     }
 }
 
-/// The heads the cloud has now: `save_id` to its latest version, and the
-/// name→id index from the same pass (without it the agent's cache can't answer
-/// for a save whose local id the cloud has never seen, see `CloudHeads::aliases`).
-type Heads = (HashMap<String, i64>, HashMap<(String, String), String>);
-
-async fn heads(client: &ApiClient) -> anyhow::Result<Heads> {
-    let manifest = client.cloud_sync().await?;
-    let mut latest: HashMap<String, i64> = HashMap::with_capacity(manifest.saves.len());
-    let mut aliases: HashMap<(String, String), String> =
-        HashMap::with_capacity(manifest.saves.len());
-    for e in &manifest.saves {
-        latest.insert(e.save_id.clone(), e.latest_version_num);
-        aliases.insert(
-            (
-                e.game_slug.clone(),
-                if e.label.is_empty() {
-                    "default".to_string()
-                } else {
-                    e.label.clone()
-                },
-            ),
-            e.save_id.clone(),
-        );
-    }
-    Ok((latest, aliases))
+async fn heads(client: &ApiClient) -> anyhow::Result<ManifestHeads> {
+    Ok(client.cloud_sync().await?.into())
 }
 
 /// One look at the cloud now, off the poll's cadence, for a game about to
 /// start: it feeds the version cache like a tick does, and the agent pulls
 /// what moved ahead on its own terms.
 pub async fn look_now(client: &ApiClient, handle: &AgentHandle) -> anyhow::Result<()> {
-    let (latest, aliases) = heads(client).await?;
-    handle.set_cloud_versions(latest, aliases).await
+    handle.set_cloud_versions(heads(client).await?).await
 }
 
 /// One manifest pull: it feeds the agent's version cache and, with global sync,
@@ -167,7 +143,7 @@ async fn run_pull(
     global_sync: bool,
     seen: &mut HashMap<String, i64>,
 ) {
-    let (latest, aliases) = match heads(client).await {
+    let heads = match heads(client).await {
         Ok(h) => h,
         Err(e) => {
             // A transient 401 (a token on the edge) or a network drop recovers on
@@ -180,17 +156,18 @@ async fn run_pull(
 
     // It only counts as an advance when we already had a previous version and
     // it went up. The ones seen for the first time (`None`) only set a baseline.
-    let advanced: Vec<String> = latest
+    let advanced: Vec<String> = heads
+        .versions
         .iter()
         .filter(|(id, v)| seen.get(*id).is_some_and(|prev| *v > prev))
         .map(|(id, _)| id.clone())
         .collect();
-    *seen = latest.clone();
+    *seen = heads.versions.clone();
 
     // Feed the agent's version cache on every pass rather than only on deltas, so
     // the reconciliation sweep can gate by version without re-fetching the
     // manifest for each save.
-    if let Err(e) = handle.set_cloud_versions(latest, aliases).await {
+    if let Err(e) = handle.set_cloud_versions(heads).await {
         tracing::warn!(error = %format!("{e:#}"), "cloud-live: could not feed the versions cache");
     }
 

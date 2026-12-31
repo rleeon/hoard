@@ -405,6 +405,11 @@ pub enum AgentEvent {
         save_id: String,
         game_slug: String,
         version_num: i64,
+        /// The folder's signature, when it holds exactly that version. As with
+        /// `SaveAutoRestored`: without it, 13 games linked on 30-12-2026 went up
+        /// again at the next start of the service, not one of them played.
+        #[serde(default)]
+        set_hash: Option<String>,
     },
     /// Folders of tracked saves that are not there any more, and that no restore is
     /// putting back. Never for an unplugged drive, which is waited for instead.

@@ -181,6 +181,15 @@ const _: () = assert!(CLOUD_SELF_OBSERVE_AFTER_SECS < CLOUD_STALE_AFTER_SECS);
 // one.
 const _: () = assert!(CLOUD_SELF_OBSERVE_AFTER_SECS >= CLOUD_POLL_INTERVAL_SECS);
 
+/// How long after starting an upload waits to hear what the server already has.
+///
+/// The engine used to decide 70 ms in, with the server's answer still on its way,
+/// so the check that stops a folder going up twice (D.8.3) had nothing to compare
+/// with at the one moment it was written for, a restart. Two polls: a machine
+/// waking up without network misses the first. Not longer, because a server that
+/// takes uploads and can't list its saves must not stop the backups.
+pub const FIRST_LOOK_WAIT_SECS: i64 = CLOUD_POLL_INTERVAL_SECS * 2;
+
 /// Sticky grace window after the process stops being seen, before it is declared
 /// stopped. Six seconds, down from the historical 90
 /// (`agent::STRONG_STOP_GRACE_FLOOR_SECS`): since the session veto anchors on
@@ -390,6 +399,9 @@ fn decide_backup(
     if obs.save_files_locked {
         return Some(hold("save files are open in another process"));
     }
+    if waits_for_first_look(obs, now) && !obs.backup_requested {
+        return Some(hold(HOLD_BACKUP_FIRST_LOOK));
+    }
     // Error backoff (an upload 429, or exhausted backup retries): never skipped.
     // Skipping it means hammering a dead backend or burning the quota.
     if next.next_backup_at.is_some_and(|t| now < t) {
@@ -439,6 +451,18 @@ pub const HOLD_BACKUP_UNTIL_CLOSE: &str = "backup waits for the game to close";
 /// The user backs up by hand ("everything by hand"): a change waits for them.
 /// No time on it either, so the shell shows no countdown.
 pub const HOLD_BACKUP_MANUAL: &str = "backup waits for the user";
+
+/// Nothing heard from the server since the engine started.
+pub const HOLD_BACKUP_FIRST_LOOK: &str = "backup waits for the server's versions";
+
+/// Is it still too early to upload without knowing what the server has? A clock
+/// that jumped back is no reason to wait.
+fn waits_for_first_look(obs: &Observation, now: OffsetDateTime) -> bool {
+    obs.cloud_version_as_of.is_none()
+        && obs
+            .watching_since
+            .is_some_and(|t| (0..FIRST_LOOK_WAIT_SECS).contains(&(now - t).whole_seconds()))
+}
 
 /// The longest a change waits for its game to close.
 pub const BACKUP_ON_CLOSE_MAX_WAIT_SECS: i64 = 4 * 60 * 60;
@@ -1616,6 +1640,41 @@ mod tests {
             }]
         );
         assert_eq!(next.restore_failures, RestoreFailures::default());
+    }
+
+    /// The service starts with a folder it can't vouch for: it asks the server
+    /// before sending it, for as long as an answer can be on its way.
+    #[test]
+    fn a_fresh_start_hears_from_the_server_before_uploading() {
+        let state = State {
+            has_pending: true,
+            ..base_state()
+        };
+        let started = Observation {
+            watching_since: Some(at(0)),
+            ..quiet_obs()
+        };
+        let waits = vec![Decision::Hold {
+            reason: HOLD_BACKUP_FIRST_LOOK,
+        }];
+        let goes = vec![Decision::Act(Action::Backup)];
+        let decide = |obs: &Observation, now| reconcile(&state, obs, world(now)).1;
+
+        assert_eq!(decide(&started, 0), waits);
+        assert_eq!(decide(&started, FIRST_LOOK_WAIT_SECS - 1), waits);
+        assert_eq!(decide(&started, FIRST_LOOK_WAIT_SECS), goes, "not for ever");
+        assert_eq!(decide(&started, -5), goes, "the clock went back");
+
+        let heard = Observation {
+            cloud_version_as_of: Some(at(1)),
+            ..started.clone()
+        };
+        assert_eq!(decide(&heard, 1), goes);
+        let asked = Observation {
+            backup_requested: true,
+            ..started
+        };
+        assert_eq!(decide(&asked, 0), goes, "the user does not wait");
     }
 
     #[test]
@@ -3265,6 +3324,8 @@ mod tests {
             // Same for the context: with a cloud to observe (inside and outside
             // the startup allowance) and without one.
             cloud_expected in prop::option::of(-2 * CLOUD_STALE_AFTER_SECS..100),
+            // Just started, started a while ago, and with the clock gone back.
+            watching in prop::option::of(-2 * FIRST_LOOK_WAIT_SECS..200),
             fs_event in any::<bool>(),
             retry in 0u32..600,
             has_op in any::<bool>(),
@@ -3301,6 +3362,7 @@ mod tests {
                 cloud_version,
                 cloud_version_as_of: cloud_as_of.map(at),
                 cloud_feed_expected_since: cloud_expected.map(at),
+                watching_since: watching.map(at),
                 fs_event: if quiescent { false } else { fs_event },
                 op_result,
                 upload_landed: None,

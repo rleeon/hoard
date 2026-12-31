@@ -382,6 +382,10 @@ pub struct Observation {
     /// [`reconcile::CLOUD_STALE_AFTER_SECS`] it gets called out like any stale
     /// feed.
     pub cloud_feed_expected_since: Option<OffsetDateTime>,
+    /// When the engine started looking, cloud or self-hosted, before it even knows
+    /// which. With no feed yet it is what an upload waits from (see
+    /// [`reconcile::FIRST_LOOK_WAIT_SECS`]).
+    pub watching_since: Option<OffsetDateTime>,
 
     // ---- one-shot signals
     /// A debounced write landed in the folder this tick. A hint that pulls the

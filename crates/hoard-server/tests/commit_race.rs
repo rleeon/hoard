@@ -1,5 +1,5 @@
-//! Two devices uploading the same save at once, against a real Postgres and a
-//! bucket this file serves.
+//! Two devices uploading the same save, at once or one after the other, against a
+//! real Postgres and a bucket this file serves.
 //!
 //! `cas_init` replaces a pending version with its own under the same number, and
 //! `cas_commit` spends most of its time asking the bucket before it opens a
@@ -179,12 +179,13 @@ fn sha(seed: u16) -> String {
     format!("{seed:04x}{}", "b".repeat(60))
 }
 
-/// Status, and the body's `code`, `head_version` and `upload_id`.
+/// Status, and the body's `code`, `head_version`, `version_num` and `upload_id`.
 #[derive(Debug, PartialEq)]
 struct Answer {
     status: StatusCode,
     code: Option<String>,
     head: Option<i64>,
+    version: Option<i64>,
     upload_id: Option<i64>,
 }
 
@@ -198,6 +199,7 @@ impl Answer {
             status,
             code: v["code"].as_str().map(str::to_string),
             head: v["head_version"].as_i64(),
+            version: v["version_num"].as_i64(),
             upload_id: v["upload_id"].as_i64(),
         }
     }
@@ -225,9 +227,22 @@ impl Rig {
     async fn init_sized(&self, base: i64, files: &[(u16, i64)]) -> Answer {
         let files: Vec<_> = files
             .iter()
-            .map(|(s, size)| {
+            .map(|(s, size)| (format!("slot{}.sav", s % 10), *s, *size))
+            .collect();
+        self.declare(base, None, &files).await
+    }
+
+    async fn declare(
+        &self,
+        base: i64,
+        notes: Option<&str>,
+        files: &[(String, u16, i64)],
+    ) -> Answer {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, s, size)| {
                 serde_json::json!({
-                    "relative_path": format!("slot{}.sav", s % 10),
+                    "relative_path": path,
                     "sha256": sha(*s),
                     "size_bytes": size,
                     "modified_at": 0,
@@ -239,6 +254,7 @@ impl Rig {
             "game_slug": "race",
             "label": "main",
             "base_version": base,
+            "notes": notes,
             "files": files,
             "conditional_put": true,
         }))
@@ -326,6 +342,35 @@ impl Rig {
         .bind(version)
         .bind(sha(seed))
         .fetch_one(&self.state.pool)
+        .await
+        .unwrap()
+    }
+
+    async fn push(&self, base: i64, seeds: &[u16]) -> i64 {
+        let init = self.init(base, seeds).await;
+        assert!(init.ok(), "{init:?}");
+        self.upload(seeds);
+        let version = init.version.expect("a version");
+        assert!(self.commit(version, init.upload_id).await.ok());
+        version
+    }
+
+    async fn delete(&self, version: i64) {
+        let gone = saves::delete_version(
+            State(self.state.clone()),
+            Extension(self.user.clone()),
+            Path((self.save.clone(), version)),
+        )
+        .await;
+        assert_eq!(Answer::read(gone).await.status, StatusCode::NO_CONTENT);
+    }
+
+    async fn versions(&self) -> Vec<i64> {
+        sqlx::query_scalar(
+            "SELECT version_num FROM save_versions WHERE save_id = $1 ORDER BY version_num",
+        )
+        .bind(&self.save)
+        .fetch_all(&self.state.pool)
         .await
         .unwrap()
     }
@@ -518,4 +563,148 @@ async fn two_devices_racing_both_land_whole() {
         assert_eq!(rig.files(version).await, mine);
     }
     rig.assert_clean().await;
+}
+
+/// A device that lost track of what it uploaded sends the head's own files. It is
+/// told that is where it is, whatever version it thought it was on, and the history
+/// doesn't grow.
+#[tokio::test]
+async fn an_automatic_copy_of_the_head_is_the_head() {
+    let Some(rig) = rig().await else { return };
+    rig.seed_first_version().await;
+    assert_eq!(rig.push(1, &[1, 12]).await, 2);
+
+    for base in [2, 1, 0, 9] {
+        let again = rig.init(base, &[1, 12]).await;
+        assert!(again.ok(), "base {base}: {again:?}");
+        assert_eq!(again.version, Some(2), "base {base}");
+        assert!(rig.commit(2, again.upload_id).await.ok());
+        assert!(rig.commit(2, None).await.ok(), "an app with no upload_id");
+    }
+    assert_eq!(rig.versions().await, [1, 2]);
+
+    // The files of a version that is not the head are a change like any other.
+    assert_eq!(rig.push(2, &[1, 2]).await, 3);
+    // And a file less is one too.
+    assert_eq!(rig.push(3, &[1]).await, 4);
+    rig.assert_clean().await;
+}
+
+/// A copy asked for by hand is kept even with nothing new in it: it is there to
+/// have a name and a place in the history.
+#[tokio::test]
+async fn a_copy_asked_for_by_hand_gets_its_version() {
+    let Some(rig) = rig().await else { return };
+    rig.seed_first_version().await;
+    let files: Vec<_> = [1, 2]
+        .map(|s| (format!("slot{s}.sav"), s, 100))
+        .into_iter()
+        .collect();
+    for (head, note) in [(1, "manual"), (2, "pre-restore")] {
+        let init = rig.declare(head, Some(note), &files).await;
+        assert_eq!(init.version, Some(head + 1), "{note}: {init:?}");
+        assert!(rig.commit(head + 1, init.upload_id).await.ok());
+    }
+    rig.assert_clean().await;
+}
+
+/// Bytes the account no longer holds have to travel, even if the head lists them.
+#[tokio::test]
+async fn a_head_with_a_file_missing_is_uploaded_again() {
+    let Some(rig) = rig().await else { return };
+    rig.seed_first_version().await;
+    sqlx::query("DELETE FROM cloud_blobs WHERE user_id = $1 AND encode(sha256, 'hex') = $2")
+        .bind(rig.user.user_id)
+        .bind(sha(2))
+        .execute(&rig.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(rig.init(1, &[1, 2]).await.version, Some(2));
+}
+
+/// The number of a deleted version is not given again: the devices that held it
+/// would take the new one for theirs and never pull it.
+#[tokio::test]
+async fn a_deleted_number_is_not_used_again() {
+    let Some(rig) = rig().await else { return };
+    rig.seed_first_version().await;
+    assert_eq!(rig.push(1, &[1, 12]).await, 2);
+    assert_eq!(rig.push(2, &[1, 22]).await, 3);
+    rig.delete(3).await;
+    rig.delete(2).await;
+    assert_eq!(rig.versions().await, [1]);
+
+    // The device that was on v3 is told where the head went, as ever.
+    let behind = rig.init(3, &[1, 32]).await;
+    assert!(behind.refused("non_fast_forward"), "{behind:?}");
+    assert_eq!(behind.head, Some(1));
+    assert_eq!(rig.push(1, &[1, 32]).await, 4);
+    assert_eq!(rig.push(4, &[1, 42]).await, 5, "and on from there");
+    // One that isn't the head leaves no gap to remember.
+    rig.delete(4).await;
+    assert_eq!(rig.push(5, &[1, 52]).await, 6);
+    rig.assert_clean().await;
+}
+
+/// With its last version gone the save goes too, and the count is carried on by
+/// whoever uploads next.
+#[tokio::test]
+async fn a_save_started_again_goes_on_counting() {
+    let Some(rig) = rig().await else { return };
+    rig.seed_first_version().await;
+    assert_eq!(rig.push(1, &[1, 12]).await, 2);
+    rig.delete(1).await;
+    rig.delete(2).await;
+    assert_eq!(rig.push(2, &[1, 22]).await, 3);
+    rig.delete(3).await;
+    assert_eq!(
+        rig.push(0, &[1, 32]).await,
+        1,
+        "a device that knows nothing"
+    );
+    rig.delete(1).await;
+    let far = rig.init(i64::MAX, &[1, 42]).await;
+    assert_eq!(far.version, Some(i64::from(i32::MAX) + 1));
+}
+
+/// The digest is the one the app works out for the same folder, which sorts by
+/// bytes. Postgres in `en_US` puts `_meta` before `A` and `a` before `B`.
+#[tokio::test]
+async fn the_digest_is_the_apps() {
+    use sha2::Digest;
+    let Some(rig) = rig().await else { return };
+    let mut files: Vec<_> = [
+        "b/Save.dat",
+        "_meta",
+        "a.sav",
+        "B.sav",
+        "A-1",
+        "A 2",
+        "ñ.sav",
+    ]
+    .into_iter()
+    .zip(1u16..)
+    .map(|(path, s)| (path.to_string(), s, 100i64))
+    .collect();
+    let init = rig.declare(0, None, &files).await;
+    assert!(init.ok(), "{init:?}");
+    rig.upload(&[1, 2, 3, 4, 5, 6, 7]);
+    assert!(rig.commit(1, init.upload_id).await.ok());
+
+    files.sort();
+    let mut h = sha2::Sha256::new();
+    for (path, s, size) in &files {
+        h.update(path.as_bytes());
+        h.update([0]);
+        h.update(sha(*s).as_bytes());
+        h.update([0]);
+        h.update(size.to_le_bytes());
+        h.update([0]);
+    }
+    let stored: String = sqlx::query_scalar("SELECT sha256 FROM save_versions WHERE save_id = $1")
+        .bind(&rig.save)
+        .fetch_one(&rig.state.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored.trim_start_matches("\\x"), hex::encode(h.finalize()));
 }

@@ -773,11 +773,12 @@ pub fn compute_set_signature(files: &[UploadFile]) -> String {
 /// a match and we would go back to uploading too much, a silent and expensive
 /// failure, so there is a test with a fixed vector.
 ///
-/// `files` must arrive sorted by path (which is what [`walk_source`] returns).
-/// Sorting in Rust is byte order and the server sorts in the database, so a
-/// different collation can give them different digests for the same content: that
-/// produces a false negative (we upload anyway), never a false positive (two
-/// equal digests only come out of the same byte stream).
+/// `files` must arrive sorted by path, by bytes (which is what [`walk_source`]
+/// returns). The server sorted by its database's collation until January 2027, and a
+/// version closed before then can carry another digest for the same content: that
+/// produces a false negative (the upload is tried, and the server answers with the
+/// head), never a false positive (two equal digests only come out of the same byte
+/// stream).
 pub fn manifest_digest<'a>(files: impl Iterator<Item = (&'a str, &'a str, i64)>) -> String {
     let mut h = Sha256::new();
     for (path, sha, size) in files {

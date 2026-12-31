@@ -1893,6 +1893,7 @@ mod tests {
             save_id: "s1".into(),
             game_slug: "emu-retroarch".into(),
             version_num: 9,
+            set_hash: None,
         };
         let json = serde_json::to_value(&synced).unwrap();
         assert_eq!(json["type"], "save_synced");

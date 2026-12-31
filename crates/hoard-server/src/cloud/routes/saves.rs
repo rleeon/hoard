@@ -16,7 +16,7 @@ use axum::{
     Extension,
 };
 use futures::{StreamExt, TryStreamExt};
-use hoard_core::wire::{clean_version_name, reorder_top, VersionMarks};
+use hoard_core::wire::{clean_version_name, reorder_top, VersionMarks, VersionOrigin};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
@@ -514,6 +514,35 @@ pub async fn cas_init(
         "cas_init: request"
     );
 
+    // An automatic copy of what the head already holds is answered with the head.
+    // The commit that follows finds it closed and says yes, so every app out there
+    // ends up knowing it is on that version. The ones that forgot what they had
+    // uploaded gave 546 versions to 135 people in December, with nothing new in
+    // them, and some of those pushed a real one out of a capped history. A copy
+    // the user asked for is still theirs to have.
+    let automatic = !VersionOrigin::from_note(body.notes.as_deref()).is_deliberate();
+    if automatic && missing_shas.is_empty() {
+        if let Some(upload_id) =
+            version_holding(&mut tx, &save_row.0, head, logical_size, &body.files).await?
+        {
+            tx.commit().await?;
+            tracing::info!(
+                save_id = %save_row.0,
+                version_num = head,
+                base_version = ?body.base_version,
+                "cas_init: the head already holds this, no new version"
+            );
+            return Ok(Json(CasInitOut {
+                save_id: save_row.0,
+                version_num: head,
+                upload_id,
+                missing: Vec::new(),
+                quota: info,
+            })
+            .into_response());
+        }
+    }
+
     // No base means a null local cursor, which against a save with history is
     // the least trustworthy upload there is; see the same check on the archive
     // path for the incident. Treated as base 0: fine on a first upload, a
@@ -530,7 +559,7 @@ pub async fn cas_init(
             requested_save_id = %body.save_id,
             game_slug = %body.game_slug,
             base_version = base,
-            "cas_init: client cursor outlived the save's history — restarting it at version 1"
+            "cas_init: client cursor outlived the save's history, starting it again"
         );
     }
     // The other way a mismatched base is harmless: the push already contains
@@ -568,7 +597,7 @@ pub async fn cas_init(
         .into_response());
     }
 
-    let next_version = head + 1;
+    let next_version = next_version_num(&mut tx, &save_row.0, head, orphaned_cursor, base).await?;
     let parent_version: Option<i64> = (head > 0).then_some(head);
 
     // What the attempt we are about to discard had already promised. Read it
@@ -1497,7 +1526,7 @@ pub async fn cas_commit(
            FROM version_files vf
            JOIN file_entries e ON e.id = vf.entry_id
           WHERE vf.version_id = $1
-         ORDER BY e.relative_path",
+         ORDER BY e.relative_path COLLATE \"C\"",
     )
     .bind(version_id)
     .fetch_all(&state.pool)
@@ -1509,7 +1538,10 @@ pub async fn cas_commit(
     }
 
     // Manifest digest: a stable content identity for the whole version, used
-    // wherever the archive's whole-blob sha256 was (list/sync/integrity).
+    // wherever the archive's whole-blob sha256 was (list/sync/integrity). The
+    // agent works out the same one to tell its folder is already up here, so the
+    // order has to be its own, by bytes. The database's collation sorts `Save` and
+    // `_meta` another way, and one active save in four never matched.
     let mut hasher = Sha256::new();
     for (path, sha, size) in &manifest {
         hasher.update(path.as_bytes());
@@ -2870,7 +2902,8 @@ where
 
 /// `DELETE /v1/cloud/saves/{save_id}/versions/{version}`: drop a single
 /// committed version. If it was the save's head, `latest_version_num` is
-/// repointed at the highest remaining committed version; if none remain the
+/// repointed at the highest remaining committed version, and its number is kept
+/// in `highest_version_num` so no other version gets it; if none remain the
 /// whole save row goes so it stops showing up empty in the manifest.
 ///
 /// Everything happens in one transaction: the version goes, its blob
@@ -2943,7 +2976,10 @@ async fn delete_version_now(
     match new_head.filter(|v| *v > 0) {
         Some(head) => {
             sqlx::query(
-                "UPDATE saves SET latest_version_num = $1, updated_at = now() WHERE id = $2",
+                "UPDATE saves
+                    SET highest_version_num = GREATEST(highest_version_num, latest_version_num),
+                        latest_version_num = $1, updated_at = now()
+                  WHERE id = $2",
             )
             .bind(head)
             .bind(&save_id)
@@ -3208,6 +3244,73 @@ pub async fn save_has_no_history(
     .fetch_one(&mut *conn)
     .await?;
     Ok(existing == 0)
+}
+
+/// The number the next version takes: one more than any this save ever gave, not
+/// one more than the head, which goes back when the newest version is deleted.
+///
+/// A save whose every version was deleted lost the row that remembered. Its
+/// pusher still knows how far it got, and the other devices got about as far, so
+/// the count goes on from there: starting over at 1 left them all "ahead" of
+/// every version it would have for a long while.
+pub async fn next_version_num(
+    conn: &mut sqlx::PgConnection,
+    save_id: &str,
+    head: i64,
+    orphaned_cursor: bool,
+    base: i64,
+) -> Result<i64, CloudError> {
+    if orphaned_cursor {
+        // The client's word, so within reason.
+        return Ok(base.clamp(0, i64::from(i32::MAX)) + 1);
+    }
+    let highest: i64 = sqlx::query_scalar("SELECT highest_version_num FROM saves WHERE id = $1")
+        .bind(save_id)
+        .fetch_one(&mut *conn)
+        .await?;
+    Ok(head.max(highest) + 1)
+}
+
+/// The row of the save's head when it holds exactly these files, or `None`.
+///
+/// The counts come first: the list of a big save is 80,000 rows, and nearly every
+/// upload differs from the head by at least a byte.
+pub async fn version_holding(
+    conn: &mut sqlx::PgConnection,
+    save_id: &str,
+    head: i64,
+    logical_size: i64,
+    files: &[CasFileEntry],
+) -> Result<Option<i64>, CloudError> {
+    let version_id: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM save_versions
+          WHERE save_id = $1 AND version_num = $2 AND content_addressed AND sha256 <> ''
+            AND file_count = $3 AND size_bytes = $4",
+    )
+    .bind(save_id)
+    .bind(head)
+    .bind(files.len() as i64)
+    .bind(logical_size)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(version_id) = version_id else {
+        return Ok(None);
+    };
+    let held: std::collections::HashSet<(String, String)> = sqlx::query_as(
+        "SELECT relative_path, encode(sha256, 'hex') FROM manifest_files
+          WHERE save_id = $1 AND version_num = $2",
+    )
+    .bind(save_id)
+    .bind(head)
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+    let same = held.len() == files.len()
+        && files
+            .iter()
+            .all(|f| held.contains(&(f.relative_path.clone(), f.sha256.clone())));
+    Ok(same.then_some(version_id))
 }
 
 /// Does this push already carry everything the head has?

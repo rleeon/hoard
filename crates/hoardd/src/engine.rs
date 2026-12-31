@@ -1029,8 +1029,9 @@ fn apply_to_state(state: &mut CliState, event: &AgentEvent, now: OffsetDateTime)
         AgentEvent::SaveSynced {
             save_id,
             version_num,
+            set_hash,
             ..
-        } => (save_id, Some(*version_num), None),
+        } => (save_id, Some(*version_num), set_hash.clone()),
         _ => return false,
     };
     let Some(entry) = state.saves.get_mut(save_id) else {
@@ -1039,11 +1040,15 @@ fn apply_to_state(state: &mut CliState, event: &AgentEvent, now: OffsetDateTime)
     };
     if let Some(v) = version {
         // A sync with nothing written only ever catches up: an upload may already
-        // have moved the row past the head it names.
-        if matches!(event, AgentEvent::SaveSynced { .. })
-            && entry.last_version_num.is_some_and(|cur| cur >= v)
-        {
-            return false;
+        // have moved the row past the head it names. At the same version it still
+        // brings the signature a row can be missing.
+        if matches!(event, AgentEvent::SaveSynced { .. }) {
+            let ahead = entry.last_version_num.is_some_and(|cur| cur > v);
+            let nothing_new = entry.last_version_num == Some(v)
+                && (set_hash.is_none() || entry.set_hash == set_hash);
+            if ahead || nothing_new {
+                return false;
+            }
         }
         entry.last_version_num = Some(v);
     }
@@ -1213,6 +1218,47 @@ mod tests {
             state.saves["s1"].set_hash.as_deref(),
             Some("cheap-of-v5866:content-of-v5866")
         );
+    }
+
+    fn synced(version_num: i64, set_hash: Option<&str>) -> AgentEvent {
+        AgentEvent::SaveSynced {
+            save_id: "s1".into(),
+            game_slug: "factorio".into(),
+            version_num,
+            set_hash: set_hash.map(str::to_string),
+        }
+    }
+
+    /// Linking a folder that already holds the cloud's version writes nothing, and
+    /// still has to leave its signature: 13 games went up again at the next start.
+    #[test]
+    fn a_sync_that_wrote_nothing_leaves_its_signature_too() {
+        let apply = |state: &mut CliState, event: &AgentEvent| {
+            apply_to_state(state, event, OffsetDateTime::UNIX_EPOCH)
+        };
+        let row = |state: &CliState| {
+            let row = &state.saves["s1"];
+            (row.last_version_num, row.set_hash.clone())
+        };
+
+        let mut state = tracked("of-v88", 88);
+        assert!(apply(&mut state, &synced(89, Some("of-v89"))));
+        assert_eq!(row(&state), (Some(89), Some("of-v89".into())));
+
+        // The number was there and the signature wasn't, as the older versions left it.
+        state.saves.get_mut("s1").unwrap().set_hash = None;
+        assert!(apply(&mut state, &synced(89, Some("of-v89"))));
+        assert_eq!(row(&state), (Some(89), Some("of-v89".into())));
+        assert!(
+            !apply(&mut state, &synced(89, Some("of-v89"))),
+            "nothing new"
+        );
+
+        // Behind the row, it says nothing about what the folder holds now.
+        assert!(!apply(&mut state, &synced(88, Some("of-v88"))));
+        // A folder with changes of its own gives none, and they still have to go up.
+        assert!(apply(&mut state, &synced(90, None)));
+        assert_eq!(row(&state), (Some(90), Some("of-v89".into())));
     }
 
     /// An engine down with a reason and no `Running`, which is how a `note_error`

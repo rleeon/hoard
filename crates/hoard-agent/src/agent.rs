@@ -508,6 +508,8 @@ enum AgentCommand {
         /// came from. See [`CloudHeads::aliases`] for why a version map keyed by
         /// the server's ids alone can't answer for every tracked save.
         aliases: HashMap<(String, String), String>,
+        /// What each of those heads holds. See [`CloudHeads::digests`].
+        digests: HashMap<String, ServerHead>,
     },
     /// Internal (ADR 0021 D.12): the result of the cloud observation the engine
     /// itself triggers from its tick. The query lives in the shell, since the kernel
@@ -710,13 +712,13 @@ impl AgentHandle {
     /// `cloud_pull` poller's manifest. Lets the reconciliation sweep skip the
     /// per-save metadata fetch it would otherwise make. See
     /// [`AgentCommand::SetCloudVersions`].
-    pub async fn set_cloud_versions(
-        &self,
-        versions: HashMap<String, i64>,
-        aliases: HashMap<(String, String), String>,
-    ) -> Result<()> {
+    pub async fn set_cloud_versions(&self, heads: ManifestHeads) -> Result<()> {
         self.tx
-            .send(AgentCommand::SetCloudVersions { versions, aliases })
+            .send(AgentCommand::SetCloudVersions {
+                versions: heads.versions,
+                aliases: heads.aliases,
+                digests: heads.digests,
+            })
             .await?;
         Ok(())
     }
@@ -1196,10 +1198,9 @@ struct CloudHeads {
     /// same. That is what left a save fourteen days out of sync in aug-2026.
     aliases: HashMap<(String, String), String>,
     /// What content that head has, per `save_id`: the digest of the manifest the
-    /// server publishes (ADR 0021 D.8.3). Only the engine's own observation fills it,
-    /// since the client's push brings versions rather than digests, so it can lag
-    /// behind [`Self::versions`]; that is why [`Self::head_for`] demands the version
-    /// match before believing it.
+    /// server publishes (ADR 0021 D.8.3). A version pushed on its own
+    /// ([`Self::merge_version`]) leaves it behind, and that is why
+    /// [`Self::head_for`] demands the version match before believing it.
     digests: HashMap<String, ServerHead>,
     /// When that feed landed, wherever it came from. `None` means none yet.
     as_of: Option<OffsetDateTime>,
@@ -1231,10 +1232,9 @@ impl CloudHeads {
         }
     }
 
-    /// Installs a new feed and stamps its timestamp. `digests` only comes from the
-    /// engine's own observation; a client push passes `None` and leaves whatever was
-    /// there (which [`Self::head_for`] will discard if the version no longer
-    /// matches).
+    /// Installs a new feed and stamps its timestamp. A feed with no `digests` leaves
+    /// whatever was there (which [`Self::head_for`] will discard if the version no
+    /// longer matches).
     fn feed(
         &mut self,
         versions: HashMap<String, i64>,
@@ -1291,10 +1291,16 @@ impl CloudHeads {
     /// that is no longer the server's, and believing it would skip an upload that is
     /// genuinely needed. Pairing them rather than keeping two loose maps is what
     /// makes that failure impossible.
-    fn head_for(&self, save: &WatchedSave) -> Option<&ServerHead> {
+    ///
+    /// `known` is the version this device is on. A head behind it is the feed from
+    /// before our last upload: a game that then writes back what the older version
+    /// held would match it, settle there, and have the newer one pulled on top.
+    fn head_for(&self, save: &WatchedSave, known: Option<i64>) -> Option<&ServerHead> {
         let id = self.cloud_id_for(save);
         let head = self.digests.get(id)?;
-        (self.versions.get(id) == Some(&head.version_num)).then_some(head)
+        (self.versions.get(id) == Some(&head.version_num)
+            && known.is_none_or(|k| head.version_num >= k))
+        .then_some(head)
     }
 
     /// The anchor for the startup allowance that goes into the
@@ -1403,6 +1409,49 @@ async fn ship_playtime(api: ApiClient, path: Option<PathBuf>) {
     }
 }
 
+/// What one pass over the cloud's manifest says of every save. The three come from
+/// the same pass on purpose: a digest or a name from another one would describe a
+/// version that is no longer the head.
+#[derive(Debug, Clone, Default)]
+pub struct ManifestHeads {
+    /// The latest version, by the id the cloud knows the save by.
+    pub versions: HashMap<String, i64>,
+    /// See [`CloudHeads::aliases`].
+    pub aliases: HashMap<(String, String), String>,
+    /// See [`CloudHeads::digests`].
+    pub digests: HashMap<String, ServerHead>,
+}
+
+impl From<crate::api::CloudManifest> for ManifestHeads {
+    fn from(manifest: crate::api::CloudManifest) -> Self {
+        let mut heads = Self::default();
+        for e in manifest.saves {
+            heads
+                .versions
+                .insert(e.save_id.clone(), e.latest_version_num);
+            // The cloud holds one row per (user, game, label), so the key is unique
+            // by construction; an empty label is the server's "default" (see
+            // `resolve_save_row`).
+            let label = if e.label.is_empty() {
+                "default".to_string()
+            } else {
+                e.label
+            };
+            heads
+                .aliases
+                .insert((e.game_slug, label), e.save_id.clone());
+            heads.digests.insert(
+                e.save_id,
+                ServerHead {
+                    version_num: e.latest_version_num,
+                    digest: e.latest_sha256,
+                },
+            );
+        }
+        heads
+    }
+}
+
 fn heads_from_selfhosted_saves(
     saves: Vec<crate::api::Save>,
 ) -> (HashMap<String, i64>, HashMap<(String, String), String>) {
@@ -1439,39 +1488,11 @@ async fn observe_cloud_heads(api: ApiClient, cmd_tx: mpsc::Sender<AgentCommand>)
     let observed = if cloud {
         match api.cloud_sync().await {
             Ok(manifest) => {
-                // Two maps from the same pass: the version (the head) and what
-                // content it has (its manifest's digest, D.8.3). They come out
-                // together on purpose, since a digest from a different pass would
-                // describe content that is no longer that version's.
-                let mut versions: HashMap<String, i64> = HashMap::new();
-                let mut aliases: HashMap<(String, String), String> = HashMap::new();
-                let mut digests: HashMap<String, ServerHead> = HashMap::new();
-                for e in manifest.saves {
-                    versions.insert(e.save_id.clone(), e.latest_version_num);
-                    // The name→id index. Built from the same pass so it can
-                    // never describe a row this feed doesn't carry. The cloud
-                    // holds one row per (user, game, label), so the key is
-                    // unique by construction; an empty label is the server's
-                    // "default" (see `resolve_save_row`).
-                    aliases.insert(
-                        (
-                            e.game_slug.clone(),
-                            if e.label.is_empty() {
-                                "default".to_string()
-                            } else {
-                                e.label.clone()
-                            },
-                        ),
-                        e.save_id.clone(),
-                    );
-                    digests.insert(
-                        e.save_id,
-                        ServerHead {
-                            version_num: e.latest_version_num,
-                            digest: e.latest_sha256,
-                        },
-                    );
-                }
+                let ManifestHeads {
+                    versions,
+                    aliases,
+                    digests,
+                } = manifest.into();
                 tracing::debug!(count = versions.len(), "agent: observed cloud heads");
                 Some((versions, aliases, digests))
             }
@@ -1653,6 +1674,7 @@ fn observe_slot(
         // And this is what lets it tell "there is no cloud to look at" from "there
         // is a cloud and I have known nothing about it since boot" (D.11).
         cloud_feed_expected_since: cloud.expected_since(),
+        watching_since: Some(cloud.expecting_since),
         // The fs watcher marks `has_pending` and `last_fs_event_at` on the slot
         // directly (see the `fs_rx` branch), so there is no need to re-mark through
         // `fs_event` here; the reducer reads them from the state.
@@ -1750,7 +1772,7 @@ fn reconcile_all(
         let nothing_to_upload = kernel::reconcile::nothing_to_upload(&next, &obs);
         // Read while `slot` is still borrowed: `execute_action` takes the whole
         // map, so the head has to be resolved and cloned before that.
-        let server_head = cloud.head_for(&slot.save).cloned();
+        let server_head = cloud.head_for(&slot.save, slot.known_version).cloned();
         apply_state_to_slot(slot, next);
 
         // The stuck and recovered events come purely from the failure escalation's
@@ -2327,6 +2349,9 @@ async fn run_agent(
                                         save_id: slot.save.save_id.clone(),
                                         game_slug: slot.save.game_slug.clone(),
                                         version_num: head,
+                                        // The folder is what the user put on top of
+                                        // that head, not the head.
+                                        set_hash: None,
                                     });
                                 }
                             }
@@ -2420,7 +2445,7 @@ async fn run_agent(
                             &cloud_heads,
                         );
                     }
-                    Some(AgentCommand::SetCloudVersions { versions: map, aliases }) => {
+                    Some(AgentCommand::SetCloudVersions { versions: map, aliases, digests }) => {
                         tracing::debug!(
                             count = map.len(),
                             "agent: cloud version cache updated from poller"
@@ -2436,7 +2461,12 @@ async fn run_agent(
                         // The feed's timestamp is stamped here: it is what lets the
                         // reducer say "blind" instead of "converged" if the poller
                         // goes quiet again (ADR 0021 D.10).
-                        cloud_heads.feed(map, Some(aliases), None, OffsetDateTime::now_utc());
+                        cloud_heads.feed(
+                            map,
+                            Some(aliases),
+                            Some(digests),
+                            OffsetDateTime::now_utc(),
+                        );
                         // A push can only come from a cloud client (the desktop's
                         // poller or the CLI's `cloud_live`, both behind a cloud
                         // session), so it counts as context evidence when the probe
@@ -3592,6 +3622,7 @@ fn spawn_auto_restore(
                             save_id: save.save_id.clone(),
                             game_slug: save.game_slug.clone(),
                             version_num: outcome.version_num,
+                            set_hash: post_restore_set_hash.clone(),
                         })
                         .await;
                 }
@@ -5592,6 +5623,7 @@ async fn run_backup_with_retry(
                                             save_id: save.save_id.clone(),
                                             game_slug: save.game_slug.clone(),
                                             version_num: outcome.version_num,
+                                            set_hash: outcome.disk_set_hash.clone(),
                                         })
                                         .await;
                                 }
@@ -8048,14 +8080,17 @@ mod tests {
         slot.known_version = Some(2502);
         let mut slots = HashMap::from([("s1".to_string(), slot)]);
         let now = TokioInstant::now();
-        assert_eq!(heads.head_for(&save).map(|h| h.version_num), Some(2581));
+        assert_eq!(
+            heads.head_for(&save, None).map(|h| h.version_num),
+            Some(2581)
+        );
 
         apply_hold(&mut slots, &mut heads, "s1", 120, None, now);
         apply_hold(&mut slots, &mut heads, "s1", 0, Some(2582), now);
 
         assert_eq!(heads.version_for(&save), Some(2582));
         assert!(
-            heads.head_for(&save).is_none(),
+            heads.head_for(&save, None).is_none(),
             "the digest of 2581 must not pass for the head any more"
         );
     }
@@ -8227,7 +8262,7 @@ mod tests {
         );
         let save = tracked("local-only", "factorio", "main");
         assert_eq!(
-            heads.head_for(&save).map(|h| h.digest.as_str()),
+            heads.head_for(&save, None).map(|h| h.digest.as_str()),
             Some("abc")
         );
 
@@ -8240,7 +8275,36 @@ mod tests {
                 digest: "stale".into(),
             },
         );
-        assert!(heads.head_for(&save).is_none());
+        assert!(heads.head_for(&save, None).is_none());
+    }
+
+    /// v6 went up from here and the feed still says v5. The game puts back what v5
+    /// held: matching it would settle on v5, and v6 would then land on top.
+    #[test]
+    fn a_head_behind_our_own_upload_is_not_trusted() {
+        let manifest: crate::api::CloudManifest = serde_json::from_value(serde_json::json!({
+            "saves": [{
+                "save_id": "s1", "game_slug": "factorio", "label": "",
+                "latest_version_num": 5, "latest_sha256": "abc",
+                "updated_at": "2026-12-31T00:00:00Z",
+            }],
+        }))
+        .expect("manifest");
+        let feed = ManifestHeads::from(manifest);
+        let mut heads = CloudHeads::new(OffsetDateTime::UNIX_EPOCH);
+        heads.feed(
+            feed.versions,
+            Some(feed.aliases),
+            Some(feed.digests),
+            OffsetDateTime::UNIX_EPOCH,
+        );
+
+        let save = tracked("local-only", "factorio", "default");
+        for known in [None, Some(4), Some(5)] {
+            let head = heads.head_for(&save, known).expect("the poller's digest");
+            assert_eq!((head.version_num, head.digest.as_str()), (5, "abc"));
+        }
+        assert!(heads.head_for(&save, Some(6)).is_none());
     }
 
     #[test]
@@ -8578,6 +8642,11 @@ mod tests {
         };
 
         let (handle, task) = spawn(api, config, vec![save], events_tx);
+        // Nothing goes up until the server has been heard from.
+        handle
+            .set_cloud_versions(ManifestHeads::default())
+            .await
+            .expect("feed the heads");
 
         // Give the agent a beat to register the save before we touch the
         // folder, or the fs event could land before `AddSave` is
@@ -8590,8 +8659,8 @@ mod tests {
         f.sync_all().expect("sync save file");
         drop(f);
 
-        // Espera `BackupStarted` en 10s. Si el watcher no armara (el bug) o el
-        // reductor no emitiera el backup, esto expira.
+        // If the watcher didn't arm (the bug) or the reducer didn't emit the backup,
+        // this times out.
         let started = tokio::time::timeout(Duration::from_secs(10), async {
             while let Some(evt) = events_rx.recv().await {
                 if let AgentEvent::BackupStarted { save_id, .. } = evt {
