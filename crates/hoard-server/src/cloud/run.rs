@@ -10,8 +10,9 @@ use crate::cloud::{
     routes::{
         admin as admin_routes, blob_dir as blob_dir_routes, blob_proxy, checkout,
         device as device_routes, device_saves, entitlements as ent_routes, events as event_routes,
-        feedback as feedback_routes, logs as log_routes, me, notifications as notification_routes,
-        playtime as playtime_routes, saves, sync as sync_routes,
+        feedback as feedback_routes, game_looks, logs as log_routes, me,
+        notifications as notification_routes, playtime as playtime_routes, saves,
+        sync as sync_routes,
     },
     state::CloudState,
     storage, sync_log_rollup,
@@ -165,6 +166,12 @@ pub async fn run(cfg: Config) -> Result<()> {
             get(device_saves::others)
                 .put(device_saves::report)
                 .route_layer(guarded("device-saves")),
+        )
+        .route(
+            "/v1/game-looks",
+            get(game_looks::get)
+                .put(game_looks::put)
+                .route_layer(guarded("game-looks")),
         )
         // Operator broadcasts for the bell panel. List is read-only; the
         // dismiss endpoint records a per-user, cross-device dismissal (see
@@ -681,6 +688,7 @@ async fn cloud_health(State(state): State<CloudState>) -> axum::Json<HealthBody>
         version_counts: true,
         version_marks: true,
         save_places: true,
+        game_looks: true,
         manifest_pick: true,
         log_min_level: "warn",
         ai_decisions: true,
@@ -727,6 +735,8 @@ struct HealthBody {
     version_marks: bool,
     /// Machines report where they keep each save (`routes::device_saves`).
     save_places: bool,
+    /// The names and pictures picked for games travel (`routes::game_looks`).
+    game_looks: bool,
     /// A restore can ask for just the files it lacks (`saves::pick_from_manifest`).
     manifest_pick: bool,
 }

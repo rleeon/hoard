@@ -656,6 +656,7 @@ pub struct ApiClient {
     save_version_cap: Arc<OnceCell<bool>>,
     version_counts: Arc<OnceCell<bool>>,
     save_places: Arc<OnceCell<bool>>,
+    game_looks: Arc<OnceCell<bool>>,
     manifest_pick: Arc<OnceCell<bool>>,
     version_marks: Arc<OnceCell<bool>>,
     /// The plan's per-save cap, learned from the last 413.
@@ -764,6 +765,7 @@ impl ApiClient {
             save_version_cap: Arc::new(OnceCell::new()),
             version_counts: Arc::new(OnceCell::new()),
             save_places: Arc::new(OnceCell::new()),
+            game_looks: Arc::new(OnceCell::new()),
             manifest_pick: Arc::new(OnceCell::new()),
             version_marks: Arc::new(OnceCell::new()),
             plan_cap: Arc::new(RwLock::new(None)),
@@ -861,6 +863,7 @@ impl ApiClient {
                 let _ = self.save_version_cap.set(h.save_version_cap);
                 let _ = self.version_counts.set(h.version_counts);
                 let _ = self.save_places.set(h.save_places);
+                let _ = self.game_looks.set(h.game_looks);
                 let _ = self.manifest_pick.set(h.manifest_pick);
                 let _ = self.version_marks.set(h.version_marks);
                 Ok::<_, anyhow::Error>(h.mode)
@@ -1798,6 +1801,41 @@ impl ApiClient {
         Ok(out.places)
     }
 
+    /// Do the names and pictures picked for games travel here? Off on any doubt.
+    pub async fn has_game_looks(&self) -> bool {
+        let _ = self.server_mode().await;
+        self.game_looks.get().copied().unwrap_or(false)
+    }
+
+    /// `PUT /v1/game-looks`: what was picked on this machine.
+    pub async fn put_game_looks(&self, body: &GameLooksIn) -> Result<()> {
+        let dev = crate::logship::device_identity();
+        let resp = self
+            .http
+            .put(self.url("/v1/game-looks"))
+            .header("authorization", self.auth_header())
+            .header("x-hoard-device-fp", &dev.fingerprint)
+            .json(body)
+            .send()
+            .await?;
+        Self::ok_or_err(resp).await?;
+        Ok(())
+    }
+
+    /// `GET /v1/game-looks`: what was picked anywhere since the cursor.
+    pub async fn game_looks(&self, since: i64) -> Result<GameLooksOut> {
+        let dev = crate::logship::device_identity();
+        let resp = self
+            .http
+            .get(self.url("/v1/game-looks"))
+            .query(&GameLooksQuery { since })
+            .header("authorization", self.auth_header())
+            .header("x-hoard-device-fp", &dev.fingerprint)
+            .send()
+            .await?;
+        Ok(Self::ok_or_err(resp).await?.json().await?)
+    }
+
     /// `GET /v1/notifications`: the operator's broadcasts, for the bell.
     /// `since` is the client's RFC3339 cursor: only strictly later rows come
     /// back, so nothing is re-delivered after a restart. The fingerprint goes
@@ -2625,8 +2663,8 @@ pub struct CloudVersionManifestOut {
 // re-exported here because `api::DeviceOut` is the public path the desktop
 // already imports.
 pub use hoard_core::wire::{
-    DeviceListOut, DeviceOut, DevicePlaying, Heartbeat, PlayingBeat, SavePlace, SavePlaceOut,
-    SavePlacesIn, SavePlacesOut, SavePlacesQuery,
+    DeviceListOut, DeviceOut, DevicePlaying, GameLooksIn, GameLooksOut, GameLooksQuery, Heartbeat,
+    PlayingBeat, SavePlace, SavePlaceOut, SavePlacesIn, SavePlacesOut, SavePlacesQuery,
 };
 
 /// An operator broadcast (`GET /v1/notifications`). Same shape as the

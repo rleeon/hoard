@@ -103,6 +103,8 @@ pub enum Push {
     NotificationSwitches(NotificationSwitches),
     /// The kept notices changed (see [`Request::NoticeLog`]).
     NoticeLogChanged,
+    /// Something picked for a game changed (see [`Request::GameLooks`]).
+    GameLooksChanged,
 }
 
 /// A connection to the daemon.
@@ -259,6 +261,9 @@ impl Client {
                 Some(ServerFrame::NoticeLogChanged) => {
                     self.pushes.push_back(Push::NoticeLogChanged)
                 }
+                Some(ServerFrame::GameLooksChanged) => {
+                    self.pushes.push_back(Push::GameLooksChanged)
+                }
                 // The farewell is noted **right here**, not when the push is
                 // consumed: this connection is about to close and whoever was waiting
                 // for a response may never get to read the queue.
@@ -381,6 +386,7 @@ impl Client {
                     return Ok(Some(Push::NotificationSwitches(switches)))
                 }
                 Some(ServerFrame::NoticeLogChanged) => return Ok(Some(Push::NoticeLogChanged)),
+                Some(ServerFrame::GameLooksChanged) => return Ok(Some(Push::GameLooksChanged)),
                 Some(ServerFrame::Goodbye { reason }) => {
                     note_farewell(&reason);
                     return Ok(Some(Push::Goodbye { reason }));

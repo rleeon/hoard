@@ -65,6 +65,8 @@ export type Sources = {
   /** Ignored games. Their hours stay in the statistics, and would bring them
    *  back here on their own. */
   ignored?: string[];
+  /** The names of a phone's games (`gameNames.ts`). */
+  phoneNames?: Record<string, string>;
 };
 
 const bySlot = (a: TrackedSave, b: TrackedSave) => (a.slot ?? 99) - (b.slot ?? 99);
@@ -176,7 +178,11 @@ export function buildGames(src: Sources): ConsoleGame[] {
     out.set(slug, g);
   }
   for (const g of out.values()) {
-    g.catalogName ??= g.detected?.display_name ?? titleFromSharedPath(g.saves[0]?.local_path ?? "");
+    g.catalogName ??=
+      g.detected?.display_name ??
+      titleFromSharedPath(g.saves[0]?.local_path ?? "") ??
+      src.phoneNames?.[g.slug] ??
+      null;
   }
   return [...out.values()];
 }

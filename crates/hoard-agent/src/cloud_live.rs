@@ -33,6 +33,7 @@ use crate::agent::{AgentHandle, ManifestHeads};
 use crate::api::ApiClient;
 use crate::cloud_auth;
 use crate::sse;
+use crate::supervisor::Finished;
 
 /// A connection's maximum life. Authentication happens once, when the stream
 /// opens; recycling it now and then means a signed-out or revoked session stops
@@ -77,9 +78,19 @@ pub fn spawn(client: ApiClient, handle: AgentHandle, cfg: Config) -> Vec<JoinHan
     // collapses into a single extra pull.
     let (kick_tx, kick_rx) = mpsc::channel::<()>(1);
 
-    let events = tokio::spawn(events_loop(client.clone(), kick_tx));
+    let events = tokio::spawn(events_loop(client.clone(), kick_tx, true));
     let poll = tokio::spawn(poll_loop(client, handle, cfg, kick_rx));
     vec![poll, events]
+}
+
+/// The event stream alone, for an engine that does not run [`spawn`]: a self-hosted
+/// server, or a device that only uploads. Saves are not pulled from here; what is
+/// picked for the games is (`looks`).
+pub async fn listen(client: ApiClient, is_cloud: bool) -> Finished {
+    // Nobody reads the kicks: sending one to a dropped receiver is a no-op.
+    let (kick_tx, _) = mpsc::channel::<()>(1);
+    events_loop(client, kick_tx, is_cloud).await;
+    Finished
 }
 
 /// The backup poll plus the kick consumer. It runs a pull on every timer tick and
@@ -201,7 +212,7 @@ enum Outcome {
 /// parks watching the session file, with no network, until a `hoard login` (here
 /// or on the desktop, which share the file) leaves a new session, and then it
 /// reconnects.
-async fn events_loop(client: ApiClient, kick_tx: mpsc::Sender<()>) {
+async fn events_loop(client: ApiClient, kick_tx: mpsc::Sender<()>, is_cloud: bool) {
     let mut backoff = BACKOFF_MIN_SECS;
     loop {
         match connect_once(&client, &kick_tx).await {
@@ -219,6 +230,12 @@ async fn events_loop(client: ApiClient, kick_tx: mpsc::Sender<()>) {
                 );
                 sleep(Duration::from_secs(REFUSED_RETRY_SECS)).await;
                 backoff = BACKOFF_MIN_SECS;
+                continue;
+            }
+            // A self-hosted token does not rotate, and the Cloud session on this disk is
+            // none of that server's business.
+            Ok(Outcome::Unauthorized) if !is_cloud => {
+                sleep(Duration::from_secs(REFUSED_RETRY_SECS)).await;
                 continue;
             }
             Ok(Outcome::Unauthorized) => {
@@ -290,6 +307,7 @@ async fn connect_once(client: &ApiClient, kick_tx: &mpsc::Sender<()>) -> anyhow:
     // Whatever landed while this device was not listening produced no frame for
     // it, so a (re)connection starts with a catch-up pull.
     let _ = kick_tx.try_send(());
+    crate::looks::poke();
 
     let deadline = Instant::now() + Duration::from_secs(CONNECTION_MAX_SECS);
     let mut parser = sse::Parser::default();
@@ -305,6 +323,9 @@ async fn connect_once(client: &ApiClient, kick_tx: &mpsc::Sender<()>) -> anyhow:
                     if event.kind == "save" || event.kind == "lagged" {
                         tracing::debug!(kind = %event.kind, "cloud-live: pushed change, pulling");
                         let _ = kick_tx.try_send(());
+                    }
+                    if event.kind == "looks" || event.kind == "lagged" {
+                        crate::looks::poke();
                     }
                 }
             }

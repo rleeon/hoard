@@ -5,7 +5,7 @@
    * hiding a detected or online game. The rules are the ones the old Library
    * and Panel had, with their copy:
    *
-   * - The game's name is this device's alone (`stores/gameNames.ts`); the slug,
+   * - The game's name is only what the user reads (`stores/gameNames.ts`); the slug,
    *   which ties detection, covers and the server row together, never changes.
    * - A folder's number is what pairs it with the same folder on the other
    *   machines, so it is picked from the numbers the game has, never typed. A

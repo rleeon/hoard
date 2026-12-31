@@ -66,6 +66,16 @@ describe("buildGames", () => {
     expect(of("tunic")).toBeUndefined();
   });
 
+  it("names a phone's game by its store page, and only for want of a name", () => {
+    const slug = "android-com-supercell-clashroyale";
+    const phoneNames = { [slug]: "Clash Royale", hades: "not asked" };
+    const cloud = buildGames({ ...none, tracked: [save(slug, { orphan: true })], phoneNames });
+    expect(cloud[0].catalogName).toBe("Clash Royale");
+    const here = buildGames({ ...none, tracked: [save(slug)], detected: [found(slug)], phoneNames });
+    expect(here[0].catalogName).toBe(slug.toUpperCase());
+    expect(buildGames({ ...none, tracked: [save(slug)] })[0].catalogName).toBeNull();
+  });
+
   it("tells a game with a save whether its hours are counted", () => {
     const games = buildGames({
       tracked: [save("hades")],

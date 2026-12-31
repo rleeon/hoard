@@ -13,6 +13,7 @@ pub mod games;
 pub mod install;
 pub mod launch;
 pub mod link;
+pub mod look;
 pub mod notifications;
 pub mod play;
 pub mod restore;

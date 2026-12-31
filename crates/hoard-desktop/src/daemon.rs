@@ -741,6 +741,9 @@ async fn pump_once(app: &AppHandle) -> Result<()> {
         resync,
     );
 
+    // Whatever was picked while nobody here was listening.
+    looks_changed(app);
+
     while let Some(push) = client.next_push().await? {
         match push {
             Push::Event(entry) => {
@@ -793,9 +796,16 @@ async fn pump_once(app: &AppHandle) -> Result<()> {
             Push::NoticeLogChanged => {
                 let _ = app.emit("agent://notice-log", ());
             }
+            Push::GameLooksChanged => looks_changed(app),
         }
     }
     Ok(())
+}
+
+/// The names are the window's to read again; the pictures are downloaded here.
+fn looks_changed(app: &AppHandle) {
+    let _ = app.emit("agent://game-looks", ());
+    tauri::async_runtime::spawn(crate::commands::covers::wear_looks(app.clone()));
 }
 
 /// Paints the service's detection on the channels the screens already listen to,

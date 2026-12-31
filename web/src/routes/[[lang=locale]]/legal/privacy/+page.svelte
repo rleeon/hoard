@@ -82,6 +82,11 @@
         personal, donde aparece tu nombre de usuario, se sustituye por «~» antes de salir de tu
         equipo.
       </p>
+      <p>
+        También guardamos <strong>el nombre, la carátula y el fondo que eliges para cada
+        juego</strong>, para enseñártelos en tus demás dispositivos. De las imágenes guardamos
+        sólo su enlace en la tienda o el catálogo de donde salen, nunca la imagen.
+      </p>
 
       <h3>1.3. Tiempo de juego</h3>
       <p>
@@ -393,6 +398,11 @@
         We also keep <strong>which folder each of your devices has each save in</strong>, and
         which version it has, to show it on the others. Your home folder, where your username
         appears, is replaced with “~” before it leaves your machine.
+      </p>
+      <p>
+        We also keep <strong>the name, the cover and the background you pick for each
+        game</strong>, to show them on your other devices. Of the pictures we only keep their
+        link in the store or catalogue they come from, never the picture itself.
       </p>
 
       <h3>1.3. Playtime</h3>

@@ -7,6 +7,7 @@ pub mod device_saves;
 pub mod entitlements;
 pub mod events;
 pub mod feedback;
+pub mod game_looks;
 pub mod logs;
 pub mod me;
 pub mod notifications;

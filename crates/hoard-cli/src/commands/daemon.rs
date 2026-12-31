@@ -307,7 +307,8 @@ async fn follow_once() -> Result<Followed> {
             Push::Scan(_)
             | Push::Notice(_)
             | Push::NotificationSwitches(_)
-            | Push::NoticeLogChanged => {}
+            | Push::NoticeLogChanged
+            | Push::GameLooksChanged => {}
             // We fell behind and the channel dropped rows. The daemon owns up to
             // it rather than leaving the gap invisible; for a terminal stream,
             // saying so and carrying on from the new cursor is enough.

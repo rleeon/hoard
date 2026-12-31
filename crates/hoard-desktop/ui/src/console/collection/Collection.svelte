@@ -23,7 +23,7 @@
   import { hiddenForNow } from "./session";
   import { forSave, hasAny, warningsOf } from "./warnings";
   import { activity, backupBlocked, filesUnreadable, wrongPathSuspected } from "../../lib/stores/agent";
-  import { customNames, learnNames } from "../../lib/stores/gameNames";
+  import { askPhoneNames, customNames, learnNames, phoneNames } from "../../lib/stores/gameNames";
   import { comparePinned, pinPosition } from "../../lib/stores/pins.svelte";
   import { offerUndo } from "../../lib/actions/navUndo";
   import { byKeys, navFocus, navMarked } from "../../lib/actions/spatialNav";
@@ -103,7 +103,13 @@
   // Hidden for this session: detection still finds them, the grid leaves them out.
   const detected = $derived((report?.games ?? []).filter((d) => !$hiddenForNow.has(d.slug)));
   // Padded with doubles only when the debug panel's test library asks.
-  const games = $derived(padLibrary(buildGames({ tracked, detected, played, playtime, allHours: $allHours, ignored }), $fakeLibrary));
+  const sources = $derived({ tracked, detected, played, playtime, allHours: $allHours, ignored, phoneNames: $phoneNames });
+  const games = $derived(padLibrary(buildGames(sources), $fakeLibrary));
+  const isNameless = (g: ConsoleGame) => !g.catalogName && !g.doubleOf && g.slug.startsWith("android-");
+  const nameless = $derived(games.filter(isNameless).map((g) => g.slug).sort().join("\n"));
+  $effect(() => {
+    if (nameless) void askPhoneNames(nameless.split("\n"));
+  });
   // A double stands for its real game: its art, name and page are that one's.
   const real = (g: ConsoleGame) => g.doubleOf ?? g;
   // The game whose wide art goes behind: a console has none of its own, so the

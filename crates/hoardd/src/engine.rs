@@ -713,6 +713,7 @@ async fn start(events_tx: mpsc::Sender<AgentEvent>) -> anyhow::Result<Started> {
 
     let (presence_handle, presence_task) = presence::spawn(active.client.clone());
     let places_task = hoard_agent::places::keep_reported(active.client.clone());
+    let looks_task = hoard_agent::looks::keep_synced(active.client.clone());
     // Two clones before `agent::spawn` consumes the client. `ApiClient` shares its
     // token cell across clones, so the JWT the refresher rotates reaches the engine
     // and the Cloud push too.
@@ -722,11 +723,21 @@ async fn start(events_tx: mpsc::Sender<AgentEvent>) -> anyhow::Result<Started> {
     let global_sync = config.global_sync;
     let (handle, task) = agent::spawn(active.client, config, saves, events_tx);
 
-    let mut aux = vec![presence_task, tokio::spawn(places_task)];
+    let mut aux = vec![
+        presence_task,
+        tokio::spawn(places_task),
+        tokio::spawn(looks_task),
+    ];
     // The low-latency Cloud push (the server's event stream plus a backup poll). Cloud
     // only, and only with global sync: `backup_only` never writes.
     if active.is_cloud && global_sync {
         aux.push(spawn_cloud_live(live_client, handle.clone()));
+    } else {
+        let is_cloud = active.is_cloud;
+        aux.push(tokio::spawn(hoard_agent::supervisor::supervise(
+            "hoardd event stream",
+            move || cloud_live::listen(live_client.clone(), is_cloud),
+        )));
     }
     // One rotator of the refresh token: this one. `owned()` is `Some` only because
     // we resolved as owners; a client never even receives the refresh token.

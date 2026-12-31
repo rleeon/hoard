@@ -80,13 +80,14 @@
       <Cover slug={`console:${game.console.id}`} {name} class="cx-cover" fit="photo" />
       <span class="cx-ctag">{consoleName(game.console.id).short} · {game.console.games.length}</span>
     {:else}
-      <!-- A console's box can be wide or square, and cropped it lost its title. -->
+      <!-- A console's box can be wide or square, and cropped it lost its title. So can
+           what a phone game has instead of one, its icon. -->
       <Cover
         appId={real.steamAppId}
         slug={real.slug}
         {name}
         class="cx-cover"
-        fit={real.slug.startsWith("emu-") ? "smart" : "cover"}
+        fit={/^(emu|android)-/.test(real.slug) ? "smart" : "cover"}
       />
     {/if}
     {#if pinned}<span class="pin"><Pin size="0.85em" /></span>{/if}

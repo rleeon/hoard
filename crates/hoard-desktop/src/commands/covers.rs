@@ -37,21 +37,27 @@
 //! JS side catches and falls back to the initial-letter placeholder.
 //!
 //! Users can override any game's cover with a custom image stored locally.
-//! Custom covers are saved as `{key}_custom.{ext}` in the same cache dir and
-//! take priority over any downloaded art; a custom background, behind the
-//! game's page, as `{key}_custom_hero.{ext}`.
+//! Custom covers are saved as `{key}_custom.{ext}`, out of the cache
+//! ([`own_dir`]), and take priority over any downloaded art; a custom
+//! background, behind the game's page, as `{key}_custom_hero.{ext}`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
+use hoard_agent::looks::is_shop_picture;
+use hoard_core::ipc::LookPick;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
 
 mod box_art;
 mod libretro;
+mod play;
 mod steamgriddb;
 mod vndb;
+mod worn;
+
+pub(crate) use worn::wear_looks;
 
 const CUSTOM_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "bmp", "tiff", "tif"];
 
@@ -68,6 +74,14 @@ enum CoverKey {
 }
 
 impl CoverKey {
+    /// The key the window addresses the game's art by (`coverKey` in `covers.ts`).
+    fn raw(&self) -> String {
+        match self {
+            CoverKey::Steam(id) => id.to_string(),
+            CoverKey::Slug(slug) => format!("slug-{slug}"),
+        }
+    }
+
     /// Parse the key the frontend sent. All-digits is a Steam app id; anything
     /// else is a slug, with the `slug-` prefix stripped. The prefix is what
     /// keeps the two apart: the catalog really does contain games slugged `2`
@@ -213,19 +227,23 @@ fn find_custom(dir: &std::path::Path, stems: &[String], own: Own) -> Option<Path
 ///
 /// `backdrop` asks for the blurred wash a letterboxed poster sits on instead
 /// (see [`make_backdrop`]), and fails when the art can't be read for one.
+///
+/// `icon` asks for the phone's own icon of the game, which needs no store: what the
+/// frame shows while they cannot be asked.
 #[tauri::command]
 pub async fn cover_bytes(
     app: tauri::AppHandle,
     key: String,
     size: Option<u32>,
     backdrop: Option<bool>,
+    icon: Option<bool>,
 ) -> Result<Response, String> {
     let cover = CoverKey::parse(&key).ok_or_else(|| format!("cover: bad key {key:?}"))?;
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("covers");
+    if icon == Some(true) {
+        let icon = app_icon(&cover).await.map(Response::new);
+        return icon.ok_or_else(|| format!("cover: no icon for {key:?}"));
+    }
+    let dir = covers_dir(&app)?;
 
     let bytes = source_bytes(&app, &cover, &dir).await?;
     let variant = if backdrop == Some(true) {
@@ -289,7 +307,7 @@ async fn source_bytes(
 
     // Fast path 1: user has set a custom cover for this game.
     if let Some(custom) = tokio::task::spawn_blocking({
-        let dir = dir.to_path_buf();
+        let dir = own_dir(app).await?;
         let stems = stems.clone();
         move || find_custom(&dir, &stems, Own::Cover)
     })
@@ -328,7 +346,75 @@ async fn source_bytes(
         }
     }
 
-    look_up(app, cover, dir, &stems, false).await
+    let drawn = dir.join(format!("{stem}{PLAY_SUFFIX}.jpg"));
+    if let Ok(poster) = tokio::fs::read(&drawn).await {
+        if !poster.is_empty() {
+            if !marker_still_stands(&marker).await {
+                let (app, cover, dir) = (app.clone(), cover.clone(), dir.to_path_buf());
+                once_behind(
+                    &app.clone(),
+                    &cover.clone(),
+                    Own::Cover,
+                    drawn,
+                    async move { look_up(&app, &cover, &dir, &stems, true).await.is_ok() },
+                );
+            }
+            return Ok(poster);
+        }
+    }
+
+    match look_up(app, cover, dir, &stems, false).await {
+        Ok(bytes) => Ok(bytes),
+        // Not the icon: the window would keep it as the cover, and ask no more.
+        Err(e) if e.contains("unreachable") => Err(e),
+        Err(e) => app_icon(cover).await.ok_or(e),
+    }
+}
+
+/// Cache-name suffix for the poster drawn from a phone game's page ([`play::poster`]).
+/// It goes with the "no art" verdict and not with the portraits, which are never asked
+/// for again: a real one found later takes its place, and with none it is drawn anew,
+/// from a picture the makers change with every season.
+const PLAY_SUFFIX: &str = "_play";
+
+/// On Android, a game with no art anywhere still has its icon (`MainActivity.kt` keeps
+/// them beside the list of games). Never stored: art found later takes its place.
+async fn app_icon(cover: &CoverKey) -> Option<Vec<u8>> {
+    let CoverKey::Slug(slug) = cover else {
+        return None;
+    };
+    let icons = Path::new(&std::env::var_os("HOARD_PHONE_GAMES")?).with_file_name("icons");
+    let app = play::app_here(slug).await?;
+    tokio::fs::read(icons.join(format!("{app}.png"))).await.ok()
+}
+
+/// What the phone games in `slugs` are called, from their pages on Google Play. Only the
+/// phone they are on has their names: a computer they are synced to showed `Android Com
+/// Supercell Clashroyale`. Kept beside the covers, so that one start asks for each.
+#[tauri::command]
+pub async fn phone_game_names(
+    app: AppHandle,
+    slugs: Vec<String>,
+) -> Result<HashMap<String, String>, String> {
+    let dir = covers_dir(&app)?;
+    let file = dir.join("phone_names.json");
+    let kept = tokio::fs::read(&file).await.unwrap_or_default();
+    let mut names: HashMap<String, String> = serde_json::from_slice(&kept).unwrap_or_default();
+    let known = names.len();
+    for slug in slugs {
+        if names.contains_key(&slug) {
+            continue;
+        }
+        if let Fetch::Bytes(page) = play::page(&slug).await {
+            names.insert(slug, page.name);
+        }
+    }
+    if names.len() > known {
+        let _ = tokio::fs::create_dir_all(&dir).await;
+        let kept = serde_json::to_vec(&names).map_err(|e| e.to_string())?;
+        let _ = tokio::fs::write(&file, kept).await;
+    }
+    Ok(names)
 }
 
 /// Bumped to have every portrait on disk asked for once more, in the
@@ -340,7 +426,9 @@ async fn source_bytes(
 /// (`{stem}_600x900.gen`), see [`keep_portrait`].
 ///
 /// 2 on 25-12-2026: an emulator's logo gave way to a cover in the index.
-const PORTRAIT_GENERATION: u32 = 2;
+///
+/// 3 on a phone alone, 31-12-2026: its games' icons had been stored as portraits.
+const PORTRAIT_GENERATION: u32 = if cfg!(target_os = "android") { 3 } else { 2 };
 
 /// Whether the portrait at `path` was stored under this [`PORTRAIT_GENERATION`].
 async fn portrait_is_current(path: &Path) -> bool {
@@ -362,30 +450,51 @@ static ASKING_AGAIN: LazyLock<Mutex<std::collections::HashSet<PathBuf>>> =
 /// means `stored` was a guess, and it goes; no answer (offline, a store
 /// saying "too many") leaves it for the next launch.
 fn ask_again(app: &AppHandle, cover: &CoverKey, dir: &Path, stems: &[String], stored: PathBuf) {
-    if !ASKING_AGAIN
-        .lock()
-        .map(|mut asking| asking.insert(stored.clone()))
-        .unwrap_or(false)
-    {
-        return;
-    }
     let (app, cover, dir, stems) = (
         app.clone(),
         cover.clone(),
         dir.to_path_buf(),
         stems.to_vec(),
     );
+    once_behind(
+        &app.clone(),
+        &cover.clone(),
+        Own::Cover,
+        stored.clone(),
+        async move {
+            let marker = dir.join(format!("{}{PORTRAIT_SUFFIX}.none", stems[0]));
+            let fresh = dir.join(format!("{}{PORTRAIT_SUFFIX}.jpg", stems[0]));
+            // A verdict from before is not this one.
+            let _ = tokio::fs::remove_file(&marker).await;
+            let _ = look_up(&app, &cover, &dir, &stems, true).await;
+            let found = portrait_is_current(&fresh).await;
+            let none = !found && tokio::fs::try_exists(&marker).await.unwrap_or(false);
+            if (found && fresh != stored) || none {
+                let _ = tokio::fs::remove_file(&stored).await;
+                let _ = tokio::fs::remove_file(stored.with_extension("gen")).await;
+            }
+            found || none
+        },
+    );
+}
+
+/// Runs `work` on the picture `stored` in the background, unless it is running already.
+/// When it says there is another, the frames that draw the game load it again.
+fn once_behind(
+    app: &AppHandle,
+    cover: &CoverKey,
+    own: Own,
+    stored: PathBuf,
+    work: impl std::future::Future<Output = bool> + Send + 'static,
+) {
+    let first = ASKING_AGAIN.lock().map(|mut a| a.insert(stored.clone()));
+    if !first.unwrap_or(false) {
+        return;
+    }
+    let (app, cover) = (app.clone(), cover.clone());
     tauri::async_runtime::spawn(async move {
-        let marker = dir.join(format!("{}{PORTRAIT_SUFFIX}.none", stems[0]));
-        let fresh = dir.join(format!("{}{PORTRAIT_SUFFIX}.jpg", stems[0]));
-        // A verdict from before is not this one.
-        let _ = tokio::fs::remove_file(&marker).await;
-        let _ = look_up(&app, &cover, &dir, &stems, true).await;
-        let found = portrait_is_current(&fresh).await;
-        let none = !found && tokio::fs::try_exists(&marker).await.unwrap_or(false);
-        if (found && fresh != stored) || none {
-            let _ = tokio::fs::remove_file(&stored).await;
-            let _ = tokio::fs::remove_file(stored.with_extension("gen")).await;
+        if work.await {
+            worn::announce(&app, &cover, own);
         }
         if let Ok(mut asking) = ASKING_AGAIN.lock() {
             asking.remove(&stored);
@@ -507,7 +616,15 @@ async fn look_up(
                 mark_artless(dir, &marker).await;
                 return Err(format!("cover {slug}: console not in the index"));
             }
-            let name = store_name(app, &slug).await;
+            let phone = match play::page(&slug).await {
+                Fetch::Bytes(page) => Some(page),
+                Fetch::Missing => None,
+                Fetch::Unavailable => return Err(format!("cover {slug}: store unreachable")),
+            };
+            let name = match &phone {
+                Some(page) => page.name.clone(),
+                None => store_name(app, &slug).await,
+            };
             let names = std::iter::once(name.clone()).chain(shorter_name(&name));
             let mut nearest = None;
             let mut exact = None;
@@ -540,9 +657,31 @@ async fn look_up(
                     Fetch::Missing => {}
                 }
             }
-            match exact.or(nearest) {
+            let mut found = exact.or(nearest);
+            if let (None, Some(page)) = (found, &phone) {
+                let Ok(same) = phone_on_steam(page).await else {
+                    return Err(format!("cover {slug}: store unreachable"));
+                };
+                found = same;
+            }
+            match found {
                 Some(id) => id,
                 None => {
+                    if let Some(page) = &phone {
+                        match play::poster(page).await {
+                            Fetch::Bytes(bytes) => {
+                                mark_artless(dir, &marker).await;
+                                let drawn = dir.join(format!("{stem}{PLAY_SUFFIX}.jpg"));
+                                let _ = tokio::fs::write(&drawn, &bytes).await;
+                                hoard_agent::telemetry::no_cover(&slug, "icon");
+                                return Ok(bytes);
+                            }
+                            Fetch::Unavailable => {
+                                return Err(format!("cover {slug}: store unreachable"));
+                            }
+                            Fetch::Missing => {}
+                        }
+                    }
                     mark_artless(dir, &marker).await;
                     // The one row that turns into work: this slug is what
                     // goes in `covers.json`. Reported here and not at the top
@@ -1143,6 +1282,51 @@ async fn hero_for(
         .ok_or_else(|| format!("hero {key}: unreadable"))
 }
 
+/// Where the pictures a person picked are. They were with the downloaded ones until
+/// 31-12-2026, in a cache folder: Android empties those when it runs short of room, and so
+/// do the cleaners people run on a computer. The ones there move here, once.
+async fn own_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    static MOVED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
+    let own = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let own = own.join("art");
+    let cache = covers_dir(app)?;
+    let to = own.clone();
+    let moved = MOVED.get_or_init(|| async {
+        let _ = tokio::task::spawn_blocking(move || move_own(&cache, &to)).await;
+    });
+    moved.await;
+    Ok(own)
+}
+
+/// One that cannot be moved stays where it is, for the next start: no reason to go
+/// without the rest of the covers.
+fn move_own(cache: &Path, own: &Path) {
+    let _ = std::fs::create_dir_all(own);
+    let Ok(entries) = std::fs::read_dir(cache) else {
+        return;
+    };
+    for from in entries.flatten().map(|e| e.path()) {
+        let stem = from
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        let picked = [Own::Cover, Own::Background];
+        if !picked.iter().any(|own| stem.ends_with(own.suffix())) {
+            continue;
+        }
+        let to = own.join(from.file_name().unwrap_or_default());
+        if to.exists() || std::fs::rename(&from, &to).is_ok() {
+            continue;
+        }
+        // The two folders can be on two disks.
+        let copied = std::fs::read(&from)
+            .is_ok_and(|bytes| hoard_agent::atomic_write::write_atomic(&to, &bytes).is_ok());
+        if copied {
+            let _ = std::fs::remove_file(&from);
+        }
+    }
+}
+
 fn covers_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(app
         .path()
@@ -1164,7 +1348,9 @@ fn covers_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 ///   2. Steam, by the app id detection found, the catalog's, or a store result
 ///      named exactly like the game: its library hero (1920x620), else a
 ///      screenshot of the game (Rune Classic has no hero);
-///   3. the Microsoft Store's hero art, by exact name.
+///   3. a phone game's wide picture on Google Play ([`play`]), softer than its
+///      screenshots there but with no buttons drawn over it;
+///   4. the Microsoft Store's hero art, by exact name.
 ///
 /// No looser than exact names: a wrong cover is a small picture in a grid, a
 /// wrong hero is half the window ("minecraft" finds Minecraft Dungeons). With
@@ -1178,7 +1364,7 @@ async fn wide_source(
     let dir = covers_dir(app)?;
     // One the person picked comes before anything found.
     let custom = tokio::task::spawn_blocking({
-        let dir = dir.clone();
+        let dir = own_dir(app).await?;
         let stems = stems_for(app, &cover).await;
         move || find_custom(&dir, &stems, Own::Background)
     })
@@ -1194,6 +1380,32 @@ async fn wide_source(
     let source = dir.join(format!("{stem}{HERO_SUFFIX}.jpg"));
     if let Ok(bytes) = tokio::fs::read(&source).await {
         if !bytes.is_empty() {
+            // Behind the one on screen. With nothing found the one there is does for another
+            // season, and with no answer it is asked again.
+            if out_of_season(&source).await {
+                let (app, held) = (app.clone(), bytes.clone());
+                let changed = (app.clone(), cover.clone());
+                once_behind(
+                    &changed.0,
+                    &changed.1,
+                    Own::Background,
+                    source.clone(),
+                    async move {
+                        match find_wide_art(&app, &cover, &dir, detected).await {
+                            Fetch::Bytes((bytes, _, adult)) => {
+                                let _ = tokio::fs::write(&source, &bytes).await;
+                                stamp_adult(&source, adult).await;
+                                bytes != held
+                            }
+                            Fetch::Missing => {
+                                let _ = tokio::fs::write(&source, &held).await;
+                                false
+                            }
+                            Fetch::Unavailable => false,
+                        }
+                    },
+                );
+            }
             return Ok((bytes, false));
         }
     }
@@ -1255,6 +1467,12 @@ async fn wide_source(
     }
 }
 
+/// Whether a phone game's stored wide art is due another look, see [`SEASON`].
+async fn out_of_season(source: &Path) -> bool {
+    let stored = tokio::fs::metadata(source).await.and_then(|m| m.modified());
+    ttl_of(source) == SEASON && stored.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > SEASON))
+}
+
 /// [`wide_source`]'s search, without the cache: the art, which source it came
 /// from and whether it is marked adult, `Missing` only when every source
 /// answered without it.
@@ -1290,6 +1508,13 @@ async fn find_wide_art(
         }
         ps5 = Some(ps5_name(slug, game.as_ref()));
     }
+    let phone = match play::page(slug.unwrap_or_default()).await {
+        Fetch::Bytes(page) => Some(page),
+        Fetch::Missing => None,
+        Fetch::Unavailable => return Fetch::Unavailable,
+    };
+    // The name it goes by, where its slug is no name.
+    let named = ps5.clone().or(phone.as_ref().map(|page| page.name.clone()));
     // Any other emulator's title goes by our list and the console's own pictures.
     // One that is only a serial or a number has its cover stand in, or its
     // emulator's wide art when the emulator's is all the cover it has.
@@ -1319,11 +1544,15 @@ async fn find_wide_art(
     let app_id = match (known, slug) {
         (Some(id), _) => Some(id),
         (None, Some(slug)) => {
-            let name = match &ps5 {
+            let name = match &named {
                 Some(name) => name.clone(),
                 None => store_name(app, slug).await,
             };
-            match steam_store_exact(&name).await {
+            let found = match (steam_store_exact(&name).await, &phone) {
+                (Ok(None), Some(page)) => phone_on_steam(page).await,
+                (found, _) => found,
+            };
+            match found {
                 Ok(found) => found,
                 Err(()) => return Fetch::Unavailable,
             }
@@ -1336,6 +1565,15 @@ async fn find_wide_art(
             Fetch::Unavailable => return Fetch::Unavailable,
             Fetch::Missing => {}
         }
+    }
+    if let Some(url) = phone.and_then(|page| page.wide) {
+        match fetch(&url).await {
+            Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "play", false)),
+            Fetch::Unavailable => return Fetch::Unavailable,
+            Fetch::Missing => {}
+        }
+    }
+    if let Some(app_id) = app_id {
         match steam_screenshot(app_id).await {
             Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "screenshot", false)),
             Fetch::Unavailable => return Fetch::Unavailable,
@@ -1343,7 +1581,7 @@ async fn find_wide_art(
         }
     }
     let name = match (app_id, slug) {
-        _ if ps5.is_some() => ps5,
+        _ if named.is_some() => named,
         (Some(id), _) => match (appdetails_name(id).await, slug) {
             (Some(name), _) => Some(name),
             (None, Some(slug)) => Some(store_name(app, slug).await),
@@ -1757,11 +1995,27 @@ const PORTRAIT_SUFFIX: &str = "_600x900";
 /// 6: VNDB, and SteamGridDB with the person's own key (discussion #140).
 ///
 /// 7: console games by their title, and their screen as wide art.
-const LOOKUP_STRATEGY: u32 = 7;
+///
+/// 8: a phone's games by their name on Google Play, and its pictures.
+const LOOKUP_STRATEGY: u32 = 8;
 
 /// Steam publishes vertical art for older games later on, so a negative
 /// verdict also expires with time, not just with a better search.
 const MARKER_TTL: std::time::Duration = std::time::Duration::from_secs(30 * 24 * 3600);
+
+/// The same for a phone's games, and how long their pictures from Google Play are kept:
+/// the makers change those with every season and offer. Clash Royale's said `claim it
+/// starting Dec 27` on 31-12-2026, and would have for good. A
+/// picture the person picked is never looked at again.
+const SEASON: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 3600);
+
+fn ttl_of(file: &Path) -> std::time::Duration {
+    let name = file.file_name().and_then(|n| n.to_str());
+    match name.is_some_and(|n| n.starts_with("slug-android-")) {
+        true => SEASON,
+        false => MARKER_TTL,
+    }
+}
 
 /// `true` if a "no vertical art" marker is still worth believing: written by
 /// the search we run today, and recent enough. Anything else (missing, an older
@@ -1776,7 +2030,7 @@ async fn marker_still_stands(marker: &std::path::Path) -> bool {
     tokio::fs::metadata(marker)
         .await
         .and_then(|m| m.modified())
-        .map(|t| t.elapsed().map(|age| age < MARKER_TTL).unwrap_or(true))
+        .map(|t| t.elapsed().map(|age| age < ttl_of(marker)).unwrap_or(true))
         .unwrap_or(false)
 }
 
@@ -2126,18 +2380,14 @@ pub async fn has_custom_cover(
 ) -> Result<bool, String> {
     let cover = CoverKey::parse(&key).ok_or_else(|| format!("cover: bad key {key:?}"))?;
     let stems = stems_for(&app, &cover).await;
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("covers");
+    let dir = own_dir(&app).await?;
     let own = Own::from_flag(background);
     tokio::task::spawn_blocking(move || find_custom(&dir, &stems, own).is_some())
         .await
         .map_err(|e| e.to_string())
 }
 
-/// Copy a user-selected image into the cover cache as a custom cover for the
+/// Copy a user-selected image into [`own_dir`] as a custom cover for the
 /// given game, or with `background`, as the picture behind its page. The file
 /// is stored as `{key}_custom.{ext}` (`_custom_hero` for a background)
 /// preserving the original extension. Any previous one is replaced.
@@ -2159,38 +2409,46 @@ pub async fn set_custom_cover(
         .unwrap_or("jpg")
         .to_lowercase();
 
-    let dest = fresh_custom_slot(&app, &key, background, &ext).await?;
+    let (cover, own) = game_and_kind(&key, background)?;
+    let dest = fresh_custom_slot(&app, &cover, own, &ext).await?;
     tokio::fs::copy(src, &dest)
         .await
         .map_err(|e| e.to_string())?;
+    worn::tell(&app, &cover, own, LookPick::File).await;
     Ok(())
 }
 
-/// Where a game's own cover (or with `background`, background) goes as an
-/// `ext` file, with any earlier one, of whatever extension, already gone.
+fn game_and_kind(key: &str, background: Option<bool>) -> Result<(CoverKey, Own), String> {
+    let cover = CoverKey::parse(key).ok_or_else(|| format!("cover: bad key {key:?}"))?;
+    Ok((cover, Own::from_flag(background)))
+}
+
+/// Where a game's own cover (or background) goes as an `ext` file, with any earlier
+/// one, of whatever extension, already gone.
 async fn fresh_custom_slot(
     app: &AppHandle,
-    key: &str,
-    background: Option<bool>,
+    cover: &CoverKey,
+    own: Own,
     ext: &str,
 ) -> Result<PathBuf, String> {
-    let suffix = Own::from_flag(background).suffix();
-    let stem = CoverKey::parse(key)
-        .ok_or_else(|| format!("cover: bad key {key:?}"))?
-        .stem();
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("covers");
+    let dir = own_dir(app).await?;
     tokio::fs::create_dir_all(&dir)
         .await
         .map_err(|e| e.to_string())?;
-    for old_ext in CUSTOM_EXTENSIONS {
-        let old = dir.join(format!("{stem}{suffix}.{old_ext}"));
-        let _ = tokio::fs::remove_file(&old).await;
+    drop_custom(app, &dir, cover, own).await;
+    Ok(dir.join(format!("{}{}.{ext}", cover.stem(), own.suffix())))
+}
+
+/// Takes a game's own picture away, with the link it came from. Under both its names,
+/// or giving it up would surface one set years ago under the app-id filename.
+async fn drop_custom(app: &AppHandle, dir: &Path, cover: &CoverKey, own: Own) {
+    for stem in stems_for(app, cover).await {
+        for ext in CUSTOM_EXTENSIONS {
+            let old = dir.join(format!("{stem}{}.{ext}", own.suffix()));
+            let _ = tokio::fs::remove_file(&old).await;
+        }
+        worn::note_link(dir, &stem, own, None);
     }
-    Ok(dir.join(format!("{stem}{suffix}.{ext}")))
 }
 
 // ---- art picked by hand: the «Covers and backgrounds» shop
@@ -2201,7 +2459,7 @@ async fn fresh_custom_slot(
 // Microsoft, 600×900 at Steam). The window draws them straight from each
 // store's CDN, with its store and its size in pixels on it. Only the one
 // picked is downloaded, here, into the slot a picture of your own goes in:
-// nothing is hosted by us, and it stays on this device.
+// nothing is hosted by us.
 
 /// How many games the shop lists for one name.
 const ART_GAMES: usize = hoard_agent::catalog::ART_SEARCH_LIMIT;
@@ -2839,36 +3097,12 @@ fn screenshot_urls(json: &serde_json::Value, id: &str) -> Vec<Shot> {
         .collect()
 }
 
-/// A picture the shop listed: over HTTPS, on Steam's, the Microsoft Store's,
-/// GOG's, VNDB's or SteamGridDB's CDN. Nothing else is downloaded or sized by
-/// the shop.
-fn is_shop_picture(url: &str) -> bool {
-    let Ok(url) = reqwest::Url::parse(url) else {
-        return false;
-    };
-    let gog = |h: &str| {
-        h == "images.gog-statics.com"
-            || h.strip_prefix("images-")
-                .and_then(|rest| rest.strip_suffix(".gog-statics.com"))
-                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-    };
-    url.scheme() == "https"
-        && url.host_str().is_some_and(|h| {
-            h.ends_with(".steamstatic.com")
-                || h == "steamcdn-a.akamaihd.net"
-                || h == "store-images.s-microsoft.com"
-                || gog(h)
-                || h == "t.vndb.org"
-                || h == "cdn.steamgriddb.com"
-                || h == "cdn2.steamgriddb.com"
-        })
-}
-
 /// Download a picture picked in the shop into the slot [`set_custom_cover`]
 /// fills from a file: the game's own cover, or with `background`, the picture
 /// behind its page. Only the shop's pictures, at their largest
 /// ([`largest_picture`]), and only what is a picture; any earlier one of the
-/// game's own is replaced. It stays on this device.
+/// game's own is replaced. Its link goes to the account's other machines, which
+/// download their own ([`worn`]).
 #[tauri::command]
 pub async fn set_custom_cover_from_url(
     app: tauri::AppHandle,
@@ -2876,11 +3110,15 @@ pub async fn set_custom_cover_from_url(
     url: String,
     background: Option<bool>,
 ) -> Result<(), String> {
+    let (cover, own) = game_and_kind(&key, background)?;
     let (bytes, ext) = largest_picture(&url).await?;
-    let dest = fresh_custom_slot(&app, &key, background, ext).await?;
+    let dest = fresh_custom_slot(&app, &cover, own, ext).await?;
     tokio::fs::write(&dest, &bytes)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    worn::note_link(&own_dir(&app).await?, &cover.stem(), own, Some(&url));
+    worn::tell(&app, &cover, own, LookPick::Value { value: url }).await;
+    Ok(())
 }
 
 /// A picture the shop listed at its largest: a screenshot as it was uploaded
@@ -3215,7 +3453,10 @@ pub async fn retry_missing_art(app: tauri::AppHandle) -> Result<u32, String> {
         let mut dropped = 0;
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) == Some("none")
+            let base = path.file_stem().and_then(|s| s.to_str());
+            // A poster drawn for want of a real one goes with its verdict.
+            if (path.extension().and_then(|e| e.to_str()) == Some("none")
+                || base.is_some_and(|b| b.ends_with(PLAY_SUFFIX)))
                 && std::fs::remove_file(&path).is_ok()
             {
                 dropped += 1;
@@ -3244,21 +3485,9 @@ pub async fn remove_custom_cover(
     key: String,
     background: Option<bool>,
 ) -> Result<(), String> {
-    let cover = CoverKey::parse(&key).ok_or_else(|| format!("cover: bad key {key:?}"))?;
-    let suffix = Own::from_flag(background).suffix();
-    let dir = app
-        .path()
-        .app_cache_dir()
-        .map_err(|e| e.to_string())?
-        .join("covers");
-    // Both names, or "restore" would drop the new custom cover and surface one
-    // the user set years ago under the app-id filename.
-    for stem in stems_for(&app, &cover).await {
-        for ext in CUSTOM_EXTENSIONS {
-            let path = dir.join(format!("{stem}{suffix}.{ext}"));
-            let _ = tokio::fs::remove_file(&path).await;
-        }
-    }
+    let (cover, own) = game_and_kind(&key, background)?;
+    drop_custom(&app, &own_dir(&app).await?, &cover, own).await;
+    worn::tell(&app, &cover, own, LookPick::Default).await;
     Ok(())
 }
 
@@ -3475,6 +3704,47 @@ async fn steam_store_search(term: &str) -> Result<Vec<(u32, String)>, ()> {
 /// Civilization VII", "minecraft java edition" is not "Minecraft Dungeons".
 async fn steam_store_exact(term: &str) -> Result<Option<u32>, ()> {
     Ok(exact_in(&steam_store_search(term).await?, term))
+}
+
+/// A phone's game on Steam when no result is named exactly like it: see
+/// [`play::Page::may_be`]. Only one by the same maker.
+async fn phone_on_steam(page: &play::Page) -> Result<Option<u32>, ()> {
+    let mut found = steam_store_search(&page.name).await?;
+    found.extend(steam_store_search(&play::without_pitch(&page.name)).await?);
+    let mut seen = std::collections::HashSet::new();
+    found.retain(|(id, name)| page.may_be(name) && seen.insert(*id));
+    for (id, _) in found.into_iter().take(3) {
+        if page.by(&steam_makers(id).await?) {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+/// Who made and who published a Steam game.
+async fn steam_makers(app_id: u32) -> Result<Vec<String>, ()> {
+    let id = app_id.to_string();
+    let resp = reqwest::Client::new()
+        .get("https://store.steampowered.com/api/appdetails")
+        .query(&[
+            ("appids", id.as_str()),
+            ("filters", "developers,publishers"),
+            ("l", "english"),
+        ])
+        .timeout(STORE_TIMEOUT)
+        .send()
+        .await
+        .map_err(|_| ())?;
+    if !resp.status().is_success() {
+        return Err(());
+    }
+    let json: serde_json::Value = resp.json().await.map_err(|_| ())?;
+    let data = &json[&id]["data"];
+    let listed = ["developers", "publishers"].map(|by| data[by].as_array());
+    let names = listed.into_iter().flatten().flatten();
+    Ok(names
+        .filter_map(|n| Some(n.as_str()?.to_string()))
+        .collect())
 }
 
 /// A name as letters and digits only, lowercased.
@@ -3972,8 +4242,8 @@ mod tests {
     }
 
     use super::{
-        assets_of, bare_name, capsule_paths, deslugify, marker_still_stands, CoverKey, Variant,
-        LOOKUP_STRATEGY,
+        assets_of, bare_name, capsule_paths, deslugify, marker_still_stands, move_own,
+        out_of_season, CoverKey, Variant, LOOKUP_STRATEGY, SEASON,
     };
 
     /// The stores themselves, for the games that were left without art.
@@ -4442,6 +4712,54 @@ mod tests {
         assert!(path_of(&payload)
             .unwrap()
             .ends_with("library_600x900.jpg?t=1781089207"));
+    }
+
+    #[tokio::test]
+    async fn only_a_phones_art_goes_out_of_season() {
+        let dir = tempfile::tempdir().unwrap();
+        let aged = |name: &str| {
+            let art = dir.path().join(name);
+            std::fs::write(&art, super::LOOKUP_STRATEGY.to_string()).unwrap();
+            let old = std::time::SystemTime::now() - SEASON - std::time::Duration::from_secs(60);
+            let file = std::fs::File::options().write(true).open(&art).unwrap();
+            file.set_modified(old).unwrap();
+            art
+        };
+        let phone = aged("slug-android-com-supercell-clashroyale_hero.jpg");
+        assert!(out_of_season(&phone).await);
+        std::fs::write(&phone, b"new").unwrap();
+        assert!(!out_of_season(&phone).await);
+        assert!(!out_of_season(&aged("slug-hades_hero.jpg")).await);
+        assert!(!marker_still_stands(&aged("slug-android-com-king_600x900.none")).await);
+        assert!(marker_still_stands(&aged("slug-hades_600x900.none")).await);
+    }
+
+    #[test]
+    fn a_picture_of_ones_own_leaves_the_cache_and_nothing_else_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cache, own) = (dir.path().join("cache"), dir.path().join("own"));
+        std::fs::create_dir_all(&cache).unwrap();
+        let picked = ["slug-larp_custom.jpg", "slug-larp_custom_hero.png"];
+        for name in picked
+            .iter()
+            .chain(&["slug-larp_600x900.jpg", "slug-larp_hero.jpg"])
+        {
+            std::fs::write(cache.join(name), name).unwrap();
+        }
+        move_own(&cache, &own);
+        for name in picked {
+            assert_eq!(std::fs::read_to_string(own.join(name)).unwrap(), name);
+            assert!(!cache.join(name).exists());
+        }
+        assert_eq!(std::fs::read_dir(&own).unwrap().count(), 2);
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 2);
+        // One picked since wins over what an older version left in the cache.
+        std::fs::write(own.join(picked[0]), b"newer").unwrap();
+        std::fs::write(cache.join(picked[0]), b"older").unwrap();
+        move_own(&cache, &own);
+        assert_eq!(std::fs::read(own.join(picked[0])).unwrap(), b"newer");
+        // Nothing downloaded yet: nothing to move.
+        move_own(&dir.path().join("none"), &own);
     }
 
     #[tokio::test]

@@ -345,7 +345,7 @@
   const revertToAuto = () =>
     run(() => api.clearManualPath(game.slug), $_("library.manual_path_cleared", { values: { name } }));
 
-  // ---- the game's own cover and background, kept on this machine only
+  // ---- the game's own cover and background
   const artKey = $derived(coverKey(game.steamAppId, game.slug));
   let ownCover = $state(false);
   let ownBackground = $state(false);

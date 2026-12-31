@@ -15,6 +15,7 @@ pub mod cas;
 pub mod device_saves;
 pub mod devices;
 pub mod events;
+pub mod game_looks;
 pub mod games;
 pub mod health;
 pub mod logs;

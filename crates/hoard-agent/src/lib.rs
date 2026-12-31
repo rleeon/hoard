@@ -42,6 +42,7 @@ pub(crate) mod level;
 pub mod library;
 pub mod locks;
 pub mod logship;
+pub mod looks;
 pub mod lutris;
 pub mod manifest;
 pub mod mirror;

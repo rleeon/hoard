@@ -37,25 +37,40 @@ pub struct SaveEvent {
     pub version_num: i64,
 }
 
+/// What a stream is told.
+#[derive(Clone, Debug)]
+pub enum Push {
+    Save(SaveEvent),
+    /// Something picked for a game changed (`routes::game_looks`). Only that: the
+    /// listener asks for what is new, and a frame it misses costs it nothing.
+    Looks,
+}
+
+impl From<SaveEvent> for Push {
+    fn from(ev: SaveEvent) -> Self {
+        Self::Save(ev)
+    }
+}
+
 /// Bounded backlog per user channel. A device that falls this far behind gets a
 /// `lagged` hint and does a full catch-up pull, so a small buffer is plenty.
 const CHANNEL_CAPACITY: usize = 64;
 
-/// Per-user fan-out of [`SaveEvent`]s. A user's `broadcast` channel is created
+/// Per-user fan-out of [`Push`]es. A user's `broadcast` channel is created
 /// lazily on their first `/v1/events` subscribe; the snapshot-commit path
 /// publishes into it. Lives in [`ServerState`]; uses interior mutability so it
 /// can sit behind the shared `Arc<ServerState>` without its own lock dance at
 /// the call sites. Cloud keeps its own in `CloudState`.
 #[derive(Default)]
 pub struct EventBus {
-    inner: Mutex<HashMap<Uuid, broadcast::Sender<SaveEvent>>>,
+    inner: Mutex<HashMap<Uuid, broadcast::Sender<Push>>>,
 }
 
 impl EventBus {
     /// Subscribe `user` to their event stream, creating the channel on first
     /// use. The returned receiver keeps the channel alive for as long as the
     /// SSE connection holds it.
-    pub fn subscribe(&self, user: Uuid) -> broadcast::Receiver<SaveEvent> {
+    pub fn subscribe(&self, user: Uuid) -> broadcast::Receiver<Push> {
         // A poisoned lock only means another thread panicked mid-insert; the
         // map is still usable, so keep serving instead of panicking the request.
         let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -77,10 +92,10 @@ impl EventBus {
     /// no-op when nobody is connected. `broadcast::Sender::send` errors only
     /// when there are zero live receivers, so that case doubles as our cue to
     /// drop the channel and keep the map from growing without bound.
-    pub fn publish(&self, user: Uuid, ev: SaveEvent) {
+    pub fn publish(&self, user: Uuid, ev: impl Into<Push>) {
         let mut map = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(tx) = map.get(&user) {
-            if tx.send(ev).is_err() {
+            if tx.send(ev.into()).is_err() {
                 map.remove(&user);
             }
         }
@@ -88,7 +103,8 @@ impl EventBus {
 }
 
 /// `GET /v1/events`: long-lived SSE stream of the authenticated user's save
-/// changes. Emits `event: save` frames carrying the JSON [`SaveEvent`], and an
+/// changes. Emits `event: save` frames carrying the JSON [`SaveEvent`], an empty
+/// `event: looks` when something picked for a game changed, and an
 /// `event: lagged` hint if the client fell behind (it should respond with a
 /// full catch-up pull). A 25 s keep-alive comment keeps idle proxies from
 /// cutting the connection.
@@ -101,12 +117,11 @@ pub async fn stream(
 
 /// The frames both deployments send for one subscription. Cloud's handler
 /// lives in `cloud::routes::events`, behind its own auth.
-pub fn sse(
-    rx: broadcast::Receiver<SaveEvent>,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+pub fn sse(rx: broadcast::Receiver<Push>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let stream = futures::stream::unfold(rx, |mut rx| async move {
         match rx.recv().await {
-            Ok(ev) => {
+            Ok(Push::Looks) => Some((Ok(Event::default().event("looks").data("")), rx)),
+            Ok(Push::Save(ev)) => {
                 let frame = Event::default()
                     .event("save")
                     .json_data(&ev)

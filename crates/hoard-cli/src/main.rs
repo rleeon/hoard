@@ -131,6 +131,9 @@ enum Commands {
         #[command(subcommand)]
         command: Option<commands::notifications::NotificationsCommand>,
     },
+    /// See and change the name, the cover and the background picked for each game, on
+    /// all your machines
+    Look(commands::look::LookArgs),
     /// The on-device AI: which models run here, and the folders the saves model
     /// flags or tracked itself
     Ai {
@@ -459,6 +462,7 @@ const JSON_COMMANDS: &[&str] = &[
     "status",
     "devices",
     "notifications",
+    "look",
     "whoami",
     "scan",
     "restore",
@@ -570,6 +574,7 @@ async fn dispatch(cli: Cli, path: &str) -> Result<()> {
         Commands::Devices { save: Some(id) } => commands::devices::kept_elsewhere(&id).await,
         Commands::Devices { save: None } => commands::devices::run().await,
         Commands::Doctor => commands::doctor::run().await,
+        Commands::Look(args) => commands::look::run(args).await,
         Commands::Notifications { command } => commands::notifications::run(command).await,
         Commands::Ai { command } => commands::ai::run(command).await,
         Commands::Config { action } => commands::config::run(action).await,
@@ -1091,6 +1096,8 @@ mod tests {
             vec!["doctor"],
             vec!["whoami"],
             vec!["scan", "--folder", "/tmp"],
+            vec!["look"],
+            vec!["look", "factorio", "--name", "Factory", "--reset", "cover"],
             vec!["notifications"],
             vec!["notifications", "off", "updates"],
             vec!["restore", "some-save"],

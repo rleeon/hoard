@@ -770,6 +770,19 @@ impl Daemon {
                 self.detect.automatic_changed();
                 Reply::Ok(Payload::Ack)
             }
+            Request::GameLooks => {
+                match tokio::task::spawn_blocking(hoard_agent::looks::list).await {
+                    Ok(Ok(looks)) => Reply::Ok(Payload::GameLooks { looks }),
+                    Ok(Err(err)) => internal(err),
+                    Err(err) => internal(err.into()),
+                }
+            }
+            Request::PickGameLook { slug, field, pick } => {
+                acked(move || hoard_agent::looks::pick(&slug, field, pick)).await
+            }
+            Request::OfferGameNames { names } => {
+                acked(move || hoard_agent::looks::offer(names)).await
+            }
             Request::NotificationSwitches => {
                 Reply::Ok(Payload::NotificationSwitches(self.notifier.switches()))
             }
@@ -2031,6 +2044,15 @@ impl NoticeFeed {
     }
 }
 
+/// A change to a file, off the async threads, answered with an `Ack`.
+async fn acked(change: impl FnOnce() -> anyhow::Result<()> + Send + 'static) -> Reply {
+    match tokio::task::spawn_blocking(change).await {
+        Ok(Ok(())) => Reply::Ok(Payload::Ack),
+        Ok(Err(err)) => internal(err),
+        Err(err) => internal(err.into()),
+    }
+}
+
 /// Do we speak the same protocol? Today it is strict equality. When there is a
 /// version 2, this is the place to decide which old versions are still served: the
 /// handshake exists precisely so that can be done without the client seeing a parse
@@ -2052,8 +2074,18 @@ async fn push_loop(
     caps: Vec<String>,
 ) {
     let mut notes_open = true;
+    let mut looks = hoard_agent::looks::subscribe();
     loop {
         tokio::select! {
+            // Lagging is several changes, and one frame says as much. It never closes:
+            // the sender is the process's.
+            changed = looks.recv() => {
+                if !matches!(changed, Err(broadcast::error::RecvError::Closed))
+                    && out.send(ServerFrame::GameLooksChanged).await.is_err()
+                {
+                    return;
+                }
+            }
             frame = async { feed.as_mut()?.next().await }, if feed.is_some() => match frame {
                 Some(frame) => {
                     if out.send(frame).await.is_err() {

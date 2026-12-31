@@ -120,6 +120,7 @@
   import ProThanksModal from "./lib/components/ProThanksModal.svelte";
   import ProFarewellModal from "./lib/components/ProFarewellModal.svelte";
   import { initAutomaticListener } from "./lib/stores/automatic";
+  import { followArt } from "./lib/stores/covers";
   import { customNames } from "./lib/stores/gameNames";
   import { prettifySlug } from "./lib/utils/format";
   import { toastError, toastInfo, toastSuccess } from "./lib/stores/toasts";
@@ -457,6 +458,7 @@
     // `automatic-phase` / `automatic-scan-complete` events into the UI.
     // Idempotent, safe to call from any onMount path.
     initAutomaticListener();
+    void followArt().catch(() => {});
 
     // Hydrate the global prefs store so the console's switches and any other
     // subscriber (Settings.svelte → `auto_restore`) paint with the correct

@@ -234,9 +234,8 @@ async fn handle_event(app: &AppHandle, ev_type: &str, data: &str) {
                 return;
             }
             // The engine lives in the service, so this goes over IPC. It is still
-            // the only server-to-client push self-hosted has: `hoardd` opens the
-            // event stream for Cloud only, and the self-hosted one needs the
-            // credentials that live here.
+            // the only push of a save self-hosted has: `hoardd` listens to that stream
+            // too, but only for what is picked for the games (`hoard_agent::looks`).
             let Some(state) = app.try_state::<AppState>() else {
                 return;
             };

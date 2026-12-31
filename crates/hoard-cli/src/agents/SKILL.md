@@ -193,7 +193,8 @@ Settings are the user's call too. `hoard config set`, `hoard cloud
 max-save-size <size>`, `hoard games played --exclude`/`--include`,
 `hoard scan --refresh`, `hoard scan --exclude`/`--unexclude`,
 `hoard notifications on`/`off`, `hoard sync autostart on`/`off`,
-`hoard upgrade --snooze`, `hoard launch set`, `hoard launch steam` and
+`hoard upgrade --snooze`, `hoard look <game>` with `--name`, `--cover`,
+`--background` or `--reset`, `hoard launch set`, `hoard launch steam` and
 `hoard compat install`/`remove` change how Hoard behaves from then on: run
 them only when the user asks for that change. With Steam open, `hoard launch
 steam … --when-closed` keeps the change until the user closes it (`waiting` in
@@ -207,7 +208,8 @@ Reading is free: `saves`, `save show`, `snapshots list`, `status`,
 `sync status`, `devices`, `scan`, `scan --folder`, `games diagnose`,
 `games art`, `games played`, `games steam-cloud`, `games cloud` without
 `--keep` and `games catalog` without flags, `launch show`, `launch diagnose`,
-`launch size`, `compat list`, and `cloud max-save-size` without a value.
+`launch size`, `compat list`, `look` without those flags, and
+`cloud max-save-size` without a value.
 Prefer reading and proposing over acting.
 
 Save folder paths say what the user has installed and where. Do not send them

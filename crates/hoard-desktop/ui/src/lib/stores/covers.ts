@@ -23,6 +23,7 @@
  * anything downloaded. The picture behind a game's page can be theirs too.
  */
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { writable } from "svelte/store";
 
 const cache = new Map<string, string | null>();
@@ -266,6 +267,16 @@ function changed(key: string, background: boolean): void {
   if (!background) forget(key);
   forgetHero(key);
   artEdits.set({ key, n: ++edits });
+}
+
+/** Hears of a picture that changed without this window asking: one picked on
+ *  another machine, or a newer one found for a game (`covers/worn.rs`). Every
+ *  window listens for itself. */
+export function followArt(): Promise<() => void> {
+  return listen<{ key: string; background: boolean }>("art://changed", ({ payload }) => {
+    customCoverCache.delete(customKey(payload.key, payload.background));
+    changed(payload.key, payload.background);
+  });
 }
 
 const customKey = (key: string, background: boolean) => (background ? `${key}|bg` : key);

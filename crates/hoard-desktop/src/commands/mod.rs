@@ -22,6 +22,7 @@ pub mod hotkey;
 pub mod keyboard;
 pub mod launch;
 pub mod library;
+pub mod looks;
 pub mod loopback;
 pub mod misc;
 pub mod playtime;

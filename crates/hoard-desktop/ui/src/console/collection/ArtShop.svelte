@@ -15,7 +15,7 @@
    * its size in pixels, the size Download and Use get (`art_size` reads it
    * when the store does not say). The pictures are drawn straight from the
    * stores. Only the one used is downloaded, into the slot a file of your own
-   * goes in: nothing is hosted by us, and it changes this device only.
+   * goes in: nothing is hosted by us, and the other machines get its link.
    *
    * What is picked is tried on at once behind the window, on the page and on
    * every cover of the game (`artPreview`), and «Full screen» puts the shop

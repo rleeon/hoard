@@ -50,6 +50,8 @@ use time::OffsetDateTime;
 pub use events::{AgentEvent, AgentSlotStatus, BackupReason, MissingFolder};
 pub use journal::{Backlog, JournalEntry};
 
+use crate::wire::{GameLook, LookField};
+
 /// Protocol version. Goes up only on an incompatible change; adding a field with
 /// `#[serde(default)]`, or a variant the other side can ignore, is not one.
 pub const PROTOCOL_VERSION: u32 = 1;
@@ -229,6 +231,9 @@ pub enum ServerFrame {
     /// The kept notices are not what they were: ask again to have them. Without the
     /// rows, since most of the time no window is showing them.
     NoticeLogChanged,
+    /// A name or a picture picked for a game is not what it was, here or on another
+    /// machine: ask for them ([`Request::GameLooks`]).
+    GameLooksChanged,
     /// A frame this client does not know, sent by a newer daemon.
     ///
     /// Two or more artefacts update separately, so a daemon can learn a frame
@@ -239,6 +244,28 @@ pub enum ServerFrame {
     /// exactly what [`ServerFrame::Goodbye`] just did.
     #[serde(other)]
     Unknown,
+}
+
+/// One thing picked for a game, as this machine has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameLookState {
+    #[serde(flatten)]
+    pub look: GameLook,
+    /// This machine wears a picture of the user's own in its place, which stays here.
+    #[serde(default)]
+    pub file: bool,
+}
+
+/// What to give a game in [`Request::PickGameLook`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum LookPick {
+    /// A name, or the link of a picture in the store that has it.
+    Value { value: String },
+    /// A picture of the user's, which only this machine has.
+    File,
+    /// What Hoard finds for the game.
+    Default,
 }
 
 /// Requests. A mirror of `AgentHandle`'s public surface: the IPC *is* the remote
@@ -528,6 +555,21 @@ pub enum Request {
     /// Automatic mode's preferences changed on disk (on, off, an interval): read
     /// them again and, when it is on, scan and sweep right away.
     AutomaticChanged,
+    /// The names and pictures picked for games in the account in use. Answers
+    /// [`Payload::GameLooks`]; an older service says [`IpcError::Unsupported`], and
+    /// what is picked stays in the window.
+    GameLooks,
+    /// Pick one for a game, here and on the account's other machines.
+    PickGameLook {
+        slug: String,
+        field: LookField,
+        pick: LookPick,
+    },
+    /// The names a window kept before they travelled. One the account has already
+    /// stays as it is.
+    OfferGameNames {
+        names: Vec<(String, String)>,
+    },
     /// The notification switches. Answers [`Payload::NotificationSwitches`].
     NotificationSwitches,
     /// Flip one switch. One and not the whole set, so two clients moving
@@ -984,6 +1026,10 @@ pub enum Payload {
     /// Where the switches stand (answer to [`Request::NotificationSwitches`] and
     /// to [`Request::SetNotificationSwitch`]).
     NotificationSwitches(NotificationSwitches),
+    /// Everything picked for the games (answer to [`Request::GameLooks`]).
+    GameLooks {
+        looks: Vec<GameLookState>,
+    },
     /// The kept notices, newest first (answer to [`Request::NoticeLog`]).
     NoticeLog {
         rows: Vec<NoticeRow>,

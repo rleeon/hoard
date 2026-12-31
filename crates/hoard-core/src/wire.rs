@@ -129,6 +129,10 @@ pub struct Health {
     /// do (`/v1/device-saves`). Absent, nobody reports and nothing is shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub save_places: bool,
+    /// The names and pictures picked for games travel (`/v1/game-looks`), and
+    /// `/v1/events` says when one changes. Absent, they stay on each machine.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub game_looks: bool,
     /// `POST` on a version's manifest takes the files the client lacks, and
     /// links and charges only those. Cloud only: self-hosted counts no bandwidth.
     /// Absent, the client asks for the links of the whole version.
@@ -661,6 +665,76 @@ pub struct DeviceOut {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceListOut {
     pub devices: Vec<DeviceOut>,
+}
+
+// ---- /v1/game-looks: the name and the pictures the user picked for each game
+
+/// Most changes one `PUT /v1/game-looks` may carry.
+pub const GAME_LOOKS_MAX: usize = 500;
+
+/// Longest game slug taken, in characters.
+pub const LOOK_SLUG_MAX: usize = 200;
+
+/// What can be picked for a game. A picture is the link of the store that has it:
+/// the servers keep no picture, and each machine downloads its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LookField {
+    Name,
+    Cover,
+    Background,
+}
+
+impl LookField {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Cover => "cover",
+            Self::Background => "background",
+        }
+    }
+
+    /// The value as it is kept, or `None` for one no app would send.
+    pub fn accept(self, value: &str) -> Option<String> {
+        let value = value.trim();
+        let long = value.chars().count();
+        let ok = match self {
+            Self::Name => (1..=120).contains(&long),
+            Self::Cover | Self::Background => value.starts_with("https://") && long <= 1024,
+        };
+        (ok && !value.contains(char::is_control)).then(|| value.to_string())
+    }
+}
+
+/// One thing picked, or with `value` null, given up: the game goes back to what
+/// Hoard finds for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameLook {
+    pub game_slug: String,
+    pub field: LookField,
+    pub value: Option<String>,
+}
+
+/// Body of `PUT /v1/game-looks`. Each change stands alone, so two machines that
+/// pick different things for one game keep both.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GameLooksIn {
+    pub looks: Vec<GameLook>,
+}
+
+/// Query of `GET /v1/game-looks`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GameLooksQuery {
+    /// The last answer's `cursor`; zero for everything.
+    #[serde(default)]
+    pub since: i64,
+}
+
+/// What changed since then. Some of it may be known already.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct GameLooksOut {
+    pub looks: Vec<GameLook>,
+    pub cursor: i64,
 }
 
 // ---- /v1/device-saves: where each machine keeps each save
