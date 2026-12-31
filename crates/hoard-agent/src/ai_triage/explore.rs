@@ -28,30 +28,17 @@ use super::features::{
     ROOT_SAVEDGAMES, ROOT_STEAMCLOUD,
 };
 use super::model::{Decision, ExplorerAction, TriageModel, TriageOutput};
+use super::rules::{Bases, Holds, Rules};
 use crate::retrobat::RetroBat;
 use crate::steam_owner::{self, SteamOwner};
 
 // Cycle guard only; depth itself is a soft recommendation inside `decide_descend`.
 const SAFETY_MAX_DEPTH: usize = 24;
-/// From here up the model is sure enough to keep a folder nothing else vouches for.
-const SURE_PROB: f32 = 0.955;
-/// From here up a folder the walk went into for nothing is worth a question.
-const UNIT_PROB: f32 = 0.5;
 /// What Steam keeps for itself among the games of its cloud: its settings, screenshots,
 /// controller layouts, SteamVR and the notes on games.
 const STEAMS_OWN: [&str; 5] = ["7", "760", "241100", "250820", "2371090"];
 /// Why a folder is only asked about: the save is loose among the game's own files.
 const AMONG_GAME_FILES: &str = "save_among_game_files";
-const MAX_CHILDREN_DEPTH1: usize = 350;
-const MAX_CHILDREN_DEEP: usize = 96;
-/// Games in one place: a Steam library, the Proton folders, the Flatpak apps. It was 200,
-/// and a Linux PC with 206 Proton folders never had the last six looked at (Dec 2026).
-const MAX_GAMES_PER_PLACE: usize = 2_000;
-const MAX_TOTAL_VISITS: usize = 4_000;
-/// The folders the catalogue lists, and the ones on the way to them, have a budget of
-/// their own: on a PC full of games, everything past the limits above was lost, known
-/// saves included (Dec 2026).
-const MAX_LISTED_VISITS: usize = 4_000;
 
 // ---- catalog reference book
 
@@ -1036,6 +1023,8 @@ struct ExploreRoot {
     /// Somebody's whole home or a system folder: only what the catalogue lists there is
     /// looked at.
     listed_only: bool,
+    /// The one folder in it to look at, when it is there only to be the way to it.
+    only: Option<std::ffi::OsString>,
 }
 
 impl ExploreRoot {
@@ -1048,6 +1037,7 @@ impl ExploreRoot {
             install_root: None,
             alias: None,
             listed_only: false,
+            only: None,
         }
     }
 
@@ -1141,6 +1131,38 @@ impl WindowsPlaces {
         }
     }
 
+    /// What each root a model can name is on this PC.
+    fn bases(&self) -> Bases {
+        let one = |dir: &Option<PathBuf>| dir.iter().cloned().collect();
+        let programs = ["ProgramFiles", "ProgramFiles(x86)"];
+        let data = |d: &&PathBuf| !d.ends_with("Documents");
+        vec![
+            ("<home>", one(&self.home)),
+            ("<documents>", self.documents.clone()),
+            ("<savedgames>", self.saved_games.clone()),
+            ("<appdata>", one(&self.roaming)),
+            ("<localappdata>", one(&self.local)),
+            (
+                "<locallow>",
+                one(&self.home.as_ref().map(|h| h.join("AppData/LocalLow"))),
+            ),
+            (
+                "<programdata>",
+                self.shared.iter().filter(data).cloned().collect(),
+            ),
+            (
+                "<progfiles>",
+                programs
+                    .iter()
+                    .filter_map(env::var_os)
+                    .map(PathBuf::from)
+                    .collect(),
+            ),
+            ("<steam>", self.steam.clone()),
+            ("<drive>", own_disks(OS_WINDOWS, &self.disks)),
+        ]
+    }
+
     /// `Documents` can be anywhere, a whole disk, the home or an office server included.
     /// Those are not for wandering through.
     fn is_plain_folder(&self, dir: &Path) -> bool {
@@ -1154,6 +1176,7 @@ impl WindowsPlaces {
 fn add_windows_roots(
     at: &WindowsPlaces,
     book: &CatalogBook,
+    rules: &Rules,
     roots: &mut Vec<ExploreRoot>,
     seen: &mut HashSet<PathBuf>,
 ) {
@@ -1196,7 +1219,7 @@ fn add_windows_roots(
         let Ok(rd) = fs::read_dir(library.join("steamapps").join("common")) else {
             continue;
         };
-        for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+        for e in rd.flatten().take(rules.max_games) {
             if e.file_type().is_ok_and(|t| t.is_dir()) {
                 let name = e.file_name().to_string_lossy().to_lowercase();
                 let meta = book.by_install_dir.get(&name).cloned();
@@ -1204,6 +1227,7 @@ fn add_windows_roots(
             }
         }
     }
+    add_ruled_places(rules, OS_WINDOWS, &at.bases(), None, book, roots, seen);
     // Copies without Steam keep its layout here, one folder per appid.
     for dir in &at.shared {
         push_if_dir(roots, seen, ExploreRoot::at(dir.join("Steam")));
@@ -1213,12 +1237,20 @@ fn add_windows_roots(
     }
 }
 
-fn discover_roots(os_kind: u8, book: &CatalogBook) -> Vec<ExploreRoot> {
+fn discover_roots(os_kind: u8, book: &CatalogBook, rules: &Rules) -> Vec<ExploreRoot> {
     let mut roots = Vec::new();
     let mut seen = HashSet::new();
 
+    // Asked for only when there is one: finding the libraries and the disks takes a while.
+    let ruled = rules.places_on(os_kind).next().is_some();
     if os_kind == OS_WINDOWS {
-        add_windows_roots(&WindowsPlaces::of_this_pc(), book, &mut roots, &mut seen);
+        add_windows_roots(
+            &WindowsPlaces::of_this_pc(),
+            book,
+            rules,
+            &mut roots,
+            &mut seen,
+        );
     } else if os_kind == OS_LINUX {
         let home = env::var("HOME").ok().map(PathBuf::from);
         if let Some(ref h) = home {
@@ -1228,19 +1260,127 @@ fn discover_roots(os_kind: u8, book: &CatalogBook) -> Vec<ExploreRoot> {
             let xdg_cfg = env::var("XDG_CONFIG_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| h.join(".config"));
-            add_linux_home_roots(h, xdg_data, xdg_cfg, book, &mut roots, &mut seen);
+            let own = [("<xdgdata>", &xdg_data), ("<xdgconfig>", &xdg_cfg)];
+            let bases = ruled.then(|| home_bases(os_kind, h, &own));
+            add_linux_home_roots(h, xdg_data, xdg_cfg, book, rules, &mut roots, &mut seen);
+            if let Some(bases) = bases {
+                add_ruled_places(rules, os_kind, &bases, None, book, &mut roots, &mut seen);
+            }
             push_if_dir(&mut roots, &mut seen, ExploreRoot::listed_only(h.clone()));
         }
     } else if os_kind == OS_MACOS {
         if let Ok(home) = env::var("HOME") {
             let home = PathBuf::from(home);
-            add_macos_home_roots(&home, book, &mut roots, &mut seen);
+            add_macos_home_roots(&home, book, rules, &mut roots, &mut seen);
+            if ruled {
+                let support = home.join("Library/Application Support");
+                let bases = home_bases(os_kind, &home, &[("<macappsupport>", &support)]);
+                add_ruled_places(rules, os_kind, &bases, None, book, &mut roots, &mut seen);
+            }
             push_if_dir(&mut roots, &mut seen, ExploreRoot::listed_only(home));
         }
     }
 
-    add_drive_game_roots(os_kind, book, &mut roots, &mut seen);
+    add_drive_game_roots(os_kind, book, rules, &mut roots, &mut seen);
     roots
+}
+
+// ---- places a model names
+
+/// This machine's own disks, without the ones that hold another system.
+fn own_disks(os_kind: u8, disks: &[PathBuf]) -> Vec<PathBuf> {
+    let ours = |d: &&PathBuf| !looks_like_other_system(d, os_kind);
+    disks.iter().filter(ours).cloned().collect()
+}
+
+/// What each root a model can name is on a Linux or a Mac. `own` are the ones of that
+/// system alone.
+fn home_bases(os_kind: u8, home: &Path, own: &[(&'static str, &PathBuf)]) -> Bases {
+    let os = match os_kind {
+        OS_MACOS => crate::manifest::Os::Mac,
+        _ => crate::manifest::Os::Linux,
+    };
+    let disks = own_disks(os_kind, &crate::roots::internal_drive_roots(os));
+    let mut bases: Bases = vec![
+        ("<home>", vec![home.to_path_buf()]),
+        ("<steam>", crate::steam::detect_steam_libraries(os)),
+        ("<drive>", disks),
+    ];
+    bases.extend(
+        own.iter()
+            .map(|(name, dir)| (*name, vec![dir.to_path_buf()])),
+    );
+    bases
+}
+
+/// What each root a model can name is for one user of a Wine prefix.
+fn prefix_bases(prefix: &Path, user: &Path) -> Bases {
+    let drive = prefix.join("drive_c");
+    let data = user.join("AppData");
+    vec![
+        ("<home>", vec![user.to_path_buf()]),
+        ("<documents>", vec![user.join("Documents")]),
+        ("<savedgames>", vec![user.join("Saved Games")]),
+        ("<appdata>", vec![data.join("Roaming")]),
+        ("<localappdata>", vec![data.join("Local")]),
+        ("<locallow>", vec![data.join("LocalLow")]),
+        ("<programdata>", vec![drive.join("ProgramData")]),
+        (
+            "<progfiles>",
+            ["Program Files", "Program Files (x86)"]
+                .map(|p| drive.join(p))
+                .to_vec(),
+        ),
+        ("<drive>", vec![drive]),
+    ]
+}
+
+/// The places the model names (`rules`), each looked at as what it says it holds. One as
+/// wide as the home or a disk is only searched for what the catalogue knows.
+fn add_ruled_places(
+    rules: &Rules,
+    os_kind: u8,
+    bases: &Bases,
+    appid: Option<u64>,
+    book: &CatalogBook,
+    roots: &mut Vec<ExploreRoot>,
+    seen: &mut HashSet<PathBuf>,
+) {
+    for place in rules.places_on(os_kind) {
+        for (dir, wide) in place.folders(bases, rules.max_games) {
+            match place.holds {
+                Holds::Games if !wide => add_games_in(&dir, book, rules, roots, seen),
+                Holds::Games | Holds::KnownGames => add_named_installs(&dir, book, roots, seen),
+                // Windows has none, and the ones inside a prefix would go round.
+                Holds::Prefixes if os_kind == OS_WINDOWS => {}
+                Holds::Prefixes => scan_wine_prefix_collection(&dir, book, rules, roots, seen),
+                Holds::OneGame => {
+                    let (Some(above), Some(name), false) = (dir.parent(), dir.file_name(), wide)
+                    else {
+                        continue;
+                    };
+                    // Not through `seen`: the home is in it, looked at only for what the
+                    // catalogue lists, and this folder can be right below.
+                    roots.push(ExploreRoot {
+                        only: Some(name.to_os_string()),
+                        context_appid: appid,
+                        context_game: appid.and_then(|id| book.by_appid.get(&id).copied()),
+                        ..ExploreRoot::at(above.to_path_buf())
+                    });
+                }
+                Holds::Saves | Holds::Listed => {
+                    let root = ExploreRoot {
+                        listed_only: wide || place.holds == Holds::Listed,
+                        context_appid: appid,
+                        context_game: appid.and_then(|id| book.by_appid.get(&id).copied()),
+                        alias: place.called(),
+                        ..ExploreRoot::at(dir)
+                    };
+                    push_if_dir(roots, seen, root);
+                }
+            }
+        }
+    }
 }
 
 /// Folders where people keep games on their other disks. Last in the list, so the
@@ -1267,6 +1407,7 @@ const DRIVE_GAME_DIRS: &[&str] = &[
 fn add_drive_game_roots(
     os_kind: u8,
     book: &CatalogBook,
+    rules: &Rules,
     roots: &mut Vec<ExploreRoot>,
     seen: &mut HashSet<PathBuf>,
 ) {
@@ -1281,7 +1422,7 @@ fn add_drive_game_roots(
             continue;
         }
         for coll in DRIVE_GAME_DIRS {
-            add_games_in(&drive.join(coll), book, roots, seen);
+            add_games_in(&drive.join(coll), book, rules, roots, seen);
         }
         add_named_installs(&drive, book, roots, seen);
     }
@@ -1289,7 +1430,13 @@ fn add_drive_game_roots(
         for programs in ["ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(dir) = env::var_os(programs) {
                 let dir = Path::new(&dir);
-                add_games_in(&dir.join("GOG Galaxy").join("Games"), book, roots, seen);
+                add_games_in(
+                    &dir.join("GOG Galaxy").join("Games"),
+                    book,
+                    rules,
+                    roots,
+                    seen,
+                );
                 add_named_installs(dir, book, roots, seen);
             }
         }
@@ -1300,6 +1447,7 @@ fn add_drive_game_roots(
 fn add_games_in(
     dir: &Path,
     book: &CatalogBook,
+    rules: &Rules,
     roots: &mut Vec<ExploreRoot>,
     seen: &mut HashSet<PathBuf>,
 ) {
@@ -1307,7 +1455,7 @@ fn add_games_in(
         .file_name()
         .is_some_and(|n| n.eq_ignore_ascii_case("XboxGames"));
     let Ok(rd) = fs::read_dir(dir) else { return };
-    for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+    for e in rd.flatten().take(rules.max_games) {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
@@ -1403,7 +1551,7 @@ pub(crate) fn explore_machine(model: &TriageModel, excluded: &[PathBuf]) -> Expl
     let started = Instant::now();
     let os_kind = super::features::host_os_kind();
     let book = CatalogBook::from_catalog(os_kind);
-    let roots = discover_roots(os_kind, &book);
+    let roots = discover_roots(os_kind, &book, &model.rules);
     let mut explorer = Explorer {
         model,
         book: &book,
@@ -1495,19 +1643,20 @@ fn add_windows_profile_roots(
 fn scan_wine_prefix_collection(
     parent: &Path,
     book: &CatalogBook,
+    rules: &Rules,
     roots: &mut Vec<ExploreRoot>,
     seen: &mut HashSet<PathBuf>,
 ) {
     let Ok(rd) = fs::read_dir(parent) else { return };
-    for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+    for e in rd.flatten().take(rules.max_games) {
         if !e.file_type().is_ok_and(|t| t.is_dir()) {
             continue;
         }
         let p = e.path();
         if p.join("drive_c/users").is_dir() {
-            add_wine_prefix_roots(&p, None, book, roots, seen);
+            add_wine_prefix_roots(&p, None, book, rules, roots, seen);
         } else if p.join("pfx/drive_c/users").is_dir() {
-            add_wine_prefix_roots(&p.join("pfx"), None, book, roots, seen);
+            add_wine_prefix_roots(&p.join("pfx"), None, book, rules, roots, seen);
         }
     }
 }
@@ -1517,6 +1666,7 @@ fn add_linux_home_roots(
     xdg_data: PathBuf,
     xdg_cfg: PathBuf,
     book: &CatalogBook,
+    rules: &Rules,
     roots: &mut Vec<ExploreRoot>,
     seen: &mut HashSet<PathBuf>,
 ) {
@@ -1528,7 +1678,7 @@ fn add_linux_home_roots(
 
     // Generic Wine prefixes (~/.wine, ~/.wine64), Heroic, Lutris, and Bottles (native + Flatpak).
     for wp in [h.join(".wine"), h.join(".wine64")] {
-        add_wine_prefix_roots(&wp, None, book, roots, seen);
+        add_wine_prefix_roots(&wp, None, book, rules, roots, seen);
     }
     for prefix_hub in [
         h.join("Games/Heroic/Prefixes"),
@@ -1540,13 +1690,13 @@ fn add_linux_home_roots(
         h.join(".config/hydralauncher/wine-prefixes"),
         h.join(".var/app/com.usebottles.bottles/data/bottles/bottles"),
     ] {
-        scan_wine_prefix_collection(&prefix_hub, book, roots, seen);
+        scan_wine_prefix_collection(&prefix_hub, book, rules, roots, seen);
     }
 
     // Native Flatpak game XDG sandboxes (`~/.var/app/<app-id>/{data,config}`) on Fedora, Arch, Bazzite, SteamOS.
     let flatpak_apps = h.join(".var/app");
     if let Ok(rd) = fs::read_dir(&flatpak_apps) {
-        for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+        for e in rd.flatten().take(rules.max_games) {
             if !e.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;
             }
@@ -1603,18 +1753,18 @@ fn add_linux_home_roots(
     for lib in steam_libs {
         let compat = lib.join("steamapps/compatdata");
         if let Ok(rd) = fs::read_dir(&compat) {
-            for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+            for e in rd.flatten().take(rules.max_games) {
                 if !e.file_type().is_ok_and(|t| t.is_dir()) {
                     continue;
                 }
                 let name = e.file_name().to_string_lossy().to_string();
                 let aid = name.parse::<u64>().ok();
-                add_wine_prefix_roots(&e.path().join("pfx"), aid, book, roots, seen);
+                add_wine_prefix_roots(&e.path().join("pfx"), aid, book, rules, roots, seen);
             }
         }
         let common = lib.join("steamapps/common");
         if let Ok(rd) = fs::read_dir(&common) {
-            for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+            for e in rd.flatten().take(rules.max_games) {
                 if !e.file_type().is_ok_and(|t| t.is_dir()) {
                     continue;
                 }
@@ -1637,6 +1787,7 @@ fn add_linux_home_roots(
 fn add_macos_home_roots(
     h: &Path,
     book: &CatalogBook,
+    rules: &Rules,
     roots: &mut Vec<ExploreRoot>,
     seen: &mut HashSet<PathBuf>,
 ) {
@@ -1661,7 +1812,7 @@ fn add_macos_home_roots(
     // Sandboxed Mac App Store / indie containers (`~/Library/Containers/<bundle>/Data/Library/Application Support`).
     let containers = h.join("Library/Containers");
     if let Ok(rd) = fs::read_dir(&containers) {
-        for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+        for e in rd.flatten().take(rules.max_games) {
             if !e.file_type().is_ok_and(|t| t.is_dir()) {
                 continue;
             }
@@ -1690,7 +1841,7 @@ fn add_macos_home_roots(
         }
         let common = steam.join("steamapps/common");
         if let Ok(rd) = fs::read_dir(&common) {
-            for e in rd.flatten().take(MAX_GAMES_PER_PLACE) {
+            for e in rd.flatten().take(rules.max_games) {
                 if !e.file_type().is_ok_and(|t| t.is_dir()) {
                     continue;
                 }
@@ -1711,6 +1862,7 @@ fn add_wine_prefix_roots(
     prefix: &Path,
     appid: Option<u64>,
     book: &CatalogBook,
+    rules: &Rules,
     roots: &mut Vec<ExploreRoot>,
     seen: &mut HashSet<PathBuf>,
 ) {
@@ -1802,6 +1954,8 @@ fn add_wine_prefix_roots(
                 ..ExploreRoot::at(documents)
             },
         );
+        let bases = prefix_bases(prefix, &upath);
+        add_ruled_places(rules, OS_WINDOWS, &bases, appid, book, roots, seen);
         push_if_dir(
             roots,
             seen,
@@ -2001,6 +2155,13 @@ fn holds_file(dir: &Path, pattern: &str) -> bool {
             crate::pathexpand::glob_match(pattern, &e.file_name().to_string_lossy())
                 && e.file_type().is_ok_and(|t| t.is_file())
         })
+}
+
+/// A folder with a program in it is a game and not its save, however it is asked about.
+fn holds_a_program(dir: &Path) -> bool {
+    ["*.exe", "*.dll", "*.so", "*.x86_64", "*.sh"]
+        .iter()
+        .any(|p| holds_file(dir, p))
 }
 
 fn is_install_child_plausible(name_low: &str) -> bool {
@@ -2236,6 +2397,9 @@ impl<'a> Explorer<'a> {
         let Some(known) = self.book.loose_saves.get(game.slug) else {
             return;
         };
+        if !self.model.rules.is_on(AMONG_GAME_FILES) {
+            return;
+        }
         for (dir, file) in known {
             let Some(path) = child_whatever_its_case(install, dir) else {
                 continue;
@@ -2327,10 +2491,11 @@ impl<'a> Explorer<'a> {
         let Ok(rd) = fs::read_dir(dir) else {
             return;
         };
+        let rules = &self.model.rules;
         let cap = if depth == 1 {
-            MAX_CHILDREN_DEPTH1
+            rules.max_top
         } else {
-            MAX_CHILDREN_DEEP
+            rules.max_deep
         };
 
         let mut strangers = 0;
@@ -2340,6 +2505,9 @@ impl<'a> Explorer<'a> {
                 continue;
             }
             let name_os = entry.file_name();
+            if depth == 1 && root.only.as_ref().is_some_and(|only| *only != name_os) {
+                continue;
+            }
             let name_low = name_os.to_string_lossy().to_lowercase();
             if should_skip_system_trap(&name_low) {
                 continue;
@@ -2400,6 +2568,9 @@ impl<'a> Explorer<'a> {
             let system = matches!(cp.root_kind, ROOT_APPDATA | ROOT_LOCALAPPDATA)
                 && cp.segments.first().is_some_and(|s| s == "microsoft");
             let listed = is_anc || !bulky && self.book.is_listed(&lookup_key, game);
+            if !listed && rules.skips(&cp) {
+                continue;
+            }
             // Of the Store's packages, only the ones that hold a save container
             // (`SystemAppData\wgs`) or that the catalogue knows.
             let no_save_package = cp.root_kind == ROOT_LOCALAPPDATA
@@ -2407,7 +2578,7 @@ impl<'a> Explorer<'a> {
                 && cp.segments[0] == "packages"
                 && !path.join("SystemAppData").join("wgs").is_dir();
             if listed {
-                if self.stats.listed >= MAX_LISTED_VISITS {
+                if self.stats.listed >= rules.max_listed {
                     continue;
                 }
                 self.stats.listed += 1;
@@ -2417,7 +2588,7 @@ impl<'a> Explorer<'a> {
                     || system
                     || no_save_package
                     || strangers >= cap
-                    || self.stats.strangers >= MAX_TOTAL_VISITS
+                    || self.stats.strangers >= rules.max_visits
                 {
                     continue;
                 }
@@ -2440,6 +2611,7 @@ impl<'a> Explorer<'a> {
             }
 
             if cp.root_kind == ROOT_STEAMCLOUD
+                && rules.is_on("steams_own")
                 && cp
                     .raw_segments
                     .get(1)
@@ -2630,7 +2802,8 @@ impl<'a> Explorer<'a> {
                 && holds_only_players(&path);
             // Unity keeps each game's saves at `<studio>/<game>` and below. HorizonWalker has
             // them three folders down, and the walk stopped at the game (a PC, Dec 2026).
-            let unity_game = cp.root_kind == ROOT_LOCALLOW
+            let unity_game = rules.is_on("unity_game")
+                && cp.root_kind == ROOT_LOCALLOW
                 && cp.segments.len() == 2
                 && disk.subdirs > 0
                 && out.decision == Decision::Reject
@@ -2657,6 +2830,7 @@ impl<'a> Explorer<'a> {
             // launcher case the peek exists for. The model has no feature for "named by a
             // mapping file", so it lands just under the bar; the mapping itself is the proof.
             if identity_strong
+                && rules.is_on("peek_game_identity")
                 && out.decision == Decision::Review
                 && out.used_hard_guard.is_none()
                 && !root.dangerous
@@ -2670,19 +2844,33 @@ impl<'a> Explorer<'a> {
             // Only surface leaf TRACK and plausible REVIEW findings backed by positive game proof;
             // pure DESCEND containers stay silent. Anything the model rated TRACK or REVIEW that
             // does not surface is kept as `discarded`, so the report shows it with its reason.
-            const EXPLORE_REVIEW_MIN_PROB: f32 = 0.15;
             let store_keeps_it = out.decision != Decision::Track
                 && out.used_hard_guard.is_none()
+                && rules.is_on("kept_by_the_store")
                 && is_kept_by_the_store(&cp, &disk);
             if store_keeps_it {
                 out.decision = Decision::Review;
                 out.used_hard_guard = Some("kept_by_the_store");
             }
+            // The model knows this one by its place and not by its looks.
+            let model_asks = out.decision != Decision::Track
+                && disk.files > 0
+                && rules.asks_about(&cp, out.used_hard_guard)
+                && !holds_a_program(&path);
+            if model_asks {
+                out.decision = Decision::Review;
+                out.explorer_action = ExplorerAction::Review;
+                out.used_hard_guard = Some("asked_by_the_model");
+            }
             let mut proved = has_positive_game_proof(&cp, &cat_match, &disk);
             let p_now = out.p_full.unwrap_or(out.p_route);
             // Save vocabulary in the files is a reason to ask, never to TRACK alone.
             let words_only = disk.summary_tags.iter().any(|t| t == "peek:save_words");
-            if out.decision == Decision::Track && !proved && words_only {
+            if out.decision == Decision::Track
+                && !proved
+                && words_only
+                && rules.is_on("save_words_only")
+            {
                 out.decision = Decision::Review;
                 out.used_hard_guard = Some("save_words_only");
             }
@@ -2692,7 +2880,7 @@ impl<'a> Explorer<'a> {
             // there, so a sure score is enough. Anywhere else it asks.
             let mut unbacked = false;
             if out.decision == Decision::Track && !proved {
-                if cp.root_kind == ROOT_LOCALLOW && cp.segments.len() >= 2 && p_now >= SURE_PROB {
+                if cp.root_kind == ROOT_LOCALLOW && cp.segments.len() >= 2 && p_now >= rules.sure {
                     proved = true;
                 } else {
                     out.decision = Decision::Review;
@@ -2703,22 +2891,24 @@ impl<'a> Explorer<'a> {
             // nothing to back the question it was dropped too: Tomb Raider's saves at 0.99.
             if out.used_hard_guard == Some("dangerous_zone_tends_review")
                 && !proved
-                && p_now >= SURE_PROB
+                && p_now >= rules.sure
             {
                 unbacked = true;
             }
             // A model that reads the names of the files is right often enough to ask on its
             // word alone: GTA V's profiles in Documents scored 0.57 and nobody was told. One
             // that does not would ask 200 times more for the same saves (23 PCs, Dec 2026).
-            if out.decision == Decision::Review && self.model.names.is_some() && p_now >= UNIT_PROB
+            if out.decision == Decision::Review && self.model.names.is_some() && p_now >= rules.ask
             {
                 unbacked = true;
             }
             let proved_for_review = proved || words_only || unbacked || store_keeps_it;
             // If selective multi-file peek confirmed negative file content (logs/code/license/exec)
             // on an uncataloged non-save-named folder, do not spam REVIEW.
-            let peek_vetoed_review =
-                !cat_match.is_exact && !disk.leaf_is_save_named && disk.values[18] < -0.5;
+            let peek_vetoed_review = rules.is_on("peek_negative_content")
+                && !cat_match.is_exact
+                && !disk.leaf_is_save_named
+                && disk.values[18] < -0.5;
             // Being inside a game's install is no reason to ask by itself: Once Human left
             // its fonts, mouse cursors, a weapon video and patch caches in REVIEW, 13
             // folders at up to 0.975 (a Windows PC, Dec 2026).
@@ -2726,7 +2916,8 @@ impl<'a> Explorer<'a> {
                 || disk.values[6] > 0.0
                 || disk.values[7] > 0.5
                 || disk.values[18] > 0.5;
-            let install_data = !cat_match.is_exact
+            let install_data = rules.is_on("install_data")
+                && !cat_match.is_exact
                 && !save_sign
                 && install_rel
                     .as_deref()
@@ -2734,9 +2925,10 @@ impl<'a> Explorer<'a> {
             let review_plausible = cat_match.is_exact
                 || store_keeps_it
                 || out.used_hard_guard == Some("empty_folder_wait")
-                || out.p_full.unwrap_or(out.p_route) >= EXPLORE_REVIEW_MIN_PROB;
-            let own_copy = !cat_match.is_exact && is_dated_copy(&cp);
+                || out.p_full.unwrap_or(out.p_route) >= rules.faint;
+            let own_copy = rules.is_on("dated_copy") && !cat_match.is_exact && is_dated_copy(&cp);
             let keep_finding = match out.decision {
+                _ if model_asks => true,
                 _ if own_copy => false,
                 Decision::Track => proved,
                 Decision::Review => {
@@ -2794,7 +2986,7 @@ impl<'a> Explorer<'a> {
             let as_unit = is_container
                 && keep_finding
                 && disk.files > 0
-                && p_now >= UNIT_PROB
+                && p_now >= rules.ask
                 && !is_dangerous_root_canon(&cp);
             if is_container {
                 self.stats.descend_containers += 1;
@@ -3758,7 +3950,18 @@ mod tests {
     /// Walks `roots` with the PC's disk at `disk`. Returns what it tracks or asks
     /// about, as `game folder`, and every folder it looked at.
     fn tour(disk: &Path, os_kind: u8, roots: &[ExploreRoot]) -> (Vec<String>, Vec<String>) {
-        let model = super::super::store::embedded_model();
+        tour_by(Rules::default(), disk, os_kind, roots)
+    }
+
+    /// The same with the built-in model saying `rules` too.
+    fn tour_by(
+        rules: Rules,
+        disk: &Path,
+        os_kind: u8,
+        roots: &[ExploreRoot],
+    ) -> (Vec<String>, Vec<String>) {
+        let mut model = super::super::store::embedded_model();
+        model.rules = rules;
         let book = CatalogBook::from_catalog(os_kind);
         let mut explorer = Explorer {
             model: &model,
@@ -3792,10 +3995,15 @@ mod tests {
     }
 
     fn windows_tour(disk: &Path, at: &WindowsPlaces) -> (Vec<String>, Vec<String>) {
+        windows_tour_by("{}", disk, at)
+    }
+
+    fn windows_tour_by(rules: &str, disk: &Path, at: &WindowsPlaces) -> (Vec<String>, Vec<String>) {
+        let rules = Rules::from_json(rules.as_bytes()).unwrap();
         let book = CatalogBook::from_catalog(OS_WINDOWS);
         let (mut roots, mut seen) = (Vec::new(), HashSet::new());
-        add_windows_roots(at, &book, &mut roots, &mut seen);
-        tour(disk, OS_WINDOWS, &roots)
+        add_windows_roots(at, &book, &rules, &mut roots, &mut seen);
+        tour_by(rules, disk, OS_WINDOWS, &roots)
     }
 
     fn save_in(disk: &Path, folder: &str) {
@@ -3929,7 +4137,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let disk = tmp.path();
         let low = disk.join("Users/ana/AppData/LocalLow");
-        for i in 0..MAX_CHILDREN_DEPTH1 + 50 {
+        for i in 0..Rules::default().max_top + 50 {
             fs::create_dir_all(low.join(format!("Studio {i:03}"))).unwrap();
         }
         save_in(
@@ -3944,7 +4152,7 @@ mod tests {
             "{found:#?}"
         );
         assert!(
-            visited.len() <= MAX_CHILDREN_DEPTH1 + 2,
+            visited.len() <= Rules::default().max_top + 2,
             "{}",
             visited.len()
         );
@@ -3981,7 +4189,14 @@ mod tests {
         let book = CatalogBook::from_catalog(OS_LINUX);
         let (mut roots, mut seen) = (Vec::new(), HashSet::new());
         let prefix = disk.join("compatdata/219740/pfx");
-        add_wine_prefix_roots(&prefix, Some(219740), &book, &mut roots, &mut seen);
+        add_wine_prefix_roots(
+            &prefix,
+            Some(219740),
+            &book,
+            &Rules::default(),
+            &mut roots,
+            &mut seen,
+        );
         let (found, _) = tour(disk, OS_LINUX, &roots);
         let save = format!("don-t-starve {user}/Documents/Klei/DoNotStarve/save");
         assert!(found.contains(&save), "{found:#?}");
@@ -4136,7 +4351,15 @@ mod tests {
         let (mut roots, mut seen) = (Vec::new(), HashSet::new());
         let home = tmp.path();
         let (data, config) = (home.join(".local/share"), home.join(".config"));
-        add_linux_home_roots(home, data, config, &book, &mut roots, &mut seen);
+        add_linux_home_roots(
+            home,
+            data,
+            config,
+            &book,
+            &Rules::default(),
+            &mut roots,
+            &mut seen,
+        );
         let searched: HashSet<_> = roots.iter().filter_map(|r| r.context_appid).collect();
         assert_eq!(searched.len(), 300);
     }
@@ -4158,7 +4381,14 @@ mod tests {
         let book = CatalogBook::from_catalog(OS_LINUX);
         let (mut roots, mut seen) = (Vec::new(), HashSet::new());
         let prefix = disk.join("compatdata/736190/pfx");
-        add_wine_prefix_roots(&prefix, None, &book, &mut roots, &mut seen);
+        add_wine_prefix_roots(
+            &prefix,
+            None,
+            &book,
+            &Rules::default(),
+            &mut roots,
+            &mut seen,
+        );
         assert!(!roots
             .iter()
             .any(|r| r.path.ends_with("steamuser/Application Data")));
@@ -4235,5 +4465,169 @@ mod tests {
         let save = format!("vampire-the-masquerade-justice {steam}/2431700/remote");
         assert_eq!(found.last(), Some(&save), "{found:#?}");
         assert!(!visited.iter().any(|v| v.contains("250820")));
+    }
+
+    // ---- what a model adds to the walk
+
+    /// A PC with one disk, `C`, and Ana's home on it.
+    fn anas_pc(disk: &Path) -> WindowsPlaces {
+        let home = disk.join("Users/ana");
+        fs::create_dir_all(home.join("AppData/Roaming")).unwrap();
+        WindowsPlaces {
+            roaming: Some(home.join("AppData/Roaming")),
+            documents: vec![home.join("Documents")],
+            home: Some(home),
+            disks: vec![disk.to_path_buf()],
+            ..WindowsPlaces::default()
+        }
+    }
+
+    /// A launcher that keeps its saves where nobody did before used to wait for a Hoard
+    /// release. The model names the place, on Windows and inside the Proton prefixes.
+    #[test]
+    fn a_model_can_name_a_new_place() {
+        let place = r#"{"places":[{"at":"<home>/NewLauncher/*/profiles","os":["windows"]}]}"#;
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let at = anas_pc(disk);
+        let save = "Users/ana/NewLauncher/v2/profiles/Celeste/Saves";
+        save_in(disk, save);
+        let took = |(found, _): (Vec<String>, _)| found.iter().any(|f| f.ends_with(save));
+        assert!(!took(windows_tour(disk, &at)));
+        assert!(took(windows_tour_by(place, disk, &at)));
+
+        let rules = Rules::from_json(place.as_bytes()).unwrap();
+        let book = CatalogBook::from_catalog(OS_LINUX);
+        let prefix = disk.join("compatdata/219740/pfx");
+        let user = prefix.join("drive_c/users/steamuser");
+        fs::create_dir_all(user.join("NewLauncher/v2/profiles")).unwrap();
+        let (mut roots, mut seen) = (Vec::new(), HashSet::new());
+        add_wine_prefix_roots(&prefix, Some(219740), &book, &rules, &mut roots, &mut seen);
+        let named = user.join("NewLauncher/v2/profiles");
+        let root = roots.iter().find(|r| r.path == named).unwrap();
+        assert_eq!(root.context_appid, Some(219740));
+    }
+
+    /// A launcher with a folder per game and the save in it: the place is the save, not
+    /// something that holds saves.
+    #[test]
+    fn a_model_can_name_the_very_folder_of_a_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let at = anas_pc(disk);
+        let save = "Users/ana/NewLauncher/Moon/saves";
+        save_in(disk, save);
+        save_in(disk, "Users/ana/NewLauncher/Moon/mods");
+        save_in(disk, "Users/ana/OneMoon");
+        // Next to each, one that would pass for a save too, and nobody named.
+        save_in(disk, "Users/ana/OtherMoon");
+        save_in(disk, "Users/ana/NewLauncher/Moon/savegames");
+        let rule =
+            |at: &str, holds: &str| format!(r#"{{"places":[{{"at":"{at}","holds":"{holds}"}}]}}"#);
+        let per_game = "<home>/NewLauncher/*/saves";
+        let found = |rules: &str| windows_tour_by(rules, disk, &at).0;
+        assert!(found(&rule(per_game, "saves")).is_empty());
+        assert_eq!(found(&rule(per_game, "one_game")), [format!("moon {save}")]);
+        // Right below the home, which is walked too and only for what is known.
+        let right_there = found(&rule("<home>/OneMoon", "one_game"));
+        assert_eq!(right_there, ["onemoon Users/ana/OneMoon"]);
+    }
+
+    /// A slip that names the home, a disk or `Users` must not send the walk through a
+    /// person's own folders.
+    #[test]
+    fn a_place_as_wide_as_the_home_is_only_searched_for_what_is_known() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let at = anas_pc(disk);
+        fs::create_dir_all(disk.join("Users/ana/Projects/thesis")).unwrap();
+        let book = CatalogBook::from_catalog(OS_WINDOWS);
+        let wandered = |rules: &str| {
+            let rules = Rules::from_json(rules.as_bytes()).unwrap();
+            let (mut roots, mut seen) = (Vec::new(), HashSet::new());
+            add_windows_roots(&at, &book, &rules, &mut roots, &mut seen);
+            roots.retain(|r| !r.listed_only);
+            roots.into_iter().map(|r| r.path).collect::<Vec<_>>()
+        };
+        let plain = wandered("{}");
+        for wide in ["<home>", "<drive>", "<drive>/Users"] {
+            for holds in [
+                "saves",
+                "one_game",
+                "games",
+                "known_games",
+                "listed",
+                "prefixes",
+            ] {
+                let rule = format!(r#"{{"places":[{{"at":"{wide}","holds":"{holds}"}}]}}"#);
+                assert_eq!(wandered(&rule), plain, "{rule}");
+            }
+        }
+        let narrow = wandered(r#"{"places":[{"at":"<home>/Projects"}]}"#);
+        assert_eq!(narrow.len(), plain.len() + 1);
+    }
+
+    #[test]
+    fn a_model_can_leave_a_folder_alone_but_not_a_known_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let at = anas_pc(disk);
+        let roaming = "Users/ana/AppData/Roaming";
+        let (known, other) = ("StardewValley/Saves/Ana_1", "Launcher");
+        write(
+            disk,
+            &format!("{roaming}/{known}/Ana_1"),
+            b"<SaveGame>",
+            90_000,
+        );
+        save_in(disk, &format!("{roaming}/{other}/saves"));
+        let visits = |rules: &str, folder: &str| {
+            let (_, visited) = windows_tour_by(rules, disk, &at);
+            visited.iter().any(|v| v.ends_with(folder))
+        };
+        let skip = r#"{"skip":["<appdata>/launcher/**","<appdata>/stardewvalley/**"]}"#;
+        assert!(visits("{}", other) && visits("{}", "StardewValley/Saves"));
+        assert!(!visits(skip, other));
+        assert!(visits(skip, "StardewValley/Saves"));
+    }
+
+    /// Asked about by its place, whatever its looks: `stats` is never a save anywhere else.
+    /// The folders that hold everything stay out of it.
+    #[test]
+    fn a_model_can_ask_about_a_folder_by_its_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let at = anas_pc(disk);
+        let game = "Users/ana/AppData/Roaming/Some Game";
+        write(disk, &format!("{game}/stats/readme.txt"), b"hello", 900);
+        let ask = r#"{"ask":["<appdata>/some game/stats"]}"#;
+        let told = |rules: &str| windows_tour_by(rules, disk, &at).0;
+        assert_eq!(told("{}"), [""; 0]);
+        assert_eq!(told(ask).len(), 1);
+        assert!(told(ask)[0].ends_with("Some Game/stats"));
+
+        let install = "Program Files (x86)/Steam/steamapps/common/Celeste";
+        write(disk, &format!("{install}/Celeste.exe"), b"MZ", 90_000);
+        write(disk, &format!("{install}/Celeste.app/Contents/x"), b"x", 9);
+        let all = Rules::from_json(br#"{"ask":["<any>/**/celeste/**"]}"#).unwrap();
+        let common = ExploreRoot::at(disk.join(install).parent().unwrap().to_path_buf());
+        let (found, visited) = tour_by(all, disk, OS_WINDOWS, &[common]);
+        assert!(visited.iter().any(|v| v == install));
+        assert!(!found.iter().any(|f| f.ends_with(install)), "{found:?}");
+    }
+
+    #[test]
+    fn a_model_can_turn_off_a_rule_that_turned_out_wrong() {
+        let tmp = tempfile::tempdir().unwrap();
+        let disk = tmp.path();
+        let at = anas_pc(disk);
+        let copy = "Users/ana/AppData/Roaming/Game/Backups/2026-10-03/Saves";
+        save_in(disk, copy);
+        let told = |rules: &str| {
+            let (found, _) = windows_tour_by(rules, disk, &at);
+            found.iter().any(|f| f.contains("2026-10-03"))
+        };
+        assert!(!told("{}"));
+        assert!(told(r#"{"off":["dated_copy"]}"#));
     }
 }

@@ -14,6 +14,7 @@ use super::features::{
     NAMES_SCHEMA_VERSION, ROOT_GAMEDIR, ROOT_STEAMCLOUD, ROUTE_FEATURE_COUNT,
 };
 use super::names::NamesLayer;
+use super::rules::Rules;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
@@ -127,6 +128,8 @@ pub struct TriageModel {
     pub descend_ensemble: FlatEnsemble,
     /// Format 3 only.
     pub names: Option<NamesLayer>,
+    /// What it adds to the walk besides its weights.
+    pub rules: Rules,
 }
 
 #[derive(Debug, Clone)]
@@ -223,8 +226,10 @@ impl TriageModel {
         }
         let mut off = 4usize;
         let format_version = read_u32(bytes, &mut off)?;
-        // Format 3 is format 2 with the file-name layer at the end and its mark as one
-        // more input of the last head.
+        // Format 3 is format 2 with the file-name layer at the end, its mark as one more
+        // input of the last head, and then sections: a name of four letters, a length and
+        // that many bytes. A Hoard passes over the ones it does not know, so a model can
+        // carry something new without a new format.
         let (wanted_schema, full_features) = match format_version {
             2 => (FEATURE_SCHEMA_VERSION, FULL_FEATURE_COUNT),
             3 => (NAMES_SCHEMA_VERSION, FULL_FEATURE_COUNT + 1),
@@ -288,11 +293,22 @@ impl TriageModel {
         let full_ensemble = read_ensemble(bytes, &mut off, full_num_trees, full_num_nodes)?;
         let descend_ensemble =
             read_ensemble(bytes, &mut off, descend_num_trees, descend_num_nodes)?;
-        let names = if format_version == 3 {
-            Some(NamesLayer::read(bytes, &mut off)?)
-        } else {
-            None
-        };
+        let mut names = None;
+        let mut rules = Rules::default();
+        if format_version == 3 {
+            names = Some(NamesLayer::read(bytes, &mut off)?);
+            while off < bytes.len() {
+                let name = read_u32(bytes, &mut off)?.to_le_bytes();
+                let len = read_u32(bytes, &mut off)? as usize;
+                let section = bytes[off..]
+                    .get(..len)
+                    .ok_or("unexpected EOF reading a section of the model")?;
+                off += len;
+                if &name == b"RULE" {
+                    rules = Rules::from_json(section)?;
+                }
+            }
+        }
         if off != bytes.len() {
             return Err("unexpected bytes at the end of the model".into());
         }
@@ -347,6 +363,7 @@ impl TriageModel {
             full_ensemble,
             descend_ensemble,
             names,
+            rules,
         })
     }
 
@@ -767,6 +784,31 @@ mod tests {
         assert_eq!(low.p_descend, high.p_descend);
         // A tree that looks at another number does not notice.
         assert_eq!(ask(-9, 0).p_full, ask(9, 0).p_full);
+    }
+
+    fn section(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        [&name[..], &(body.len() as u32).to_le_bytes(), body].concat()
+    }
+
+    /// A later model can bring more than this Hoard knows. What it does not know it passes
+    /// over, and a rule that makes no sense refuses the model, so the last good one stays.
+    #[test]
+    fn a_model_brings_its_rules_and_what_is_new_is_passed_over() {
+        let plain = with_names(1, FULL_FEATURE_COUNT);
+        let read = |more: Vec<u8>| TriageModel::from_bytes(&[plain.clone(), more].concat());
+        assert_eq!(read(Vec::new()).unwrap().rules.ask, Rules::default().ask);
+        let rule = section(b"RULE", br#"{"marks":{"ask":0.4}}"#);
+        let novel = section(b"NEW!", &[7; 300]);
+        for more in [
+            rule.clone(),
+            [novel.clone(), rule.clone()].concat(),
+            [rule.clone(), novel.clone()].concat(),
+        ] {
+            assert_eq!(read(more).unwrap().rules.ask, 0.4);
+        }
+        assert!(read(section(b"RULE", b"{")).is_err());
+        assert!(read(novel[..novel.len() - 1].to_vec()).is_err());
+        assert!(read(b"RULE".to_vec()).is_err());
     }
 
     #[test]

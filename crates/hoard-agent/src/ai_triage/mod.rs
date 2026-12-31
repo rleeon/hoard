@@ -11,6 +11,7 @@ pub mod features;
 pub mod judge;
 pub mod model;
 pub mod names;
+pub(crate) mod rules;
 pub mod store;
 
 use std::collections::HashSet;

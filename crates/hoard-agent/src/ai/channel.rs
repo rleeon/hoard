@@ -1157,4 +1157,45 @@ mod tests {
         }
         back_to_built_in();
     }
+
+    /// What makes a change in the search a new model and not a new Hoard: the model comes
+    /// with its rules, live at once and still there after a restart. One written for a
+    /// later Hoard works too, with what this one understands of it.
+    #[tokio::test]
+    #[allow(clippy::await_holding_lock)]
+    async fn a_model_from_the_channel_brings_its_rules() {
+        use crate::ai_triage::features::OS_LINUX;
+        let _switches = switches_lock();
+        back_to_built_in();
+        let desk = Desk::new();
+        let places = || {
+            let model = crate::ai_triage::active_model();
+            model.rules.places_on(OS_LINUX).count()
+        };
+        let own = places();
+        let floor = Kind::Saves.built_in_build();
+        let rule = r#"{"places":[{"at":"<home>/NewLauncher"},{"at":"<home>/B","novel":1}]}"#;
+        for (n, extra) in [(1, None), (2, Some(b"NEW!"))] {
+            let mut bytes = numbered(Kind::Saves, floor + n);
+            for (name, body) in extra
+                .map(|name| (name, &[7u8; 90][..]))
+                .into_iter()
+                .chain([(b"RULE", rule.as_bytes())])
+            {
+                bytes.extend(name);
+                bytes.extend((body.len() as u32).to_le_bytes());
+                bytes.extend(body);
+            }
+            let mut m = desk.release(Kind::Saves, floor + n);
+            m.sha256 = sha256_hex(&bytes);
+            std::fs::write(desk.tmp.path().join("rel/download/t1").join(&m.file), bytes).unwrap();
+            let r = desk.check(&channel_with(&[&m], &[]), None).await.unwrap();
+            assert_eq!(r.installed, [("saves", floor + n)], "{:?}", r.failed);
+            assert_eq!(places(), own + 1);
+            desk.restart();
+            assert_eq!((Kind::Saves.active_build(), places()), (floor + n, own + 1));
+        }
+        back_to_built_in();
+        assert_eq!(places(), own);
+    }
 }
