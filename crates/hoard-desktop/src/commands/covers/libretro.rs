@@ -445,9 +445,12 @@ pub(super) async fn title_of_disc(
     console: &'static Console,
     serial: &str,
     dir: &Path,
-) -> Option<String> {
-    let list = load(console, dir).await?;
-    list.by_serial.get(serial).map(|name| as_title(name))
+) -> Fetch<String> {
+    let Some(list) = load(console, dir).await else {
+        return Fetch::Unavailable;
+    };
+    let name = list.by_serial.get(serial);
+    name.map_or(Fetch::Missing, |name| Fetch::Bytes(as_title(name)))
 }
 
 /// The box of the disc with this serial.
@@ -567,10 +570,10 @@ game (
         assert_eq!(nintendo_code("SLUS-20312"), None);
     }
 
-    /// `cargo test -p hoard-desktop -- --ignored discs_have_a_name --nocapture`
+    /// `cargo test -p hoard-desktop -- --ignored discs_have_a_name_and_a_box --nocapture`
     #[tokio::test]
-    #[ignore = "asks the real lists"]
-    async fn discs_have_a_name() {
+    #[ignore = "asks the real lists and pictures"]
+    async fn discs_have_a_name_and_a_box() {
         let tmp = tempfile::tempdir().unwrap();
         for slug in [
             "emu-ppsspp-ulus10160-1-03-states",
@@ -582,8 +585,12 @@ game (
         ] {
             let (console, serial) = super::super::box_art::numbered(slug).unwrap();
             let title = title_of_disc(console, &serial, tmp.path()).await;
-            eprintln!("{slug}: {title:?}");
-            assert!(title.is_some(), "{slug}");
+            let Fetch::Bytes(title) = title else {
+                panic!("{slug}: no title");
+            };
+            let boxed = super::super::box_art::box_art(slug, tmp.path()).await;
+            assert!(matches!(boxed, Fetch::Bytes(_)), "{slug}: no box");
+            eprintln!("{slug}: {title}");
         }
     }
 

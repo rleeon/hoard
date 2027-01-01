@@ -43,6 +43,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use hoard_agent::looks::is_shop_picture;
@@ -50,6 +51,8 @@ use hoard_agent::names;
 use hoard_core::ipc::LookPick;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
+
+use steamgriddb::Which;
 
 mod box_art;
 mod libretro;
@@ -226,9 +229,6 @@ fn find_custom(dir: &std::path::Path, stems: &[String], own: Own) -> Option<Path
 /// of memory whether it is drawn as a poster or as a 36 px square. With a size,
 /// the answer is a copy scaled to the first of [`SIZES`] that covers the frame.
 ///
-/// `backdrop` asks for the blurred wash a letterboxed poster sits on instead
-/// (see [`make_backdrop`]), and fails when the art can't be read for one.
-///
 /// `icon` asks for the phone's own icon of the game, which needs no store: what the
 /// frame shows while they cannot be asked.
 #[tauri::command]
@@ -236,7 +236,6 @@ pub async fn cover_bytes(
     app: tauri::AppHandle,
     key: String,
     size: Option<u32>,
-    backdrop: Option<bool>,
     icon: Option<bool>,
 ) -> Result<Response, String> {
     let cover = CoverKey::parse(&key).ok_or_else(|| format!("cover: bad key {key:?}"))?;
@@ -247,18 +246,13 @@ pub async fn cover_bytes(
     let dir = covers_dir(&app)?;
 
     let bytes = source_bytes(&app, &cover, &dir).await?;
-    let variant = if backdrop == Some(true) {
-        Variant::Backdrop
-    } else {
-        match size.and_then(thumb_side) {
-            Some(side) => Variant::Sized(side),
-            None => return Ok(Response::new(bytes)),
-        }
+    let Some(side) = size.and_then(thumb_side) else {
+        return Ok(Response::new(bytes));
     };
-    serve(dir, cover.stem(), variant, bytes)
+    serve(dir, cover.stem(), Variant::Sized(side), bytes)
         .await?
         .map(Response::new)
-        .ok_or_else(|| format!("cover: no backdrop for {key:?}"))
+        .ok_or_else(|| format!("cover: unreadable art for {key:?}"))
 }
 
 /// `bytes` made into `variant`: the copy on disk when this art was made into
@@ -339,7 +333,7 @@ async fn source_bytes(
                         return Ok(title);
                     }
                 }
-                if !portrait_is_current(&stored).await {
+                if !is_current(&stored).await {
                     ask_again(app, cover, dir, &stems, stored);
                 }
                 return Ok(bytes);
@@ -352,12 +346,16 @@ async fn source_bytes(
         if !poster.is_empty() {
             if !marker_still_stands(&marker).await {
                 let (app, cover, dir) = (app.clone(), cover.clone(), dir.to_path_buf());
+                let held = poster.clone();
                 once_behind(
                     &app.clone(),
                     &cover.clone(),
                     Own::Cover,
-                    drawn,
-                    async move { look_up(&app, &cover, &dir, &stems, true).await.is_ok() },
+                    drawn.clone(),
+                    async move {
+                        let found = look_up(&app, &cover, &dir, &stems, true).await;
+                        gives_way(&drawn, &portrait, &marker, &held, found).await
+                    },
                 );
             }
             return Ok(poster);
@@ -373,10 +371,36 @@ async fn source_bytes(
 }
 
 /// Cache-name suffix for the poster drawn from a phone game's page ([`play::poster`]).
-/// It goes with the "no art" verdict and not with the portraits, which are never asked
-/// for again: a real one found later takes its place, and with none it is drawn anew,
-/// from a picture the makers change with every season.
+/// It is as good as the "no art" verdict beside it, and not one of the portraits, which
+/// are never asked for again: once that is gone a real one is looked for behind it, and
+/// with none it is drawn anew, from a picture the makers change with every season.
 const PLAY_SUFFIX: &str = "_play";
+
+/// Whether the look taken behind the poster `drawn` ended in another picture than `held`,
+/// the one on screen. Header art takes its place too, and for that the poster has to go:
+/// it is read first. With no answer (offline, a store saying "too many") it stays and no
+/// verdict is written, so the next ask looks again.
+async fn gives_way(
+    drawn: &Path,
+    portrait: &Path,
+    marker: &Path,
+    held: &[u8],
+    found: Result<Vec<u8>, String>,
+) -> bool {
+    if tokio::fs::try_exists(portrait).await.unwrap_or(false) {
+        return true;
+    }
+    let Ok(found) = found else {
+        return false;
+    };
+    if !marker_still_stands(marker).await {
+        return false;
+    }
+    if tokio::fs::read(drawn).await.is_ok_and(|now| now != found) {
+        let _ = tokio::fs::remove_file(drawn).await;
+    }
+    found != held
+}
 
 /// On Android, a game with no art anywhere still has its icon (`MainActivity.kt` keeps
 /// them beside the list of games). Never stored: art found later takes its place.
@@ -406,9 +430,11 @@ pub async fn phone_game_names(
     let mut unnamed = Vec::new();
     for slug in slugs {
         if let Some((console, serial)) = box_art::numbered(&slug) {
-            if !names.contains_key(&slug) {
-                let title = libretro::title_of_disc(console, &serial, &dir).await;
-                names.extend(title.map(|title| (slug, title)));
+            if names.contains_key(&slug) {
+                continue;
+            }
+            if let Fetch::Bytes(title) = libretro::title_of_disc(console, &serial, &dir).await {
+                names.insert(slug, title);
             }
         } else if play::on_phone(&slug).is_none() {
             // It was taken for a phone's.
@@ -454,26 +480,59 @@ fn find_again(app: &AppHandle, dir: &Path, slug: &str) {
     worn::announce(app, &cover, Own::Background);
 }
 
-/// Bumped to have every portrait on disk asked for once more, in the
+/// Bumped to have pictures on disk asked for once more, in the
 /// background ([`ask_again`]). 1 on 08-12-2026: a portrait is never asked for
 /// again once stored, and older builds stored guesses that are wrong, from a
 /// name search that took any game starting the same (a folder called `demo`
 /// had Demon Slayer's box) and Steam's own poster cut from the header (Rune
-/// Classic's). Each portrait written since carries its stamp
+/// Classic's). Each one written since carries its stamp
 /// (`{stem}_600x900.gen`), see [`keep_portrait`].
 ///
 /// 2 on 25-12-2026: an emulator's logo gave way to a cover in the index.
 ///
 /// 3 on a phone alone, 31-12-2026: its games' icons had been stored as portraits.
-const PORTRAIT_GENERATION: u32 = if cfg!(target_os = "android") { 3 } else { 2 };
+///
+/// 4 for the emulators alone, 01-01-2027, and for their wide art with it: see
+/// [`is_emulated`].
+const GENERATION: u32 = 4;
 
-/// Whether the portrait at `path` was stored under this [`PORTRAIT_GENERATION`].
-async fn portrait_is_current(path: &Path) -> bool {
-    tokio::fs::read_to_string(path.with_extension("gen"))
-        .await
-        .ok()
-        .and_then(|g| g.trim().parse::<u32>().ok())
-        .is_some_and(|g| g >= PORTRAIT_GENERATION)
+/// The oldest [`GENERATION`] the picture at `path` may be of.
+fn oldest_wanted(path: &Path) -> u32 {
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    match (is_emulated(name), name.contains(HERO_SUFFIX)) {
+        (true, _) => 4,
+        (false, true) => 0,
+        (false, false) if cfg!(target_os = "android") => 3,
+        (false, false) => 2,
+    }
+}
+
+/// Whether the file `name` of the covers folder is of an emulator's game or the emulator
+/// itself ([`emulator_app`]). Before the fourth [`GENERATION`] a disc's cover was its
+/// emulator's logo and its background a screen of the game, and the app had its shop's banner.
+fn is_emulated(name: &str) -> bool {
+    let slug = name.strip_prefix("slug-").and_then(|n| n.split('_').next());
+    slug.is_some_and(|slug| slug.starts_with("emu-") || emulator_app(slug).is_some())
+}
+
+/// Whether the picture at `path` is none that [`GENERATION`] has asked for again.
+async fn is_current(path: &Path) -> bool {
+    let stamp = tokio::fs::read_to_string(path.with_extension("gen")).await;
+    let of = stamp.ok().and_then(|g| g.trim().parse::<u32>().ok());
+    of.unwrap_or(0) >= oldest_wanted(path)
+}
+
+async fn stamp_current(path: &Path) {
+    let _ = tokio::fs::write(path.with_extension("gen"), GENERATION.to_string()).await;
+}
+
+/// What our list calls the emulator that `slug` is: a phone's app, or one the catalogue
+/// has among the games.
+fn emulator_app(slug: &str) -> Option<String> {
+    use hoard_agent::emulators::{listed_as_a_game, phone_app};
+    let app = play::on_phone(slug).and_then(|app| phone_app(&app));
+    let def = app.or_else(|| listed_as_a_game(slug))?;
+    Some(format!("emu-{}", def.id))
 }
 
 /// The portraits being asked for again now, so the sizes a shelf asks for at
@@ -504,7 +563,7 @@ fn ask_again(app: &AppHandle, cover: &CoverKey, dir: &Path, stems: &[String], st
             // A verdict from before is not this one.
             let _ = tokio::fs::remove_file(&marker).await;
             let _ = look_up(&app, &cover, &dir, &stems, true).await;
-            let found = portrait_is_current(&fresh).await;
+            let found = is_current(&fresh).await;
             let none = !found && tokio::fs::try_exists(&marker).await.unwrap_or(false);
             if (found && fresh != stored) || none {
                 let _ = tokio::fs::remove_file(&stored).await;
@@ -530,7 +589,7 @@ fn once_behind(
     }
     let (app, cover) = (app.clone(), cover.clone());
     tauri::async_runtime::spawn(async move {
-        if work.await {
+        if with_every_source(stored.clone(), work).await {
             worn::announce(&app, &cover, own);
         }
         if let Ok(mut asking) = ASKING_AGAIN.lock() {
@@ -539,10 +598,40 @@ fn once_behind(
     });
 }
 
+/// How many times the verdicts were forgotten ([`retry_missing_art`]).
+static FORGOTTEN: AtomicU32 = AtomicU32::new(0);
+
+/// Runs `search` for the picture at `path`. One under way when the verdicts were
+/// forgotten never asked the source that was added, so what it concluded goes too.
+async fn with_every_source<T>(path: PathBuf, search: impl std::future::Future<Output = T>) -> T {
+    let before = FORGOTTEN.load(Ordering::SeqCst);
+    let found = search.await;
+    if FORGOTTEN.load(Ordering::SeqCst) != before {
+        for verdict in ["none", "gen"].map(|ext| path.with_extension(ext)) {
+            if is_verdict(&verdict) {
+                let _ = tokio::fs::remove_file(verdict).await;
+            }
+        }
+    }
+    found
+}
+
+/// [`look_everywhere`], with no verdict kept from before a source was added.
+async fn look_up(
+    app: &AppHandle,
+    cover: &CoverKey,
+    dir: &Path,
+    stems: &[String],
+    again: bool,
+) -> Result<Vec<u8>, String> {
+    let portrait = dir.join(format!("{}{PORTRAIT_SUFFIX}.jpg", stems[0]));
+    with_every_source(portrait, look_everywhere(app, cover, dir, stems, again)).await
+}
+
 /// Where a game's art comes from when none is stored, in the order
 /// [`cover_bytes`] describes. `again` is [`ask_again`]'s lookup: then a "no
 /// art" verdict from before does not stand in the way.
-async fn look_up(
+async fn look_everywhere(
     app: &AppHandle,
     cover: &CoverKey,
     dir: &Path,
@@ -585,13 +674,14 @@ async fn look_up(
     // that, and it is in memory or on disk.
     if app_id.is_none() {
         let slug = slug.clone().unwrap_or_default();
-        // An emulator's title that names its disc gets the disc's box before
-        // its emulator's logo. The list still comes first: a line in it is
-        // how a wrong box gets fixed.
+        // An emulator's title gets its own box before its emulator's logo.
+        // The list still comes first: a line in it is how a wrong box gets
+        // fixed.
         if !known_artless && slug.starts_with("emu-") && !index_names_title(&slug, dir).await {
-            match box_art::box_art(&slug, dir).await {
-                Fetch::Bytes(bytes) => {
+            match emulated_cover(&slug, dir).await {
+                Fetch::Bytes((bytes, adult)) => {
                     keep_portrait(dir, &portrait, &marker, &bytes).await;
+                    stamp_adult(&portrait, adult).await;
                     let _ = tokio::fs::write(&own, b"").await;
                     return Ok(bytes);
                 }
@@ -600,7 +690,11 @@ async fn look_up(
                 Fetch::Unavailable => return Err(format!("cover {slug}: box art unreachable")),
             }
         }
-        match index_cover(&slug, dir).await {
+        let listed = match (index_cover(&slug, dir).await, emulator_app(&slug)) {
+            (Fetch::Missing, Some(emulator)) => index_cover(&emulator, dir).await,
+            (listed, _) => listed,
+        };
+        match listed {
             Fetch::Bytes(bytes) => {
                 keep_portrait(dir, &portrait, &marker, &bytes).await;
                 // An emulator's title shown with its emulator's logo has art,
@@ -633,20 +727,9 @@ async fn look_up(
                 return Err(format!("cover {slug}: no art anywhere"));
             }
             if slug.starts_with("emu-") {
-                return match emulated_cover(&slug, dir).await {
-                    Fetch::Bytes((bytes, adult)) => {
-                        keep_portrait(dir, &portrait, &marker, &bytes).await;
-                        stamp_adult(&portrait, adult).await;
-                        let _ = tokio::fs::write(&own, b"").await;
-                        Ok(bytes)
-                    }
-                    Fetch::Missing => {
-                        mark_artless(dir, &marker).await;
-                        hoard_agent::telemetry::no_cover(&slug, "emulator");
-                        Err(format!("cover {slug}: no art for this title"))
-                    }
-                    Fetch::Unavailable => Err(format!("cover {slug}: art unreachable")),
-                };
+                mark_artless(dir, &marker).await;
+                hoard_agent::telemetry::no_cover(&slug, "emulator");
+                return Err(format!("cover {slug}: no art for this title"));
             }
             // A console is a picture in our list or nothing: it is no game.
             if slug.starts_with(CONSOLE) {
@@ -863,9 +946,19 @@ async fn look_up(
 /// (`console:snes`): no game's slug has a colon.
 const CONSOLE: &str = "console:";
 
+/// What the console game `slug` is called, to look it up elsewhere: by the number of its
+/// disc, or as its save file is.
+async fn console_title(slug: &str, dir: &Path) -> Fetch<String> {
+    if let Some((console, serial)) = box_art::numbered(slug) {
+        return libretro::title_of_disc(console, &serial, dir).await;
+    }
+    let title = libretro::title_of(slug).map(search_name);
+    title.map_or(Fetch::Missing, Fetch::Bytes)
+}
+
 /// The cover of a game saved by an emulator, for a slug that says which game it is:
-/// a console game's by its title, a converted PS5 game's by its name. What an emulator
-/// keeps under a number of its own is only ever in the index.
+/// a console game's by its disc or its title, a converted PS5 game's by its name. What an
+/// emulator keeps under any other number is only ever in the index.
 async fn emulated_cover(slug: &str, dir: &Path) -> Fetch<(Vec<u8>, bool)> {
     let prefs = art_prefs();
     if hoard_agent::anyps5::is_slug(slug) {
@@ -889,43 +982,51 @@ async fn emulated_cover(slug: &str, dir: &Path) -> Fetch<(Vec<u8>, bool)> {
             (found, _) => found,
         };
     }
-    match plain(libretro::of_slug(slug, libretro::Picture::Box, dir).await) {
+    let boxed = match box_art::box_art(slug, dir).await {
+        Fetch::Missing => libretro::of_slug(slug, libretro::Picture::Box, dir).await,
+        found => found,
+    };
+    match plain(boxed) {
         Fetch::Missing => {}
         found => return found,
     }
     // A hack or a translation is in no list of what was sold, but people draw it a
     // cover. The stores are not asked: they would have today's game of that name.
-    match (libretro::title_of(slug), prefs.steamgriddb_key.as_deref()) {
-        (Some(title), Some(key)) => steamgriddb::cover(&search_name(title), key, prefs.adult).await,
-        _ => Fetch::Missing,
+    let Some(key) = prefs.steamgriddb_key.as_deref() else {
+        return Fetch::Missing;
+    };
+    match console_title(slug, dir).await {
+        Fetch::Bytes(title) => steamgriddb::cover(&title, Which::Oldest, key, prefs.adult).await,
+        Fetch::Missing => Fetch::Missing,
+        Fetch::Unavailable => Fetch::Unavailable,
     }
 }
 
 /// The wide art of a game saved by an emulator, and where it came from, for the slugs
-/// [`emulated_cover`] knows.
+/// [`emulated_cover`] knows. A screen of the game is the last thing it gets, and only one
+/// that goes by its title.
 async fn emulated_hero(slug: &str, dir: &Path) -> Fetch<(Vec<u8>, &'static str, bool)> {
-    let of = |got: Fetch<(Vec<u8>, bool)>, from| match got {
-        Fetch::Bytes((bytes, adult)) => Fetch::Bytes((bytes, from, adult)),
-        Fetch::Missing => Fetch::Missing,
-        Fetch::Unavailable => Fetch::Unavailable,
-    };
-    match libretro::of_slug(slug, libretro::Picture::Screen, dir).await {
-        Fetch::Missing => {}
-        Fetch::Unavailable => return Fetch::Unavailable,
-        Fetch::Bytes(bytes) => {
-            let made = tokio::task::spawn_blocking(move || console_screen(&bytes)).await;
-            if let Ok(Some(screen)) = made {
-                return Fetch::Bytes((screen, "libretro", false));
-            }
+    let prefs = art_prefs();
+    if let Some(key) = prefs.steamgriddb_key.as_deref() {
+        let title = match console_title(slug, dir).await {
+            Fetch::Bytes(title) => title,
+            Fetch::Missing => return Fetch::Missing,
+            Fetch::Unavailable => return Fetch::Unavailable,
+        };
+        match steamgriddb::hero(&title, Which::Oldest, key, prefs.adult).await {
+            Fetch::Bytes((bytes, adult)) => return Fetch::Bytes((bytes, "steamgriddb", adult)),
+            Fetch::Missing => {}
+            Fetch::Unavailable => return Fetch::Unavailable,
         }
     }
-    let prefs = art_prefs();
-    match (libretro::title_of(slug), prefs.steamgriddb_key.as_deref()) {
-        (Some(title), Some(key)) => of(
-            steamgriddb::hero(&search_name(title), key, prefs.adult).await,
-            "steamgriddb",
-        ),
-        _ => Fetch::Missing,
+    match libretro::of_slug(slug, libretro::Picture::Screen, dir).await {
+        Fetch::Missing => Fetch::Missing,
+        Fetch::Unavailable => Fetch::Unavailable,
+        Fetch::Bytes(bytes) => {
+            let made = tokio::task::spawn_blocking(move || console_screen(&bytes)).await;
+            let screen = made.ok().flatten();
+            screen.map_or(Fetch::Missing, |s| Fetch::Bytes((s, "libretro", false)))
+        }
     }
 }
 
@@ -1005,33 +1106,33 @@ fn thumb_side(size: u32) -> Option<u32> {
 enum Variant {
     /// A frame whose longer side is this many px.
     Sized(u32),
-    /// The wash behind a letterboxed poster.
-    Backdrop,
     /// The wide art behind the whole app (see [`make_stage`]).
     Stage,
     /// The cover in its place, for a game with no wide art (see
     /// [`make_cover_stage`]).
     CoverStage,
+    /// The icon in its place, for a game with nothing else (see [`make_icon_stage`]).
+    IconStage,
 }
 
 impl Variant {
     fn tag(self) -> String {
         match self {
             Variant::Sized(side) => format!("s{side}"),
-            Variant::Backdrop => "bd".to_owned(),
             // The number goes up when the default look does (see
             // [`StageTune`]), so no copy made for the old look is served.
             Variant::Stage => "stage3".to_owned(),
             Variant::CoverStage => "cstage2".to_owned(),
+            Variant::IconStage => "istage".to_owned(),
         }
     }
 
     fn make(self, bytes: &[u8]) -> Option<(Vec<u8>, &'static str)> {
         match self {
             Variant::Sized(side) => make_thumb(bytes, side),
-            Variant::Backdrop => make_backdrop(bytes),
             Variant::Stage => make_stage(bytes, &StageTune::default()),
             Variant::CoverStage => make_cover_stage(bytes, &StageTune::default()),
+            Variant::IconStage => make_icon_stage(bytes),
         }
     }
 
@@ -1040,7 +1141,10 @@ impl Variant {
         match self {
             Variant::Stage => OLD_STAGE_TAGS,
             Variant::CoverStage => OLD_COVER_STAGE_TAGS,
-            Variant::Sized(_) | Variant::Backdrop => &[],
+            // An icon was blurred like any cover until 01-01-2027.
+            Variant::IconStage => &["cstage2"],
+            // The wash there was behind a cover of another shape until 01-01-2027.
+            Variant::Sized(_) => &["bd"],
         }
     }
 }
@@ -1052,8 +1156,7 @@ impl Variant {
 ///
 /// A sized copy falls back to `bytes` untouched when they are already about
 /// that small or can't be decoded: the frame shows what it always showed, only
-/// heavier. A backdrop has nothing to fall back to, the art unblurred behind
-/// itself is worse than no wash, so that one is `None`.
+/// heavier. The ones for behind the page are `None` then.
 fn copy_of(dir: &Path, stem: &str, variant: Variant, bytes: Vec<u8>) -> Option<Vec<u8>> {
     if let Some(cached) = cached_copy(dir, stem, variant, &bytes) {
         return Some(cached);
@@ -1116,38 +1219,6 @@ fn make_thumb(bytes: &[u8], side: u32) -> Option<(Vec<u8>, &'static str)> {
     encode(&small)
 }
 
-/// Short side of the wash. The webview stretches it over the whole frame, and
-/// a picture this soft loses nothing to the stretch.
-const BACKDROP_SIDE: u32 = 64;
-/// About what `blur-xl` (24 px) did over a dashboard poster, at that size.
-const BACKDROP_SIGMA: f32 = 5.0;
-/// `saturate-150`: the blur greys the colours out and this brings them back.
-const BACKDROP_SATURATE: f32 = 1.5;
-
-/// The blurred, saturated wash a letterboxed poster sits on. The webview used
-/// to blur a second copy of the full art itself (`blur-xl saturate-150`), and
-/// WebKit redoes a filter like that every time the card repaints: hovering it,
-/// its badges changing, the page scrolling. Done once here, the card draws a
-/// plain image.
-fn make_backdrop(bytes: &[u8]) -> Option<(Vec<u8>, &'static str)> {
-    let art = limited_reader(bytes)?.decode().ok()?;
-    let (tw, th) =
-        thumb_dims(art.width(), art.height(), BACKDROP_SIDE).unwrap_or((art.width(), art.height()));
-    let mut wash = art
-        .resize_exact(tw, th, image::imageops::FilterType::Triangle)
-        .blur(BACKDROP_SIGMA)
-        .into_rgba8();
-    for px in wash.pixels_mut() {
-        saturate(&mut px.0, BACKDROP_SATURATE);
-    }
-    let wash = image::DynamicImage::ImageRgba8(wash);
-    if art.color().has_alpha() {
-        encode(&wash)
-    } else {
-        encode(&image::DynamicImage::ImageRgb8(wash.to_rgb8()))
-    }
-}
-
 // ---- the wide art
 
 /// Cache-name suffix for the wide art as downloaded.
@@ -1181,6 +1252,19 @@ const COVER_STAGE_SATURATION: f32 = 1.2;
 /// How wide the cover's stand-in is made: blurred that much, more is waste,
 /// and the warm-up makes one for every game with no wide art.
 const COVER_STAGE_WIDTH: u32 = 480;
+
+/// The icon's wide stand-in. As wide for its height as Steam's wide art, or the window
+/// would show it whole over a blurred copy of itself (`HERO_SHAPED` in `stageShape.ts`).
+/// As tall as a phone on its side is, 1220 px on the one it was drawn for.
+const ICON_STAGE: (u32, u32) = (3200, 1200);
+const ICON_TILE: u32 = 250;
+const ICON_GAP: u32 = 94;
+const ICON_CORNER: f32 = 56.0;
+/// In degrees, clockwise.
+const ICON_TILT: f32 = 12.0;
+/// How bright the icons are, and the icon's own colour between them.
+const ICON_LIGHT: f32 = 0.6;
+const ICON_GROUND: f32 = 0.18;
 
 /// Everything [`make_stage`] and [`make_cover_stage`] do to a picture, as
 /// numbers. The debug panel sends others to [`hero_bytes_tuned`] to try them
@@ -1235,9 +1319,9 @@ impl Default for StageTune {
 }
 
 /// The wide art behind the whole app (see [`make_stage`]); for a game with
-/// none anywhere, its cover in its place
-/// (see [`make_cover_stage`]). Where the wide art comes from, see
-/// [`wide_source`].
+/// none anywhere, its cover in its place (see [`make_cover_stage`]) or the icon
+/// that is all it has (see [`make_icon_stage`]). Where the wide art comes from,
+/// see [`wide_source`].
 ///
 /// A game with neither is an `Err`, and the page stays plain.
 #[tauri::command]
@@ -1258,13 +1342,11 @@ pub async fn hero_bytes_tuned(
     app_id: Option<u32>,
     tune: StageTune,
 ) -> Result<Response, String> {
-    let (art, from_cover) = wide_source(&app, &key, app_id).await?;
-    tokio::task::spawn_blocking(move || {
-        if from_cover {
-            make_cover_stage(&art, &tune)
-        } else {
-            make_stage(&art, &tune)
-        }
+    let (art, variant) = wide_source(&app, &key, app_id).await?;
+    tokio::task::spawn_blocking(move || match variant {
+        Variant::Stage => make_stage(&art, &tune),
+        Variant::CoverStage => make_cover_stage(&art, &tune),
+        as_ever => as_ever.make(&art),
     })
     .await
     .map_err(|e| e.to_string())?
@@ -1281,7 +1363,7 @@ pub struct HeroAsk {
 }
 
 /// The latest [`hero_warm`] call: an older one stops at its next game.
-static HERO_WARM_RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static HERO_WARM_RUN: AtomicU64 = AtomicU64::new(0);
 
 /// Makes the wide art of `keys` ahead of time, in their order, so a game's
 /// page finds it on disk instead of downloading and scaling it the moment it
@@ -1290,7 +1372,6 @@ static HERO_WARM_RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 /// [`hero_bytes`] without waiting for it. A newer call replaces an older one.
 #[tauri::command]
 pub async fn hero_warm(app: tauri::AppHandle, games: Vec<HeroAsk>) {
-    use std::sync::atomic::Ordering;
     let run = HERO_WARM_RUN.fetch_add(1, Ordering::SeqCst) + 1;
     for game in games {
         if HERO_WARM_RUN.load(Ordering::SeqCst) != run {
@@ -1308,12 +1389,8 @@ async fn hero_for(
 ) -> Result<Vec<u8>, String> {
     let cover = CoverKey::parse(key).ok_or_else(|| format!("hero: bad key {key:?}"))?;
     let dir = covers_dir(app)?;
-    let (art, from_cover) = wide_source(app, key, detected).await?;
-    let variant = if from_cover {
-        Variant::CoverStage
-    } else {
-        Variant::Stage
-    };
+    let wide = dir.join(format!("{}{HERO_SUFFIX}.jpg", cover.stem()));
+    let (art, variant) = with_every_source(wide, wide_source(app, key, detected)).await?;
     serve(dir, cover.stem(), variant, art)
         .await?
         .ok_or_else(|| format!("hero {key}: unreadable"))
@@ -1372,8 +1449,8 @@ fn covers_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .join("covers"))
 }
 
-/// The picture behind a game's page, as found, and whether it is the game's
-/// cover standing in (`true`) rather than wide art.
+/// The picture behind a game's page, as found, and what is made of it: wide art, or the
+/// game's cover or its icon standing in.
 ///
 /// A picture the person picked for it comes first (`{stem}_custom_hero.*`,
 /// see [`set_custom_cover`]). Then the wide art is looked for in this order,
@@ -1396,7 +1473,7 @@ async fn wide_source(
     app: &tauri::AppHandle,
     key: &str,
     detected: Option<u32>,
-) -> Result<(Vec<u8>, bool), String> {
+) -> Result<(Vec<u8>, Variant), String> {
     let cover = CoverKey::parse(key).ok_or_else(|| format!("hero: bad key {key:?}"))?;
     let dir = covers_dir(app)?;
     // One the person picked comes before anything found.
@@ -1411,7 +1488,7 @@ async fn wide_source(
         Some(path) => tokio::fs::read(path).await.ok().filter(|b| !b.is_empty()),
         None => None,
     } {
-        return Ok((bytes, false));
+        return Ok((bytes, Variant::Stage));
     }
     let stem = cover.stem();
     let source = dir.join(format!("{stem}{HERO_SUFFIX}.jpg"));
@@ -1419,7 +1496,7 @@ async fn wide_source(
         if !bytes.is_empty() {
             // Behind the one on screen. With nothing found the one there is does for another
             // season, and with no answer it is asked again.
-            if out_of_season(&source).await {
+            if out_of_season(&source).await || !is_current(&source).await {
                 let (app, held) = (app.clone(), bytes.clone());
                 let changed = (app.clone(), cover.clone());
                 once_behind(
@@ -1430,12 +1507,12 @@ async fn wide_source(
                     async move {
                         match find_wide_art(&app, &cover, &dir, detected).await {
                             Fetch::Bytes((bytes, _, adult)) => {
-                                let _ = tokio::fs::write(&source, &bytes).await;
-                                stamp_adult(&source, adult).await;
+                                keep_hero(&source, &bytes, adult).await;
                                 bytes != held
                             }
                             Fetch::Missing => {
                                 let _ = tokio::fs::write(&source, &held).await;
+                                stamp_current(&source).await;
                                 false
                             }
                             Fetch::Unavailable => false,
@@ -1443,7 +1520,7 @@ async fn wide_source(
                     },
                 );
             }
-            return Ok((bytes, false));
+            return Ok((bytes, Variant::Stage));
         }
     }
     let marker = dir.join(format!("{stem}{HERO_SUFFIX}.none"));
@@ -1458,12 +1535,11 @@ async fn wide_source(
         // Our index is asked even so: a line added to it is the fix for a
         // game with no wide art, and it is in memory or on disk.
         if let (CoverKey::Slug(slug), Some(index)) = (&cover, load_index(&dir).await) {
-            if let Some(url) = hero_url_in(&index, slug) {
+            if let Some(url) = listed_hero(&index, slug) {
                 if let Fetch::Bytes(bytes) = fetch(&url).await {
-                    let _ = tokio::fs::write(&source, &bytes).await;
+                    keep_hero(&source, &bytes, false).await;
                     let _ = tokio::fs::remove_file(&marker).await;
-                    stamp_adult(&source, false).await;
-                    return Ok((bytes, false));
+                    return Ok((bytes, Variant::Stage));
                 }
             }
         }
@@ -1471,13 +1547,12 @@ async fn wide_source(
         match find_wide_art(app, &cover, &dir, detected).await {
             Fetch::Bytes((bytes, found, adult)) => {
                 let _ = tokio::fs::create_dir_all(&dir).await;
-                let _ = tokio::fs::write(&source, &bytes).await;
+                keep_hero(&source, &bytes, adult).await;
                 let _ = tokio::fs::remove_file(&marker).await;
-                stamp_adult(&source, adult).await;
                 if found == "screenshot" {
                     hoard_agent::telemetry::no_hero(&report, found);
                 }
-                return Ok((bytes, false));
+                return Ok((bytes, Variant::Stage));
             }
             Fetch::Missing => {
                 mark_artless(&dir, &marker).await;
@@ -1492,7 +1567,13 @@ async fn wide_source(
             if fresh {
                 hoard_agent::telemetry::no_hero(&report, "cover");
             }
-            Ok((bytes, true))
+            let icon = app_icon(&cover).await.is_some_and(|icon| icon == bytes);
+            let variant = if icon {
+                Variant::IconStage
+            } else {
+                Variant::CoverStage
+            };
+            Ok((bytes, variant))
         }
         Err(e) if e.contains("unreachable") => Err(format!("hero {key}: unreachable")),
         Err(_) => {
@@ -1502,6 +1583,12 @@ async fn wide_source(
             Err(format!("hero {key}: none"))
         }
     }
+}
+
+async fn keep_hero(source: &Path, bytes: &[u8], adult: bool) {
+    let _ = tokio::fs::write(source, bytes).await;
+    stamp_current(source).await;
+    stamp_adult(source, adult).await;
 }
 
 /// Whether a phone game's stored wide art is due another look, see [`SEASON`].
@@ -1525,7 +1612,7 @@ async fn find_wide_art(
     };
     if let Some(slug) = slug {
         if let Some(index) = load_index(dir).await {
-            if let Some(url) = hero_url_in(&index, slug) {
+            if let Some(url) = listed_hero(&index, slug) {
                 match fetch(&url).await {
                     Fetch::Bytes(bytes) => return Fetch::Bytes((bytes, "index", false)),
                     // A dead link in our list is ours to fix, not a verdict.
@@ -1640,7 +1727,7 @@ async fn find_wide_art(
             ),
             1 => match prefs.steamgriddb_key.as_deref() {
                 Some(key) => (
-                    steamgriddb::hero(&name, key, prefs.adult).await,
+                    steamgriddb::hero(&name, Which::First, key, prefs.adult).await,
                     "steamgriddb",
                 ),
                 None => continue,
@@ -1697,6 +1784,11 @@ fn screenshot_url(json: &serde_json::Value, id: &str) -> Option<String> {
 /// predates them has none).
 fn hero_url_in(index: &serde_json::Value, slug: &str) -> Option<String> {
     index.get("heroes")?.get(slug)?.as_str().map(str::to_string)
+}
+
+/// [`hero_url_in`], and for an [`emulator_app`] the emulator's.
+fn listed_hero(index: &serde_json::Value, slug: &str) -> Option<String> {
+    hero_url_in(index, slug).or_else(|| hero_url_in(index, &emulator_app(slug)?))
 }
 
 /// The wide art the index has for the emulator of the title `slug`, dropping segments
@@ -1843,6 +1935,63 @@ fn make_cover_stage(bytes: &[u8], tune: &StageTune) -> Option<(Vec<u8>, &'static
     };
     tone(&mut rgb, tune, tune.cover_saturation);
     encode(&image::DynamicImage::ImageRgb8(rgb))
+}
+
+/// A game's icon standing in for the wide art of a game that has nothing else: in rows,
+/// askew, over its own colour. One icon over the whole window shows its pixels, and its
+/// sides cut off or pulled apart; repeated it is drawn smaller than it is.
+fn make_icon_stage(bytes: &[u8]) -> Option<(Vec<u8>, &'static str)> {
+    let icon = limited_reader(bytes)?.decode().ok()?;
+    let icon = icon
+        .resize_exact(
+            ICON_TILE,
+            ICON_TILE,
+            image::imageops::FilterType::CatmullRom,
+        )
+        .into_rgba8();
+    let (mut sum, mut weight) = ([0.0f32; 3], 0.0f32);
+    for px in icon.pixels() {
+        let [r, g, b, a] = px.0.map(f32::from);
+        for (total, c) in sum.iter_mut().zip([r, g, b]) {
+            *total += c * a;
+        }
+        weight += a;
+    }
+    let ground = sum.map(|c| c / weight.max(1.0) * ICON_GROUND);
+
+    let (width, height) = ICON_STAGE;
+    let (tile, step) = (ICON_TILE as f32, (ICON_TILE + ICON_GAP) as f32);
+    let (sin, cos) = ICON_TILT.to_radians().sin_cos();
+    let stage = image::RgbImage::from_fn(width, height, |x, y| {
+        let (x, y) = (
+            x as f32 - width as f32 / 2.0,
+            y as f32 - height as f32 / 2.0,
+        );
+        let (along, down) = (x * cos + y * sin, y * cos - x * sin);
+        // Every other row starts half a step in.
+        let shift = (down / step).floor().rem_euclid(2.0) * step / 2.0;
+        let (u, v) = ((along + shift).rem_euclid(step), down.rem_euclid(step));
+        let shape = in_rounded_square(u, v, tile, ICON_CORNER);
+        let edge = tile - 1.0;
+        let (u, v) = ((u - 0.5).clamp(0.0, edge), (v - 0.5).clamp(0.0, edge));
+        let px = image::imageops::interpolate_bilinear(&icon, u, v);
+        let [r, g, b, a] = px.map_or([0.0; 4], |px| px.0.map(f32::from));
+        let over = shape * a / 255.0;
+        let mixed: [f32; 3] =
+            std::array::from_fn(|i| ground[i] + ([r, g, b][i] * ICON_LIGHT - ground[i]) * over);
+        image::Rgb(mixed.map(|c| c.round() as u8))
+    });
+    encode(&image::DynamicImage::ImageRgb8(stage))
+}
+
+/// How much of the pixel at `x`, `y` is inside a square of `side` px with round corners:
+/// all, none, or a part of it on the edge.
+fn in_rounded_square(x: f32, y: f32, side: f32, corner: f32) -> f32 {
+    let half = side / 2.0;
+    let past = |at: f32| (at - half).abs() - (half - corner);
+    let (dx, dy) = (past(x), past(y));
+    let out = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - corner;
+    (0.5 - out).clamp(0.0, 1.0)
 }
 
 /// `art` scaled down to `max` across if it is wider.
@@ -2034,7 +2183,9 @@ const PORTRAIT_SUFFIX: &str = "_600x900";
 /// 7: console games by their title, and their screen as wide art.
 ///
 /// 8: a phone's games by their name on Google Play, and its pictures.
-const LOOKUP_STRATEGY: u32 = 8;
+///
+/// 9: a disc's games by their title, and an emulator's app as the emulator.
+const LOOKUP_STRATEGY: u32 = 9;
 
 /// Steam publishes vertical art for older games later on, so a negative
 /// verdict also expires with time, not just with a better search.
@@ -3465,9 +3616,9 @@ fn drop_adult_art(dir: &Path) -> u32 {
             let _ = std::fs::remove_file(dir.join(format!("{base}.{ext}")));
         }
         let variants = SIZES.map(Variant::Sized).into_iter().chain([
-            Variant::Backdrop,
             Variant::Stage,
             Variant::CoverStage,
+            Variant::IconStage,
         ]);
         for variant in variants {
             drop_stale_copies(dir, &format!("{stem}_{}_", variant.tag()));
@@ -3479,30 +3630,39 @@ fn drop_adult_art(dir: &Path) -> u32 {
 
 /// Forget every "no art anywhere" verdict on this device, covers' and
 /// backgrounds': a source was added (a SteamGridDB key) or let more through
-/// (adult art), so what was not found may be now.
+/// (adult art), so what was not found may be now. What is on screen stays there while it
+/// is looked for: an emulator's logo or screen, and a poster drawn for want of a real one.
 #[tauri::command]
 pub async fn retry_missing_art(app: tauri::AppHandle) -> Result<u32, String> {
     let dir = covers_dir(&app)?;
-    tokio::task::spawn_blocking(move || {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            return 0;
-        };
-        let mut dropped = 0;
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let base = path.file_stem().and_then(|s| s.to_str());
-            // A poster drawn for want of a real one goes with its verdict.
-            if (path.extension().and_then(|e| e.to_str()) == Some("none")
-                || base.is_some_and(|b| b.ends_with(PLAY_SUFFIX)))
-                && std::fs::remove_file(&path).is_ok()
-            {
-                dropped += 1;
-            }
-        }
-        dropped
-    })
-    .await
-    .map_err(|e| e.to_string())
+    tokio::task::spawn_blocking(move || forget_verdicts(&dir))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+fn forget_verdicts(dir: &Path) -> u32 {
+    // Before the files: a search that ends between the two has its own taken below.
+    FORGOTTEN.fetch_add(1, Ordering::SeqCst);
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    let verdicts = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| is_verdict(p));
+    verdicts
+        .filter(|path| std::fs::remove_file(path).is_ok())
+        .count() as u32
+}
+
+/// Whether the file at `path` is what keeps a game from being looked for again.
+fn is_verdict(path: &Path) -> bool {
+    let base = path.file_stem().and_then(|s| s.to_str());
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("none") => true,
+        Some("gen") => base.is_some_and(is_emulated),
+        _ => false,
+    }
 }
 
 /// Asked before a key is saved, so a wrong one is said and not kept. `Err`
@@ -3918,7 +4078,7 @@ fn edition_of(name: &str, want: &str) -> bool {
 }
 
 /// Keep `bytes` as the game's vertical art, stamped with the
-/// [`PORTRAIT_GENERATION`] it was found under, and forget any "no art" verdict.
+/// [`GENERATION`] it was found under, and forget any "no art" verdict.
 async fn keep_portrait(
     dir: &std::path::Path,
     portrait: &std::path::Path,
@@ -3927,11 +4087,7 @@ async fn keep_portrait(
 ) {
     let _ = tokio::fs::create_dir_all(dir).await;
     let _ = tokio::fs::write(portrait, bytes).await;
-    let _ = tokio::fs::write(
-        portrait.with_extension("gen"),
-        PORTRAIT_GENERATION.to_string(),
-    )
-    .await;
+    stamp_current(portrait).await;
     let _ = tokio::fs::remove_file(marker).await;
     let _ = tokio::fs::remove_file(portrait.with_extension(ADULT_STAMP)).await;
 }
@@ -4016,7 +4172,7 @@ async fn other_store_cover(name: &str, prefs: &ArtPrefs) -> Fetch<(Vec<u8>, bool
             1 => plain(gog_cover(name).await),
             2 => vndb::cover(name, prefs.adult).await,
             _ => match prefs.steamgriddb_key.as_deref() {
-                Some(key) => steamgriddb::cover(name, key, prefs.adult).await,
+                Some(key) => steamgriddb::cover(name, Which::First, key, prefs.adult).await,
                 None => Fetch::Missing,
             },
         };
@@ -4242,6 +4398,90 @@ fn gog_cover_url(found: &serde_json::Value, want: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    fn names_in(dir: &std::path::Path) -> Vec<String> {
+        let files = std::fs::read_dir(dir).unwrap();
+        let mut names: Vec<String> = files
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn a_new_source_has_everything_looked_for_with_its_picture_still_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let touch = |name: &str| std::fs::write(d.join(name), b"9").unwrap();
+        for name in [
+            "slug-android-com-a_600x900.none",
+            "slug-android-com-a_play.jpg",
+            "slug-android-com-a_hero.none",
+            "slug-b_600x900.jpg",
+            "slug-b_600x900.gen",
+            "slug-emu-ppsspp-ulus10160_600x900.jpg",
+            "slug-emu-ppsspp-ulus10160_600x900.gen",
+        ] {
+            touch(name);
+        }
+        assert_eq!(super::forget_verdicts(d), 3);
+        let left = [
+            "slug-android-com-a_play.jpg",
+            "slug-b_600x900.gen",
+            "slug-b_600x900.jpg",
+            "slug-emu-ppsspp-ulus10160_600x900.jpg",
+        ];
+        assert_eq!(names_in(d), left);
+
+        // The same from a search that was under way, and not from one that was not.
+        let path = d.join("slug-android-com-a_600x900.jpg");
+        let none = "slug-android-com-a_600x900.none";
+        super::with_every_source(path.clone(), async {
+            super::forget_verdicts(d);
+            touch(none);
+        })
+        .await;
+        assert_eq!(names_in(d), left);
+        super::with_every_source(path, async { touch(none) }).await;
+        assert!(d.join(none).exists());
+    }
+
+    #[tokio::test]
+    async fn a_poster_gives_way_to_another_picture_and_to_no_answer_never() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let (drawn, portrait) = (at("slug-a_play.jpg"), at("slug-a_600x900.jpg"));
+        let marker = at("slug-a_600x900.none");
+        let found = |bytes: &[u8]| Ok::<_, String>(bytes.to_vec());
+        let ask = |found| super::gives_way(&drawn, &portrait, &marker, b"old", found);
+        std::fs::write(&drawn, b"old").unwrap();
+
+        // Offline, and a header with the poster still to be had: asked again next time.
+        assert!(!ask(Err("store unreachable".into())).await);
+        assert!(!ask(found(b"header")).await);
+        assert_eq!(std::fs::read(&drawn).unwrap(), b"old");
+
+        // Drawn again, the same and then from this season's picture.
+        std::fs::write(&marker, LOOKUP_STRATEGY.to_string()).unwrap();
+        assert!(!ask(found(b"old")).await);
+        std::fs::write(&drawn, b"new").unwrap();
+        assert!(ask(found(b"new")).await);
+        assert_eq!(std::fs::read(&drawn).unwrap(), b"new");
+
+        // No page on Google Play any more: what there is does.
+        assert!(!ask(Err("no art anywhere".into())).await);
+        assert!(drawn.exists());
+
+        // Art of its own, which the poster would be read before.
+        assert!(ask(found(b"header")).await);
+        assert!(!drawn.exists());
+
+        // And a real one, read before any poster.
+        std::fs::write(&drawn, b"old").unwrap();
+        std::fs::remove_file(&marker).unwrap();
+        std::fs::write(&portrait, b"real").unwrap();
+        assert!(ask(found(b"real")).await);
+    }
+
     #[test]
     fn dropping_adult_art_takes_its_copies_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
@@ -4263,13 +4503,8 @@ mod tests {
             touch(name);
         }
         assert_eq!(super::drop_adult_art(d), 2);
-        let mut left: Vec<String> = std::fs::read_dir(d)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .collect();
-        left.sort();
         assert_eq!(
-            left,
+            names_in(d),
             [
                 "slug-a_hero.jpg",
                 "slug-b_600x900.jpg",
@@ -4369,6 +4604,40 @@ mod tests {
             .collect();
         let (lo, hi) = (row.iter().min().unwrap(), row.iter().max().unwrap());
         assert!(hi - lo < 40, "stripes left: {lo}..{hi}");
+    }
+
+    #[test]
+    fn an_icon_is_repeated_small_over_the_whole_window() {
+        // Red, with a green middle and nothing in its corners.
+        let icon = image::RgbaImage::from_fn(384, 384, |x, y| {
+            let (dx, dy) = (x.abs_diff(192), y.abs_diff(192));
+            match dx.max(dy) {
+                0..=40 => image::Rgba([0, 255, 0, 255]),
+                _ if dx + dy > 360 => image::Rgba([0, 0, 255, 0]),
+                _ => image::Rgba([255, 0, 0, 255]),
+            }
+        });
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgba8(icon)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let (made, ext) = super::make_icon_stage(&png).unwrap();
+        assert_eq!(ext, "jpg");
+        let out = image::load_from_memory(&made).unwrap().to_rgb8();
+        assert_eq!(out.dimensions(), super::ICON_STAGE);
+        // What `stageShape.ts` takes for art that fills the window.
+        assert!(out.width() as f32 / out.height() as f32 >= 2.6);
+        // A middle in every cell, none bigger than its tile.
+        let green = |p: &image::Rgb<u8>| p.0[1] > 100 && p.0[0] < 60;
+        let greens = out.pixels().filter(|p| green(p)).count() as f32;
+        let step = (super::ICON_TILE + super::ICON_GAP) as f32;
+        let cells = (out.width() * out.height()) as f32 / (step * step);
+        let middle = (super::ICON_TILE as f32 * 81.0 / 384.0).powi(2);
+        assert!((greens / (cells * middle) - 1.0).abs() < 0.15, "{greens}");
+        // Dark enough for words on it, and the see-through corners stay unseen.
+        assert!(out.pixels().all(|p| p.0[0] < 200 && p.0[1] < 200));
+        assert!(out.pixels().all(|p| p.0[2] < 60));
+        assert!(super::make_icon_stage(b"not a picture").is_none());
     }
 
     /// The look before 08-12-2026: soft, its highlights rolled off. Still one
@@ -4832,15 +5101,15 @@ mod tests {
         let marker = dir.path().join("slug-x_600x900.none");
         // Stored by an older build: no stamp, so asked for once more.
         std::fs::write(&portrait, b"old").unwrap();
-        assert!(!super::portrait_is_current(&portrait).await);
+        assert!(!super::is_current(&portrait).await);
         std::fs::write(&marker, b"5").unwrap();
         super::keep_portrait(dir.path(), &portrait, &marker, b"new").await;
-        assert!(super::portrait_is_current(&portrait).await);
+        assert!(super::is_current(&portrait).await);
         assert_eq!(std::fs::read(&portrait).unwrap(), b"new");
         assert!(!marker.exists());
         // A stamp from before this generation is not current.
         std::fs::write(portrait.with_extension("gen"), "0").unwrap();
-        assert!(!super::portrait_is_current(&portrait).await);
+        assert!(!super::is_current(&portrait).await);
     }
 
     #[tokio::test]
@@ -5050,34 +5319,63 @@ mod tests {
         assert!(super::make_thumb(b"not an image", 96).is_none());
     }
 
-    #[test]
-    fn the_backdrop_is_a_small_soft_copy_even_of_small_art() {
-        // The 460x215 header is the art that gets letterboxed, and it is
-        // already too small for any sized copy to bother with.
-        let header = encoded(
-            image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(460, 215, |x, _| {
-                if x < 230 {
-                    image::Rgb([200, 40, 40])
-                } else {
-                    image::Rgb([40, 40, 200])
-                }
-            })),
-            image::ImageFormat::Jpeg,
-        );
-        let (wash, ext) = super::make_backdrop(&header).unwrap();
-        assert_eq!((ext, dims(&wash)), ("jpg", (137, 64)));
-        // The hard edge down the middle is gone.
-        let wash = image::load_from_memory(&wash).unwrap().to_rgb8();
-        let mid = wash.get_pixel(68, 32).0;
-        assert!(mid[0] > 70 && mid[2] > 70, "{mid:?}");
-
+    #[tokio::test]
+    async fn an_emulators_pictures_are_asked_for_again_and_no_others() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(
-            super::copy_of(dir.path(), "slug-x", Variant::Backdrop, b"nope".to_vec()).is_none()
+        let kept = |name: &str, stamp: Option<&str>| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"art").unwrap();
+            if let Some(stamp) = stamp {
+                std::fs::write(path.with_extension("gen"), stamp).unwrap();
+            }
+            path
+        };
+        let game = kept("slug-hades_600x900.jpg", Some("3"));
+        let wide = kept("slug-hades_hero.jpg", None);
+        let logo = kept("slug-emu-pcsx2-slus-20312_600x900.jpg", Some("3"));
+        let screen = kept("slug-emu-snes-chrono-trigger_hero.jpg", None);
+        let banner = kept("slug-android-org-ppsspp-ppsspp_hero.jpg", None);
+        for path in [&game, &wide] {
+            assert!(super::is_current(path).await, "{path:?}");
+        }
+        for path in [&logo, &screen, &banner] {
+            assert!(!super::is_current(path).await, "{path:?}");
+            super::keep_hero(path, b"new", false).await;
+            assert!(super::is_current(path).await, "{path:?}");
+        }
+    }
+
+    #[test]
+    fn an_emulators_app_wears_what_the_list_has_for_the_emulator() {
+        let index = serde_json::json!({ "heroes": {
+            "emu-ppsspp": "https://x/ppsspp.jpg",
+            "android-com-retroarch": "https://x/its-own.jpg",
+            "emu-retroarch": "https://x/retroarch.jpg",
+            "emu-eden": "https://x/eden.jpg",
+        }});
+        let wide = |slug| super::listed_hero(&index, slug);
+        assert_eq!(
+            wide("android-org-ppsspp-ppsspp").as_deref(),
+            Some("https://x/ppsspp.jpg")
         );
-        assert!(
-            super::copy_of(dir.path(), "slug-x", Variant::Sized(96), b"nope".to_vec()).is_some()
+        assert_eq!(
+            wide("android-com-retroarch").as_deref(),
+            Some("https://x/its-own.jpg")
         );
+        assert_eq!(wide("android-app-pocketfoundry"), None);
+        // The catalogue's, whose `eden` is a game.
+        assert_eq!(wide("ppsspp").as_deref(), Some("https://x/ppsspp.jpg"));
+        assert_eq!(wide("eden"), None);
+        assert!(super::is_emulated("slug-ppsspp_600x900.jpg"));
+        assert!(!super::is_emulated("slug-eden_600x900.jpg"));
+    }
+
+    #[test]
+    fn art_that_cannot_be_read_is_a_cover_but_never_a_background() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = |variant| super::copy_of(dir.path(), "slug-x", variant, b"nope".to_vec());
+        assert!(made(Variant::Sized(96)).is_some());
+        assert!(made(Variant::Stage).is_none());
     }
 
     #[test]

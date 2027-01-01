@@ -18,16 +18,15 @@
    * - `fit="cover"` (default) fills the box, center-cropping the overflow.
    *   Right for the small square thumbnails in Library / Map, where the frame
    *   is tiny and letterboxing would leave a sliver of art.
-   * - `fit="smart"` still fills the box when the image roughly matches its
-   *   shape, but letterboxes (over a blurred blow-up of itself) when it
-   *   clearly doesn't. That's the poster case: Rust now prefers Steam's 2:3
-   *   `library_600x900`, yet games with no vertical art still fall back to the
-   *   460×215 header, and cropping that to a poster throws ~70% of it away.
+   * - `fit="smart"` crops too when the image roughly matches the box, and
+   *   stretches to it an image that clearly doesn't: a phone game's icon, the
+   *   wide box of a console's game. Chosen on 01-01-2027 over the whole image
+   *   between blurred sides: a shelf of covers has no frames inside frames.
    * - `fit="photo"` shows all of it on white, for the photo of a thing (a
-   *   console) taken on white: there is no picture to blur behind it.
+   *   console) taken on white.
    *
    * Off screen the frame is an empty box (`actions/nearView.ts`): nothing is
-   * fetched for it, and once it scrolls away its images are dropped.
+   * fetched for it, and once it scrolls away its image is dropped.
    */
   import { untrack } from "svelte";
   import StandBy from "./StandBy.svelte";
@@ -37,7 +36,6 @@
     FULL,
     artEdits,
     artPreview,
-    coverBackdropUrl,
     coverFits,
     coverKey,
     coverSize,
@@ -73,11 +71,10 @@
   // so a cover that is about to arrive doesn't flash it first.
   let settled = $state(false);
   let near = $state(false);
-  let washUrl = $state<string | null>(null);
 
   // Natural size of the loaded image + measured size of the frame. Both are
-  // needed to tell "portrait art in a portrait frame" (fill it) from "landscape
-  // capsule in a portrait frame" (letterbox it).
+  // needed to tell "portrait art in a portrait frame" (crop it) from "icon in a
+  // portrait frame" (stretch it).
   let imgRatio = $state<number | null>(null);
   let boxW = $state(0);
   let boxH = $state(0);
@@ -93,13 +90,12 @@
    * The 40% threshold is calibrated against the four shapes that actually turn
    * up, measured as |imgRatio − boxRatio| / boxRatio:
    *
-   *   2:3 art  in a 2:3 frame →   0%  fill
-   *   2:3 art  in a square    →  33%  fill (a mild top/bottom crop)
-   *   square   in a 2:3 frame →  50%  letterbox, custom square art, the case
-   *                                   the square option exists for
-   *   header   in either      → 114%+ letterbox, the 460×215 capsule
+   *   2:3 art  in a 2:3 frame →   0%  crop
+   *   2:3 art  in a square    →  33%  crop (a mild top/bottom one)
+   *   square   in a 2:3 frame →  50%  stretch, a phone game's icon
+   *   header   in either      → 114%+ stretch, the 460×215 capsule
    */
-  const letterbox = $derived.by(() => {
+  const stretch = $derived.by(() => {
     if (fit !== "smart" || imgRatio == null || frameW === 0 || frameH === 0)
       return false;
     const box = frameW / frameH;
@@ -136,7 +132,6 @@
       shownKey = key;
       shownSize = null;
       url = null;
-      washUrl = null;
       imgRatio = null;
       settled = key == null;
     }
@@ -157,20 +152,6 @@
     };
   });
 
-  // The wash behind a letterboxed poster, asked for only once the art turns
-  // out not to fit its frame.
-  $effect(() => {
-    const key = coverKey(appId, slug);
-    if (!letterbox || !near || key == null) return;
-    let alive = true;
-    coverBackdropUrl(key).then((u) => {
-      if (alive) washUrl = u;
-    });
-    return () => {
-      alive = false;
-    };
-  });
-
   // What the picture shop is trying on this game, over its own art.
   const tryOn = $derived(
     $artPreview?.cover && $artPreview.key === resolvedKey ? $artPreview.cover : null,
@@ -179,7 +160,6 @@
   async function reload(key: string) {
     const size = wanted ?? FULL;
     url = null;
-    washUrl = null;
     imgRatio = null;
     url = await coverUrl(key, size);
     shownSize = size;
@@ -209,27 +189,13 @@
     <img src={tryOn} alt={name} class="relative h-full w-full object-cover" draggable="false" />
   {:else if url}
     {#if near}
-      {#if letterbox}
-        <!-- Fill the dead space with a blurred blow-up of the same art instead
-             of a flat bar: the frame stays a solid block of colour and the real
-             image sits on top, whole. Rust blurs it, see `coverBackdropUrl`. -->
-        {#if washUrl}
-          <img
-            src={washUrl}
-            alt=""
-            aria-hidden="true"
-            data-cover-wash
-            class="absolute inset-0 h-full w-full object-cover"
-            draggable="false"
-          />
-        {/if}
-        <div class="absolute inset-0 bg-layer-2" aria-hidden="true"></div>
-      {/if}
       <img
         src={url}
         alt={name}
         onload={onImgLoad}
-        class={`relative h-full w-full ${letterbox || fit === "photo" ? "object-contain" : "object-cover"}`}
+        class={`relative h-full w-full ${
+          fit === "photo" ? "object-contain" : stretch ? "object-fill" : "object-cover"
+        }`}
         draggable="false"
       />
     {/if}

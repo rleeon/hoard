@@ -700,6 +700,39 @@ fn retroarch_dir(cfg: &str, wanted: &str, cfg_dir: &Path) -> Option<PathBuf> {
     path.is_absolute().then_some(path)
 }
 
+/// Emulators that go by a word some game could have in its name too.
+const WORDS: &[&str] = &["citra", "citron", "dolphin", "eden", "xenia", "yuzu"];
+
+/// The emulator an Android app is, by its slug (`android-org-ppsspp-ppsspp`). One named
+/// with a word of [`WORDS`] only when its package says `emu` too, as all of them do.
+pub fn phone_app(slug: &str) -> Option<&'static EmulatorDef> {
+    let package: Vec<&str> = slug.strip_prefix("android-")?.split('-').collect();
+    let says_emu = package
+        .iter()
+        .any(|part| part.starts_with("emu") || part.ends_with("emu"));
+    let is_it = |def: &&EmulatorDef| match WORDS.contains(&def.id) {
+        true => {
+            let named = |part: &&str| part.strip_suffix("emu").unwrap_or(part) == def.id;
+            says_emu && package.iter().any(named)
+        }
+        false => package.iter().any(|part| part.starts_with(def.id)),
+    };
+    CATALOG
+        .iter()
+        .filter(|def| !def.id.contains('-'))
+        .find(is_it)
+}
+
+/// The emulator that the catalogue's game `slug` is. It lists nine of them among the
+/// games, and a folder found through it goes by that slug: PPSSPP's on a phone is `ppsspp`.
+/// By the whole name, as a slug is not enough: `eden` is the visual novel `Eden*`.
+pub fn listed_as_a_game(slug: &str) -> Option<&'static EmulatorDef> {
+    let def = find(slug)?;
+    let game = hoard_manifest::ludusavi::find_by_slug(slug)?;
+    let same = game.display_name.eq_ignore_ascii_case(def.display_name);
+    same.then_some(def)
+}
+
 /// Expands an entry's templates against this OS and keeps the folders that exist,
 /// deduplicated and in order. If none exists but some template expands to a
 /// concrete path, it returns that single best guess so the dialog has something to
@@ -1246,6 +1279,44 @@ mod tests {
         assert_eq!(by_process("EDEN.EXE").map(|d| d.id), Some("eden"));
         assert_eq!(by_process("eden").map(|d| d.id), Some("eden"));
         assert!(by_process("edenring.exe").is_none());
+    }
+
+    #[test]
+    fn a_phones_app_is_an_emulator_by_its_package() {
+        for (slug, id) in [
+            ("android-org-ppsspp-ppsspp", "ppsspp"),
+            ("android-org-ppsspp-ppssppgold", "ppsspp"),
+            ("android-com-retroarch-aarch64", "retroarch"),
+            ("android-com-github-stenzek-duckstation", "duckstation"),
+            ("android-me-magnum-melonds", "melonds"),
+            ("android-info-cemu-cemu", "cemu"),
+            ("android-org-dolphinemu-dolphinemu", "dolphin"),
+            ("android-dev-eden-eden-emulator", "eden"),
+            ("android-org-azahar-emu-azahar", "none"),
+            ("android-org-citra-citra-emu", "citra"),
+        ] {
+            assert_eq!(phone_app(slug).map_or("none", |d| d.id), id, "{slug}");
+        }
+        for slug in [
+            "android-com-studio-eden",
+            "android-com-ubisoft-dolphin",
+            "android-com-supercell-clashroyale",
+            "android-app-pocketfoundry",
+            "emu-ppsspp",
+            "ppsspp",
+        ] {
+            assert!(phone_app(slug).is_none(), "{slug}");
+        }
+    }
+
+    #[test]
+    fn the_catalogues_emulators_are_told_from_its_games() {
+        for slug in ["ppsspp", "dolphin", "yuzu", "pcsx2", "rpcs3", "cemu"] {
+            assert_eq!(listed_as_a_game(slug).map(|d| d.id), Some(slug));
+        }
+        for slug in ["eden", "dolphin-up", "ecco-the-dolphin", "hades", "xenia"] {
+            assert!(listed_as_a_game(slug).is_none(), "{slug}");
+        }
     }
     use std::fs;
     use tempfile::tempdir;

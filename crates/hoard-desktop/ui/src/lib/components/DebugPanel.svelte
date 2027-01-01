@@ -243,7 +243,6 @@
     perf: "rendimiento",
     "off:": "apagar:",
     "page grain (blend overlay)": "grano de la página (mezcla)",
-    "blurred cover backdrop": "fondo de carátula desenfocado",
     "cover images": "imágenes de carátulas",
     shadows: "sombras",
     "filters, backdrop blur": "filtros, desenfoque de fondo",

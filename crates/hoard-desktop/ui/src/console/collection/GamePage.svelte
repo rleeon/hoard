@@ -669,7 +669,7 @@
         slug={game.slug}
         {name}
         class="cover"
-        fit={game.slug.startsWith("emu-") ? "smart" : "cover"}
+        fit={/^(emu|android)-/.test(game.slug) ? "smart" : "cover"}
       />
     </button>
     <!-- The name renames where anyone looks for it first: a tracked launcher

@@ -2,10 +2,10 @@
 //! with: `emu-rpcs3-blus30443demonss005` is disc BLUS30443, Demon's Souls.
 //!
 //! No store sells these boxes, so they come from the databases the emulators'
-//! own front ends read. GameTDB has PS3 covers by serial and region. For PSP
-//! the Redump list names the disc (`ULUS-10466` is "Tekken 6 (USA) (En,...)")
-//! and RetroArch's thumbnails have the box under that name. Both are only
-//! linked to, like everything else in the cover cache.
+//! own front ends read. GameTDB has PS3 covers by serial and region. For the
+//! rest the Redump list names the disc (`ULUS-10466` is "Tekken 6 (USA)
+//! (En,...)") and RetroArch's thumbnails have the box under that name. Both are
+//! only linked to, like everything else in the cover cache.
 //!
 //! Of the titles people had with no art between 15 Aug and 7 Dec 2026, this
 //! finds the box for 114 of 125 under RPCS3 and 28 of 42 under PPSSPP. Most of
@@ -17,22 +17,6 @@ use std::sync::{LazyLock, Mutex};
 
 use super::libretro::{self, Console};
 use super::{fetch, Fetch};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Platform {
-    Ps3,
-    Psp,
-}
-
-/// The emulator's platform and the disc's serial, upper case, for a title that
-/// names one.
-fn disc_of(slug: &str) -> Option<(Platform, String)> {
-    let (platform, title) = match slug.strip_prefix("emu-rpcs3-") {
-        Some(title) => (Platform::Ps3, title),
-        None => (Platform::Psp, slug.strip_prefix("emu-ppsspp-")?),
-    };
-    serial(title).map(|s| (platform, s))
-}
 
 /// The serial a save folder's name starts with: four letters and five digits.
 /// What follows is the game's own (`DEMONSS005`, `MYGHOST-AMK`, a date), with
@@ -79,7 +63,7 @@ pub(super) fn numbered(slug: &str) -> Option<(&'static Console, String)> {
 /// The box for `slug`'s disc. `Missing` for a title that names no disc, or
 /// one neither database has.
 pub(super) async fn box_art(slug: &str, dir: &Path) -> Fetch {
-    let Some((platform, serial)) = disc_of(slug) else {
+    let Some((console, serial)) = numbered(slug) else {
         return Fetch::Missing;
     };
     // An emulator keeps one folder per save slot, and Hoard one row per
@@ -91,9 +75,10 @@ pub(super) async fn box_art(slug: &str, dir: &Path) -> Fetch {
         Some(Some(url)) => url,
         Some(None) => return Fetch::Missing,
         None => {
-            let found = match platform {
-                Platform::Ps3 => gametdb_cover(&serial).await,
-                Platform::Psp => libretro::of_serial(&libretro::PSP, &serial, dir).await,
+            let found = if *console == libretro::PS3 {
+                gametdb_cover(&serial).await
+            } else {
+                libretro::of_serial(console, &serial, dir).await
             };
             match found {
                 Fetch::Bytes((bytes, url)) => {
@@ -154,56 +139,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_serial_is_read_off_the_front_of_the_save_folder() {
-        let cases = [
-            (
-                "emu-rpcs3-blus30443demonss005",
-                Some((Platform::Ps3, "BLUS30443")),
-            ),
-            (
-                "emu-rpcs3-bcus98111-260212183001",
-                Some((Platform::Ps3, "BCUS98111")),
-            ),
-            (
-                "emu-rpcs3-bles0144620261003234146-04",
-                Some((Platform::Ps3, "BLES01446")),
-            ),
-            (
-                "emu-ppsspp-ulus10466myghost-amk",
-                Some((Platform::Psp, "ULUS10466")),
-            ),
-            (
-                "emu-ppsspp-npug80325data00",
-                Some((Platform::Psp, "NPUG80325")),
-            ),
-            // Its save states, which a game may have with no save at all.
-            (
-                "emu-ppsspp-ulus10160-1-03-states",
-                Some((Platform::Psp, "ULUS10160")),
-            ),
-            (
-                "emu-rpcs3-blus30443-states",
-                Some((Platform::Ps3, "BLUS30443")),
-            ),
-            // Not a disc: a folder PPSSPP keeps beside the saves, a Switch
-            // title, an emulator with no serials.
-            ("emu-ppsspp-stversions", None),
-            ("emu-eden-0100f2c0115b6000", None),
-            ("emu-rpcs3", None),
-            ("emu-dolphin-title", None),
-        ];
-        for (slug, want) in cases {
-            let got = disc_of(slug);
-            let want = want.map(|(p, s)| (p, s.to_string()));
-            assert_eq!(got, want, "{slug}");
-        }
-    }
-
-    #[test]
     fn an_emulators_game_says_which_disc_it_is_and_in_which_list() {
         let cases = [
             ("emu-ppsspp-ulus10160-1-03-states", "psp", "ULUS10160"),
             ("emu-rpcs3-blus30443demonss005", "ps3", "BLUS30443"),
+            ("emu-rpcs3-blus30443-states", "ps3", "BLUS30443"),
+            ("emu-rpcs3-bcus98111-260212183001", "ps3", "BCUS98111"),
+            ("emu-rpcs3-bles0144620261003234146-04", "ps3", "BLES01446"),
+            ("emu-ppsspp-ulus10466myghost-amk", "psp", "ULUS10466"),
+            ("emu-ppsspp-npug80325data00", "psp", "NPUG80325"),
             ("emu-pcsx2-slus-20312-5b2c1f4a-states", "ps2", "SLUS20312"),
             ("emu-duckstation-slus-00594-states", "psx", "SLUS00594"),
             ("emu-dolphin-gale01-states", "gc", "GALE"),
@@ -217,7 +161,12 @@ mod tests {
         for slug in [
             "emu-ppsspp",
             "emu-ppsspp-states",
+            // A folder PPSSPP keeps beside the saves.
+            "emu-ppsspp-stversions",
+            "emu-rpcs3",
+            "emu-eden-0100f2c0115b6000",
             "emu-dolphin-states",
+            "emu-dolphin-title",
             "emu-dolphin",
             "emu-citra-0004000000033500-states",
             "emu-psp-tekken-6",

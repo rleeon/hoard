@@ -76,20 +76,33 @@ fn accepted(status: reqwest::StatusCode) -> Result<bool, ()> {
     }
 }
 
-/// Games named like `name`, as (id, name).
-async fn search(name: &str, key: &str) -> Result<Vec<(u64, String)>, ()> {
+#[derive(Debug)]
+struct Found {
+    id: u64,
+    name: String,
+    /// In seconds since 1970, and before that a negative number.
+    released: Option<i64>,
+}
+
+/// Games named like `name`.
+async fn search(name: &str, key: &str) -> Result<Vec<Found>, ()> {
     let path = format!("/search/autocomplete/{}", urlencode(name));
     Ok(games_of(get(&path, key, &[]).await?.as_ref()))
 }
 
-fn games_of(data: Option<&Value>) -> Vec<(u64, String)> {
+fn games_of(data: Option<&Value>) -> Vec<Found> {
     data.and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|g| {
             let id = g.get("id")?.as_u64()?;
             let name = g.get("name")?.as_str()?.trim();
-            (!name.is_empty()).then(|| (id, name.to_string()))
+            let released = g.get("release_date").and_then(Value::as_i64);
+            (!name.is_empty()).then(|| Found {
+                id,
+                name: name.to_string(),
+                released,
+            })
         })
         .collect()
 }
@@ -108,14 +121,26 @@ fn urlencode(s: &str) -> String {
     out
 }
 
+/// Which of the games with the same name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Which {
+    /// The one the site puts first, its most popular.
+    First,
+    /// The one that came out first. What an emulator plays is the old one: Tomb Raider
+    /// on a PlayStation is not the one of 2013, nor Resident Evil 4 the one of 2023.
+    Oldest,
+}
+
 /// The game called `want` (a [`bare_name`]), or failing that one whose name is
 /// it plus edition words.
-fn the_one(found: &[(u64, String)], want: &str) -> Option<u64> {
-    found
-        .iter()
-        .find(|(_, n)| same_name(n, want))
-        .or_else(|| found.iter().find(|(_, n)| edition_of(n, want)))
-        .map(|(id, _)| *id)
+fn the_one(found: &[Found], want: &str, which: Which) -> Option<u64> {
+    let mut named = found.iter().filter(|g| same_name(&g.name, want));
+    let one = match which {
+        Which::First => named.next(),
+        Which::Oldest => named.min_by_key(|g| g.released.unwrap_or(i64::MAX)),
+    };
+    one.or_else(|| found.iter().find(|g| edition_of(&g.name, want)))
+        .map(|g| g.id)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -168,7 +193,13 @@ fn url_of(img: &Value, key: &str) -> Option<String> {
 
 /// The best rated picture of `kind` of the game named exactly `name`, and
 /// whether it is marked adult.
-async fn best(kind: Kind, name: &str, key: &str, adult_ok: bool) -> Fetch<(Vec<u8>, bool)> {
+async fn best(
+    kind: Kind,
+    name: &str,
+    which: Which,
+    key: &str,
+    adult_ok: bool,
+) -> Fetch<(Vec<u8>, bool)> {
     let want = bare_name(name);
     if want.is_empty() {
         return Fetch::Missing;
@@ -176,7 +207,7 @@ async fn best(kind: Kind, name: &str, key: &str, adult_ok: bool) -> Fetch<(Vec<u
     let Ok(found) = search(name, key).await else {
         return Fetch::Unavailable;
     };
-    let Some(id) = the_one(&found, &want) else {
+    let Some(id) = the_one(&found, &want, which) else {
         return Fetch::Missing;
     };
     let Ok(pictures) = images(kind, id, key, adult_ok).await else {
@@ -195,12 +226,22 @@ async fn best(kind: Kind, name: &str, key: &str, adult_ok: bool) -> Fetch<(Vec<u
     }
 }
 
-pub(super) async fn cover(name: &str, key: &str, adult_ok: bool) -> Fetch<(Vec<u8>, bool)> {
-    best(Kind::Grids, name, key, adult_ok).await
+pub(super) async fn cover(
+    name: &str,
+    which: Which,
+    key: &str,
+    adult_ok: bool,
+) -> Fetch<(Vec<u8>, bool)> {
+    best(Kind::Grids, name, which, key, adult_ok).await
 }
 
-pub(super) async fn hero(name: &str, key: &str, adult_ok: bool) -> Fetch<(Vec<u8>, bool)> {
-    best(Kind::Heroes, name, key, adult_ok).await
+pub(super) async fn hero(
+    name: &str,
+    which: Which,
+    key: &str,
+    adult_ok: bool,
+) -> Fetch<(Vec<u8>, bool)> {
+    best(Kind::Heroes, name, which, key, adult_ok).await
 }
 
 /// The games SteamGridDB has for `query`, for the shop, with their covers and
@@ -212,7 +253,7 @@ pub(super) async fn games(query: &str, key: &str, adult_ok: bool) -> Vec<StoreGa
     let asks = found
         .into_iter()
         .take(SHOP_GAMES)
-        .map(|(id, name)| async move {
+        .map(|Found { id, name, .. }| async move {
             let (covers, heroes) = tokio::join!(
                 images(Kind::Grids, id, key, adult_ok),
                 images(Kind::Heroes, id, key, adult_ok)
@@ -262,9 +303,28 @@ mod tests {
             { "id": 2, "name": "Celeste", "verified": true },
             { "id": 3, "name": "Celeste Classic", "verified": true },
         ])));
-        assert_eq!(the_one(&found, &bare_name("Celeste")), Some(2));
-        assert_eq!(the_one(&found, &bare_name("Celeste 2")), None);
-        assert_eq!(the_one(&found, &bare_name("celeste-classic")), Some(3));
+        let named = |name| the_one(&found, &bare_name(name), Which::First);
+        assert_eq!(named("Celeste"), Some(2));
+        assert_eq!(named("Celeste 2"), None);
+        assert_eq!(named("celeste-classic"), Some(3));
+    }
+
+    #[test]
+    fn an_emulator_plays_the_oldest_game_of_that_name() {
+        let found = games_of(Some(&serde_json::json!([
+            { "id": 1, "name": "Tomb Raider", "release_date": 1362441600 },
+            { "id": 2, "name": "Tomb Raider" },
+            { "id": 3, "name": "Tomb Raider", "release_date": 846374400 },
+            { "id": 4, "name": "Tomb Raider: Anniversary", "release_date": -1 },
+        ])));
+        let which = |which| the_one(&found, &bare_name("Tomb Raider"), which);
+        assert_eq!(which(Which::First), Some(1));
+        assert_eq!(which(Which::Oldest), Some(3));
+        // With no dates at all, the site's first.
+        let undated = games_of(Some(&serde_json::json!([
+            { "id": 7, "name": "Doom" }, { "id": 8, "name": "Doom" },
+        ])));
+        assert_eq!(the_one(&undated, "doom", Which::Oldest), Some(7));
     }
 
     #[test]

@@ -85,13 +85,6 @@ export function coverUrl(key: string, size: number = FULL): Promise<string | nul
   return load(`${key}@${size}`, { key, size: size || null });
 }
 
-/** The blurred wash a letterboxed poster sits on, made once in Rust
- *  (`make_backdrop`) so the webview draws a plain image instead of running a
- *  `blur()` filter on every repaint. `null` when there is none to be had. */
-export function coverBackdropUrl(key: string): Promise<string | null> {
-  return load(`${key}@backdrop`, { key, backdrop: true });
-}
-
 /** A game's wide art for behind the whole app, softened and its highlights
  *  rolled off in Rust (`make_stage`) so white text reads on it. `null`
  *  when the game has none (not on Steam, or Steam keeps no wide art for it).
@@ -210,8 +203,7 @@ function load(
   return p;
 }
 
-/** Drop every size of one game's art and its wash, so the next `coverUrl()`
- *  reloads it. */
+/** Drop every size of one game's art, so the next `coverUrl()` reloads it. */
 function forget(key: string): void {
   const prefix = `${key}@`;
   for (const id of [...cache.keys()]) if (id.startsWith(prefix)) cache.delete(id);
