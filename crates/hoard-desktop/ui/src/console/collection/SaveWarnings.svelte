@@ -22,6 +22,7 @@
   import { dismiss } from "../../lib/stores/dismissedWarnings.svelte";
   import { toastError, toastSuccess } from "../../lib/stores/toasts";
   import { formatBytes } from "../../lib/utils/format";
+  import { plainError } from "../../lib/utils/plainError";
   import type { SaveWarnings } from "./warnings";
 
   let {
@@ -199,7 +200,7 @@
     <div>
       <div class="rt"><AlertTriangle size="1em" />{$_("library.backup_blocked_hint", { values: { count: b.conflicts } })}</div>
       <div class="rd">{$_("library.backup_blocked_help")}</div>
-      <div class="rd mono">{b.error}</div>
+      <div class="rd said">{$_(plainError(b.error))}</div>
     </div>
     <div class="rc">
       <button type="button" class="cx-btn" disabled={busy} onclick={backUpNow}>{$_("dashboard.back_up")}</button>
@@ -217,7 +218,14 @@
           : $_("library.files_unreadable_none_hint")}
       </div>
       <div class="rd mono"><PathLink path={f.path} /></div>
-      <div class="rd">{f.error}</div>
+      <div class="rd said">{$_(plainError(f.error))}</div>
     </div>
   </div>
 {/if}
+
+<style>
+  /* Written to follow a colon. */
+  .said::first-letter {
+    text-transform: uppercase;
+  }
+</style>

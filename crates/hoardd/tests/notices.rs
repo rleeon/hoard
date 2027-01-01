@@ -27,12 +27,11 @@ impl Sink for Recorder {
     }
 }
 
-fn game(stopped: bool) -> AgentEvent {
-    let (save_id, game_slug) = ("s1".to_string(), "factorio".to_string());
-    if stopped {
-        AgentEvent::GameStopped { save_id, game_slug }
-    } else {
-        AgentEvent::GameStarted { save_id, game_slug }
+/// Not one opening: that says nothing so soon after the start.
+fn game_closed() -> AgentEvent {
+    AgentEvent::GameStopped {
+        save_id: "s1".into(),
+        game_slug: "factorio".into(),
     }
 }
 
@@ -110,7 +109,7 @@ async fn one_notice_reaches_one_screen_and_a_switch_reaches_every_client() {
     let _ = next_note(&mut app).await;
 
     // Nobody claiming: the OS, and no client.
-    notifier.consider(&game(false)).await;
+    notifier.consider(&game_closed()).await;
     assert_eq!(recorder.0.lock().unwrap().len(), 1);
     assert!(next_note(&mut plugin).await.is_none());
 
@@ -119,7 +118,7 @@ async fn one_notice_reaches_one_screen_and_a_switch_reaches_every_client() {
         .request(Request::ClaimNotices { active: true })
         .await
         .unwrap();
-    notifier.consider(&game(true)).await;
+    notifier.consider(&game_closed()).await;
     match next_note(&mut plugin).await {
         Some(Push::Notice(note)) => {
             assert_eq!(note.level, NoticeLevel::Info);
@@ -133,7 +132,7 @@ async fn one_notice_reaches_one_screen_and_a_switch_reaches_every_client() {
     // A claimant that goes away gives them back.
     drop(plugin);
     tokio::time::sleep(Duration::from_millis(200)).await;
-    notifier.consider(&game(false)).await;
+    notifier.consider(&game_closed()).await;
     assert_eq!(recorder.0.lock().unwrap().len(), 2);
 
     // Nothing to carry the notices, so nothing to claim them with.
@@ -144,7 +143,7 @@ async fn one_notice_reaches_one_screen_and_a_switch_reaches_every_client() {
         .request(Request::ClaimNotices { active: true })
         .await
         .is_err());
-    notifier.consider(&game(true)).await;
+    notifier.consider(&game_closed()).await;
     assert_eq!(recorder.0.lock().unwrap().len(), 3);
 
     accept.abort();

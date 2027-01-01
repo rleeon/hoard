@@ -41,9 +41,9 @@ export function learnNames(names: Record<string, string>): void {
   catalogNames.update((m) => (Object.keys(names).every((s) => m[s] === names[s]) ? m : { ...m, ...names }));
 }
 
-/** The names of the games of a phone that is not this device, by slug: only
- *  their page on Google Play has them (`covers.rs`, `phone_game_names`). And of
- *  any game this device has nothing of but its hours. */
+/** The names of the games this device found none for, by slug: a phone's have
+ *  theirs on Google Play, a computer's in the catalogue (`covers.rs`,
+ *  `phone_game_names`). */
 export const phoneNames = writable<Record<string, string>>({});
 
 let asked: string[] = [];

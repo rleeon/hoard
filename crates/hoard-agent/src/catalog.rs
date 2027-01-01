@@ -519,8 +519,7 @@ pub fn facts(slug: &str) -> hoard_core::ipc::GameFacts {
         steam_app_id: steam_app_id(slug),
         shields: crate::savefilter::shields_for_slug(slug),
         install_saves: crate::savefilter::install_save_patterns(slug),
-        display_name: hoard_manifest::ludusavi::find_by_slug(slug)
-            .map(|e| e.display_name.to_string()),
+        display_name: crate::names::catalogued(slug).map(str::to_string),
     }
 }
 

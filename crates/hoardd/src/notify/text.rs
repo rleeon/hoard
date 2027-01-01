@@ -91,6 +91,9 @@ impl Lang {
     }
 }
 
+/// A sentence for one of something, and the one for several.
+type Counted = [&'static str; 2];
+
 /// One language's sentences. The slots (`{name}`, `{version}`...) are filled in by
 /// [`fill`]; a test checks that no language drops one along the way.
 #[derive(Debug, Clone, Copy)]
@@ -136,23 +139,21 @@ struct Strings {
     update_ready_body: &'static str,
     /// "Back up everything now" from the tray, which no longer opens the window.
     backup_all_title: &'static str,
-    /// One game, so no plural to get wrong.
-    backup_all_body_one: &'static str,
     /// `{count}`
-    backup_all_body: &'static str,
+    backup_all_body: Counted,
     quota_full_title: &'static str,
     /// `{name}`
     quota_full_body: &'static str,
     trimmed_title: &'static str,
     /// `{name}`, `{count}`
-    trimmed_body: &'static str,
+    trimmed_body: Counted,
     unreadable_title: &'static str,
     /// `{name}`, `{count}`
-    unreadable_body: &'static str,
+    unreadable_body: Counted,
     /// Not one file could be read, so there is no copy at all.
     unreadable_none_title: &'static str,
     /// `{name}`, `{count}`
-    unreadable_none_body: &'static str,
+    unreadable_none_body: Counted,
     blocked_title: &'static str,
     /// `{name}`, `{count}`
     blocked_body: &'static str,
@@ -161,7 +162,7 @@ struct Strings {
     wrong_folder_body: &'static str,
     conflicts_title: &'static str,
     /// `{name}`, `{count}`
-    conflicts_body: &'static str,
+    conflicts_body: Counted,
     game_started_title: &'static str,
     game_stopped_title: &'static str,
     /// Each of these three has a `_title` for the notification, which names the
@@ -185,6 +186,12 @@ struct Strings {
     error_signed_out: &'static str,
     error_disk_full: &'static str,
     error_permission: &'static str,
+    error_storage: &'static str,
+    error_busy: &'static str,
+    error_rate: &'static str,
+    error_server: &'static str,
+    error_level: &'static str,
+    error_other: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -208,22 +215,21 @@ const EN: Strings = Strings {
     update_ready_title: "An update is waiting",
     update_ready_body: "Hoard {version} is downloaded. Open Hoard to install it; your system will ask for permission.",
     backup_all_title: "Backing up everything",
-    backup_all_body_one: "Checking 1 game. If it changed, it gets a new version.",
-    backup_all_body: "Checking {count} games. The ones that changed get a new version.",
+    backup_all_body: ["Checking 1 game. If it changed, it gets a new version.", "Checking {count} games. The ones that changed get a new version."],
     quota_full_title: "Your storage is full",
     quota_full_body: "{name} wasn't uploaded. Free some space to keep backing up.",
     trimmed_title: "Partial backup",
-    trimmed_body: "{name}: {count} older files didn't fit in your plan and were left out.",
+    trimmed_body: ["{name}: 1 older file didn't fit in your plan and was left out.", "{name}: {count} older files didn't fit in your plan and were left out."],
     unreadable_title: "Some files couldn't be read",
-    unreadable_body: "{name}: {count} files were left out of this backup.",
+    unreadable_body: ["{name}: 1 file was left out of this backup.", "{name}: {count} files were left out of this backup."],
     unreadable_none_title: "Nothing was backed up",
-    unreadable_none_body: "{name}: Hoard couldn't read any of its {count} files.",
+    unreadable_none_body: ["{name}: Hoard couldn't read its only file.", "{name}: Hoard couldn't read any of its {count} files."],
     blocked_title: "A backup needs your attention",
     blocked_body: "{name}: Hoard stopped retrying after {count} conflicts. Open Hoard to fix it.",
     wrong_folder_title: "Nothing to back up",
     wrong_folder_body: "{name}: the save folder is empty and may be the wrong one.",
     conflicts_title: "Conflicting files kept aside",
-    conflicts_body: "{name}: {count} local files were moved aside before applying the cloud version.",
+    conflicts_body: ["{name}: 1 local file was moved aside before applying the cloud version.", "{name}: {count} local files were moved aside before applying the cloud version."],
     game_started_title: "Game started",
     game_stopped_title: "Game closed",
     ai_tracked_title: "Ariadne started tracking {name}",
@@ -242,7 +248,13 @@ const EN: Strings = Strings {
     error_timeout: "the server took too long to answer",
     error_signed_out: "signed out, open Hoard to sign in again",
     error_disk_full: "the disk is full",
-    error_permission: "a file could not be read (permission denied)",
+    error_permission: "no permission for a file or its folder",
+    error_storage: "can't reach the storage that holds your saves",
+    error_busy: "the game was still using the save",
+    error_rate: "too many requests in a row, Hoard will try again later",
+    error_server: "the server had a problem",
+    error_level: "the cloud version is of another folder of the game",
+    error_other: "something unexpected went wrong, the details are in the log",
 };
 
 const ES: Strings = Strings {
@@ -270,24 +282,37 @@ const ES: Strings = Strings {
     update_ready_body:
         "Hoard {version} está descargada. Abre Hoard para instalarla; tu sistema te pedirá permiso.",
     backup_all_title: "Copiando todo",
-    backup_all_body_one: "Revisando 1 juego. Si ha cambiado, tendrá una versión nueva.",
-    backup_all_body: "Revisando {count} juegos. Los que hayan cambiado tendrán una versión nueva.",
+    backup_all_body: [
+        "Revisando 1 juego. Si ha cambiado, tendrá una versión nueva.",
+        "Revisando {count} juegos. Los que hayan cambiado tendrán una versión nueva.",
+    ],
     quota_full_title: "Tu almacenamiento está lleno",
     quota_full_body: "{name} no se ha subido. Libera espacio para seguir haciendo copias.",
     trimmed_title: "Copia parcial",
-    trimmed_body: "{name}: {count} archivos antiguos no caben en tu plan y se han quedado fuera.",
+    trimmed_body: [
+        "{name}: 1 archivo antiguo no cabe en tu plan y se ha quedado fuera.",
+        "{name}: {count} archivos antiguos no caben en tu plan y se han quedado fuera.",
+    ],
     unreadable_title: "Algunos archivos no se pudieron leer",
-    unreadable_body: "{name}: {count} archivos se han quedado fuera de esta copia.",
+    unreadable_body: [
+        "{name}: 1 archivo se ha quedado fuera de esta copia.",
+        "{name}: {count} archivos se han quedado fuera de esta copia.",
+    ],
     unreadable_none_title: "No se ha copiado nada",
-    unreadable_none_body: "{name}: Hoard no ha podido leer ninguno de sus {count} archivos.",
+    unreadable_none_body: [
+        "{name}: Hoard no ha podido leer su único archivo.",
+        "{name}: Hoard no ha podido leer ninguno de sus {count} archivos.",
+    ],
     blocked_title: "Una copia necesita tu atención",
     blocked_body:
         "{name}: Hoard dejó de reintentar tras {count} conflictos. Abre Hoard para resolverlo.",
     wrong_folder_title: "Nada que copiar",
     wrong_folder_body: "{name}: la carpeta de partidas está vacía y puede que no sea la correcta.",
     conflicts_title: "Archivos en conflicto guardados aparte",
-    conflicts_body:
+    conflicts_body: [
+        "{name}: 1 archivo local se apartó antes de aplicar la versión de la nube.",
         "{name}: {count} archivos locales se apartaron antes de aplicar la versión de la nube.",
+    ],
     game_started_title: "Juego iniciado",
     game_stopped_title: "Juego cerrado",
     ai_tracked_title: "Ariadne empezó a seguir {name}",
@@ -307,7 +332,13 @@ const ES: Strings = Strings {
     error_timeout: "el servidor tardó demasiado en responder",
     error_signed_out: "sesión cerrada, abre Hoard para volver a entrar",
     error_disk_full: "el disco está lleno",
-    error_permission: "no se pudo leer un archivo (permiso denegado)",
+    error_permission: "falta permiso en un archivo o en su carpeta",
+    error_storage: "no se puede conectar con el almacén de las partidas",
+    error_busy: "el juego aún estaba usando la partida",
+    error_rate: "demasiadas peticiones seguidas, Hoard lo intentará más tarde",
+    error_server: "el servidor ha tenido un problema",
+    error_level: "la versión de la nube es de otra carpeta del juego",
+    error_other: "ha fallado algo inesperado, el detalle está en el registro",
 };
 
 const DE: Strings = Strings {
@@ -331,22 +362,21 @@ const DE: Strings = Strings {
     update_ready_title: "Ein Update wartet",
     update_ready_body: "Hoard {version} ist heruntergeladen. Öffne Hoard, um es zu installieren; dein System fragt nach der Berechtigung.",
     backup_all_title: "Alles wird gesichert",
-    backup_all_body_one: "1 Spiel wird geprüft. Hat es sich geändert, bekommt es eine neue Version.",
-    backup_all_body: "{count} Spiele werden geprüft. Geänderte bekommen eine neue Version.",
+    backup_all_body: ["1 Spiel wird geprüft. Hat es sich geändert, bekommt es eine neue Version.", "{count} Spiele werden geprüft. Geänderte bekommen eine neue Version."],
     quota_full_title: "Dein Speicher ist voll",
     quota_full_body: "{name} wurde nicht hochgeladen. Gib Speicher frei, um weiter zu sichern.",
     trimmed_title: "Teilweise Sicherung",
-    trimmed_body: "{name}: {count} ältere Dateien passen nicht in deinen Tarif und wurden ausgelassen.",
+    trimmed_body: ["{name}: 1 ältere Datei passt nicht in deinen Tarif und wurde ausgelassen.", "{name}: {count} ältere Dateien passen nicht in deinen Tarif und wurden ausgelassen."],
     unreadable_title: "Einige Dateien konnten nicht gelesen werden",
-    unreadable_body: "{name}: {count} Dateien fehlen in dieser Sicherung.",
+    unreadable_body: ["{name}: 1 Datei fehlt in dieser Sicherung.", "{name}: {count} Dateien fehlen in dieser Sicherung."],
     unreadable_none_title: "Nichts gesichert",
-    unreadable_none_body: "{name}: Hoard konnte keine der {count} Dateien lesen.",
+    unreadable_none_body: ["{name}: Hoard konnte die einzige Datei nicht lesen.", "{name}: Hoard konnte keine der {count} Dateien lesen."],
     blocked_title: "Eine Sicherung braucht deine Aufmerksamkeit",
     blocked_body: "{name}: Hoard hat nach {count} Konflikten aufgehört, es weiter zu versuchen. Öffne Hoard, um das zu beheben.",
     wrong_folder_title: "Nichts zu sichern",
     wrong_folder_body: "{name}: Der Spielstand-Ordner ist leer und vielleicht der falsche.",
     conflicts_title: "Konfliktdateien beiseitegelegt",
-    conflicts_body: "{name}: {count} lokale Dateien wurden vor dem Anwenden der Cloud-Version beiseitegelegt.",
+    conflicts_body: ["{name}: 1 lokale Datei wurde vor dem Anwenden der Cloud-Version beiseitegelegt.", "{name}: {count} lokale Dateien wurden vor dem Anwenden der Cloud-Version beiseitegelegt."],
     game_started_title: "Spiel gestartet",
     game_stopped_title: "Spiel beendet",
     ai_tracked_title: "Ariadne verfolgt jetzt {name}",
@@ -365,7 +395,13 @@ const DE: Strings = Strings {
     error_timeout: "der Server hat zu lange gebraucht",
     error_signed_out: "abgemeldet, öffne Hoard, um dich wieder anzumelden",
     error_disk_full: "die Festplatte ist voll",
-    error_permission: "eine Datei konnte nicht gelesen werden (Zugriff verweigert)",
+    error_permission: "keine Berechtigung für eine Datei oder ihren Ordner",
+    error_storage: "der Speicher deiner Spielstände ist nicht erreichbar",
+    error_busy: "das Spiel benutzte den Spielstand noch",
+    error_rate: "zu viele Anfragen hintereinander, Hoard versucht es später wieder",
+    error_server: "beim Server ist ein Problem aufgetreten",
+    error_level: "die Cloud-Version stammt aus einem anderen Ordner des Spiels",
+    error_other: "etwas Unerwartetes ist schiefgelaufen, Details stehen im Protokoll",
 };
 
 const FR: Strings = Strings {
@@ -389,22 +425,21 @@ const FR: Strings = Strings {
     update_ready_title: "Une mise à jour attend",
     update_ready_body: "Hoard {version} est téléchargé. Ouvrez Hoard pour l'installer ; votre système demandera l'autorisation.",
     backup_all_title: "Sauvegarde de tout",
-    backup_all_body_one: "1 jeu à vérifier. S'il a changé, il aura une nouvelle version.",
-    backup_all_body: "{count} jeux à vérifier. Ceux qui ont changé auront une nouvelle version.",
+    backup_all_body: ["1 jeu à vérifier. S'il a changé, il aura une nouvelle version.", "{count} jeux à vérifier. Ceux qui ont changé auront une nouvelle version."],
     quota_full_title: "Votre stockage est plein",
     quota_full_body: "{name} n'a pas été envoyé. Libérez de l'espace pour continuer les sauvegardes.",
     trimmed_title: "Sauvegarde partielle",
-    trimmed_body: "{name} : {count} fichiers anciens ne tiennent pas dans votre offre et ont été laissés de côté.",
+    trimmed_body: ["{name} : 1 fichier ancien ne tient pas dans votre offre et a été laissé de côté.", "{name} : {count} fichiers anciens ne tiennent pas dans votre offre et ont été laissés de côté."],
     unreadable_title: "Certains fichiers n'ont pas pu être lus",
-    unreadable_body: "{name} : {count} fichiers manquent dans cette sauvegarde.",
+    unreadable_body: ["{name} : 1 fichier manque dans cette sauvegarde.", "{name} : {count} fichiers manquent dans cette sauvegarde."],
     unreadable_none_title: "Rien n'a été sauvegardé",
-    unreadable_none_body: "{name} : Hoard n'a pu lire aucun de ses {count} fichiers.",
+    unreadable_none_body: ["{name} : Hoard n'a pas pu lire son seul fichier.", "{name} : Hoard n'a pu lire aucun de ses {count} fichiers."],
     blocked_title: "Une sauvegarde demande votre attention",
     blocked_body: "{name} : Hoard a cessé de réessayer après {count} conflits. Ouvrez Hoard pour le résoudre.",
     wrong_folder_title: "Rien à sauvegarder",
     wrong_folder_body: "{name} : le dossier de sauvegardes est vide et n'est peut-être pas le bon.",
     conflicts_title: "Fichiers en conflit mis de côté",
-    conflicts_body: "{name} : {count} fichiers locaux ont été mis de côté avant d'appliquer la version du cloud.",
+    conflicts_body: ["{name} : 1 fichier local a été mis de côté avant d'appliquer la version du cloud.", "{name} : {count} fichiers locaux ont été mis de côté avant d'appliquer la version du cloud."],
     game_started_title: "Jeu lancé",
     game_stopped_title: "Jeu fermé",
     ai_tracked_title: "Ariadne suit maintenant {name}",
@@ -423,7 +458,13 @@ const FR: Strings = Strings {
     error_timeout: "le serveur a mis trop de temps à répondre",
     error_signed_out: "session fermée, ouvrez Hoard pour vous reconnecter",
     error_disk_full: "le disque est plein",
-    error_permission: "un fichier n'a pas pu être lu (permission refusée)",
+    error_permission: "pas d'autorisation pour un fichier ou son dossier",
+    error_storage: "impossible de joindre le stockage de vos sauvegardes",
+    error_busy: "le jeu utilisait encore la sauvegarde",
+    error_rate: "trop de requêtes à la suite, Hoard réessaiera plus tard",
+    error_server: "le serveur a rencontré un problème",
+    error_level: "la version du cloud vient d'un autre dossier du jeu",
+    error_other: "une erreur inattendue s'est produite, le détail est dans le journal",
 };
 
 const IT: Strings = Strings {
@@ -447,22 +488,21 @@ const IT: Strings = Strings {
     update_ready_title: "C'è un aggiornamento in attesa",
     update_ready_body: "Hoard {version} è scaricato. Apri Hoard per installarlo: il sistema ti chiederà il permesso.",
     backup_all_title: "Backup di tutto",
-    backup_all_body_one: "Controllo di 1 gioco. Se è cambiato, avrà una nuova versione.",
-    backup_all_body: "Controllo di {count} giochi. Quelli cambiati avranno una nuova versione.",
+    backup_all_body: ["Controllo di 1 gioco. Se è cambiato, avrà una nuova versione.", "Controllo di {count} giochi. Quelli cambiati avranno una nuova versione."],
     quota_full_title: "Il tuo spazio è pieno",
     quota_full_body: "{name} non è stato caricato. Libera spazio per continuare con i backup.",
     trimmed_title: "Backup parziale",
-    trimmed_body: "{name}: {count} file più vecchi non rientrano nel tuo piano e sono stati esclusi.",
+    trimmed_body: ["{name}: 1 file più vecchio non rientra nel tuo piano ed è stato escluso.", "{name}: {count} file più vecchi non rientrano nel tuo piano e sono stati esclusi."],
     unreadable_title: "Alcuni file non si possono leggere",
-    unreadable_body: "{name}: {count} file sono rimasti fuori da questo backup.",
+    unreadable_body: ["{name}: 1 file è rimasto fuori da questo backup.", "{name}: {count} file sono rimasti fuori da questo backup."],
     unreadable_none_title: "Nessun backup fatto",
-    unreadable_none_body: "{name}: Hoard non è riuscito a leggere nessuno dei suoi {count} file.",
+    unreadable_none_body: ["{name}: Hoard non è riuscito a leggere il suo unico file.", "{name}: Hoard non è riuscito a leggere nessuno dei suoi {count} file."],
     blocked_title: "Un backup richiede la tua attenzione",
     blocked_body: "{name}: Hoard ha smesso di riprovare dopo {count} conflitti. Apri Hoard per risolverlo.",
     wrong_folder_title: "Niente di cui fare il backup",
     wrong_folder_body: "{name}: la cartella dei salvataggi è vuota e forse non è quella giusta.",
     conflicts_title: "File in conflitto messi da parte",
-    conflicts_body: "{name}: {count} file locali sono stati messi da parte prima di applicare la versione del cloud.",
+    conflicts_body: ["{name}: 1 file locale è stato messo da parte prima di applicare la versione del cloud.", "{name}: {count} file locali sono stati messi da parte prima di applicare la versione del cloud."],
     game_started_title: "Gioco avviato",
     game_stopped_title: "Gioco chiuso",
     ai_tracked_title: "Ariadne ora monitora {name}",
@@ -481,7 +521,13 @@ const IT: Strings = Strings {
     error_timeout: "il server ha impiegato troppo a rispondere",
     error_signed_out: "sessione scaduta, apri Hoard per accedere di nuovo",
     error_disk_full: "il disco è pieno",
-    error_permission: "impossibile leggere un file (permesso negato)",
+    error_permission: "manca il permesso per un file o per la sua cartella",
+    error_storage: "impossibile raggiungere l'archivio dei tuoi salvataggi",
+    error_busy: "il gioco stava ancora usando il salvataggio",
+    error_rate: "troppe richieste di seguito, Hoard riproverà più tardi",
+    error_server: "il server ha avuto un problema",
+    error_level: "la versione del cloud è di un'altra cartella del gioco",
+    error_other: "qualcosa è andato storto, i dettagli sono nel registro",
 };
 
 const JA: Strings = Strings {
@@ -505,22 +551,21 @@ const JA: Strings = Strings {
     update_ready_title: "アップデートが待機中です",
     update_ready_body: "Hoard {version} をダウンロード済みです。Hoard を開いてインストールしてください。システムが許可を求めます。",
     backup_all_title: "すべてをバックアップ中",
-    backup_all_body_one: "1 本のゲームを確認しています。変更があれば新しいバージョンが作られます。",
-    backup_all_body: "{count} 本のゲームを確認しています。変更のあったゲームには新しいバージョンが作られます。",
+    backup_all_body: ["1 本のゲームを確認しています。変更があれば新しいバージョンが作られます。", "{count} 本のゲームを確認しています。変更のあったゲームには新しいバージョンが作られます。"],
     quota_full_title: "ストレージがいっぱいです",
     quota_full_body: "{name} はアップロードされませんでした。バックアップを続けるには空き容量を確保してください。",
     trimmed_title: "一部のみバックアップしました",
-    trimmed_body: "{name}：古いファイル {count} 個はプランの上限に収まらず、除外されました。",
+    trimmed_body: ["{name}：古いファイル {count} 個はプランの上限に収まらず、除外されました。", "{name}：古いファイル {count} 個はプランの上限に収まらず、除外されました。"],
     unreadable_title: "読み取れないファイルがあります",
-    unreadable_body: "{name}：{count} 個のファイルはこのバックアップに含まれていません。",
+    unreadable_body: ["{name}：{count} 個のファイルはこのバックアップに含まれていません。", "{name}：{count} 個のファイルはこのバックアップに含まれていません。"],
     unreadable_none_title: "バックアップされませんでした",
-    unreadable_none_body: "{name}：{count} 個のファイルをどれも読み取れませんでした。",
+    unreadable_none_body: ["{name}：{count} 個のファイルをどれも読み取れませんでした。", "{name}：{count} 個のファイルをどれも読み取れませんでした。"],
     blocked_title: "バックアップの確認が必要です",
     blocked_body: "{name}：競合が {count} 回続いたため再試行を停止しました。Hoard を開いて解決してください。",
     wrong_folder_title: "バックアップするものがありません",
     wrong_folder_body: "{name}：セーブフォルダーが空です。フォルダーが間違っている可能性があります。",
     conflicts_title: "競合したファイルを別に保管しました",
-    conflicts_body: "{name}：クラウドのバージョンを適用する前に、ローカルのファイル {count} 個を別に保管しました。",
+    conflicts_body: ["{name}：クラウドのバージョンを適用する前に、ローカルのファイル {count} 個を別に保管しました。", "{name}：クラウドのバージョンを適用する前に、ローカルのファイル {count} 個を別に保管しました。"],
     game_started_title: "ゲームが起動しました",
     game_stopped_title: "ゲームが終了しました",
     ai_tracked_title: "Ariadne が {name} の監視を始めました",
@@ -539,7 +584,13 @@ const JA: Strings = Strings {
     error_timeout: "サーバーの応答に時間がかかりすぎました",
     error_signed_out: "サインアウトしています。Hoard を開いてもう一度サインインしてください",
     error_disk_full: "ディスクがいっぱいです",
-    error_permission: "ファイルを読み取れませんでした（アクセス拒否）",
+    error_permission: "ファイルかフォルダーへのアクセスが拒否されました",
+    error_storage: "セーブデータの保管先に接続できません",
+    error_busy: "ゲームがまだセーブデータを使用していました",
+    error_rate: "リクエストが続きすぎました。Hoard があとでもう一度試します",
+    error_server: "サーバーで問題が発生しました",
+    error_level: "クラウドのバージョンはこのゲームの別のフォルダーのものです",
+    error_other: "予期しない問題が発生しました。詳しくはログに記録されています",
 };
 
 const PT: Strings = Strings {
@@ -563,22 +614,21 @@ const PT: Strings = Strings {
     update_ready_title: "Há uma atualização esperando",
     update_ready_body: "O Hoard {version} já foi baixado. Abra o Hoard para instalar; o sistema vai pedir permissão.",
     backup_all_title: "Fazendo backup de tudo",
-    backup_all_body_one: "Verificando 1 jogo. Se mudou, ganha uma versão nova.",
-    backup_all_body: "Verificando {count} jogos. Os que mudaram ganham uma versão nova.",
+    backup_all_body: ["Verificando 1 jogo. Se mudou, ganha uma versão nova.", "Verificando {count} jogos. Os que mudaram ganham uma versão nova."],
     quota_full_title: "Seu armazenamento está cheio",
     quota_full_body: "{name} não foi enviado. Libere espaço para continuar fazendo backups.",
     trimmed_title: "Backup parcial",
-    trimmed_body: "{name}: {count} arquivos antigos não cabem no seu plano e ficaram de fora.",
+    trimmed_body: ["{name}: 1 arquivo antigo não cabe no seu plano e ficou de fora.", "{name}: {count} arquivos antigos não cabem no seu plano e ficaram de fora."],
     unreadable_title: "Alguns arquivos não puderam ser lidos",
-    unreadable_body: "{name}: {count} arquivos ficaram de fora deste backup.",
+    unreadable_body: ["{name}: 1 arquivo ficou de fora deste backup.", "{name}: {count} arquivos ficaram de fora deste backup."],
     unreadable_none_title: "Nenhum backup foi feito",
-    unreadable_none_body: "{name}: o Hoard não conseguiu ler nenhum dos {count} arquivos.",
+    unreadable_none_body: ["{name}: o Hoard não conseguiu ler o único arquivo.", "{name}: o Hoard não conseguiu ler nenhum dos {count} arquivos."],
     blocked_title: "Um backup precisa da sua atenção",
     blocked_body: "{name}: o Hoard parou de tentar depois de {count} conflitos. Abra o Hoard para resolver.",
     wrong_folder_title: "Nada para fazer backup",
     wrong_folder_body: "{name}: a pasta de saves está vazia e pode não ser a certa.",
     conflicts_title: "Arquivos em conflito guardados à parte",
-    conflicts_body: "{name}: {count} arquivos locais foram separados antes de aplicar a versão da nuvem.",
+    conflicts_body: ["{name}: 1 arquivo local foi separado antes de aplicar a versão da nuvem.", "{name}: {count} arquivos locais foram separados antes de aplicar a versão da nuvem."],
     game_started_title: "Jogo iniciado",
     game_stopped_title: "Jogo fechado",
     ai_tracked_title: "A Ariadne começou a monitorar {name}",
@@ -597,7 +647,13 @@ const PT: Strings = Strings {
     error_timeout: "o servidor demorou demais para responder",
     error_signed_out: "sessão encerrada, abra o Hoard para entrar de novo",
     error_disk_full: "o disco está cheio",
-    error_permission: "não foi possível ler um arquivo (permissão negada)",
+    error_permission: "falta permissão em um arquivo ou na pasta dele",
+    error_storage: "não foi possível conectar ao armazenamento dos seus saves",
+    error_busy: "o jogo ainda estava usando o save",
+    error_rate: "muitas solicitações seguidas, o Hoard vai tentar de novo mais tarde",
+    error_server: "o servidor teve um problema",
+    error_level: "a versão da nuvem é de outra pasta do jogo",
+    error_other: "algo inesperado deu errado, os detalhes estão no registro",
 };
 
 const ZH: Strings = Strings {
@@ -621,22 +677,36 @@ const ZH: Strings = Strings {
     update_ready_title: "有一个更新在等待",
     update_ready_body: "Hoard {version} 已下载。打开 Hoard 即可安装，系统会请求权限。",
     backup_all_title: "正在备份全部",
-    backup_all_body_one: "正在检查 1 个游戏。如有改动，会生成新版本。",
-    backup_all_body: "正在检查 {count} 个游戏。有改动的游戏会生成新版本。",
+    backup_all_body: [
+        "正在检查 1 个游戏。如有改动，会生成新版本。",
+        "正在检查 {count} 个游戏。有改动的游戏会生成新版本。",
+    ],
     quota_full_title: "你的存储空间已满",
     quota_full_body: "{name} 未上传。请释放空间以继续备份。",
     trimmed_title: "部分备份",
-    trimmed_body: "{name}：{count} 个较旧的文件超出套餐上限，未包含在内。",
+    trimmed_body: [
+        "{name}：{count} 个较旧的文件超出套餐上限，未包含在内。",
+        "{name}：{count} 个较旧的文件超出套餐上限，未包含在内。",
+    ],
     unreadable_title: "部分文件无法读取",
-    unreadable_body: "{name}：{count} 个文件未包含在此次备份中。",
+    unreadable_body: [
+        "{name}：{count} 个文件未包含在此次备份中。",
+        "{name}：{count} 个文件未包含在此次备份中。",
+    ],
     unreadable_none_title: "未备份任何内容",
-    unreadable_none_body: "{name}：{count} 个文件都无法读取。",
+    unreadable_none_body: [
+        "{name}：{count} 个文件都无法读取。",
+        "{name}：{count} 个文件都无法读取。",
+    ],
     blocked_title: "有备份需要你处理",
     blocked_body: "{name}：连续 {count} 次冲突后，Hoard 已停止重试。请打开 Hoard 解决。",
     wrong_folder_title: "没有可备份的内容",
     wrong_folder_body: "{name}：存档文件夹为空，可能选错了文件夹。",
     conflicts_title: "冲突文件已另存",
-    conflicts_body: "{name}：应用云端版本前，已将 {count} 个本地文件另外保存。",
+    conflicts_body: [
+        "{name}：应用云端版本前，已将 {count} 个本地文件另外保存。",
+        "{name}：应用云端版本前，已将 {count} 个本地文件另外保存。",
+    ],
     game_started_title: "游戏已启动",
     game_stopped_title: "游戏已关闭",
     ai_tracked_title: "Ariadne 开始跟踪 {name}",
@@ -655,7 +725,13 @@ const ZH: Strings = Strings {
     error_timeout: "服务器响应时间过长",
     error_signed_out: "已退出登录，请打开 Hoard 重新登录",
     error_disk_full: "磁盘已满",
-    error_permission: "无法读取文件（权限被拒绝）",
+    error_permission: "没有文件或其文件夹的访问权限",
+    error_storage: "无法连接存放存档的存储服务",
+    error_busy: "游戏仍在使用存档",
+    error_rate: "连续请求过多，Hoard 稍后会再试",
+    error_server: "服务器出现问题",
+    error_level: "云端版本来自该游戏的另一个文件夹",
+    error_other: "发生意外问题，详情见日志",
 };
 
 /// Escribe el aviso.
@@ -692,7 +768,7 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
             },
             body: fill(
                 s.failed_body,
-                &[("name", name), ("error", &plain_error(error, &s))],
+                &[("name", name), ("error", plain_error(error, &s))],
             ),
         },
         // Three different things answer 413 and only one of them is a plan, so
@@ -764,7 +840,7 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
         Kind::BackupTrimmed { omitted } => Note {
             title: s.trimmed_title.to_string(),
             body: fill(
-                s.trimmed_body,
+                s.trimmed_body[usize::from(*omitted != 1)],
                 &[("name", name), ("count", &omitted.to_string())],
             ),
         },
@@ -776,7 +852,10 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
             };
             Note {
                 title: title.to_string(),
-                body: fill(body, &[("name", name), ("count", &count.to_string())]),
+                body: fill(
+                    body[usize::from(*count != 1)],
+                    &[("name", name), ("count", &count.to_string())],
+                ),
             }
         }
         Kind::NeedsAttention { conflicts } => Note {
@@ -793,7 +872,7 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
         Kind::ConflictsKept { count } => Note {
             title: s.conflicts_title.to_string(),
             body: fill(
-                s.conflicts_body,
+                s.conflicts_body[usize::from(*count != 1)],
                 &[("name", name), ("count", &count.to_string())],
             ),
         },
@@ -810,13 +889,12 @@ pub fn render(kind: &Kind, name: &str, lang: Lang) -> Note {
             title: s.update_ready_title.to_string(),
             body: fill(s.update_ready_body, &[("version", version)]),
         },
-        Kind::BackupAllStarted { count: 1 } => Note {
-            title: s.backup_all_title.to_string(),
-            body: s.backup_all_body_one.to_string(),
-        },
         Kind::BackupAllStarted { count } => Note {
             title: s.backup_all_title.to_string(),
-            body: fill(s.backup_all_body, &[("count", &count.to_string())]),
+            body: fill(
+                s.backup_all_body[usize::from(*count != 1)],
+                &[("count", &count.to_string())],
+            ),
         },
         Kind::AiTracked { path } => Note {
             title: fill(s.ai_tracked_title, &[("name", name)]),
@@ -899,40 +977,59 @@ fn without_name(body: &str, name: &str) -> String {
     })
 }
 
-/// The longest engine error a notification repeats as it is.
-const ERROR_CHARS: usize = 90;
+type Gist = fn(&Strings) -> &'static str;
 
-/// The engine's errors are written for logs: a URL, a whole context chain. A
-/// notification gets the gist, and the full text stays in the service's log.
+/// What each failure looks like in the engine's own words, the surest first: a server's
+/// answer can quote a whole page, with any word in it. The window tells them apart by this
+/// same table and says the same (`plainError.ts`, whose tests read it from here).
 ///
 /// The `os error` codes are there because Windows words the same failure in the
 /// language of the system, and its code for a full disk is not Linux's.
-fn plain_error(error: &str, s: &Strings) -> String {
-    let e = error.to_lowercase();
-    let has = |needles: &[&str]| needles.iter().any(|needle| e.contains(needle));
-    let gist = if has(&[
-        "error sending request",
-        "connection refused",
-        "dns error",
-        // A service that has not reached the server once since it started.
-        "/v1/health probe",
-    ]) {
-        s.error_unreachable
-    } else if has(&["timed out", "timeout"]) {
-        s.error_timeout
-    } else if has(&[" 401", "unauthorized"]) {
-        s.error_signed_out
-    } else if has(&["no space left", "(os error 28)", "(os error 112)"]) {
-        s.error_disk_full
-    } else if has(&["permission denied", "(os error 13)", "(os error 5)"]) {
-        s.error_permission
-    } else if error.chars().count() <= ERROR_CHARS {
-        return error.to_string();
-    } else {
-        let kept: String = error.chars().take(ERROR_CHARS - 3).collect();
-        return format!("{kept}...");
-    };
-    gist.to_string()
+const FAILURES: &[(Gist, &[&str])] = &[
+    (|s| s.error_storage, &["can't reach the storage endpoint"]),
+    (|s| s.error_level, &["this version was taken from"]),
+    (|s| s.error_server, &["server error ("]),
+    (|s| s.error_signed_out, &[" 401", "(401", "unauthorized"]),
+    (|s| s.error_rate, &[" 429", "(429"]),
+    (
+        |s| s.error_unreachable,
+        &[
+            "error sending request",
+            "connection refused",
+            "dns error",
+            // A service that has not reached the server once since it started.
+            "/v1/health probe",
+            // Linux's 32. Windows's is a file in use.
+            "broken pipe",
+        ],
+    ),
+    (|s| s.error_timeout, &["timed out", "timeout"]),
+    (
+        |s| s.error_disk_full,
+        &["no space left", "(os error 28)", "(os error 112)"],
+    ),
+    (
+        |s| s.error_permission,
+        &["permission denied", "(os error 13)", "(os error 5)"],
+    ),
+    (
+        |s| s.error_busy,
+        &[
+            "while it was being uploaded",
+            "(os error 32)",
+            "(os error 33)",
+        ],
+    ),
+];
+
+/// The engine's errors are written for logs: a URL, a whole context chain, in English. A
+/// notification gets the gist, and the full text stays in the service's log.
+fn plain_error(error: &str, s: &Strings) -> &'static str {
+    let error = error.to_lowercase();
+    let known = FAILURES
+        .iter()
+        .find(|(_, signs)| signs.iter().any(|sign| error.contains(sign)));
+    known.map_or(s.error_other, |(say, _)| say(s))
 }
 
 /// Sustituye `{clave}` por su valor. Deliberadamente tonto: son plantillas
@@ -1026,11 +1123,11 @@ mod tests {
             for hole in ["{name}", "{count}"] {
                 assert!(s.stuck_body.contains(hole), "{lang:?} stuck_body: {hole}");
                 for body in [
-                    s.trimmed_body,
-                    s.unreadable_body,
-                    s.unreadable_none_body,
+                    s.trimmed_body[1],
+                    s.unreadable_body[1],
+                    s.unreadable_none_body[1],
                     s.blocked_body,
-                    s.conflicts_body,
+                    s.conflicts_body[1],
                 ] {
                     assert!(body.contains(hole), "{lang:?} {body}: {hole}");
                 }
@@ -1230,17 +1327,66 @@ mod tests {
             assert_eq!(plain_error(error, &s), gist, "{error}");
         }
         // Another code that only starts the same is not the same failure.
-        assert_eq!(plain_error("(os error 53)", &s), "(os error 53)");
+        assert_eq!(plain_error("(os error 53)", &s), s.error_other);
     }
 
-    /// Cut by characters: a byte cut through a multi-byte letter would panic.
+    /// The ones people really got in English (client logs, Dec 2026), and one nobody has
+    /// a sentence for.
     #[test]
-    fn a_long_error_is_cut_and_a_short_one_kept() {
-        let s = Lang::En.strings();
-        assert_eq!(plain_error("boom", &s), "boom");
-        let cut = plain_error(&"é".repeat(200), &s);
-        assert_eq!(cut.chars().count(), ERROR_CHARS);
-        assert!(cut.ends_with("..."));
+    fn no_failure_is_said_in_the_engines_words() {
+        for lang in ALL {
+            let s = lang.strings();
+            for (error, gist) in [
+                (
+                    "cas: can't reach the storage endpoint (eu.example): connection timed out",
+                    s.error_storage,
+                ),
+                (
+                    "cloud cas init: server error (502): <!DOCTYPE html> gateway timeout",
+                    s.error_server,
+                ),
+                (
+                    "cloud cas init: authentication failed: token rejected by server (401)",
+                    s.error_signed_out,
+                ),
+                (
+                    "rate limited (429, requests): retry after 30s",
+                    s.error_rate,
+                ),
+                (
+                    "a.sav changed while it was being uploaded (shrank from 9 to 4 bytes).",
+                    s.error_busy,
+                ),
+                ("open a.sav (os error 32)", s.error_busy),
+                ("send: Broken pipe (os error 32)", s.error_unreachable),
+                (
+                    "this version was taken from C:\\Users\\x, which holds the save",
+                    s.error_level,
+                ),
+                ("blob 3f was declared as 9 bytes", s.error_other),
+            ] {
+                assert_eq!(plain_error(error, &s), gist, "{lang:?} {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_file_is_not_several() {
+        let said = |count| {
+            let kind = Kind::FilesUnreadable {
+                count,
+                uploaded: true,
+            };
+            render(&kind, "Factorio", Lang::Es).body
+        };
+        assert_eq!(
+            said(1),
+            "Factorio: 1 archivo se ha quedado fuera de esta copia."
+        );
+        assert_eq!(
+            said(2),
+            "Factorio: 2 archivos se han quedado fuera de esta copia."
+        );
     }
 
     /// A 413 from the user's own server must not mention a plan and must not

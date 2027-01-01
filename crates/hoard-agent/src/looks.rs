@@ -169,6 +169,11 @@ fn edit<T>(file: &Path, change: impl FnOnce(&mut Looks) -> T) -> Result<T> {
     Ok(answer)
 }
 
+pub(crate) fn name_of(slug: &str) -> Option<String> {
+    let mut looks = read(&file_for(&crate::state::current_context_id()).ok()?).ok()?;
+    looks.games.get_mut(slug)?.remove(&LookField::Name)?.value
+}
+
 /// Everything picked in the account in use.
 pub fn list() -> Result<Vec<GameLookState>> {
     let looks = read(&file_for(&crate::state::current_context_id())?)?;

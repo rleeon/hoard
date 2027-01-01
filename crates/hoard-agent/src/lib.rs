@@ -46,6 +46,7 @@ pub mod looks;
 pub mod lutris;
 pub mod manifest;
 pub mod mirror;
+pub mod names;
 pub mod pathexpand;
 pub mod places;
 pub mod playtime;

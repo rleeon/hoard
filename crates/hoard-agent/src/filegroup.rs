@@ -830,6 +830,17 @@ fn is_system_dir(dir: &Path) -> bool {
     system_of(dir).is_some()
 }
 
+/// The game in a slug filed by console: `chrono-trigger` in `emu-snes-chrono-trigger`.
+/// A PS5 game's console is not a folder's name ([`crate::anyps5`]).
+pub(crate) fn without_console(slug: &str) -> &str {
+    let Some(rest) = slug.strip_prefix("emu-") else {
+        return slug;
+    };
+    let after = |console: &&str| rest.strip_prefix(*console)?.strip_prefix('-');
+    let titles = SYSTEM_DIRS.iter().chain(&["ps5"]).filter_map(after);
+    titles.min_by_key(|title| title.len()).unwrap_or(rest)
+}
+
 /// A slug of its own for a ROM. `emu-` keeps the catalogue away from it: the
 /// SNES's Chrono Trigger is not the one on Steam, and sharing its slug would put
 /// both in one save.

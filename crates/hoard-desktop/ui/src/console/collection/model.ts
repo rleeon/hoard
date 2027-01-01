@@ -35,8 +35,8 @@ export type ConsoleGame = {
    *  the folder it would link to on this machine. */
   detected: DetectedGame | null;
   played: PlaytimeGameInfo | null;
-  /** Nothing on this device knows it: only the hours another one counted. */
-  hoursOnly?: boolean;
+  /** This device has no good name for it: `gameNames.ts` asks for one. */
+  nameless?: boolean;
   steamAppId: number | null;
   /** Seconds played on every device. A server that knows less than this device
    *  counted alone is behind, so the larger of the two. */
@@ -67,7 +67,7 @@ export type Sources = {
   /** Ignored games. Their hours stay in the statistics, and would bring them
    *  back here on their own. */
   ignored?: string[];
-  /** The names of a phone's games (`gameNames.ts`). */
+  /** The names asked for (`gameNames.ts`). */
   phoneNames?: Record<string, string>;
 };
 
@@ -186,16 +186,15 @@ export function buildGames(src: Sources): ConsoleGame[] {
     if (secs < PLAYED_ELSEWHERE_MIN_SECS || out.has(slug) || ignored.has(slug)) continue;
     const g = base(slug, "played");
     g.played = { slug, display_name: slug, excluded: false };
-    g.hoursOnly = true;
     g.lastPlayed = lastDayOf(slug, src.allHours ?? null);
     out.set(slug, g);
   }
   for (const g of out.values()) {
-    g.catalogName ??=
-      g.detected?.display_name ??
-      titleFromSharedPath(g.saves[0]?.local_path ?? "") ??
-      src.phoneNames?.[g.slug] ??
-      null;
+    const own = g.catalogName ?? g.detected?.display_name ?? titleFromSharedPath(g.saves[0]?.local_path ?? "");
+    // A phone knows its games by what fits under an icon: "Cells" there, and in its shop
+    // "Cell to Singularity: Evolution".
+    g.nameless = !own || g.slug.startsWith("android-");
+    g.catalogName = (g.nameless ? src.phoneNames?.[g.slug] : null) ?? own;
   }
   return [...out.values()];
 }

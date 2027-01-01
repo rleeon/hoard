@@ -41,11 +41,12 @@
 //! ([`own_dir`]), and take priority over any downloaded art; a custom
 //! background, behind the game's page, as `{key}_custom_hero.{ext}`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use hoard_agent::looks::is_shop_picture;
+use hoard_agent::names;
 use hoard_core::ipc::LookPick;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager};
@@ -388,25 +389,20 @@ async fn app_icon(cover: &CoverKey) -> Option<Vec<u8>> {
     tokio::fs::read(icons.join(format!("{app}.png"))).await.ok()
 }
 
-/// What the phone games in `slugs` are called, from their pages on Google Play. Only the
-/// phone they are on has their names: a computer they are synced to showed `Android Com
-/// Supercell Clashroyale`. Kept beside the covers, so that one start asks for each.
-///
-/// `slugs` has too the games this device has only the hours of, a phone's or a
-/// computer's. The account says which ([`play::on_phone`]), and a computer's go by the
-/// catalogue.
+/// What the games in `slugs` are called, for the ones this device found no name of its
+/// own for. The account says which are a phone's ([`play::on_phone`]): those go by their
+/// page on Google Play, kept for the service to read ([`names::on_google_play`]), and a
+/// computer's by the catalogue.
 #[tauri::command]
 pub async fn phone_game_names(
     app: AppHandle,
     slugs: Vec<String>,
-) -> Result<HashMap<String, String>, String> {
+) -> Result<BTreeMap<String, String>, String> {
     let dir = covers_dir(&app)?;
-    let file = dir.join("phone_names.json");
-    let kept = tokio::fs::read(&file).await.unwrap_or_default();
-    let mut names: HashMap<String, String> = serde_json::from_slice(&kept).unwrap_or_default();
-    let before = names.clone();
+    let before = names::on_google_play();
+    let mut names = before.clone();
     let heard = worn::looks(&app).await.is_some();
-    let mut computers = HashMap::new();
+    let mut computers = BTreeMap::new();
     let mut unnamed = Vec::new();
     for slug in slugs {
         if play::on_phone(&slug).is_none() {
@@ -414,9 +410,7 @@ pub async fn phone_game_names(
             if heard && names.remove(&slug).is_some() {
                 find_again(&app, &dir, &slug);
             }
-            let online = hoard_agent::playtime_catalog::by_slug(&slug);
-            let known = catalog_facts(&app, &slug).await.1;
-            if let Some(name) = known.or(online.map(|g| g.display_name.to_string())) {
+            if let Some(name) = catalog_facts(&app, &slug).await.1 {
                 computers.insert(slug, name);
             }
         } else if !names.contains_key(&slug) {
@@ -433,9 +427,9 @@ pub async fn phone_game_names(
         }
     }
     if names != before {
-        let _ = tokio::fs::create_dir_all(&dir).await;
-        let kept = serde_json::to_vec(&names).map_err(|e| e.to_string())?;
-        let _ = tokio::fs::write(&file, kept).await;
+        if let Err(e) = names::keep_google_play(&names) {
+            tracing::warn!(error = %format!("{e:#}"), "couldn't keep the names found on Google Play");
+        }
     }
     names.extend(computers);
     Ok(names)

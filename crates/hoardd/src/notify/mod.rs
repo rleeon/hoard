@@ -43,6 +43,7 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use hoard_agent::agent::AgentEvent;
 use hoard_agent::library::AiFolder;
+use hoard_agent::names;
 use hoard_agent::prefs::Prefs;
 use hoard_agent::state::CliState;
 use hoard_core::ipc::events::TooLargeKind;
@@ -73,6 +74,11 @@ const NOTICE_CHANNEL: usize = 16;
 
 /// The label a save has until somebody renames it. It says nothing about the game.
 const DEFAULT_LABEL: &str = "main";
+
+/// How long after the service starts a game can still turn up that was open before it:
+/// an update restarts the service mid-game. Eleven of those came within 3 s on a real
+/// PC, and the first one opened after a start at 73 s (Dec 2026).
+const ALREADY_OPEN: Duration = Duration::from_secs(15);
 
 /// Lo que hay que contarle al usuario. No sabe de idiomas ni de transporte.
 #[derive(Debug, Clone, PartialEq)]
@@ -239,9 +245,10 @@ impl Kind {
 
 /// What this event has to tell, and the switch that governs it.
 ///
-/// **Pure, and the only place this is decided.** It costs no disk, and most events
-/// tell nothing. A lone `SaveAutoRestoreFailed` never notifies: the sweep retries it,
-/// and only the stuck one (several in a row on the same version) is news.
+/// **The only place this is decided.** Most events tell nothing, and one that does only
+/// reads the game's name from disk. A lone `SaveAutoRestoreFailed` never notifies: the
+/// sweep retries it, and only the stuck one (several in a row on the same version) is
+/// news.
 ///
 /// [`AgentEvent::SaveFoldersMissing`] is not here: it is about several saves, and
 /// what has been told before decides it ([`Notifier::folders_missing`]).
@@ -459,24 +466,7 @@ fn announced(kind: &Kind, prefs: &Prefs) -> bool {
 /// chose one. Every save is `main` until renamed, so a label on its own read as
 /// "main · v12" and told the user nothing.
 fn game_name(game_slug: &str, label: &str) -> String {
-    // Slugs from the catalogue are `hollow-knight`. A custom game can already be
-    // spelt the way its owner wants it.
-    let game = if game_slug == game_slug.to_lowercase() && !game_slug.contains(' ') {
-        game_slug
-            .split('-')
-            .filter(|word| !word.is_empty())
-            .map(|word| {
-                let mut letters = word.chars();
-                match letters.next() {
-                    Some(first) => first.to_uppercase().chain(letters).collect::<String>(),
-                    None => String::new(),
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
-    } else {
-        game_slug.to_string()
-    };
+    let game = names::title(game_slug);
     match chosen_label(label, &game) {
         Some(label) => format!("{game} ({label})"),
         None => game,
@@ -587,6 +577,7 @@ pub struct Notifier {
     /// goes out in full; the rest go to `debug`.
     complained: AtomicBool,
     quiet: Quiet,
+    since: Instant,
     log: NoticeLog,
     /// The same silence for the list, on its own: a switch turned on during it has
     /// to find the next notice free to go out.
@@ -640,6 +631,7 @@ impl Notifier {
             sink,
             complained: AtomicBool::new(false),
             quiet: Quiet::default(),
+            since: Instant::now(),
             log: NoticeLog::default(),
             listed: Quiet::default(),
             log_changes: broadcast::channel(NOTICE_CHANNEL).0,
@@ -666,6 +658,10 @@ impl Notifier {
         {
             self.quiet.backup_landed(save_id);
             self.listed.backup_landed(save_id);
+        }
+        let opened = matches!(event, AgentEvent::GameStarted { .. });
+        if opened && self.since.elapsed() < ALREADY_OPEN {
+            return;
         }
         let Some((switch, notice)) = news(event) else {
             return;
@@ -1794,5 +1790,20 @@ mod tests {
             })
             .await;
         assert!(recorder.0.lock().unwrap().is_empty());
+    }
+
+    /// An update restarts the service with the game still open.
+    #[tokio::test]
+    async fn a_game_that_was_already_open_is_not_said_to_open() {
+        let started = AgentEvent::GameStarted {
+            save_id: "playtime:rust".into(),
+            game_slug: "rust".into(),
+        };
+        let mut notifier = Notifier::built(None);
+        notifier.consider(&started).await;
+        assert!(notifier.listed().is_empty());
+        notifier.since -= ALREADY_OPEN;
+        notifier.consider(&started).await;
+        assert_eq!(notifier.listed().len(), 1);
     }
 }

@@ -15,6 +15,7 @@ import { _ } from "svelte-i18n";
 
 import type { FeedEntry } from "../stores/live";
 import { formatBytes } from "./format";
+import { plainError } from "./plainError";
 
 /** `$_`'s exact type.
  *
@@ -40,6 +41,7 @@ export function feedRelativeTime(at: number, $_: Translate): string {
 /** `titleOf` is `$gameTitle`, handed in for the same reason as `$_`. */
 export function feedSummary(e: FeedEntry, $_: Translate, titleOf: (slug: string) => string): string {
   const name = e.game_slug ? titleOf(e.game_slug) : (e.save_id?.slice(0, 8) ?? "—");
+  const why = $_(plainError(e.error ?? ""));
   switch (e.kind) {
     case "watcher_armed":
       return $_("activity.watcher_armed", { values: { name } });
@@ -61,7 +63,7 @@ export function feedSummary(e: FeedEntry, $_: Translate, titleOf: (slug: string)
       });
     case "upload_failed":
       return $_("activity.upload_failed", {
-        values: { name, error: e.error ?? "" },
+        values: { name, error: why },
       });
     case "bandwidth_throttled":
       return $_("activity.bandwidth_throttled", {
@@ -129,21 +131,21 @@ export function feedSummary(e: FeedEntry, $_: Translate, titleOf: (slug: string)
       });
     case "backup_files_unreadable":
       return $_("activity.backup_files_unreadable", {
-        values: { name, count: e.count ?? 0, error: e.error ?? "" },
+        values: { name, count: e.count ?? 0, error: why },
       });
     case "auto_restore_failed":
       return $_("activity.auto_restore_failed", {
-        values: { name, error: e.error ?? "" },
+        values: { name, error: why },
       });
     case "auto_restore_stuck":
       return $_("activity.auto_restore_stuck", {
-        values: { name, count: e.failures ?? 0, error: e.error ?? "" },
+        values: { name, count: e.failures ?? 0, error: why },
       });
     case "auto_restore_recovered":
       return $_("activity.auto_restore_recovered", { values: { name } });
     case "backup_blocked":
       return $_("activity.backup_blocked", {
-        values: { name, count: e.failures ?? 0, error: e.error ?? "" },
+        values: { name, count: e.failures ?? 0, error: why },
       });
     case "backup_unblocked":
       return $_("activity.backup_unblocked", { values: { name } });

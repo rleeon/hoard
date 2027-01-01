@@ -78,18 +78,24 @@ describe("buildGames", () => {
       ["supremacy-1914", "played"],
     ]);
     const phone = games[1];
-    expect([games[0].hoursOnly, phone.hoursOnly]).toEqual([undefined, true]);
+    expect(phone.nameless).toBe(true);
     expect([phone.seconds, phone.secondsHere, phone.lastPlayed]).toEqual([119, 0, "2026-12-31"]);
     expect(stateOf(phone, {})).toEqual({ kind: "played", seconds: 119, at: "2026-12-31", dayOnly: true });
   });
 
-  it("names a phone's game by its store page, and only for want of a name", () => {
+  it("names a phone's game by its store page, and any other only for want of a name", () => {
     const slug = "android-com-supercell-clashroyale";
-    const phoneNames = { [slug]: "Clash Royale", hades: "not asked" };
+    const phoneNames = { [slug]: "Clash Royale", hades: "not asked", "r-e-p-o": "R.E.P.O." };
     const cloud = buildGames({ ...none, tracked: [save(slug, { orphan: true })], phoneNames });
     expect(cloud[0].catalogName).toBe("Clash Royale");
     const here = buildGames({ ...none, tracked: [save(slug)], detected: [found(slug)], phoneNames });
-    expect(here[0].catalogName).toBe(slug.toUpperCase());
+    expect(here[0].catalogName).toBe("Clash Royale");
+    const pc = buildGames({ ...none, tracked: [save("hades"), save("r-e-p-o")], detected: [found("hades")], phoneNames });
+    expect(pc.map((g) => [g.catalogName, g.nameless])).toEqual([
+      ["HADES", false],
+      // Still asked for once it has one: an answer names only what it was asked.
+      ["R.E.P.O.", true],
+    ]);
     expect(buildGames({ ...none, tracked: [save(slug)] })[0].catalogName).toBeNull();
   });
 

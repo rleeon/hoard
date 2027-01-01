@@ -24,7 +24,7 @@ use crate::level::{self, Home, WrongLevel};
 use crate::manifest::Os;
 use crate::presets::{self, SavePolicy};
 use crate::state::{CliState, SaveState};
-use crate::{launchers, playtime_catalog, steam};
+use crate::{launchers, names, playtime_catalog, steam};
 
 // ---- tipos de wire compartidos ---------------------------------------------
 
@@ -596,31 +596,12 @@ fn catalog_steam_id(slug: &str) -> Option<u64> {
         .or_else(|| hoard_manifest::ludusavi::find_title_by_slug(slug).and_then(|t| t.steam_app_id))
 }
 
-fn prettify_slug(slug: &str) -> String {
-    slug.split('-')
-        .filter(|w| !w.is_empty())
-        .map(|w| {
-            let mut chars = w.chars();
-            match chars.next() {
-                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                None => String::new(),
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 fn resolve_playtime_meta(slug: &str) -> (String, Option<u64>) {
-    if let Some(g) = playtime_catalog::by_slug(slug) {
-        return (g.display_name.to_string(), catalog_steam_id(slug));
-    }
-    if let Some(e) = hoard_manifest::ludusavi::find_by_slug(slug) {
-        return (e.display_name.to_string(), e.steam_app_id);
-    }
-    if let Some(t) = hoard_manifest::ludusavi::find_title_by_slug(slug) {
-        return (t.display_name.to_string(), t.steam_app_id);
-    }
-    (prettify_slug(slug), None)
+    let name = names::catalogued(slug).map(str::to_string);
+    (
+        name.unwrap_or_else(|| names::in_words(slug)),
+        catalog_steam_id(slug),
+    )
 }
 
 fn installed_playtime_candidates(os: Os) -> Vec<PlaytimeCandidate> {
