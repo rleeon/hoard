@@ -701,6 +701,51 @@ async fn a_large_init_streams_the_same_answer() {
     cleanup(&pool, user).await;
 }
 
+/// An old build only holds the account back while somebody still uses it: seen
+/// six days ago it counts, eight days ago it does not.
+#[tokio::test]
+async fn an_old_device_stops_holding_codecs_back_after_a_week() {
+    let Some(pool) = pool().await else { return };
+    let mut state = state_for(pool.clone()).await;
+    state
+        .config
+        .cloud
+        .as_mut()
+        .expect("cloud section")
+        .blob_patch = true;
+    let (user, _) = seed(&pool, 1, 1).await;
+    for (name, version, days) in [("new", "2.0.0", 0), ("old", "1.2.1", 6)] {
+        sqlx::query(
+            "INSERT INTO devices (user_id, device_name, fingerprint, last_seen_at, app_version, codecs)
+             VALUES ($1, $2, $2, now() - make_interval(days => $3), $4,
+                     CASE WHEN $2 = 'new' THEN ARRAY['zstd', 'zstd-patch'] END)",
+        )
+        .bind(user)
+        .bind(name)
+        .bind(days)
+        .bind(version)
+        .execute(&pool)
+        .await
+        .expect("device");
+    }
+    let ok = || hoard_server::cloud::patches::account_ok(&state, user);
+    assert!(
+        !ok().await.expect("codecs"),
+        "the old build is still in use"
+    );
+
+    sqlx::query(
+        "UPDATE devices SET last_seen_at = now() - interval '8 days'
+          WHERE user_id = $1 AND device_name = 'old'",
+    )
+    .bind(user)
+    .execute(&pool)
+    .await
+    .expect("age");
+    assert!(ok().await.expect("codecs"), "nobody has used it for a week");
+    cleanup(&pool, user).await;
+}
+
 /// Where a compressed blob's bytes come from is a routing decision, and it is
 /// the client that decides it: one that can decode zstd is sent straight to
 /// storage, one that cannot keeps the server's decompressing proxy.

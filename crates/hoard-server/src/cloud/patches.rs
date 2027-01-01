@@ -54,9 +54,14 @@ pub fn parse_codecs_list(raw: &str) -> Vec<String> {
     out
 }
 
-/// Which non-raw encodings every active device of `user` (seen in the last 90
+/// Which non-raw encodings every active device of `user` (seen in the last 7
 /// days) can decode. Older devices that do not send `x-hoard-codecs` keep
 /// `codecs = NULL` and have their codecs inferred from `app_version`.
+///
+/// A week and not the 90 days a device keeps its slot: most accounts held back
+/// were held by a machine nobody turns on any more. One that does come back on
+/// an old build counts again from its first beat, and is answered
+/// `update_required` for whatever it cannot decode.
 pub async fn account_codecs(
     state: &CloudState,
     user: Uuid,
@@ -71,7 +76,7 @@ pub async fn account_codecs(
     };
     let rows: Vec<(Option<String>, Option<Vec<String>>)> = sqlx::query_as(
         "SELECT app_version, codecs FROM devices
-          WHERE user_id = $1 AND last_seen_at > now() - interval '90 days'",
+          WHERE user_id = $1 AND last_seen_at > now() - interval '7 days'",
     )
     .bind(user)
     .fetch_all(&state.pool)
