@@ -20,7 +20,7 @@ use hoard_core::kernel::{fileclass, filegroup as rule};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::emulators;
+use crate::emulators::{self, TitleLayout};
 use crate::retrobat::RetroBat;
 
 /// How the path of a group ends. No Windows file can be called this.
@@ -327,7 +327,9 @@ pub fn loose_games(dir: &Path) -> Vec<LooseGame> {
         }
         games.append(&mut apart);
     }
-    if games.len() < 2 {
+    // One game alone says nothing of the folder, unless it is known to be where an
+    // emulator keeps everybody's states: the next game goes there too.
+    if games.len() < 2 && states_root(dir).is_none() {
         return Vec::new();
     }
     games
@@ -449,6 +451,14 @@ fn could_be_shared(dir: &Path) -> bool {
 }
 
 fn split_up_to(dir: &Path, max: usize) -> Option<Vec<LooseGame>> {
+    if let Some(def) = states_root(dir) {
+        let mut games = games_with_states(dir);
+        for g in &mut games {
+            g.slug = emulators::title_slug(def, &g.name);
+            g.name = format!("{}: {}", def.display_name, g.name);
+        }
+        return (!games.is_empty()).then_some(games);
+    }
     let owner = owner_of(dir);
     let known = is_loose_emulators(dir);
     if !known && (owner.is_some() || !could_be_shared(dir)) {
@@ -546,6 +556,47 @@ fn split_up_to(dir: &Path, max: usize) -> Option<Vec<LooseGame>> {
     tell_apart(&mut parts);
     parts.sort_by_key(|g| g.name.to_lowercase());
     Some(parts)
+}
+
+/// The emulator whose states `dir` has, named after each game's id.
+fn states_root(dir: &Path) -> Option<&'static emulators::EmulatorDef> {
+    emulators::save_root_at(dir).filter(|d| d.title_layout == Some(TitleLayout::States))
+}
+
+/// The games with a state in `dir`, each called by its id and with no slug yet. What
+/// the emulator keeps there to undo a load is no game's, and is left out.
+pub(crate) fn games_with_states(dir: &Path) -> Vec<LooseGame> {
+    let mut found: BTreeMap<String, LooseGame> = BTreeMap::new();
+    for_each_file(dir, |rel, file| {
+        let (id, stem, path) = match rel.split_once('/') {
+            // RPCS3 has a folder for each game.
+            Some((id, name)) if name.to_lowercase().contains(".savestat") => (id, "", dir.join(id)),
+            _ => {
+                let Some(id) = rule::id_of_state(rel) else {
+                    return true;
+                };
+                let group = FileGroup {
+                    dir: dir.to_path_buf(),
+                    stem: id.to_string(),
+                };
+                (id, id, group.path())
+            }
+        };
+        let g = found.entry(id.to_lowercase()).or_insert_with(|| LooseGame {
+            name: id.to_string(),
+            stem: stem.to_string(),
+            path: path.to_string_lossy().into_owned(),
+            slug: String::new(),
+            files: 0,
+            states: 0,
+            bytes: 0,
+        });
+        g.files += 1;
+        g.states += usize::from(!matches!(fileclass::file_type(rel).as_str(), "jpg" | "txt"));
+        g.bytes += file.metadata().map(|m| m.len()).unwrap_or(0);
+        true
+    });
+    found.into_values().collect()
 }
 
 /// An emulator's save or state, or a `.sav`.
@@ -809,8 +860,8 @@ pub fn players(path: &Path) -> Vec<String> {
     let Some(group) = FileGroup::of(path) else {
         return Vec::new();
     };
-    let def = emulators::save_root_above(&group.dir)
-        .map(|(def, _)| def)
+    let def = emulators::save_root_at(&group.dir)
+        .or_else(|| emulators::save_root_above(&group.dir).map(|(def, _)| def))
         .or_else(|| emulators::find("retroarch"));
     def.map(|d| d.processes.iter().map(|p| p.to_string()).collect())
         .unwrap_or_default()
@@ -946,6 +997,18 @@ pub struct GroupHome {
 }
 
 pub fn home_in(dir: &Path, stem: &str) -> GroupHome {
+    // A game's id is the same on every machine, and another version of the game has
+    // another: its states would not load in this one's.
+    if states_root(dir).is_some() {
+        let home = FileGroup {
+            dir: dir.to_path_buf(),
+            stem: stem.to_string(),
+        };
+        return GroupHome {
+            path: home.path().to_string_lossy().into_owned(),
+            found: true,
+        };
+    }
     let dir = &saves_in(dir).0;
     // Given the folder over the consoles' own, the one that has the game.
     if let Some(home) = console_dirs(dir)
@@ -1429,6 +1492,179 @@ mod tests {
         assert!(crate::agent::dir_size_bytes(&kirby) < 100);
         std::fs::remove_file(gba.join("Kirby.sav")).unwrap();
         assert!(!exists(&kirby), "the game alone is nothing to back up");
+    }
+
+    // ---- states named after a game's id
+
+    /// A phone's PPSSPP, with two games and what it keeps to undo a load.
+    fn ppsspp_states() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("PPSSPP/PSP/PPSSPP_STATE");
+        write(
+            &dir,
+            &[
+                ".nomedia",
+                "load_undo.ppst",
+                "ULUS10160_1.03_0.ppst",
+                "ULUS10160_1.03_0.jpg",
+                "ULUS10160_1.03_1.ppst",
+                "ULUS10466_1.00_0.ppst",
+            ],
+        );
+        (tmp, dir)
+    }
+
+    #[test]
+    fn every_emulators_states_come_apart_by_game() {
+        for (at, files, want) in [
+            (
+                "PCSX2/sstates",
+                &[
+                    "SLUS-20312 (5B2C1F4A).01.p2s",
+                    "SLUS-20312 (5B2C1F4A).01.p2s.backup",
+                    "SLUS-20312 (5B2C1F4A).resume.p2s",
+                    "SLES-50330 (0A1B2C3D).02.p2s",
+                ][..],
+                &[
+                    ("emu-pcsx2-sles-50330-0a1b2c3d-states", 1),
+                    ("emu-pcsx2-slus-20312-5b2c1f4a-states", 3),
+                ][..],
+            ),
+            (
+                "DuckStation/savestates",
+                &[
+                    "SLUS-00594_1.sav",
+                    "SLUS-00594_resume.sav",
+                    "savestate_1.sav",
+                ],
+                &[
+                    ("emu-duckstation-savestate-states", 1),
+                    ("emu-duckstation-slus-00594-states", 2),
+                ],
+            ),
+            (
+                "dolphin-emu/StateSaves",
+                &["GALE01.s01", "GALE01.s02", "RSBE01.s01", "lastState.sav"],
+                &[
+                    ("emu-dolphin-gale01-states", 2),
+                    ("emu-dolphin-rsbe01-states", 1),
+                ],
+            ),
+            (
+                "azahar-emu/states",
+                &["0004000000030800.01.cst", "0004000000055D00.01.cst"],
+                &[
+                    ("emu-citra-0004000000030800-states", 1),
+                    ("emu-citra-0004000000055d00-states", 1),
+                ],
+            ),
+            (
+                "rpcs3/savestates",
+                &[
+                    "BLUS30443/BLUS30443_1_0.SAVESTAT.zst",
+                    "BCUS98111/BCUS98111_1_0.SAVESTAT",
+                ],
+                &[
+                    ("emu-rpcs3-bcus98111-states", 1),
+                    ("emu-rpcs3-blus30443-states", 1),
+                ],
+            ),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path().join(at);
+            write(&dir, files);
+            let games = split(&dir).unwrap_or_default();
+            let got: Vec<(&str, usize)> =
+                games.iter().map(|g| (g.slug.as_str(), g.files)).collect();
+            assert_eq!(got, want, "{at}");
+            for g in &games {
+                assert!(exists(Path::new(&g.path)), "{}", g.path);
+            }
+        }
+    }
+
+    #[test]
+    fn a_games_states_are_backed_up_alone_and_with_their_pictures() {
+        use crate::backup::{walk_source, SourceFilter};
+        let (_tmp, dir) = ppsspp_states();
+        let games = split(&dir).unwrap();
+        let names: Vec<(&str, usize, usize)> = games
+            .iter()
+            .map(|g| (g.name.as_str(), g.files, g.states))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("PPSSPP States: ULUS10160_1.03", 3, 2),
+                ("PPSSPP States: ULUS10466_1.00", 1, 1),
+            ]
+        );
+        let vice_city = PathBuf::from(&games[0].path);
+        assert_eq!(vice_city, dir.join("ULUS10160_1.03.*"));
+        let mut rels: Vec<String> =
+            walk_source(&vice_city, &SourceFilter::for_slug(&games[0].slug))
+                .unwrap()
+                .into_iter()
+                .map(|f| f.relative_path)
+                .collect();
+        rels.sort();
+        assert_eq!(
+            rels,
+            [
+                mark().as_str(),
+                "ULUS10160_1.03_0.jpg",
+                "ULUS10160_1.03_0.ppst",
+                "ULUS10160_1.03_1.ppst",
+            ]
+        );
+        assert_eq!(
+            version_stem(rels.iter().map(String::as_str)).as_deref(),
+            Some("ULUS10160_1.03")
+        );
+        // Pointed at by hand it gives the same, with one game in it too.
+        assert_eq!(loose_games(&dir), games);
+        std::fs::remove_file(dir.join("ULUS10466_1.00_0.ppst")).unwrap();
+        assert_eq!(loose_games(&dir), games[..1]);
+        // PPSSPP is what writes them, and not RetroArch.
+        assert!(players(&vice_city).iter().any(|p| p == "PPSSPPSDL"));
+    }
+
+    /// The machine it comes to may have no state of it yet, or one of another version
+    /// of the game, which is not the same save.
+    #[test]
+    fn a_games_states_go_by_the_same_name_on_another_machine() {
+        let (_tmp, dir) = ppsspp_states();
+        for stem in ["ULES00502_1.00", "ULUS10160_1.01"] {
+            let home = home_in(&dir, stem);
+            assert!(home.found);
+            assert_eq!(PathBuf::from(home.path), dir.join(format!("{stem}.*")));
+        }
+    }
+
+    #[tokio::test]
+    async fn restoring_a_games_states_leaves_the_others_alone() {
+        let (tmp, dir) = ppsspp_states();
+        let staging = tmp.path().join("staging");
+        write(
+            &staging,
+            &["ULUS10160_1.03_0.ppst", "ULUS10160_1.03_4.ppst"],
+        );
+        std::fs::write(staging.join("ULUS10160_1.03_0.ppst"), b"further on").unwrap();
+        crate::agent::restore_files_into_with(
+            &dir.join("ULUS10160_1.03.*"),
+            &staging,
+            &[],
+            Some(&tmp.path().join("conflicts")),
+            &crate::backup::SourceFilter::for_slug("emu-ppsspp-ulus10160-1-03-states"),
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(read(&dir.join("ULUS10160_1.03_0.ppst")), "further on");
+        assert!(dir.join("ULUS10160_1.03_4.ppst").is_file());
+        for other in ["ULUS10466_1.00_0.ppst", "load_undo.ppst"] {
+            assert_eq!(read(&dir.join(other)), other);
+        }
     }
 
     // ---- the shared folder through the engine's own steps

@@ -5375,6 +5375,10 @@ fn emulator_root_candidates(
                 steam_app_id: None,
             }];
         }
+        // Nobody has saved a state yet, which says nothing of the template.
+        if def.title_layout == Some(emulators::TitleLayout::States) {
+            return Vec::new();
+        }
         tracing::info!(
             emulator = def.id,
             path = %dir.display(),
@@ -5401,7 +5405,7 @@ fn emulator_title_save(
     title: &Path,
 ) -> AttributedSave {
     AttributedSave {
-        slug: format!("emu-{}-{}", def.id, ludusavi::slugify(title_id)),
+        slug: emulators::title_slug(def, title_id),
         display_name: format!("{}: {}", def.display_name, title_id),
         path: title.to_path_buf(),
         confidence: Confidence::Medium,
@@ -8912,6 +8916,45 @@ mod tests {
         );
         assert_eq!(found[0].slug, "emu-rpcs3-blus30443-autosave");
         assert_eq!(found[0].path, title);
+    }
+
+    /// Somebody who only ever saved a state had nothing in `SAVEDATA`, and so no
+    /// backup at all.
+    #[test]
+    fn an_emulators_states_are_found_beside_its_saves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let psp = tmp.path().join("PPSSPP/PSP");
+        let scan = || {
+            let store = CorrelationStore::default();
+            let mut rows: Vec<(String, PathBuf)> =
+                discover_in_folder(tmp.path(), &store, &HashSet::new())
+                    .into_iter()
+                    .map(|a| (a.slug, a.path))
+                    .collect();
+            rows.sort();
+            rows
+        };
+        let put = |rel: &str| {
+            let path = psp.join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        };
+        // PPSSPP makes the folder before there is any, and keeps its own in it.
+        put("PPSSPP_STATE/load_undo.ppst");
+        put("SAVEDATA/ULUS10466DATA/PARAM.SFO");
+        let saves = (
+            "emu-ppsspp-ulus10466data".to_string(),
+            psp.join("SAVEDATA/ULUS10466DATA"),
+        );
+        assert_eq!(scan(), std::slice::from_ref(&saves));
+
+        put("PPSSPP_STATE/ULUS10160_1.03_0.ppst");
+        put("PPSSPP_STATE/ULUS10160_1.03_0.jpg");
+        let states = (
+            "emu-ppsspp-ulus10160-1-03-states".to_string(),
+            psp.join("PPSSPP_STATE/ULUS10160_1.03.*"),
+        );
+        assert_eq!(scan(), [states, saves]);
     }
 
     /// A Wii NAND is filed by game, named by the title id rather than by the

@@ -1142,6 +1142,51 @@ mod tests {
         assert_eq!(one_way.len(), 61);
     }
 
+    /// The model may get to an emulator's states with or without the rules, and the
+    /// games in there have to be the same ones.
+    #[test]
+    fn states_named_by_id_are_the_same_games_for_the_model_and_the_rules() {
+        use Confidence::{High, Medium};
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("PCSX2/sstates");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in [
+            "SLUS-20312 (5B2C1F4A).01.p2s",
+            "SLES-50330 (0A1B2C3D).02.p2s",
+        ] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        let parts = filegroup::split(&dir).unwrap();
+        let by_rules = || {
+            report(
+                parts
+                    .iter()
+                    .map(|p| game(&p.slug, &p.path, DetectionSource::FilesystemHeuristic))
+                    .collect(),
+            )
+        };
+        let slugs = [
+            "emu-pcsx2-sles-50330-0a1b2c3d-states",
+            "emu-pcsx2-slus-20312-5b2c1f4a-states",
+        ];
+        let model = |d| outcome(vec![finding(&dir, "pcsx2", d, 0.97)], Vec::new());
+        for mut r in [by_rules(), report(Vec::new())] {
+            replace_candidates(&mut r, &model(Decision::Track), &[]);
+            assert_eq!(listed(&r), slugs.map(|s| (s, High, true)));
+        }
+        let mut r = by_rules();
+        for g in &mut r.games {
+            g.confidence = Medium;
+        }
+        replace_candidates(&mut r, &outcome(Vec::new(), Vec::new()), &[]);
+        assert_eq!(listed(&r), slugs.map(|s| (s, Medium, false)));
+
+        // Somebody who already keeps the folder whole goes on with it.
+        let mut r = report(Vec::new());
+        replace_candidates(&mut r, &model(Decision::Track), std::slice::from_ref(&dir));
+        assert!(r.games.iter().all(|g| !g.slug.ends_with("-states")));
+    }
+
     #[test]
     fn two_retroarchs_with_the_same_game_are_one_game() {
         let (_a, one, rules) = retroarch();

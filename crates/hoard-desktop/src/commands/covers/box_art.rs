@@ -144,6 +144,15 @@ mod tests {
                 "emu-ppsspp-npug80325data00",
                 Some((Platform::Psp, "NPUG80325")),
             ),
+            // Its save states, which a game may have with no save at all.
+            (
+                "emu-ppsspp-ulus10160-1-03-states",
+                Some((Platform::Psp, "ULUS10160")),
+            ),
+            (
+                "emu-rpcs3-blus30443-states",
+                Some((Platform::Ps3, "BLUS30443")),
+            ),
             // Not a disc: a folder PPSSPP keeps beside the saves, a Switch
             // title, an emulator with no serials.
             ("emu-ppsspp-stversions", None),

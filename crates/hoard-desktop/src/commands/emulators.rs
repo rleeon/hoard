@@ -130,9 +130,13 @@ pub async fn list_emulator_titles(
     emulator_id: String,
     root: String,
 ) -> Result<Vec<EmulatorTitle>, String> {
-    let Some(layout) = emulators::find(&emulator_id).and_then(|d| d.title_layout) else {
+    let Some(def) = emulators::find(&emulator_id) else {
         return Ok(Vec::new());
     };
+    let Some(layout) = def.title_layout else {
+        return Ok(Vec::new());
+    };
+    let has_slug = layout == emulators::TitleLayout::States;
     let found =
         tokio::task::spawn_blocking(move || emulators::split_per_title(Path::new(&root), layout))
             .await
@@ -142,11 +146,12 @@ pub async fn list_emulator_titles(
         .into_iter()
         .map(|t| {
             let ps5 = anyps5::Game::of_save(&t.path);
+            let states = has_slug.then(|| emulators::title_slug(def, &t.title_id));
             EmulatorTitle {
                 title_id: t.title_id,
                 path: t.path.to_string_lossy().into_owned(),
                 name: ps5.as_ref().map(|g| g.title.clone()),
-                slug: ps5.map(|g| g.slug),
+                slug: ps5.map(|g| g.slug).or(states),
             }
         })
         .collect())

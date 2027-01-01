@@ -19,10 +19,9 @@
 //! onwards this is detection, and detection is shared by both frontends: the "add
 //! emulator" dialog and `hoard scan` ask the same thing.
 //!
-//! The catalogue points at native saves (memory cards, per-title folders). The
-//! one exception is RetroArch's `states/`, an entry of its own: a state depends
-//! on the emulator's exact version, but for RetroArch players it is half of what
-//! they play with.
+//! The catalogue points at native saves (memory cards, per-title folders), and at
+//! the save states in entries of their own: a state depends on the emulator's exact
+//! version, but for many players it is all they ever save with.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -51,6 +50,9 @@ pub enum TitleLayout {
     XeniaContent,
     /// One folder per converted game, each with its saves inside ([`crate::anyps5`]).
     AnyPs5,
+    /// Every game's save states, loose in one folder and named after the game's id
+    /// (`ULUS10160_1.03_0.ppst`), or in a folder with that name, as RPCS3 does.
+    States,
 }
 
 /// A catalogue entry. Kept separate from the type that goes over the wire so the
@@ -76,6 +78,36 @@ pub struct EmulatorDef {
 }
 
 const DOLPHIN_PROCESSES: &[&str] = &["Dolphin.exe", "dolphin-emu", "dolphin-emu-qt2"];
+const PCSX2_PROCESSES: &[&str] = &[
+    "pcsx2-qt.exe",
+    "pcsx2-qtx64.exe",
+    "pcsx2-qtx64-avx2.exe",
+    "pcsx2.exe",
+    "pcsx2",
+];
+const PPSSPP_PROCESSES: &[&str] = &[
+    "PPSSPPWindows64.exe",
+    "PPSSPPWindows.exe",
+    "PPSSPPSDL",
+    "ppsspp-qt",
+    "ppsspp",
+];
+const CITRA_PROCESSES: &[&str] = &[
+    "citra-qt.exe",
+    "azahar.exe",
+    "lime3ds.exe",
+    "citra.exe",
+    "citra-qt",
+    "lime3ds",
+    "citra",
+];
+const RPCS3_PROCESSES: &[&str] = &["rpcs3.exe", "rpcs3"];
+const DUCKSTATION_PROCESSES: &[&str] = &[
+    "duckstation-qt-x64-ReleaseLTCG.exe",
+    "duckstation-nogui-x64-ReleaseLTCG.exe",
+    "duckstation-qt",
+    "duckstation",
+];
 
 /// The curated set. Conservative on purpose: a wrong suggested path is worse than
 /// none (the user would end up backing up an empty folder), so only folders the
@@ -85,13 +117,7 @@ pub const CATALOG: &[EmulatorDef] = &[
         id: "pcsx2",
         display_name: "PCSX2",
         system: "PlayStation 2",
-        processes: &[
-            "pcsx2-qt.exe",
-            "pcsx2-qtx64.exe",
-            "pcsx2-qtx64-avx2.exe",
-            "pcsx2.exe",
-            "pcsx2",
-        ],
+        processes: PCSX2_PROCESSES,
         save_templates: &[
             "<winDocuments>/PCSX2/memcards",
             "<xdgConfig>/PCSX2/memcards",
@@ -103,7 +129,7 @@ pub const CATALOG: &[EmulatorDef] = &[
         id: "rpcs3",
         display_name: "RPCS3",
         system: "PlayStation 3",
-        processes: &["rpcs3.exe", "rpcs3"],
+        processes: RPCS3_PROCESSES,
         save_templates: &[
             "<xdgConfig>/rpcs3/dev_hdd0/home/00000001/savedata",
             "<home>/.config/rpcs3/dev_hdd0/home/00000001/savedata",
@@ -115,12 +141,7 @@ pub const CATALOG: &[EmulatorDef] = &[
         id: "duckstation",
         display_name: "DuckStation",
         system: "PlayStation 1",
-        processes: &[
-            "duckstation-qt-x64-ReleaseLTCG.exe",
-            "duckstation-nogui-x64-ReleaseLTCG.exe",
-            "duckstation-qt",
-            "duckstation",
-        ],
+        processes: DUCKSTATION_PROCESSES,
         // Windows moved to Local AppData; the README keeps Documents only for
         // "old installs", so it stays listed but never first: an install that
         // predates the move still has the folder, and existence filtering
@@ -182,13 +203,7 @@ pub const CATALOG: &[EmulatorDef] = &[
         id: "ppsspp",
         display_name: "PPSSPP",
         system: "PSP",
-        processes: &[
-            "PPSSPPWindows64.exe",
-            "PPSSPPWindows.exe",
-            "PPSSPPSDL",
-            "ppsspp-qt",
-            "ppsspp",
-        ],
+        processes: PPSSPP_PROCESSES,
         save_templates: &[
             "<winDocuments>/PPSSPP/PSP/SAVEDATA",
             "<xdgConfig>/ppsspp/PSP/SAVEDATA",
@@ -318,15 +333,7 @@ pub const CATALOG: &[EmulatorDef] = &[
         id: "citra",
         display_name: "Citra / Azahar",
         system: "Nintendo 3DS",
-        processes: &[
-            "citra-qt.exe",
-            "azahar.exe",
-            "lime3ds.exe",
-            "citra.exe",
-            "citra-qt",
-            "lime3ds",
-            "citra",
-        ],
+        processes: CITRA_PROCESSES,
         save_templates: &[
             "<winAppData>/Citra/sdmc",
             "<winAppData>/Azahar/sdmc",
@@ -411,6 +418,89 @@ pub const CATALOG: &[EmulatorDef] = &[
             "<home>/Emulation/saves/retroarch/states",
         ],
         title_layout: None,
+    },
+    // The states of the emulators that name them after the game's id, apart from the
+    // saves for the reason RetroArch's are. Flycast keeps both in one folder, and the
+    // Switch's, Cemu, Vita3K and shadPS4 have no states.
+    EmulatorDef {
+        id: "ppsspp-states",
+        display_name: "PPSSPP States",
+        system: "PSP",
+        processes: PPSSPP_PROCESSES,
+        save_templates: &[
+            "<winDocuments>/PPSSPP/PSP/PPSSPP_STATE",
+            "<xdgConfig>/ppsspp/PSP/PPSSPP_STATE",
+            "<home>/.config/ppsspp/PSP/PPSSPP_STATE",
+            "<home>/.var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/PPSSPP_STATE",
+        ],
+        title_layout: Some(TitleLayout::States),
+    },
+    EmulatorDef {
+        id: "pcsx2-states",
+        display_name: "PCSX2 States",
+        system: "PlayStation 2",
+        processes: PCSX2_PROCESSES,
+        save_templates: &[
+            "<winDocuments>/PCSX2/sstates",
+            "<xdgConfig>/PCSX2/sstates",
+            "<home>/.var/app/net.pcsx2.PCSX2/config/PCSX2/sstates",
+        ],
+        title_layout: Some(TitleLayout::States),
+    },
+    EmulatorDef {
+        id: "duckstation-states",
+        display_name: "DuckStation States",
+        system: "PlayStation 1",
+        processes: DUCKSTATION_PROCESSES,
+        save_templates: &[
+            "<winLocalAppData>/DuckStation/savestates",
+            "<winDocuments>/DuckStation/savestates",
+            "<xdgData>/duckstation/savestates",
+            "<home>/.var/app/org.duckstation.DuckStation/data/duckstation/savestates",
+            "<home>/.var/app/org.duckstation.DuckStation/config/duckstation/savestates",
+        ],
+        title_layout: Some(TitleLayout::States),
+    },
+    EmulatorDef {
+        id: "dolphin-states",
+        display_name: "Dolphin States",
+        system: "GameCube / Wii",
+        processes: DOLPHIN_PROCESSES,
+        save_templates: &[
+            "<winDocuments>/Dolphin Emulator/StateSaves",
+            "<winAppData>/Dolphin Emulator/StateSaves",
+            "<xdgData>/dolphin-emu/StateSaves",
+            "<home>/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/StateSaves",
+        ],
+        title_layout: Some(TitleLayout::States),
+    },
+    EmulatorDef {
+        id: "citra-states",
+        display_name: "Citra / Azahar States",
+        system: "Nintendo 3DS",
+        processes: CITRA_PROCESSES,
+        save_templates: &[
+            "<winAppData>/Citra/states",
+            "<winAppData>/Azahar/states",
+            "<winAppData>/Lime3DS/states",
+            "<xdgData>/citra-emu/states",
+            "<xdgData>/azahar-emu/states",
+            "<xdgData>/lime3ds-emu/states",
+            "<home>/.var/app/org.azahar_emu.Azahar/data/azahar-emu/states",
+        ],
+        title_layout: Some(TitleLayout::States),
+    },
+    EmulatorDef {
+        id: "rpcs3-states",
+        display_name: "RPCS3 States",
+        system: "PlayStation 3",
+        processes: RPCS3_PROCESSES,
+        save_templates: &[
+            "<xdgConfig>/rpcs3/savestates",
+            "<home>/.config/rpcs3/savestates",
+            "<home>/.var/app/net.rpcs3.RPCS3/config/rpcs3/savestates",
+        ],
+        title_layout: Some(TitleLayout::States),
     },
     EmulatorDef {
         id: "mgba",
@@ -820,6 +910,7 @@ pub fn split_per_title(root: &Path, layout: TitleLayout) -> Vec<TitleSave> {
         TitleLayout::WiiNand => split_wii_nand(root),
         TitleLayout::XeniaContent => split_xenia_content(root),
         TitleLayout::AnyPs5 => split_anyps5(root),
+        TitleLayout::States => split_states(root),
     }
 }
 
@@ -962,6 +1053,29 @@ fn split_anyps5(root: &Path) -> Vec<TitleSave> {
             })
         })
         .collect()
+}
+
+fn split_states(root: &Path) -> Vec<TitleSave> {
+    crate::filegroup::games_with_states(root)
+        .into_iter()
+        .map(|game| TitleSave {
+            title_id: game.name,
+            path: game.path.into(),
+        })
+        .collect()
+}
+
+/// The slug of one of `def`'s titles. A game's states go by its saves' with `-states`
+/// behind, as in RetroArch: the serial stays in front, which is what its box is found
+/// by.
+pub fn title_slug(def: &EmulatorDef, title_id: &str) -> String {
+    let title = hoard_core::ids::slugify(title_id);
+    match def.id.strip_suffix("-states") {
+        Some(emulator) if def.title_layout == Some(TitleLayout::States) => {
+            format!("emu-{emulator}-{title}-states")
+        }
+        _ => format!("emu-{}-{title}", def.id),
+    }
 }
 
 /// Does an entry for ANOTHER system run on one of this entry's executables?
@@ -1532,7 +1646,37 @@ mod tests {
             .filter(|d| shares_executable(d))
             .map(|d| d.id)
             .collect();
-        assert_eq!(sharing, ["dolphin", "dolphin-wii"]);
+        assert_eq!(sharing, ["dolphin", "dolphin-wii", "dolphin-states"]);
+    }
+
+    #[test]
+    fn the_states_of_an_emulator_are_an_entry_beside_its_saves() {
+        for def in CATALOG {
+            let Some(id) = def.id.strip_suffix("-states") else {
+                assert_ne!(def.title_layout, Some(TitleLayout::States), "{}", def.id);
+                continue;
+            };
+            let saves = find(id).unwrap();
+            assert_eq!(saves.processes, def.processes, "{id}");
+            // The running program is still the emulator, whichever comes first.
+            assert_eq!(by_process(def.processes[0]).map(|d| d.id), Some(id));
+            for template in def.save_templates {
+                let folder = PathBuf::from("/x").join(template_tail(template).unwrap());
+                assert_eq!(save_root_at(&folder).map(|d| d.id), Some(def.id));
+                assert!(!saves.save_templates.contains(template));
+            }
+        }
+        // RetroArch's are told apart as they always were.
+        let slug = |id, title| title_slug(find(id).unwrap(), title);
+        assert_eq!(
+            slug("retroarch-states", "Snes9x"),
+            "emu-retroarch-states-snes9x"
+        );
+        assert_eq!(slug("rpcs3", "BLUS30443-X"), "emu-rpcs3-blus30443-x");
+        assert_eq!(
+            slug("rpcs3-states", "BLUS30443"),
+            "emu-rpcs3-blus30443-states"
+        );
     }
 
     #[test]

@@ -5,6 +5,8 @@
 //! in a subfolder. A save of that kind is a folder plus a name, and this module
 //! says which files carry the name.
 //!
+//! Others name a state after the game's id and the slot, which [`id_of_state`] reads.
+//!
 //! [`stem_of`] gives every file exactly one name, so two games of one folder can
 //! never claim the same file, and "Mario" does not catch "Mario Kart". The game
 //! itself carries the name too when it sits next to its save, and is never part of
@@ -42,10 +44,98 @@ fn split_ext(name: &str) -> Option<(&str, &str)> {
     name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty())
 }
 
+/// How a state's name ends, what comes before the slot, and what the game's id looks
+/// like.
+type IdState = (&'static str, char, fn(&str) -> bool);
+
+/// The emulators that name a state after the game's id and the slot. The pictures and
+/// the copies kept aside go by names anything could have, so the id has to say it.
+const ID_STATES: &[IdState] = &[
+    (".undo.ppst", '_', is_psp_id),
+    (".ppst", '_', is_psp_id),
+    (".undo.jpg", '_', is_psp_id),
+    (".jpg", '_', is_psp_id),
+    (".name.txt", '_', is_psp_id),
+    (".p2s.backup", '.', is_ps2_id),
+    (".p2s", '.', is_ps2_id),
+    (".sav", '_', is_ps1_id),
+    (".bak", '_', is_ps1_id),
+    (".cst", '.', is_3ds_id),
+];
+
+/// PPSSPP, the disc and its version: `ULUS10160_1.03`.
+fn is_psp_id(id: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    id.split_once('_').is_some_and(|(disc, version)| {
+        disc.len() == 9
+            && disc
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            && version
+                .split_once('.')
+                .is_some_and(|(major, minor)| digits(major) && digits(minor))
+    })
+}
+
+/// PCSX2, the disc and the program's checksum: `SLUS-20312 (5B2C1F4A)`.
+fn is_ps2_id(id: &str) -> bool {
+    id.strip_suffix(')')
+        .and_then(|id| id.rsplit_once(" ("))
+        .is_some_and(|(disc, crc)| !disc.is_empty() && is_hex(crc, 8))
+}
+
+/// DuckStation, the disc (`SLUS-00594`, `HASH-` for one with no serial), or its
+/// slots for whatever is running.
+fn is_ps1_id(id: &str) -> bool {
+    id == "savestate"
+        || id.split_once('-').is_some_and(|(maker, number)| {
+            (3..=4).contains(&maker.len())
+                && maker.bytes().all(|b| b.is_ascii_uppercase())
+                && number.len() >= 5
+                && number.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+}
+
+/// Citra and Azahar, the title's id.
+fn is_3ds_id(id: &str) -> bool {
+    is_hex(id, 16)
+}
+
+fn is_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The game a state is of, in the emulators that name it after the game's id:
+/// `ULUS10160_1.03_0.ppst` and its picture are both `ULUS10160_1.03`. `None` for
+/// any other file, what they keep to undo a load included.
+pub fn id_of_state(rel_path: &str) -> Option<&str> {
+    let name = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
+    let lower = name.to_ascii_lowercase();
+    let is_slot = |s: &str| s == "resume" || !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    for (end, before_slot, is_id) in ID_STATES {
+        let Some(rest) = lower.strip_suffix(end).map(|rest| &name[..rest.len()]) else {
+            continue;
+        };
+        if let Some((id, slot)) = rest.rsplit_once(*before_slot) {
+            if is_slot(slot) && is_id(id) {
+                return Some(id);
+            }
+        }
+    }
+    // Dolphin has the slot in the extension: `GALE01.s01`.
+    let (id, ext) = split_ext(name)?;
+    let slot = ext.strip_prefix(['s', 'S'])?;
+    (slot.len() == 2 && is_slot(slot) && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+        .then_some(id)
+}
+
 /// The name a file is filed under: its base name without the extension, and
 /// without the state's own when the file is a companion of one
 /// (`Game.state1.png`, `Game.state.auto.png`).
 pub fn stem_of(rel_path: &str) -> &str {
+    if let Some(id) = id_of_state(rel_path) {
+        return id;
+    }
     let name = rel_path.rsplit(['/', '\\']).next().unwrap_or(rel_path);
     let Some((mut stem, mut ext)) = split_ext(name) else {
         return name;
@@ -199,6 +289,62 @@ mod tests {
             "CHRONO TRIGGER.SRM",
         ] {
             assert!(belongs(p, "Chrono Trigger"), "{p}");
+        }
+    }
+
+    /// As the emulators' own sources name them (1 Jan 2027).
+    #[test]
+    fn a_state_named_by_id_goes_with_its_game() {
+        for (file, id) in [
+            ("ULUS10160_1.03_0.ppst", "ULUS10160_1.03"),
+            ("ULUS10160_1.03_0.jpg", "ULUS10160_1.03"),
+            ("ULUS10160_1.03_12.undo.ppst", "ULUS10160_1.03"),
+            ("ULUS10160_1.03_0.undo.jpg", "ULUS10160_1.03"),
+            ("ULUS10160_1.03_0.name.txt", "ULUS10160_1.03"),
+            ("SLUS-20312 (5B2C1F4A).01.p2s", "SLUS-20312 (5B2C1F4A)"),
+            ("SLUS-20312 (5B2C1F4A).resume.p2s", "SLUS-20312 (5B2C1F4A)"),
+            (
+                "SLUS-20312 (5B2C1F4A).01.p2s.backup",
+                "SLUS-20312 (5B2C1F4A)",
+            ),
+            ("SLUS-00594_1.sav", "SLUS-00594"),
+            ("SLUS-00594_resume.sav", "SLUS-00594"),
+            ("SLUS-00594_1.bak", "SLUS-00594"),
+            ("HASH-9F1C22D04A7B6E10_2.sav", "HASH-9F1C22D04A7B6E10"),
+            ("savestate_3.sav", "savestate"),
+            ("0004000000030800.01.cst", "0004000000030800"),
+            ("GALE01.s01", "GALE01"),
+            ("sub/GALE01.S10", "GALE01"),
+        ] {
+            assert_eq!(id_of_state(file), Some(id), "{file}");
+            assert_eq!(stem_of(file), id, "{file}");
+            assert!(belongs(file, id), "{file}");
+        }
+        assert_eq!(
+            renamed("SLUS-00594_1.sav", "SLUS-00595"),
+            "SLUS-00595_1.sav"
+        );
+    }
+
+    #[test]
+    fn a_name_that_only_looks_like_a_states_stays_whole() {
+        for (file, stem) in [
+            // What they keep to undo a load, which is no game's.
+            ("load_undo.ppst", "load_undo"),
+            ("lastState.sav", "lastState"),
+            ("undo.dtm", "undo"),
+            // A PC game's, a cartridge's and a picture.
+            ("autosave_1.sav", "autosave_1"),
+            ("SAVE-1_2.sav", "SAVE-1_2"),
+            ("Pokemon_2.sav", "Pokemon_2"),
+            ("photo_1.jpg", "photo_1"),
+            ("trip_2026.12_3.jpg", "trip_2026.12_3"),
+            ("Level (2).01.p2s", "Level (2).01"),
+            ("slot.01.cst", "slot.01"),
+            ("Mega Man.s1", "Mega Man"),
+        ] {
+            assert_eq!(id_of_state(file), None, "{file}");
+            assert_eq!(stem_of(file), stem, "{file}");
         }
     }
 
