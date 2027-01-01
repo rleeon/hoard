@@ -15,7 +15,7 @@ import type {
   TrackedSave,
 } from "../../lib/api";
 import type { SaveActivity } from "../../lib/stores/agent";
-import { decimalMark, inWords, titleFromSharedPath } from "../../lib/utils/format";
+import { decimalMark, inWords, isNumbered, serialOf, titleFromSharedPath } from "../../lib/utils/format";
 
 export type Kind = "tracked" | "cloud" | "detected" | "played";
 
@@ -193,8 +193,16 @@ export function buildGames(src: Sources): ConsoleGame[] {
     const own = g.catalogName ?? g.detected?.display_name ?? titleFromSharedPath(g.saves[0]?.local_path ?? "");
     // A phone knows its games by what fits under an icon: "Cells" there, and in its shop
     // "Cell to Singularity: Evolution".
-    g.nameless = !own || g.slug.startsWith("android-");
+    // And an emulator goes by the serial on the disc.
+    g.nameless = !own || g.slug.startsWith("android-") || isNumbered(g.slug);
     g.catalogName = (g.nameless ? src.phoneNames?.[g.slug] : null) ?? own;
+  }
+  // An emulator keeps a folder for each slot of a game, and the disc has one name.
+  const numbered = [...out.values()].filter((g) => g.catalogName && isNumbered(g.slug));
+  const alike = new Map<string | null, ConsoleGame[]>();
+  for (const g of numbered) alike.set(g.catalogName, [...(alike.get(g.catalogName) ?? []), g]);
+  for (const games of alike.values()) {
+    if (games.length > 1) for (const g of games) g.catalogName += ` · ${serialOf(g.slug)}`;
   }
   return [...out.values()];
 }

@@ -644,6 +644,7 @@
   "diagnostics.slug_label": "識別子",
   "diagnostics.run_button": "診断する",
   "diagnostics.no_trace": "診断を実行すると、検出の過程が表示されます。",
+  "library.save_state_of": "{name}（セーブステート）",
   "library.rename_modal_title": "{name} の名前を変更",
   "library.rename_modal_body": "このゲームの表示名を選んでください。すべてのデバイスに表示され、内部 ID やバックアップは変わりません。空欄にすると検出された名前に戻ります。",
   "library.rename_input_placeholder": "表示名",

@@ -2653,6 +2653,11 @@ impl<'a> Explorer<'a> {
                 }
             }
 
+            // The model never learned what an emulator calls its states, and the emulators'
+            // own catalogue knows. An exact match also lifts the guards on system folders,
+            // so it takes a state in there and not only the folder's name.
+            cat_match.is_exact |= crate::filegroup::holds_states(&path);
+
             let mut ctx = CatalogContext::empty(self.os_kind);
             // Never fabricate `slug = folder_name` for unlisted folders; only pass a slug when
             // backed by a real catalog/install match so `slug_path_overlap` cannot be spoofed.
@@ -3803,6 +3808,39 @@ mod tests {
             "the model takes the tree for a save, which is why it is kept out"
         );
         assert_eq!(walk(vec![RetroBat::at(&dir).unwrap()]), Vec::new());
+    }
+
+    /// With the built-in model, which has never seen a `.ppst` and rejects them all.
+    #[test]
+    fn an_emulators_states_are_a_save_once_there_is_one() {
+        let of = |dir: &str, files: &[(&str, &[u8])]| {
+            let disk = tempfile::tempdir().unwrap();
+            let docs = disk.path().join("Users/ana/Documents");
+            fs::create_dir_all(docs.join(dir)).unwrap();
+            for (file, head) in files {
+                write(&docs, &format!("{dir}/{file}"), head, 300_000);
+            }
+            let found = offered(disk.path(), "Users/ana/Documents", false);
+            found.into_iter().find(|(at, _)| at == dir).map(|(_, d)| d)
+        };
+        let (psp, ps2) = ("PPSSPP/PSP/PPSSPP_STATE", "PCSX2/sstates");
+        let state = ("ULUS10160_1.03_0.ppst", &b"\x05\0\0\0\x02\0\0\0"[..]);
+        let picture = ("ULUS10160_1.03_0.jpg", &b"\xff\xd8\xff\xe0"[..]);
+        assert_eq!(of(psp, &[state]), Some(Decision::Track));
+        assert_eq!(of(psp, &[state, picture]), Some(Decision::Track));
+        // A zip, which is what it doubts.
+        let zipped = ("SLUS-20312 (5B2C1F4A).01.p2s", &b"PK\x03\x04"[..]);
+        assert!(of(ps2, &[zipped]).is_some());
+
+        for (dir, files) in [
+            (psp, vec![]),
+            (psp, vec![picture]),
+            (psp, vec![("load_undo.ppst", state.1)]),
+            (psp, vec![("log.txt", &b"Loading"[..])]),
+            ("Old/PPSSPP_STATE", vec![state, picture]),
+        ] {
+            assert_eq!(of(dir, &files), None, "{dir} {files:?}");
+        }
     }
 
     #[test]

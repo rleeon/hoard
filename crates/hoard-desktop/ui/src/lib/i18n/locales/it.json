@@ -644,6 +644,7 @@
   "diagnostics.slug_label": "Identificatore",
   "diagnostics.run_button": "Diagnostica",
   "diagnostics.no_trace": "Avvia una diagnostica per vedere il percorso del rilevamento.",
+  "library.save_state_of": "{name} (save state)",
   "library.rename_modal_title": "Rinomina {name}",
   "library.rename_modal_body": "Scegli un nome visualizzato per questo gioco. Si vede su tutti i tuoi dispositivi: l'id interno e i tuoi backup non cambiano. Lascialo vuoto per tornare al nome rilevato.",
   "library.rename_input_placeholder": "Nome visualizzato",

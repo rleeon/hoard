@@ -644,6 +644,7 @@
   "diagnostics.slug_label": "Identifiant",
   "diagnostics.run_button": "Diagnostiquer",
   "diagnostics.no_trace": "Lancez un diagnostic pour voir le parcours de la détection.",
+  "library.save_state_of": "{name} (état sauvegardé)",
   "library.rename_modal_title": "Renommer {name}",
   "library.rename_modal_body": "Choisissez un nom affiché pour ce jeu. Tous vos appareils l'affichent : l'identifiant interne et vos sauvegardes ne changent pas. Laissez le champ vide pour revenir au nom détecté.",
   "library.rename_input_placeholder": "Nom affiché",

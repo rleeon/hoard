@@ -537,6 +537,7 @@
   "library.untracked_toast": "{name} is no longer backed up on this device.",
   "library.deleted_toast": "Deleted {name} from the cloud.",
   "library.orphan_badge": "No local state",
+  "library.save_state_of": "{name} (save state)",
   "library.rename_modal_title": "Rename {name}",
   "library.rename_modal_body": "Choose a display name for this game. All your devices show it; the game's internal id and your backups don't change. Leave it empty to go back to the detected name.",
   "library.rename_input_placeholder": "Display name",

@@ -391,21 +391,26 @@ async fn app_icon(cover: &CoverKey) -> Option<Vec<u8>> {
 
 /// What the games in `slugs` are called, for the ones this device found no name of its
 /// own for. The account says which are a phone's ([`play::on_phone`]): those go by their
-/// page on Google Play, kept for the service to read ([`names::on_google_play`]), and a
-/// computer's by the catalogue.
+/// page on Google Play and an emulator's by the list its disc is in, both kept for the
+/// service to read ([`names::looked_up`]), and a computer's by the catalogue.
 #[tauri::command]
 pub async fn phone_game_names(
     app: AppHandle,
     slugs: Vec<String>,
 ) -> Result<BTreeMap<String, String>, String> {
     let dir = covers_dir(&app)?;
-    let before = names::on_google_play();
+    let before = names::looked_up();
     let mut names = before.clone();
     let heard = worn::looks(&app).await.is_some();
     let mut computers = BTreeMap::new();
     let mut unnamed = Vec::new();
     for slug in slugs {
-        if play::on_phone(&slug).is_none() {
+        if let Some((console, serial)) = box_art::numbered(&slug) {
+            if !names.contains_key(&slug) {
+                let title = libretro::title_of_disc(console, &serial, &dir).await;
+                names.extend(title.map(|title| (slug, title)));
+            }
+        } else if play::on_phone(&slug).is_none() {
             // It was taken for a phone's.
             if heard && names.remove(&slug).is_some() {
                 find_again(&app, &dir, &slug);
@@ -427,8 +432,8 @@ pub async fn phone_game_names(
         }
     }
     if names != before {
-        if let Err(e) = names::keep_google_play(&names) {
-            tracing::warn!(error = %format!("{e:#}"), "couldn't keep the names found on Google Play");
+        if let Err(e) = names::keep_looked_up(&names) {
+            tracing::warn!(error = %format!("{e:#}"), "couldn't keep the names found online");
         }
     }
     names.extend(computers);

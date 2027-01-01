@@ -446,8 +446,13 @@ fn settle_emulators(games: &mut Vec<DetectedGame>, outcome: &ExploreOutcome, kep
             continue;
         };
         total += parts.iter().filter(|p| is_new(Path::new(&p.path))).count();
-        // Doubt, or no word at all, never takes away what the rules were sure of.
-        let mut confidence = finding.map_or(Confidence::Medium, confidence_of);
+        // Doubt, or no word at all, never takes away what the rules were sure of. And a
+        // folder of states it did look at, and doubts, has the emulator's word for it.
+        let mut confidence = match finding {
+            Some(_) if filegroup::holds_states(&dir) => Confidence::High,
+            Some(f) => confidence_of(f),
+            None => Confidence::Medium,
+        };
         games.retain(|g| {
             let covered = is_emulated(g)
                 && g.found_paths.iter().any(|p| paths_overlap(p, &dir))
@@ -627,7 +632,11 @@ fn rejected_by_model(outcome: &ExploreOutcome, save: &SaveState) -> bool {
             .findings
             .iter()
             .any(|f| worth_offering(f) && path_is_inside(&real(path), &real(&f.path)));
+    // With the last state deleted the folder is no save to look at, and it is where a
+    // restore puts them back.
+    let states = save.game_slug.starts_with("emu-") && save.game_slug.ends_with("-states");
     !within_a_find
+        && !states
         && verdict_on(outcome, path)
             .is_some_and(|v| v.decision == "REJECT" && v.outcome == "rejected")
 }
@@ -1170,9 +1179,12 @@ mod tests {
             "emu-pcsx2-slus-20312-5b2c1f4a-states",
         ];
         let model = |d| outcome(vec![finding(&dir, "pcsx2", d, 0.97)], Vec::new());
-        for mut r in [by_rules(), report(Vec::new())] {
-            replace_candidates(&mut r, &model(Decision::Track), &[]);
-            assert_eq!(listed(&r), slugs.map(|s| (s, High, true)));
+        // Its doubt counts as a yes: the files have the names only the emulator gives.
+        for d in [Decision::Track, Decision::Review] {
+            for mut r in [by_rules(), report(Vec::new())] {
+                replace_candidates(&mut r, &model(d), &[]);
+                assert_eq!(listed(&r), slugs.map(|s| (s, High, true)));
+            }
         }
         let mut r = by_rules();
         for g in &mut r.games {
@@ -1266,6 +1278,13 @@ mod tests {
         state.saves.insert("s-old".into(), save("old", &old));
         state.manual_paths.insert("users".into(), users.clone());
         state.mark_ai_tracked(mine.clone());
+        // Its states deleted, which is when their copies are needed.
+        let states = tmp.path().join("PPSSPP_STATE");
+        std::fs::create_dir_all(&states).unwrap();
+        let of_one = states.join("ULUS10160_1.03.*");
+        let slug = "emu-ppsspp-ulus10160-1-03-states";
+        state.saves.insert("s-states".into(), save(slug, &of_one));
+        state.mark_ai_tracked(of_one);
         let better = tmp.path().join("users-real");
         set_walk_for_test(outcome(
             vec![finding(&better, "users", Decision::Track, 0.95)],
@@ -1273,6 +1292,7 @@ mod tests {
                 (mine.clone(), "REJECT", "rejected"),
                 (users.clone(), "REJECT", "rejected"),
                 (old.clone(), "REJECT", "rejected"),
+                (states.canonicalize().unwrap(), "REJECT", "rejected"),
             ],
         ));
 

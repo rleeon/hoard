@@ -644,6 +644,7 @@
   "diagnostics.slug_label": "Kennung",
   "diagnostics.run_button": "Diagnose ausführen",
   "diagnostics.no_trace": "Starte eine Diagnose, um den Weg der Erkennung zu sehen.",
+  "library.save_state_of": "{name} (Savestate)",
   "library.rename_modal_title": "{name} umbenennen",
   "library.rename_modal_body": "Wähle einen Anzeigenamen für dieses Spiel. Alle deine Geräte zeigen ihn; die interne ID und deine Sicherungen bleiben unverändert. Lass das Feld leer, um zum erkannten Namen zurückzukehren.",
   "library.rename_input_placeholder": "Anzeigename",

@@ -14,12 +14,13 @@
  * reverts the card to the auto-detected name.
  */
 import { derived, writable } from "svelte/store";
+import { _ } from "svelte-i18n";
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { LazyStore } from "@tauri-apps/plugin-store";
 
-import { prettifySlug } from "../utils/format";
+import { isStates, prettifySlug } from "../utils/format";
 
 const STORE_FILE = "game_names.json";
 const KEY = "overrides";
@@ -41,17 +42,27 @@ export function learnNames(names: Record<string, string>): void {
   catalogNames.update((m) => (Object.keys(names).every((s) => m[s] === names[s]) ? m : { ...m, ...names }));
 }
 
+const foundNames = writable<Record<string, string>>({});
+
 /** The names of the games this device found none for, by slug: a phone's have
- *  theirs on Google Play, a computer's in the catalogue (`covers.rs`,
- *  `phone_game_names`). */
-export const phoneNames = writable<Record<string, string>>({});
+ *  theirs on Google Play, an emulator's in the lists of discs, a computer's in the
+ *  catalogue (`covers.rs`, `phone_game_names`). A game's states say they are, or it
+ *  would be there twice under one name. */
+export const phoneNames = derived([foundNames, _], ([$found, $_]) =>
+  Object.fromEntries(
+    Object.entries($found).map(([slug, name]) => [
+      slug,
+      isStates(slug) ? $_("library.save_state_of", { values: { name } }) : name,
+    ]),
+  ),
+);
 
 let asked: string[] = [];
 
 export async function askPhoneNames(slugs: string[]): Promise<void> {
   asked = slugs;
   const names = await invoke<Record<string, string>>("phone_game_names", { slugs }).catch(() => null);
-  if (names) phoneNames.set(names);
+  if (names) foundNames.set(names);
 }
 
 /** What to call a game, everywhere: the user's own name for it, the

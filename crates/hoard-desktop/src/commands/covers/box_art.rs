@@ -15,7 +15,8 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
-use super::{fetch, libretro, Fetch};
+use super::libretro::{self, Console};
+use super::{fetch, Fetch};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Platform {
@@ -42,6 +43,37 @@ fn serial(title: &str) -> Option<String> {
         && b[..4].iter().all(u8::is_ascii_alphabetic)
         && b[4..9].iter().all(u8::is_ascii_digit);
     found.then(|| title[..9].to_ascii_uppercase())
+}
+
+/// The disc `slug` is a save or a state of, in the emulators that go by its serial, and
+/// the console whose list has its name.
+pub(super) fn numbered(slug: &str) -> Option<(&'static Console, String)> {
+    let rest = slug.strip_prefix("emu-")?;
+    let sony = [
+        ("ppsspp-", &libretro::PSP),
+        ("rpcs3-", &libretro::PS3),
+        ("pcsx2-", &libretro::PS2),
+        ("duckstation-", &libretro::PS1),
+    ];
+    for (emulator, console) in sony {
+        if let Some(title) = rest.strip_prefix(emulator) {
+            // `SLUS-20312` in PCSX2, `ULUS10160` in PPSSPP.
+            return serial(&title.replacen('-', "", 1)).map(|s| (console, s));
+        }
+    }
+    let title = rest.strip_prefix("dolphin-")?;
+    let title = title.strip_prefix("wii-").unwrap_or(title);
+    let id = title.split('-').next()?;
+    if !matches!(id.len(), 4 | 6) || id == "states" {
+        return None;
+    }
+    // The first letter is the console's: both keep their states in one folder.
+    let console = match id.as_bytes()[0] {
+        b'g' | b'd' => &libretro::GAMECUBE,
+        b'r' | b's' => &libretro::WII,
+        _ => return None,
+    };
+    Some((console, id.get(..4)?.to_ascii_uppercase()))
 }
 
 /// The box for `slug`'s disc. `Missing` for a title that names no disc, or
@@ -164,6 +196,34 @@ mod tests {
             let got = disc_of(slug);
             let want = want.map(|(p, s)| (p, s.to_string()));
             assert_eq!(got, want, "{slug}");
+        }
+    }
+
+    #[test]
+    fn an_emulators_game_says_which_disc_it_is_and_in_which_list() {
+        let cases = [
+            ("emu-ppsspp-ulus10160-1-03-states", "psp", "ULUS10160"),
+            ("emu-rpcs3-blus30443demonss005", "ps3", "BLUS30443"),
+            ("emu-pcsx2-slus-20312-5b2c1f4a-states", "ps2", "SLUS20312"),
+            ("emu-duckstation-slus-00594-states", "psx", "SLUS00594"),
+            ("emu-dolphin-gale01-states", "gc", "GALE"),
+            ("emu-dolphin-rsbe01-states", "wii", "RSBE"),
+            ("emu-dolphin-wii-rsbe", "wii", "RSBE"),
+        ];
+        for (slug, dir, serial) in cases {
+            let (console, got) = numbered(slug).expect(slug);
+            assert_eq!((console.dir(), got.as_str()), (dir, serial), "{slug}");
+        }
+        for slug in [
+            "emu-ppsspp",
+            "emu-ppsspp-states",
+            "emu-dolphin-states",
+            "emu-dolphin",
+            "emu-citra-0004000000033500-states",
+            "emu-psp-tekken-6",
+            "hades",
+        ] {
+            assert!(numbered(slug).is_none(), "{slug}");
         }
     }
 

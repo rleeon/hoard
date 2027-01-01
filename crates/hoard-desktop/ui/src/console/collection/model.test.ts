@@ -99,6 +99,34 @@ describe("buildGames", () => {
     expect(buildGames({ ...none, tracked: [save(slug)] })[0].catalogName).toBeNull();
   });
 
+  it("names an emulator's game by its disc, and by its serial while nobody knows it", () => {
+    const [states, unknown, whole] = ["emu-ppsspp-ulus10160-1-03-states", "emu-pcsx2-slus-99999-states", "emu-ppsspp"];
+    const phoneNames = { [states]: "Grand Theft Auto: Vice City Stories", [whole]: "not asked" };
+    const names = (sources: Parameters<typeof buildGames>[0]) =>
+      buildGames({ ...sources, phoneNames }).map((g) => [g.catalogName, g.nameless]);
+    expect(names({ ...none, tracked: [], detected: [found(states), found(unknown), found(whole)] })).toEqual([
+      ["Grand Theft Auto: Vice City Stories", true],
+      [unknown.toUpperCase(), true],
+      [whole.toUpperCase(), false],
+    ]);
+    // Tracked, it has the serial from its path; in the cloud, nothing.
+    const here = save(states, { local_path: "/PSP/PPSSPP_STATE/ULUS10160_1.03.*" });
+    for (const s of [here, save(states, { orphan: true })]) {
+      expect(names({ ...none, tracked: [s] })).toEqual([["Grand Theft Auto: Vice City Stories", true]]);
+    }
+  });
+
+  it("tells apart the folders an emulator keeps of one game", () => {
+    const slugs = ["emu-rpcs3-bcus98111-260212183001", "emu-rpcs3-bcus98111-260213090500", "emu-rpcs3-blus30443data"];
+    const phoneNames = { [slugs[0]]: "God of War III", [slugs[1]]: "God of War III", [slugs[2]]: "Demon's Souls" };
+    const games = buildGames({ ...none, tracked: slugs.map((s) => save(s, { orphan: true })), phoneNames });
+    expect(games.map((g) => g.catalogName)).toEqual([
+      "God of War III · BCUS98111-260212183001",
+      "God of War III · BCUS98111-260213090500",
+      "Demon's Souls",
+    ]);
+  });
+
   it("tells a game with a save whether its hours are counted", () => {
     const games = buildGames({
       tracked: [save("hades")],

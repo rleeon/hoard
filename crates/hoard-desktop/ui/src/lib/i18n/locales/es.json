@@ -537,6 +537,7 @@
   "library.untracked_toast": "{name} ya no se copia en este equipo.",
   "library.deleted_toast": "{name} se ha borrado de la nube.",
   "library.orphan_badge": "Sin estado local",
+  "library.save_state_of": "{name} (estado guardado)",
   "library.rename_modal_title": "Renombrar {name}",
   "library.rename_modal_body": "Elige el nombre visible de este juego. Se ve en todos tus equipos: el id interno y tus copias no cambian. Déjalo vacío para volver al nombre detectado.",
   "library.rename_input_placeholder": "Nombre visible",

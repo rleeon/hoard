@@ -108,6 +108,22 @@ export function splitConsole(slug: string): { console: string; title: string } |
   return null;
 }
 
+/** Whether an emulator goes by the game's serial, so that its name is in the lists of
+ *  discs and not in the slug: `emu-ppsspp-ulus10160-1-03-states`. */
+export function isNumbered(slug: string): boolean {
+  return /^emu-(ppsspp|rpcs3|pcsx2|duckstation|dolphin)-/.test(slug);
+}
+
+/** The serial in one of those slugs, with what the emulator adds to it: `ULUS10466DATA`. */
+export function serialOf(slug: string): string {
+  return slug.replace(/^emu-(dolphin-wii|[^-]+)-|-states$/g, "").toUpperCase();
+}
+
+/** Whether it is a game's states in one of those, apart from its saves. */
+export function isStates(slug: string): boolean {
+  return isNumbered(slug) && slug.endsWith("-states");
+}
+
 /** "emu-snes-chrono-trigger" is Chrono Trigger: the front is where the engine
  *  files it, not its name. */
 function withoutConsole(slug: string): string {

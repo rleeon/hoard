@@ -563,6 +563,12 @@ fn states_root(dir: &Path) -> Option<&'static emulators::EmulatorDef> {
     emulators::save_root_at(dir).filter(|d| d.title_layout == Some(TitleLayout::States))
 }
 
+/// Whether `dir` is where an emulator keeps its states and has one. The folder alone is
+/// not enough, and neither is the picture of a state that is gone.
+pub(crate) fn holds_states(dir: &Path) -> bool {
+    states_root(dir).is_some() && games_with_states(dir).iter().any(|g| g.states > 0)
+}
+
 /// The games with a state in `dir`, each called by its id and with no slug yet. What
 /// the emulator keeps there to undo a load is no game's, and is left out.
 pub(crate) fn games_with_states(dir: &Path) -> Vec<LooseGame> {

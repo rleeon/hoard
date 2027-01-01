@@ -56,11 +56,23 @@ impl Source {
     }
 }
 
+#[cfg(test)]
+impl Console {
+    pub(super) fn dir(&self) -> &'static str {
+        self.dirs[0]
+    }
+}
+
 const fn console(dirs: &'static [&'static str], name: &'static str, from: Source) -> Console {
     Console { dirs, name, from }
 }
 
 pub(super) static PSP: Console = console(&["psp"], "Sony - PlayStation Portable", Source::Redump);
+pub(super) static PS1: Console = console(&["psx"], "Sony - PlayStation", Source::Redump);
+pub(super) static PS2: Console = console(&["ps2"], "Sony - PlayStation 2", Source::Redump);
+pub(super) static PS3: Console = console(&["ps3"], "Sony - PlayStation 3", Source::Redump);
+pub(super) static GAMECUBE: Console = console(&["gc"], "Nintendo - GameCube", Source::Redump);
+pub(super) static WII: Console = console(&["wii"], "Nintendo - Wii", Source::Redump);
 
 /// The most played first: a save with no console in its slug is looked for in the
 /// first [`COMMON`] of them.
@@ -147,7 +159,8 @@ fn asked(slug: &str) -> Option<(&'static [Console], &str)> {
 
 #[derive(Default)]
 struct List {
-    /// Serial without its dash, upper case, to the disc's name.
+    /// Serial without its dash, upper case, to the disc's name. A Nintendo one goes by
+    /// the four letters an emulator knows it by: `DL-DOL-GALE-USA` is `GALE`.
     by_serial: HashMap<String, String>,
     /// [`title_key`] to every release of the game.
     by_title: HashMap<String, Vec<String>>,
@@ -170,7 +183,10 @@ fn parse(text: &str) -> List {
             }
         } else if let (Some(rest), Some(n)) = (line.strip_prefix("serial \""), &name) {
             for s in rest.trim_end_matches('"').split(',') {
-                let key: String = s.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                let key: String = match nintendo_code(s.trim()) {
+                    Some(code) => code.to_string(),
+                    None => s.chars().filter(|c| c.is_ascii_alphanumeric()).collect(),
+                };
                 if !key.is_empty() {
                     out.by_serial
                         .entry(key.to_ascii_uppercase())
@@ -220,6 +236,34 @@ impl List {
         names.truncate(MAX_NAMES);
         names
     }
+}
+
+/// The game's code in a GameCube or Wii disc's serial.
+fn nintendo_code(serial: &str) -> Option<&str> {
+    let rest = serial.strip_prefix("DL-").unwrap_or(serial);
+    let rest = rest
+        .strip_prefix("DOL-")
+        .or_else(|| rest.strip_prefix("RVL-"))?;
+    rest.split('-').next().filter(|code| code.len() == 4)
+}
+
+/// A name in the lists the way it is written on the box: "Legend of Zelda, The -
+/// Twilight Princess (USA)" is "The Legend of Zelda: Twilight Princess".
+fn as_title(name: &str) -> String {
+    const ARTICLES: &[&str] = &[
+        "The", "A", "An", "El", "La", "Los", "Le", "Les", "Der", "Die", "Das", "Il",
+    ];
+    let title = name.split(" (").next().unwrap_or(name).trim();
+    let mut parts = title.split(" - ").map(|part| match part.rsplit_once(", ") {
+        Some((rest, article)) if ARTICLES.contains(&article) => format!("{article} {rest}"),
+        _ => part.to_string(),
+    });
+    let main = parts.next().unwrap_or_default();
+    let rest: Vec<_> = parts.collect();
+    if rest.is_empty() {
+        return main;
+    }
+    format!("{main}: {}", rest.join(" - "))
 }
 
 /// American and worldwide releases first, then European, then the rest; and after all
@@ -396,6 +440,16 @@ async fn first_picture(
     }
 }
 
+/// What the game on the disc with this serial is called.
+pub(super) async fn title_of_disc(
+    console: &'static Console,
+    serial: &str,
+    dir: &Path,
+) -> Option<String> {
+    let list = load(console, dir).await?;
+    list.by_serial.get(serial).map(|name| as_title(name))
+}
+
 /// The box of the disc with this serial.
 pub(super) async fn of_serial(
     console: &'static Console,
@@ -482,6 +536,55 @@ game (
             ]
         );
         assert!(list.of_serial("ULUS99999").is_empty());
+    }
+
+    #[test]
+    fn a_disc_is_called_what_its_box_says() {
+        for (name, title) in [
+            (
+                "Grand Theft Auto - Vice City Stories (USA)",
+                "Grand Theft Auto: Vice City Stories",
+            ),
+            (
+                "Legend of Zelda, The - Twilight Princess (Europe) (En,Fr)",
+                "The Legend of Zelda: Twilight Princess",
+            ),
+            ("Tekken 6 (USA) (En,Ja)", "Tekken 6"),
+            (
+                "Ace Combat X - Skies, The - Two",
+                "Ace Combat X: The Skies - Two",
+            ),
+            ("Ratchet, Clank (USA)", "Ratchet, Clank"),
+        ] {
+            assert_eq!(as_title(name), title);
+        }
+        let list = parse(
+            "game (\n\tname \"Super Smash Bros. Melee (USA)\"\n\tserial \"DL-DOL-GALE-USA\"\n)\n\
+             game (\n\tname \"Super Smash Bros. Brawl (USA)\"\n\tserial \"RVL-RSBE-USA-2\"\n)\n",
+        );
+        assert_eq!(list.by_serial["GALE"], "Super Smash Bros. Melee (USA)");
+        assert_eq!(list.by_serial["RSBE"], "Super Smash Bros. Brawl (USA)");
+        assert_eq!(nintendo_code("SLUS-20312"), None);
+    }
+
+    /// `cargo test -p hoard-desktop -- --ignored discs_have_a_name --nocapture`
+    #[tokio::test]
+    #[ignore = "asks the real lists"]
+    async fn discs_have_a_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        for slug in [
+            "emu-ppsspp-ulus10160-1-03-states",
+            "emu-rpcs3-blus30443demonss005",
+            "emu-pcsx2-slus-20312-5b2c1f4a-states",
+            "emu-duckstation-slus-00594-states",
+            "emu-dolphin-gale01-states",
+            "emu-dolphin-rsbe01-states",
+        ] {
+            let (console, serial) = super::super::box_art::numbered(slug).unwrap();
+            let title = title_of_disc(console, &serial, tmp.path()).await;
+            eprintln!("{slug}: {title:?}");
+            assert!(title.is_some(), "{slug}");
+        }
     }
 
     #[test]

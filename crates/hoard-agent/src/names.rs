@@ -15,7 +15,7 @@ use crate::{emulators, filegroup, looks, playtime_catalog};
 pub fn title(slug: &str) -> String {
     looks::name_of(slug)
         .or_else(|| catalogued(slug).map(str::to_string))
-        .or_else(|| on_google_play().remove(slug))
+        .or_else(|| looked_up().remove(slug))
         .unwrap_or_else(|| in_words(slug))
 }
 
@@ -30,20 +30,21 @@ pub fn catalogued(slug: &str) -> Option<&'static str> {
         .or_else(|| ludusavi::find_title_by_slug(slug).map(|t| t.display_name))
 }
 
-/// The phone games' names, by slug. Only the window asks Google Play, and it leaves here
+/// The names of games no catalogue here has, by slug: a phone's on Google Play, and an
+/// emulator's in the lists of discs. Only the window asks for them, and it leaves here
 /// what it finds.
-pub fn on_google_play() -> BTreeMap<String, String> {
-    let kept = google_play_file().and_then(|file| Ok(std::fs::read(file)?));
+pub fn looked_up() -> BTreeMap<String, String> {
+    let kept = looked_up_file().and_then(|file| Ok(std::fs::read(file)?));
     kept.ok()
         .and_then(|names| serde_json::from_slice(&names).ok())
         .unwrap_or_default()
 }
 
-pub fn keep_google_play(names: &BTreeMap<String, String>) -> Result<()> {
-    crate::atomic_write::write_atomic(&google_play_file()?, &serde_json::to_vec(names)?)
+pub fn keep_looked_up(names: &BTreeMap<String, String>) -> Result<()> {
+    crate::atomic_write::write_atomic(&looked_up_file()?, &serde_json::to_vec(names)?)
 }
 
-fn google_play_file() -> Result<PathBuf> {
+fn looked_up_file() -> Result<PathBuf> {
     Ok(crate::config::CliConfig::state_dir()?.join("google_play_names.json"))
 }
 
